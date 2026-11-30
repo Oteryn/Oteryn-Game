@@ -260,6 +260,7 @@ fn scenario() -> TestResult {
             )
             .await;
         assert!(lost.unknown && lost.conversation.is_none());
+        let premature_notice = owner.take_server_notice(admitted).map(|notice| notice.message);
         assert!(
             owner
                 .resume_npc_bank(
@@ -284,6 +285,20 @@ fn scenario() -> TestResult {
             book.replies["ezebeth-start"].lines
         );
         assert!(owner.resume_npc_bank(actor, command).await.is_none());
+        // Model a compatible rollout by retaining an earlier quest pin while the
+        // Character progression, writer and journal all use the active content revision.
+        let mut save = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *save)
+            .await?;
+        let character = fence.character_id.as_bytes().as_slice();
+        let state = sqlx::query("UPDATE game_character_quest_states SET pinned_content_revision='content-main-era' WHERE quest_key=$1 AND character_id=encode($2,'hex')::uuid")
+            .bind(quest::QUEST).bind(character).execute(&mut *save).await?;
+        let receipt = sqlx::query("UPDATE game_character_quest_receipts SET pinned_content_revision='content-main-era' WHERE quest_key=$1 AND character_id=encode($2,'hex')::uuid")
+            .bind(quest::QUEST).bind(character).execute(&mut *save).await?;
+        assert_eq!(state.rows_affected(), 1);
+        assert_eq!(receipt.rows_affected(), 1);
+        save.commit().await?;
         assert_eq!(
             progress(&owner, &admitted, &authority, &mission01).await?,
             1
@@ -315,17 +330,19 @@ fn scenario() -> TestResult {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key LIKE 'oteryn:quest-transition/dark-trails/%'")
             .fetch_one(&h.pool).await?;
         assert_eq!(count, 2, "exactly the two source mutations");
-        // Neither the journal nor tracker was opened. The two NPC command frames
-        // both committed before delivery, with two mission changes in the second
-        // frame and a receipt replay in the first.
-        let notices = std::iter::from_fn(|| owner.take_server_notice(admitted))
+        let retained_pin: String = sqlx::query_scalar(
+            "SELECT pinned_content_revision FROM game_character_quest_receipts WHERE transition_key=$1",
+        )
+        .bind(quest::transition_key("beggar-report"))
+        .fetch_one(&h.pool).await?;
+        assert_eq!(retained_pin, "content-main-era");
+        let dark_trails = std::iter::from_fn(|| owner.take_server_notice(admitted))
             .map(|notice| notice.message)
             .collect::<Vec<_>>();
-        assert_eq!(
-            notices,
-            vec![ServerMessage::Advance("Your questlog has been updated.".into()); 2],
-        );
-        // The second adapter uses the same caller, with a separate context.
+
+        // Rapanaio runs against the production journal and the real dialogue adapter.
+        let production = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+        owner.quest_log_content = QuestLogLines::new(production.content);
         talk(&mut owner, &admitted, rapanaio, 3020, "hi").await?;
         talk(&mut owner, &admitted, rapanaio, 3021, "yes").await?;
         talk(&mut owner, &admitted, rapanaio, 3022, "mission").await?;
@@ -356,6 +373,16 @@ fn scenario() -> TestResult {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key LIKE 'oteryn:quest-transition/isle-of-evil/%'")
             .fetch_one(&h.pool).await?;
         assert_eq!(count, 1);
+        let isle = std::iter::from_fn(|| owner.take_server_notice(admitted))
+            .map(|notice| notice.message)
+            .collect::<Vec<_>>();
+        let advance = ServerMessage::Advance("Your questlog has been updated.".into());
+        assert_eq!(
+            (premature_notice, dark_trails, isle),
+            (None, vec![advance.clone(); 2], vec![advance]),
+            "publish neither before acknowledgement recovery nor more than once per qualifying frame"
+        );
+        eprintln!("QUEST_NOTICE_NPC_POSTGRES_COMPLETED");
         Ok(())
     })
 }

@@ -162,6 +162,23 @@ impl ServerMessageHub {
         true
     }
 
+    pub(super) fn restore_quest_progress(
+        &self,
+        session: GameSessionId,
+        generation: u64,
+        frames: u64,
+    ) {
+        if frames != 0
+            && let Ok(mut state) = self.state.lock()
+            && let Some(recipient) = state.recipients.get_mut(&session)
+            && recipient.connection_generation == generation
+            && recipient.quest_log
+        {
+            recipient.quest_progress_frames =
+                recipient.quest_progress_frames.saturating_add(frames);
+        }
+    }
+
     /// A selected peer uses the categorized surface even if its bounded queue is full.
     pub(super) fn send_team_finder(
         &self,
@@ -543,9 +560,9 @@ pub(super) struct ServerMessageConnection<'a, A: FreshAdmissionAuthority> {
 }
 
 impl<'a, A: FreshAdmissionAuthority> ServerMessageConnection<'a, A> {
-    pub(super) fn join(authority: &'a A, admitted: AdmittedSession) -> Option<Self> {
-        authority.server_messages_joined(admitted).then_some(Self {
-            authority,
+    pub(super) fn join(root: &'a A, owner: &A, admitted: AdmittedSession) -> Option<Self> {
+        owner.server_messages_joined(admitted).then_some(Self {
+            authority: root,
             admitted,
         })
     }

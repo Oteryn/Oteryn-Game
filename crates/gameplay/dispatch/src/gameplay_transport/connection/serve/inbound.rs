@@ -67,21 +67,15 @@ where
         },
         Next::Held(frame, behind_step, received_at) => (frame, behind_step, received_at),
         Next::ServerMessage => {
-            return match tokio::time::timeout(
-                session.policy.interval,
-                zones_nologout_transport::drain(
-                    stream,
-                    authority,
-                    &mut session.admitted,
-                    &mut session.sequence,
-                ),
+            drain_server_messages(
+                stream,
+                authority,
+                &mut session.admitted,
+                &mut session.sequence,
+                session.policy,
             )
-            .await
-            {
-                Ok(Some(())) => Ok(None),
-                Ok(None) => Err(ServeEnd::Disconnected),
-                Err(_) => Err(ServeEnd::ControlLost("server_message_timeout")),
-            };
+            .await?;
+            return Ok(None);
         }
         Next::Serene => {
             refresh::serene(stream, authority, session).await?;
@@ -222,3 +216,22 @@ where
 #[cfg(test)]
 #[path = "inbound_tests.rs"]
 mod tests;
+
+pub(super) async fn drain_server_messages<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    sequence: &mut u64,
+    policy: LivenessPolicy,
+) -> Result<(), ServeEnd> {
+    match tokio::time::timeout(
+        policy.interval,
+        zones_nologout_transport::drain(stream, authority, admitted, sequence),
+    )
+    .await
+    {
+        Ok(Some(())) => Ok(()),
+        Ok(None) => Err(ServeEnd::Disconnected),
+        Err(_) => Err(ServeEnd::ControlLost("server_message_timeout")),
+    }
+}

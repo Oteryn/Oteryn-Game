@@ -129,6 +129,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 copy: version.and(copy),
                 version: version.unwrap_or(u64::MAX),
                 experience_deferred: deferred,
+                recovered_progress_frames: 0,
                 // A surviving clock is preserved and the cadence defers House.
                 // Cold recovery creates no new House obligation-write timer.
                 retry_at,

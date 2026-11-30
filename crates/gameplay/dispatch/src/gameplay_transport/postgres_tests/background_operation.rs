@@ -125,6 +125,7 @@ fn background_quest_sweep_yields_between_sessions_postgres() -> TestResult {
                         map_marks: Vec::new(),
                         copy: None,
                         experience_deferred: false,
+                recovered_progress_frames: 0,
                         version: 0,
                         retry_at: Some(std::time::Instant::now()),
                     },

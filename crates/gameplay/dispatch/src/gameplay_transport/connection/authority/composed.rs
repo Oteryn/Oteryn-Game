@@ -648,7 +648,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn server_messages_joined(&self, admitted: AdmittedSession) -> bool {
-        !raid_notices::selected(admitted)
+        let joined = !raid_notices::selected(admitted)
             || self.states.server_messages.join_selected(
                 admitted.game_session_id,
                 admitted.continuity.connection_generation,
@@ -663,7 +663,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                     .continuity
                     .selected_capabilities
                     .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1),
-            )
+            );
+        if joined
+            && let Ok(mut sessions) = self.states.quest_sessions.lock()
+            && let Some(entry) = sessions.get_mut(&admitted.game_session_id)
+        {
+            self.states.server_messages.restore_quest_progress(
+                admitted.game_session_id,
+                admitted.continuity.connection_generation,
+                std::mem::take(&mut entry.recovered_progress_frames),
+            );
+        }
+        joined
     }
 
     fn server_messages_left(&self, admitted: AdmittedSession) {

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::durability::{
     character_progression::CharacterProgressionError,
-    quest_state::kill_objectives::NativeObjectiveDeath,
+    quest_state::{CommittedQuestTransition, kill_objectives::NativeObjectiveDeath},
 };
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_quests::quest::{death_objectives, kill_objectives as rules};
@@ -299,6 +299,8 @@ pub(super) fn has_grave_boss_credit(entry: &PendingKillSettlement) -> bool {
     })
 }
 
+type ObjectiveReceipt = (GameSessionId, CommittedQuestTransition);
+
 /// The XP owner holds all captured Character slots and the native Channel turn.
 /// Ordinary objectives require the original principal. Boss objectives prove physical damage.
 pub(super) async fn apply_in_transaction(
@@ -311,8 +313,7 @@ pub(super) async fn apply_in_transaction(
     )],
     quest_fences: &[crate::durability::character_progression::CurrentCharacterGameplayFence],
     catalogue: Option<&oteryn_gameplay_quests::quest::QuestStateCatalogue>,
-) -> Result<Vec<crate::durability::quest_state::CommittedQuestTransition>, CharacterProgressionError>
-{
+) -> Result<Vec<ObjectiveReceipt>, CharacterProgressionError> {
     if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some()
         || has_grave_boss_credit(entry)
     {
@@ -344,7 +345,7 @@ pub(super) async fn apply_in_transaction(
                 )
                 .await?
             {
-                committed.push(receipt);
+                committed.push((fence.game_session_id, receipt));
             }
         }
         return Ok(committed);
@@ -382,19 +383,27 @@ pub(super) async fn apply_in_transaction(
         tx, node, fence, &requests, catalogue,
     )
     .await?;
-    Ok(receipt.into_iter().collect())
+    Ok(receipt
+        .into_iter()
+        .map(|receipt| (fence.game_session_id, receipt))
+        .collect())
 }
 
 /// Publish only after the enclosing XP/Quest transaction commits, while the
 /// lethal owner still holds runtime/attack guards. A replay cannot regress it.
 pub(super) fn publish(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     queue: &KillSettlementQueue,
-    committed: &[crate::durability::quest_state::CommittedQuestTransition],
+    entry: &PendingKillSettlement,
+    committed: &[ObjectiveReceipt],
 ) {
+    for (session, receipt) in committed {
+        entry.publish_quest_progress(owner, *session, receipt);
+    }
     let Ok(mut cache) = queue.3.lock() else {
         return;
     };
-    for receipt in committed {
+    for (_, receipt) in committed {
         for snapshot in &mut cache.sessions {
             let revision = receipt.committed_character_revision.get();
             if snapshot.character != *receipt.character_id.as_bytes()

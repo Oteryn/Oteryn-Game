@@ -2,6 +2,7 @@
 
 use super::quest_log::{QuestLogObservation, QuestLogSource};
 use super::{ComposedFreshAdmission, ExactActorRef, GameSessionId};
+use oteryn_gameplay_quests::quest::log::QuestLogFacts;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn queue_quest_progress_notice(
@@ -9,10 +10,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         receipt: &crate::durability::quest_state::CommittedQuestTransition,
     ) -> bool {
-        self.quest_log_content
-            .as_ref()
-            .is_some_and(|content| content.qualifies_progress(receipt))
+        self.qualifies_quest_progress(session, receipt)
             && self.states.server_messages.send_quest_progress(session)
+    }
+
+    pub(super) fn recover_quest_progress_notice(
+        &self,
+        session: GameSessionId,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    ) -> bool {
+        if !self.qualifies_quest_progress(session, receipt) {
+            return false;
+        }
+        // Receipt recovery runs before the replacement transport joins the hub.
+        // Keep the recovered frame on the admitted quest session until it joins.
+        if let Ok(mut sessions) = self.states.quest_sessions.lock() {
+            if self.states.server_messages.send_quest_progress(session) {
+                return true;
+            }
+            if let Some(entry) = sessions.get_mut(&session) {
+                entry.recovered_progress_frames = entry.recovered_progress_frames.saturating_add(1);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn qualifies_quest_progress(
+        &self,
+        session: GameSessionId,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    ) -> bool {
+        let Some(content) = self.quest_log_content.as_ref() else {
+            return false;
+        };
+        let sessions = self.states.quest_sessions.lock().ok();
+        let facts = sessions
+            .as_ref()
+            .and_then(|sessions| sessions.get(&session))
+            .and_then(|entry| entry.copy.as_ref());
+        content.qualifies_progress(
+            receipt,
+            self.quest_catalogue.as_deref(),
+            facts.map(|facts| facts as &dyn QuestLogFacts),
+        )
     }
 
     pub(super) async fn quest_log_observation(

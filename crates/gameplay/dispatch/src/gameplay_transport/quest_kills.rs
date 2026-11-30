@@ -142,6 +142,7 @@ pub(super) async fn settle(
                 QuestTransitionOutcome::Committed(receipt)
                 | QuestTransitionOutcome::AlreadyCommitted(receipt),
             ) => {
+                entry.publish_quest_progress(owner, recipient.session, &receipt);
                 if receipt.completes {
                     let mut runtime = owner.runtime.lock().await;
                     if owner

@@ -13,6 +13,8 @@ pub struct QuestSession {
     pub experience_deferred: bool,
     /// Monotonic copy revision, consumed by the journal connection.
     pub version: u64,
+    /// Qualifying receipts resolved before a replacement transport joins.
+    pub(super) recovered_progress_frames: u64,
     /// When the pending obligations may be requested again after a failed attempt.
     pub retry_at: Option<std::time::Instant>,
 }
@@ -113,6 +115,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 map_marks_world: None,
                 retry_at: None,
                 experience_deferred: false,
+                recovered_progress_frames: 0,
                 version: 0,
             });
             if let Some(marks) = map_marks {

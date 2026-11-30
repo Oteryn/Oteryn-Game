@@ -156,17 +156,31 @@ impl QuestLogLines {
     pub(in crate::gameplay_transport) fn qualifies_progress(
         &self,
         receipt: &crate::durability::quest_state::CommittedQuestTransition,
+        active_state: Option<&oteryn_gameplay_quests::quest::QuestStateCatalogue>,
+        facts: Option<&dyn QuestLogFacts>,
     ) -> bool {
-        let Some(quest) = self
+        let Some(catalogue) = self
             .0
             .catalogues()
             .find(|catalogue| catalogue.content_revision() == receipt.pinned_content_revision)
-            .and_then(|catalogue| {
-                catalogue
-                    .quests()
-                    .iter()
-                    .find(|quest| quest.key == receipt.quest_key)
+            .or_else(|| {
+                // The writer accepts an older pin only when its definition still matches.
+                let active = self.0.active();
+                active_state
+                    .filter(|state| {
+                        state.content_revision() == active.content_revision()
+                            && state.definition_hash(&receipt.quest_key)
+                                == Some(receipt.definition_hash)
+                    })
+                    .map(|_| active)
             })
+        else {
+            return false;
+        };
+        let Some(quest) = catalogue
+            .quests()
+            .iter()
+            .find(|quest| quest.key == receipt.quest_key)
         else {
             return false;
         };
@@ -178,6 +192,8 @@ impl QuestLogLines {
                     mission.track == change.track
                         && (mission.start_value..=mission.end_value).contains(&change.after)
                 }))
+        }) || facts.is_some_and(|facts| {
+            catalogue.receipt_advances_journal(quest, facts, receipt.completes, &receipt.changes)
         })
     }
 
@@ -407,18 +423,9 @@ impl QuestLogState {
         Some(self.delta(continuity, payload))
     }
 
-    /// The copy version last observed by the notice and delta refresh.
+    /// The copy version last observed by the delta refresh.
     pub fn version(&self) -> Option<u64> {
         self.observed.as_ref().map(|source| source.version)
-    }
-
-    pub(super) fn progressed(&self, observation: &QuestLogObservation) -> bool {
-        match (&self.observed, observation) {
-            (Some(before), QuestLogObservation::Changed(after)) => {
-                after.content.0.progressed(&*before.copy, &*after.copy)
-            }
-            _ => false,
-        }
     }
 
     /// Command type 22 after its rate check: `None` (`REJECTED`, nothing changes) when the copy

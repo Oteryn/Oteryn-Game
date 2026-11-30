@@ -179,7 +179,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         authority.observe_gameplay_idle(admitted);
         if server_messages.is_none() {
             *server_messages = Some(
-                ServerMessageConnection::join(root_authority, admitted)
+                ServerMessageConnection::join(root_authority, authority, admitted)
                     .ok_or(ServeEnd::Disconnected)?,
             );
         }
@@ -206,9 +206,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         loop {
             let event = {
                 let mut sequence = admitted.continuity.server_sequence;
-                zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
-                    .await
-                    .ok_or(ServeEnd::Disconnected)?;
+                super::inbound::drain_server_messages(
+                    stream,
+                    authority,
+                    &mut admitted,
+                    &mut sequence,
+                    policy,
+                )
+                .await?;
                 let mut input = std::pin::pin!(queue.next(
                     stream,
                     generation,

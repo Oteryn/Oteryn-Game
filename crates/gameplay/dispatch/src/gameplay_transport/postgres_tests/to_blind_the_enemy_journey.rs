@@ -261,7 +261,7 @@ async fn scenario(admin: String) -> TestResult {
         owner.offered_capabilities(),
         owner.appearance_available(),
     );
-    let mut pending = vec![3, 11, 13, 15, 16];
+    let mut pending = vec![3, 11, 13, 15, 16, 92];
     let mut selected = std::collections::BTreeSet::new();
     while let Some(id) = pending.pop() {
         if selected.insert(id)
@@ -491,6 +491,15 @@ async fn journey(
     assert!(!owner.bundle_map().ok_or("World")?.facts.base_hidden(key));
     owner.clock_origin -= std::time::Duration::from_secs(61);
     assert!(owner.reconcile_quest_callbacks(member.game_session_id).await);
+    assert!(owner.reconcile_quest_callbacks(member.game_session_id).await);
+    assert!(owner.server_messages_joined(*member));
+    assert_eq!(
+        owner.take_server_notice(*member).map(|notice| notice.message),
+        Some(oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+            "Your questlog has been updated.".into(),
+        )),
+    );
+    assert!(owner.take_server_notice(*member).is_none());
     let published = owner.owner_now().get();
     let map = owner.bundle_map().ok_or("World")?;
     assert!(map.facts.base_hidden(key));

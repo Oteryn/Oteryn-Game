@@ -267,6 +267,28 @@ async fn conversation(
                 }
             }
         }
+        if before.continuity.next_command_id == 1
+            && before.continuity.selected_capabilities.contains(
+                oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            )
+        {
+            loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() != MessageType::StateDelta {
+                    continue;
+                }
+                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
+                use oteryn_protocol_oteryn::zones_nologout as wire;
+                if delta.domain_id == wire::STATE_DOMAIN_SERVER_MESSAGES {
+                    assert_eq!(
+                        wire::decode_server_message(delta.payload).map_err(debug)?,
+                        wire::ServerMessage::Advance("Your questlog has been updated.".into()),
+                    );
+                    break;
+                }
+            }
+        }
         client.shutdown().await?;
         Ok(())
     };

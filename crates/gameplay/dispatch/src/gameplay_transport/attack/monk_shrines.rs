@@ -99,6 +99,7 @@ mod tests {
                 map_marks_world: None,
                 copy: Some(copy),
                 experience_deferred: false,
+                recovered_progress_frames: 0,
                 version: 1,
                 retry_at: None,
             },

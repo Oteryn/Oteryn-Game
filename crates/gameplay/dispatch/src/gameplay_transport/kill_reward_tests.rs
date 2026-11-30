@@ -154,6 +154,7 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         activity_death: None,
         grizzly: None,
         objectives: None,
+        quest_notice_recipients: Arc::default(),
         damage_shares: Vec::new(),
         boss_achievements: None,
         prey_checkpoint: None,

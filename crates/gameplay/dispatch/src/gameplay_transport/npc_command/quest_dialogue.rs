@@ -500,11 +500,11 @@ pub(super) async fn apply(
         eprintln!("quest reward commit: {outcome:?}");
     }
     let newly_committed = matches!(&outcome, Ok(QuestTransitionOutcome::Committed(_)));
-    if let Ok(QuestTransitionOutcome::Committed(receipt)) = &outcome {
-        admission.queue_quest_progress_notice(command.game_session_id, receipt);
-    }
     match outcome {
-        Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
+        Ok(
+            QuestTransitionOutcome::Committed(receipt)
+            | QuestTransitionOutcome::AlreadyCommitted(receipt),
+        ) => {
             #[cfg(test)]
             if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
                 && let Some(state) = sessions.get_mut(&command.game_session_id)
@@ -512,6 +512,9 @@ pub(super) async fn apply(
             {
                 state.quest_dialogue.interrupt_after_commit = None;
                 return unknown();
+            }
+            if newly_committed {
+                admission.queue_quest_progress_notice(command.game_session_id, &receipt);
             }
             finish(admission, command.game_session_id, Completion::Committed);
             admission
@@ -633,7 +636,8 @@ pub(in crate::gameplay_transport) async fn resume(
                 Completion::Refused
             };
             finish(admission, command.game_session_id, completion);
-            if receipt.is_some() {
+            if let Some(receipt) = receipt {
+                admission.recover_quest_progress_notice(command.game_session_id, &receipt);
                 admission
                     .refresh_quest_session(command.game_session_id, false)
                     .await;

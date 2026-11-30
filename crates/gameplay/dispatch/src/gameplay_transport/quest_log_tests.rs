@@ -1139,6 +1139,7 @@ mod connection {
                         }
                         let authority = QuestAuthority::new(Some(before));
                         *authority.receipt.borrow_mut() = Some(committed);
+                        authority.notice_on_refresh.set(notices != 0);
                         let (settled, observed) = tokio::sync::oneshot::channel();
                         *authority.settled.borrow_mut() = Some(settled);
                         let continuity = SessionContinuity {

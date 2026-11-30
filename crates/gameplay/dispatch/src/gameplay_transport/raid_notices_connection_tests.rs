@@ -50,7 +50,7 @@ fn raid_notice_cancelled_handoff_drops_destination_before_it_can_start_serving()
     let mut context = Context::from_waker(Waker::noop());
     {
         let serving = async {
-            let _guard = ServerMessageConnection::join(&authority, source).ok_or("connection join")?;
+            let _guard = ServerMessageConnection::join(&authority, &authority, source).ok_or("connection join")?;
             publish(&authority.hub, 0)?;
             authority.hub.transfer_connection(source, next).map_err(|()| "handoff refused")?;
             // The committed owner changed, but its result has not reached the
@@ -73,7 +73,7 @@ fn raid_notice_cancelled_handoff_drops_destination_before_it_can_start_serving()
 fn raid_notice_handoff_guard_cannot_erase_a_reconnected_destination() -> TestResult {
     let authority = WireNoticeAuthority { hub: ServerMessageHub::default(), joined: tokio::sync::Notify::new() };
     let (source, next) = (connected(1, 3)?, connected(2, 1)?);
-    let guard = ServerMessageConnection::join(&authority, source).ok_or("source join")?;
+    let guard = ServerMessageConnection::join(&authority, &authority, source).ok_or("source join")?;
     publish(&authority.hub, 0)?;
     authority.hub.transfer_connection(source, next).map_err(|()| "handoff refused")?;
     // A delayed duplicate join cannot establish another recipient with this
@@ -81,7 +81,7 @@ fn raid_notice_handoff_guard_cannot_erase_a_reconnected_destination() -> TestRes
     assert!(!authority.hub.join(source.game_session_id, 3));
     let mut resumed = next;
     resumed.continuity.connection_generation = 2;
-    let successor = ServerMessageConnection::join(&authority, resumed).ok_or("resumed join")?;
+    let successor = ServerMessageConnection::join(&authority, &authority, resumed).ok_or("resumed join")?;
     publish(&authority.hub, 1)?;
     drop(guard);
     assert_eq!(authority.hub.take(resumed.game_session_id, 2), Some(warning()));

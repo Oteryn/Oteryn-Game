@@ -370,6 +370,7 @@ where
             server_messages =
                 crate::gameplay_transport::raid_notices::ServerMessageConnection::join(
                     root_authority,
+                    authority,
                     session.admitted,
                 );
             if server_messages.is_none() {

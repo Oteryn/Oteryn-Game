@@ -53,6 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 paid_arrivals: Vec::new(),
                 flame: None,
                 ingress_settled: false,
+                progress_notified: false,
                 participants: Vec::new(),
                 projection_target: None,
                 flame_effect_sent: false,

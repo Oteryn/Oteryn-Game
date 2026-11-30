@@ -3,6 +3,8 @@ use super::annihilator_combat::{KNIGHT_POTION, PALADIN_POTION};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult, fixture::debug};
 
 use crate::foundation::MovementLocalPosition;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use oteryn_protocol_oteryn::attack::*;
 
 const ORC_SHAMAN_SPAWN: MovementLocalPosition = MovementLocalPosition {
@@ -82,6 +84,12 @@ pub(super) async fn scenario(
         ],
         "wire lethal damage must earn both exact-origin and recipe Dragon progress"
     );
+    assert_eq!(
+        owner.take_server_notice(*member).map(|notice| notice.message),
+        Some(ServerMessage::Advance("Your questlog has been updated.".into())),
+        "Dragon settlement must enqueue the journal advance",
+    );
+    assert!(owner.take_server_notice(*member).is_none());
     if all_defenders {
         upper_defenders(owner, member).await?;
         let goals = oteryn_gameplay_quests::quest::native_kill_goals::load().map_err(debug)?;
@@ -226,7 +234,14 @@ pub(super) async fn fight(
         killed && dealt_damage,
         "actual wire attacks must kill the full-health source defender"
     );
+    let selected = member.continuity.selected_capabilities.contains(
+        oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+    );
+    if selected {
+        assert!(owner.server_messages_joined(*member));
+    }
     let outcome = owner.drain_kill_rewards(member.game_session_id).await;
+
     assert!(
         matches!(
             outcome,

@@ -475,7 +475,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         };
                         entry.retain_boss_achievements(&mut tx, false).await?;
                         party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                        super::quest_kill_objectives::publish(_attack.kills(), &objectives);
+                        super::quest_kill_objectives::publish(owner, _attack.kills(), entry, &objectives);
                         publish_stamina(states, runtime, previous, entry, &awards);
                         return Ok(Ok(awards));
                     }
@@ -640,7 +640,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     entry.retain_boss_achievements(&mut tx, false).await?;
                         party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                    super::quest_kill_objectives::publish(_attack.kills(), &objectives);
+                    super::quest_kill_objectives::publish(owner, _attack.kills(), entry, &objectives);
                     publish_stamina(states, runtime, &current, entry, &awards);
                     Ok(Ok(awards))
                 })
@@ -914,7 +914,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .retain_boss_achievements(&mut tx, skips_corpse)
                         .await?;
                     party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                    super::quest_kill_objectives::publish(attack.kills(), &objectives);
+                    super::quest_kill_objectives::publish(
+                        owner,
+                        attack.kills(),
+                        entry,
+                        &objectives,
+                    );
                     Ok(())
                 })
             })

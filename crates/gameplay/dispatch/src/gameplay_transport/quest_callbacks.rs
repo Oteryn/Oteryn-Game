@@ -79,6 +79,7 @@ struct Pending {
     paid_arrivals: Vec<PaidArrival>,
     flame: Option<crate::durability::quest_state::rotten_flame::RottenFlameUse>,
     ingress_settled: bool,
+    progress_notified: bool,
     participants: Vec<GameSessionId>,
     projection_target: Option<u64>,
     flame_effect_sent: bool,
@@ -736,6 +737,31 @@ async fn finish_quest_use(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    fn publish_pending_callback_progress(
+        &self,
+        session: GameSessionId,
+        cause: QuestCause,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+        progress_notified: bool,
+        recovering: bool,
+    ) -> bool {
+        if let Ok(mut records) = self.states.quest_callbacks.records.lock()
+            && let Some(pending) = records.get_mut(&session)
+            && pending.cause == cause
+        {
+            pending.progress_notified |= progress_notified;
+            if !pending.progress_notified {
+                pending.progress_notified = if recovering {
+                    self.recover_quest_progress_notice(session, receipt)
+                } else {
+                    self.queue_quest_progress_notice(session, receipt)
+                };
+            }
+            return pending.progress_notified;
+        }
+        progress_notified
+    }
+
     /// Resolve a closed transport's reserved USE before the session stream can reopen.
     /// Historical receipt recovery does not grant player control or install a projection.
     pub(super) async fn reconcile_quest_callback_receipts(&self, session: GameSessionId) -> bool {
@@ -851,7 +877,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let disposition = match outcome {
 
-                Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => UseDisposition::Committed,
+                Ok(QuestTransitionOutcome::Committed(receipt) | QuestTransitionOutcome::AlreadyCommitted(receipt)) => {
+                    self.publish_pending_callback_progress(pending.session, pending.cause, &receipt, false, true);
+                    UseDisposition::Committed
+                },
                 Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) => return false,
                 Ok(QuestTransitionOutcome::Refused(oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch))
                     if flame.as_ref().and_then(|input|input.no_change()).is_some()=>UseDisposition::Committed,
@@ -2068,6 +2097,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         paid_arrivals: Vec::new(),
                         flame: None,
                         ingress_settled: false,
+                        progress_notified: *progress_notified,
                         participants: Vec::new(),
                         projection_target: None,
                         flame_effect_sent: false,

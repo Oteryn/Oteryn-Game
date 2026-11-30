@@ -99,6 +99,20 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             "script_only" => QuestLogKind::ScriptOnly,
             _ => return Err("unknown journal quest kind".into()),
         };
+        let bind_track = |source: &str| {
+            if key == super::super::isle_of_evil::QUEST {
+                // The native Isle writer retains the engine namespace in its track keys.
+                // The donor's cross-quest Hired storage belongs to Shadows of Yalahar.
+                let suffix = source.strip_prefix("crystalserver:quest-progress/")?;
+                let track = format!("oteryn:quest-progress/crystalserver/{suffix}");
+                return lowered
+                    .catalogue()
+                    .track(&track)
+                    .is_some_and(|definition| definition.quest == key)
+                    .then_some(track);
+            }
+            track(lowered, source)
+        };
         let ape_city_stage = key == APE_CITY
             && lowered
                 .catalogue()
@@ -119,7 +133,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             quest
                 .start
                 .as_ref()
-                .and_then(|start| track(lowered, &start.progress).map(|key| (key, start.at_least)))
+                .and_then(|start| bind_track(&start.progress).map(|key| (key, start.at_least)))
         };
         if lowered.catalogue().definition_hash(&key).is_none()
             || (quest.start.is_some() && start.is_none())
@@ -148,7 +162,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 missions.push(native);
                 continue;
             }
-            let binding = track(lowered, &mission.progress);
+            let binding = bind_track(&mission.progress);
             let journal = mission.journal.lower(lowered, &texts)?;
             let (Some(track), Some(mut journal)) = (binding, journal) else {
                 exclusions.push(QuestLogExclusion {

@@ -397,14 +397,13 @@ pub(super) fn scenario(case: u8) -> TestResult {
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(
                 owner.offered_capabilities(),
-                &[3, 16],
+                if case == 0 { &[3, 16, 92] } else { &[3, 16] },
             )
             .ok_or("NPC and journal capabilities")?;
-        assert_eq!(
-            admitted.continuity.selected_capabilities.as_slice(),
-            &[3, 16]
-        );
         wire::talk(&mut owner, &mut admitted, npc, &[(1, "hi"), (2, "yes")]).await?;
+        if case == 0 {
+            assert_eq!(admitted.continuity.server_message_revision, 1, "join must send exactly one notice");
+        }
         assert_eq!(value(&owner, &authority, quest::JOIN_STORAGE).await?, 1);
         assert_eq!(
             value(&owner, &authority, quest::QUEST_LOG_STORAGE).await?,

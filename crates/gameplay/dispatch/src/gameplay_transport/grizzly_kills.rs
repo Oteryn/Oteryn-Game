@@ -663,9 +663,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await;
                 match outcome {
                     Ok(
-                        QuestTransitionOutcome::Committed(_)
-                        | QuestTransitionOutcome::AlreadyCommitted(_),
+                        QuestTransitionOutcome::Committed(receipt)
+                        | QuestTransitionOutcome::AlreadyCommitted(receipt),
                     ) => {
+                        entry.publish_quest_progress(self, recipient.session, &receipt);
                         changed = true;
                     }
                     Ok(
@@ -701,9 +702,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await;
                 match outcome {
                     Ok(
-                        QuestTransitionOutcome::Committed(_)
-                        | QuestTransitionOutcome::AlreadyCommitted(_),
-                    ) => changed = true,
+                        QuestTransitionOutcome::Committed(receipt)
+                        | QuestTransitionOutcome::AlreadyCommitted(receipt),
+                    ) => {
+                        entry.publish_quest_progress(self, recipient.session, &receipt);
+                        changed = true;
+                    }
                     Ok(_) => {}
                     Err(
                         CharacterProgressionError::Unavailable(_)

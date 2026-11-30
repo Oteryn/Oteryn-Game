@@ -33,10 +33,15 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             owner.offered_capabilities(),
-            &[4, 6, 11, 15, 18],
+            &[4, 6, 11, 15, 16, 18, 92],
         )
         .ok_or("USE capability selection")?;
     assert!(admitted.continuity.selected_capabilities.contains(11));
+    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+    owner.quest_log_content = crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content);
+    assert!(owner.server_messages_joined(*admitted));
     use crate::durability::character_build::{
         BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
     };
@@ -75,9 +80,15 @@ pub(super) async fn exercise(
     let (manop, pema, return_position) = npc::install(owner, admitted).await?;
     npc::talk(owner, admitted, manop, 1000, "hi").await?;
     npc::talk(owner, admitted, manop, 1001, "pilgrimage").await?;
+    let advance = oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+        "Your questlog has been updated.".into(),
+    );
+    assert_eq!(owner.take_server_notice(*admitted).map(|notice| notice.message), Some(advance.clone()));
     npc::talk(owner, admitted, pema, 1002, "hi").await?;
     let start = npc::talk(owner, admitted, pema, 1003, "pilgrimage").await?;
     assert!(start.contains("begins"));
+    assert_eq!(owner.take_server_notice(*admitted).map(|notice| notice.message), Some(advance));
+    assert!(owner.take_server_notice(*admitted).is_none());
     let begun = owner
         .root
         .read_character_quest_state(authority, fence.character_id)

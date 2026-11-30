@@ -173,6 +173,8 @@ pub struct PendingKillSettlement {
     pub(super) activity_death: Option<CapturedActivityDeath>,
     pub(super) grizzly: Option<Arc<super::grizzly_kills::FrozenGrizzlyDeath>>,
     pub(super) objectives: Option<Arc<Vec<super::quest_kill_objectives::CapturedObjective>>>,
+    /// Successful publication is shared across settlement lanes and retries.
+    quest_notice_recipients: Arc<Mutex<std::collections::HashSet<GameSessionId>>>,
     /// §1.5: `no_progression_binding` is logged once per death.
     no_progression_logged: bool,
 }
@@ -225,6 +227,20 @@ pub(super) fn tracks_native_progression(creature: &str) -> bool {
 }
 
 impl PendingKillSettlement {
+    pub(super) fn publish_quest_progress(
+        &self,
+        owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+        session: GameSessionId,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    ) {
+        if let Ok(mut notified) = self.quest_notice_recipients.lock()
+            && !notified.contains(&session)
+            && owner.queue_quest_progress_notice(session, receipt)
+        {
+            notified.insert(session);
+        }
+    }
+
     pub(super) fn has_boss_achievement_work(&self) -> bool {
         self.boss_achievements.is_some()
     }
@@ -326,6 +342,7 @@ impl PendingKillSettlement {
             activity_death: None,
             grizzly: None,
             objectives: None,
+            quest_notice_recipients: Arc::default(),
             source_death_pending: false,
             source_drop_rates: None,
             prepared_experience: Arc::default(),
@@ -2411,6 +2428,7 @@ pub fn record_creature_kill(
                             activity_death: None,
                             grizzly: None,
                             objectives: None,
+                            quest_notice_recipients: Arc::default(),
                             source_death_pending: false,
                             source_drop_rates: None,
                             prepared_experience: Arc::default(),
@@ -2805,6 +2823,7 @@ pub fn record_creature_kill(
         talisman: Arc::default(),
         grizzly: None,
         objectives: None,
+        quest_notice_recipients: Arc::default(),
         activity_observed_at: observed_at.filter(|at| at.get() / 1000 == facts.death_at_ms),
         activity_at_death,
         damage_shares,

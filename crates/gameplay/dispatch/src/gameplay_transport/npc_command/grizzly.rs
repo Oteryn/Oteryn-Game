@@ -37,6 +37,7 @@ struct Pending {
     intent: NpcTalkIntent,
     reply: String,
     context: Context,
+    progress_notified: bool,
 }
 
 struct Reply {
@@ -615,6 +616,7 @@ pub(super) async fn talk(
             intent: intent.clone(),
             reply: reply.line.clone(),
             context: expected,
+            progress_notified: false,
         });
     }
     let progression = admission.progression_binding(command.game_session_id);
@@ -650,9 +652,10 @@ pub(super) async fn talk(
             }
         };
         match outcome {
-            Ok(
-                QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
-            ) => {}
+            Ok(QuestTransitionOutcome::Committed(receipt)) => {
+                queue_progress(admission, command, &receipt, false);
+            }
+            Ok(QuestTransitionOutcome::AlreadyCommitted(_)) => {}
             Err(
                 crate::durability::character_progression::CharacterProgressionError::Unavailable(_),
             ) => return unknown(),
@@ -669,6 +672,27 @@ pub(super) async fn talk(
         .refresh_quest_session(command.game_session_id, false)
         .await;
     reward_reply(admission, actor, command, &intent, reply.line).await
+}
+
+fn queue_progress(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    recovering: bool,
+) {
+    if let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock()
+        && let Some(pending) = sessions
+            .get_mut(&command.game_session_id)
+            .and_then(|state| state.grizzly.pending.as_mut())
+        && pending.cause == receipt.cause
+        && !pending.progress_notified
+    {
+        pending.progress_notified = if recovering {
+            admission.recover_quest_progress_notice(command.game_session_id, receipt)
+        } else {
+            admission.queue_quest_progress_notice(command.game_session_id, receipt)
+        };
+    }
 }
 
 async fn reward_reply(
@@ -733,8 +757,9 @@ pub(in crate::gameplay_transport) async fn resume(
             .await
         {
             Ok(Some(
-                QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
-            )) => {}
+                QuestTransitionOutcome::Committed(receipt)
+                | QuestTransitionOutcome::AlreadyCommitted(receipt),
+            )) => queue_progress(admission, command, &receipt, true),
             Ok(None) => incomplete = true,
             Err(_) => {
                 return Some(NpcTalkOutcome {
@@ -833,7 +858,8 @@ pub(in crate::gameplay_transport) async fn resume(
                 }
             };
             match result {
-                Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {}
+                Ok(QuestTransitionOutcome::Committed(receipt) | QuestTransitionOutcome::AlreadyCommitted(receipt)) =>
+                    queue_progress(admission, command, &receipt, true),
                 Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) =>
                     return Some(NpcTalkOutcome { unknown: true, ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected) }),
                 _ => {

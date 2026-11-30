@@ -259,6 +259,51 @@ impl QuestLogCatalogue {
         let initial = *self.initial.get(track)?;
         Some(facts.track_value(track).unwrap_or(initial))
     }
+
+    /// A committed change to a visible mission's interpolated counter advances
+    /// its journal. Completed quests retain their displayed counters without a notice.
+    pub fn receipt_advances_journal(
+        &self,
+        quest: &QuestLogQuest,
+        facts: &dyn QuestLogFacts,
+        completes: bool,
+        changes: &[super::QuestTrackChange],
+    ) -> bool {
+        let value = |track| {
+            changes
+                .iter()
+                .find(|change| change.track == track)
+                .map(|change| change.after)
+                .or_else(|| self.value(facts, track))
+        };
+        let started = quest.start.as_ref().is_some_and(|(track, start)| {
+            value(track.as_str()).is_some_and(|value| value >= *start)
+        });
+        if !quest.listable()
+            || !started
+            || facts
+                .quest_state(&quest.key)
+                .is_some_and(|state| state.completed)
+        {
+            return false;
+        }
+        completes
+            || quest.missions.iter().any(|mission| {
+                let Some(stage) = value(mission.track.as_str())
+                    .filter(|stage| (mission.start_value..=mission.end_value).contains(stage))
+                else {
+                    return false;
+                };
+                match mission.journal.entry(stage) {
+                    Some(JournalText::Template(pieces)) => pieces.iter().any(|piece| {
+                        matches!(piece, JournalPiece::Track(track) if changes.iter().any(|change| {
+                            &change.track == track && change.before != change.after
+                        }))
+                    }),
+                    _ => false,
+                }
+            })
+    }
 }
 
 /// The longest a journal text renders to: its text pieces and each counter at its longest.
@@ -373,63 +418,6 @@ impl QuestLogContent {
         }
         let (track, at_least) = quest.start.as_ref()?;
         (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
-    }
-
-    /// Detect a committed update to a journal start, completion, mission track or rendered value.
-    pub fn progressed(
-        &self,
-        before: &(impl QuestLogFacts + ?Sized),
-        after: &(impl QuestLogFacts + ?Sized),
-    ) -> bool {
-        self.active.quests.iter().any(|active| {
-            let after_state = after.quest_state(&active.key);
-            let catalogue = match after_state {
-                Some(state) if !state.completed => self.revision(state.pinned_content_revision),
-                _ => Some(&self.active),
-            };
-            let Some(catalogue) = catalogue else {
-                return false;
-            };
-            let Some(index) = catalogue.index_of(&active.key) else {
-                return false;
-            };
-            let quest = &catalogue.quests[index];
-            let Some((track, start)) = quest.start.as_ref().filter(|_| quest.listable()) else {
-                return false;
-            };
-            let old = catalogue.value(before, track);
-            let new = catalogue.value(after, track);
-            let started = new.is_some_and(|value| value >= *start);
-            let completed = after_state.is_some_and(|state| state.completed);
-            let in_progress = started && !completed;
-            (old != new && new == Some(*start))
-                || (before
-                    .quest_state(&active.key)
-                    .is_some_and(|state| state.completed)
-                    != completed
-                    && started)
-                || quest.missions.iter().any(|mission| {
-                    let Some(value) = catalogue.value(after, &mission.track).filter(|&value| {
-                        (mission.start_value..=mission.end_value).contains(&value)
-                    }) else {
-                        return false;
-                    };
-                    catalogue.value(before, &mission.track) != Some(value)
-                        || (in_progress
-                            && match mission.journal.entry(value) {
-                                Some(JournalText::Template(pieces)) => {
-                                    pieces.iter().any(|piece| match piece {
-                                        JournalPiece::Track(track) => {
-                                            catalogue.value(before, track)
-                                                != catalogue.value(after, track)
-                                        }
-                                        JournalPiece::Text(_) => false,
-                                    })
-                                }
-                                _ => false,
-                            })
-                })
-        })
     }
 
     /// The quest list: every listed quest in ascending index.

@@ -760,6 +760,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     paid_arrivals: Vec::new(),
                     flame: None,
                     ingress_settled: false,
+                    progress_notified: false,
                     participants: Vec::new(),
                     flame_effect_sent: false,
                     projection_target: None,
@@ -923,6 +924,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     paid_arrivals: Vec::new(),
                     flame: None,
                     ingress_settled: false,
+                    progress_notified: false,
                     participants: Vec::new(),
                     flame_effect_sent: false,
                     projection_target: None,
@@ -1265,7 +1267,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 movement_revision: expected.revision(),
                 party: party_context,
             };
-            let context = if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {
+            let (context, selected_tool, paid_arrivals, recovering) = {
+                let Ok(mut pending) = self.states.quest_callbacks.records.lock() else {
+                    return UseDisposition::Rejected;
+                };
                 let record = pending.entry(session).or_insert(Pending {
                     actor,
                     session,
@@ -1279,6 +1284,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     paid_arrivals: Vec::new(),
                     flame: None,
                     ingress_settled: false,
+                    progress_notified: *progress_notified,
                     participants: party.as_ref().map_or_else(Vec::new, |plan| plan.sessions()),
                     flame_effect_sent: false,
                     projection_target: None,
@@ -1287,7 +1293,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 record.projection_target = projection_target;
                 // The tool is bound with the first durable context. A replay keeps
                 // that exact binding instead of the replaying caller's tool.
-                if record.context.is_none() {
+                let recovering = record.context.is_some();
+                if !recovering {
                     record.selected_tool = selected_tool.cloned();
                     record.paid_arrivals = paid_arrivals;
                 }
@@ -1295,11 +1302,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     record.context.get_or_insert(context).clone(),
                     record.selected_tool.clone(),
                     record.paid_arrivals.clone(),
+                    recovering,
                 )
-            } else {
-                return UseDisposition::Rejected;
             };
-            let (context, selected_tool, paid_arrivals) = context;
             let context = if let Some((source, intent)) = selected_tool {
                 let Some(context) = context.with_selected_tool(source, intent) else {
                     return UseDisposition::Rejected;
@@ -1460,9 +1465,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     QuestTransitionOutcome::Committed(ref committed)
                     | QuestTransitionOutcome::AlreadyCommitted(ref committed),
                 ) => {
-                    if fresh && !*progress_notified {
-                        *progress_notified = self.queue_quest_progress_notice(session, committed);
-                    }
                     fresh_effects = fresh;
                     if fresh {
                         success_message = callback.committed_message(&committed.changes).map(str::to_owned);
@@ -1478,6 +1480,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     #[cfg(test)]
                     if self.states.quest_callbacks.interrupt_after_commit.swap(false, std::sync::atomic::Ordering::AcqRel) {
                         return UseDisposition::Rejected;
+                    }
+                    if fresh || recovering {
+                        *progress_notified = self.publish_pending_callback_progress(
+                            session, cause, committed, *progress_notified, recovering,
+                        );
                     }
                     if fresh
                         && callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)

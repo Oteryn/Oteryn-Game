@@ -28,7 +28,11 @@ use oteryn_protocol_oteryn::{
         decode_server_message,
     },
 };
-use std::{cell::RefCell, collections::BTreeMap, error::Error};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    error::Error,
+};
 use tokio::io::AsyncWriteExt;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -57,6 +61,7 @@ impl QuestLogFacts for CopyTracks {
 struct KillReplay {
     before: QuestLogSource,
     after: QuestLogSource,
+    pending_notice: Cell<bool>,
     settled: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
@@ -81,6 +86,21 @@ impl FreshAdmissionAuthority for KillReplay {
 
     async fn step(&self, _actor: ExactActorRef, _direction: StepDirection) -> StepOutcome {
         StepOutcome::rejected()
+    }
+
+    async fn server_messages_changed(&self, _admitted: AdmittedSession) {
+        if !self.pending_notice.get() {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    fn take_server_notice(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> Option<oteryn_protocol_oteryn::zones_nologout::ServerNotification> {
+        self.pending_notice
+            .replace(false)
+            .then(|| ServerMessage::Advance("Your questlog has been updated.".into()).into())
     }
 
     async fn observe_quest_log(
@@ -140,8 +160,10 @@ fn admitted(tracked: u32) -> Result<AdmittedSession, Box<dyn Error>> {
 fn check_notice<F: QuestLogFacts + Send + Sync + 'static>(
     lowered: &LoweredQuestState,
     quest: &str,
+    transition: &str,
     before: F,
     after: F,
+    changes: Vec<QuestTrackChange>,
     notices: usize,
 ) -> TestResult {
     let content = load_embedded_quest_log(lowered)?.content;
@@ -153,6 +175,24 @@ fn check_notice<F: QuestLogFacts + Send + Sync + 'static>(
         .ok_or("missing quest journal")?;
     let admitted = admitted(u32::try_from(index)?)?;
     let content = QuestLogLines::new(content).ok_or("journal line bounds")?;
+    let receipt = CommittedQuestTransition {
+        character_id: CharacterId::from_bytes(FIXTURE_UUID)?,
+        cause: QuestCause::CreatureDeath(ExperienceRewardOccurrence::from_bytes(FIXTURE_UUID)?),
+        transition_key: transition.into(),
+        quest_key: quest.into(),
+        original_character_revision: CharacterRevision::new(1)?,
+        committed_character_revision: CharacterRevision::new(2)?,
+        pinned_content_revision: lowered.catalogue().content_revision().into(),
+        definition_hash: lowered
+            .catalogue()
+            .definition_hash(quest)
+            .ok_or("quest hash")?,
+        completes: false,
+        changes,
+        experience: None,
+    };
+    let pending_notice =
+        content.qualifies_progress(&receipt, Some(lowered.catalogue()), Some(&before));
     let source = move |copy, version| QuestLogSource {
         content: content.clone(),
         copy: Arc::new(copy),
@@ -162,8 +202,13 @@ fn check_notice<F: QuestLogFacts + Send + Sync + 'static>(
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            let result: TestResult =
-                try_connection(admitted, source(before, 1), source(after, 2), notices);
+            let result: TestResult = try_connection(
+                admitted,
+                source(before, 1),
+                source(after, 2),
+                pending_notice,
+                notices,
+            );
             result.map_err(|error| error.to_string())
         })?
         .join()
@@ -175,6 +220,7 @@ fn try_connection(
     admitted: AdmittedSession,
     before: QuestLogSource,
     after: QuestLogSource,
+    pending_notice: bool,
     notices: usize,
 ) -> TestResult {
     tokio::runtime::Builder::new_current_thread()
@@ -185,6 +231,7 @@ fn try_connection(
             let authority = KillReplay {
                 before,
                 after,
+                pending_notice: Cell::new(pending_notice),
                 settled: RefCell::new(Some(settled)),
             };
             let (mut server, mut client) = tokio::io::duplex(1 << 16);
@@ -251,12 +298,14 @@ fn quest_log_counter_notice_hive_outpost() -> TestResult {
             .iter()
             .any(|change| change.track == HIVE_KILLS && change.before == 0 && change.after == 1)
     );
-    let after = with_changes(before.clone(), changes);
+    let after = with_changes(before.clone(), changes.clone());
     check_notice(
         &lowered,
         &kill.quest,
+        &kill.key,
         CopyTracks(before),
         CopyTracks(after),
+        changes,
         1,
     )
 }
@@ -337,7 +386,7 @@ fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult
         2
     );
     let mut after = before.clone();
-    apply(&mut after, kill.transition_key(), false, changes)?;
+    apply(&mut after, kill.transition_key(), false, changes.clone())?;
     for copy in [&before, &after] {
         assert_eq!(
             copy.quest_state(quest)
@@ -346,7 +395,15 @@ fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult
             claim_campaign
         );
     }
-    check_notice(&lowered, quest, before, after, notices)
+    check_notice(
+        &lowered,
+        quest,
+        &kill.transition_key(),
+        before,
+        after,
+        changes,
+        notices,
+    )
 }
 
 #[test]
@@ -382,8 +439,10 @@ fn quest_log_counter_notice_ignores_capped_kill() -> TestResult {
     check_notice(
         &lowered,
         &kill.quest,
+        &kill.key,
         CopyTracks(tracks.clone()),
         CopyTracks(tracks),
+        Vec::new(),
         0,
     )
 }

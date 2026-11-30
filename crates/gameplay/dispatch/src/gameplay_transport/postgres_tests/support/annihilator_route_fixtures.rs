@@ -276,8 +276,9 @@ pub(super) fn run(route: Route) -> TestResult {
             );
         let mut pending =
             vec![oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1];
-        if matches!(route, Route::ElvenbaneComplete) {
+        if matches!(route, Route::ElvenbaneCombat | Route::ElvenbaneDefenders | Route::ElvenbaneComplete) {
             pending.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
+            pending.push(oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1);
         }
         if combat {
             pending.push(oteryn_protocol_oteryn::attack::CAPABILITY_ATTACK_V1);

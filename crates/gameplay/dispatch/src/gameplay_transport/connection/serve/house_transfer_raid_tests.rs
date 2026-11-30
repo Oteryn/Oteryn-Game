@@ -97,7 +97,12 @@ impl FreshAdmissionAuthority for HouseNoticeAuthority {
     }
 }
 
-async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> TestResult {
+async fn house_connection(
+    selected: bool,
+    fresh: bool,
+    already_joined: bool,
+    backpressure: bool,
+) -> TestResult {
     let now = tokio::time::Instant::now();
     let authority = HouseNoticeAuthority {
         now: Cell::new(now),
@@ -141,11 +146,24 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
     } else {
         now - Duration::from_secs(600)
     };
-    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+    let policy = LivenessPolicy {
+        interval: Duration::from_secs(3_600),
+        missed_limit: 3,
+    };
+    let (mut server, mut client) = tokio::io::duplex(if backpressure { 1 } else { 1 << 16 });
+    if backpressure {
+        authority
+            .messages
+            .lock()
+            .map_err(|_| "notice queue")?
+            .push_back(ServerMessage::Advance(
+                "Your questlog has been updated.".into(),
+            ));
+    }
     let serving = async {
         let mut integrity = integrity::Integrity::default();
         let mut server_messages = if already_joined {
-            ServerMessageConnection::join(&authority, admitted)
+            ServerMessageConnection::join(&authority, &authority, admitted)
         } else {
             None
         };
@@ -155,10 +173,7 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
             &authority,
             &authority,
             &mut server_messages,
-            LivenessPolicy {
-                interval: Duration::from_secs(3_600),
-                missed_limit: 3,
-            },
+            policy,
             &mut integrity,
             false,
         )
@@ -188,6 +203,10 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
             }
         }
         assert_eq!(has_message_snapshot, selected);
+        if backpressure {
+            // Leave the peer open after the House snapshot, without reading the notice.
+            return Ok(());
+        }
         authority.now.set(now + Duration::from_secs(60));
         let messages = [
             ServerMessage::Warning("Raid warning".into()),
@@ -218,7 +237,7 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
     };
     let (mut serving, mut reading) = (std::pin::pin!(serving), std::pin::pin!(reading));
     let (mut ended, mut read) = (None, None);
-    std::future::poll_fn(|context| {
+    let drive = std::future::poll_fn(|context| {
         if ended.is_none()
             && let std::task::Poll::Ready(result) = serving.as_mut().poll(context)
         {
@@ -234,12 +253,30 @@ async fn house_connection(selected: bool, fresh: bool, already_joined: bool) -> 
         } else {
             std::task::Poll::Pending
         }
-    })
-    .await;
+    });
+    if backpressure {
+        tokio::time::timeout(policy.interval + Duration::from_millis(1), drive).await?;
+    } else {
+        drive.await;
+    }
     read.ok_or("House reader unfinished")??;
     let Err(end) = ended.ok_or("House server unfinished")? else {
         return Err("unexpected House transfer".into());
     };
+    if backpressure {
+        let ConnectionEnd::AdmittedThenControlLost(ended) = *end else {
+            return Err(format!("unexpected House end under backpressure: {end:?}").into());
+        };
+        assert_eq!(ended.continuity.server_message_revision, 4);
+        assert!(
+            authority
+                .messages
+                .lock()
+                .map_err(|_| "notice queue")?
+                .is_empty()
+        );
+        return Ok(());
+    }
     let ConnectionEnd::AdmittedThenDisconnected(ended) = *end else {
         return Err("unexpected House connection end".into());
     };
@@ -274,7 +311,7 @@ fn raids_global_house_connection_wakes_and_keeps_idle_without_input() -> TestRes
                     for already_joined in [false, true] {
                         tokio::time::timeout(
                             Duration::from_secs(2),
-                            house_connection(selected, fresh, already_joined),
+                            house_connection(selected, fresh, already_joined, false),
                         )
                         .await??;
                     }
@@ -282,6 +319,27 @@ fn raids_global_house_connection_wakes_and_keeps_idle_without_input() -> TestRes
             }
             Ok(())
         })
+}
+
+#[test]
+fn house_quest_notice_respects_server_message_deadline_under_backpressure() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(async {
+                    tokio::time::pause();
+                    house_connection(true, true, true, true)
+                        .await
+                        .map_err(|error| error.to_string())
+                })
+        })?
+        .join()
+        .map_err(|_| "House notice scenario panicked")??;
+    Ok(())
 }
 
 #[test]
