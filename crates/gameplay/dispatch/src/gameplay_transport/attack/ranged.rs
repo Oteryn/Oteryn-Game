@@ -398,7 +398,13 @@ pub(super) fn loadout(
                     Some(weapon.clone()),
                 ),
                 ProjectV2RangedWeapon::Wand(magic) | ProjectV2RangedWeapon::Rod(magic) => (
-                    magic.range_cells,
+                    // TibiaWiki BR supplies the Eldritch wands' attack ranges.
+                    // The pinned Canary entries omit this field and default to one cell.
+                    match weapon.definition.production_key.as_str() {
+                        "oteryn:item.tibia.i36668" => 4,
+                        "oteryn:item.tibia.i36669" => 6,
+                        _ => magic.range_cells,
+                    },
                     RangedDamage::Magic {
                         min: magic.damage_min,
                         max: magic.damage_max,
@@ -512,6 +518,7 @@ impl RangedLoadout {
                 || self.hit(
                     dx.max(dy),
                     selected.skills.attack,
+                    selected.character_facts.level,
                     u64::try_from(draw).ok()?,
                 )?,
         )
@@ -585,7 +592,9 @@ impl RangedLoadout {
         Some((minimum, maximum))
     }
 
-    pub(super) fn hit(&self, distance: u32, skill: u32, draw: u64) -> Option<bool> {
+    pub(super) fn hit(&self, distance: u32, skill: u32, level: u32, draw: u64) -> Option<bool> {
+        // Crystal 201189f8 weapons.cpp:910-912 adds this bonus before the roll.
+        let level_bonus = if level < 20 { 50 } else { 0 };
         match self.damage {
             RangedDamage::Distance {
                 cap,
@@ -596,7 +605,7 @@ impl RangedLoadout {
                 shot_hit_chance(
                     u32::from(cap),
                     u32::try_from(chance).ok(),
-                    Some(i32::from(launcher_bonus)),
+                    Some(i32::from(launcher_bonus) + level_bonus),
                     distance.max(1),
                     skill,
                 )?,

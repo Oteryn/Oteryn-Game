@@ -337,3 +337,7 @@ fn number(value: &str) -> Option<u32> {
         value.trim().parse().ok()
     }
 }
+
+#[cfg(test)]
+#[path = "mission_tracking_tests.rs"]
+mod mission_tracking_tests;

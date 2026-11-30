@@ -96,7 +96,7 @@ impl Outbox {
                         let prior = before_list(panel);
                         panel.tracker.observe(&list);
                         panel.state.list = list;
-                        panel.tracker.confirm(&panel.state);
+                        panel.tracker.confirm_state(&panel.state);
                         panel.state.refusal = None;
                         #[cfg(bevy_shell)]
                         if let Some(prior) = prior {
@@ -201,24 +201,15 @@ pub(in crate::play) fn reduce(
         }
         if matches!(&delta, QuestUpdate::Snapshot(_)) {
             panel.tracker.reconcile();
-        }
+            }
         if matches!(
             &panel.state.log.view,
             Some(oteryn_client_runtime::quest_log::QuestLogView::List(_))
         ) {
             panel.tracker.observe(&panel.state.list);
         }
-        panel.tracker.confirm(&panel.state);
-        if panel.tracker_selection.is_some_and(|id| {
-            !panel.state.log.tracked.iter().any(|line| {
-                line.quest_index == id
-                    && (!panel.state.mission_tracking
-                        || line
-                            .missions
-                            .iter()
-                            .any(|mission| Some(mission.mission_index) == panel.mission))
-            })
-        }) {
+        panel.tracker.confirm_state(&panel.state);
+        if panel.tracker_selection.is_some() && panel.tracker_line().is_none() {
             panel.tracker_selection = None;
         }
         let missions = panel

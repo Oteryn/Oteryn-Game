@@ -114,7 +114,11 @@ pub fn tracker_text(panel: &QuestPanel) -> String {
         }
     }
     if rows.is_empty() {
-        text.push_str(tr!("No tracked quests match these filters\r\n"));
+        text.push_str(if panel.state.mission_tracking {
+            "No tracked missions match these filters\r\n"
+        } else {
+            tr!("No tracked quests match these filters\r\n")
+        });
     }
     if panel.tracking_pending() {
         text.push_str(tr!("Waiting for server confirmation\r\n"));
@@ -130,10 +134,14 @@ pub fn tracker_text(panel: &QuestPanel) -> String {
     text
 }
 
+pub fn mission_tracking_summary(panel: &QuestPanel) -> String {
+    lfmt!("Tracked missions ({})", panel.tracking_usage())
+}
+
 pub fn mission_tracking_status(panel: &QuestPanel) -> String {
     if let Some(QuestRefusal::TrackingCapReached { cap }) = panel.state.refusal {
         lfmt!("Tracking limit reached ({} missions)", cap)
     } else {
-        lfmt!("Tracked missions ({})", panel.tracking_usage())
+        mission_tracking_summary(panel)
     }
 }

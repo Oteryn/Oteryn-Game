@@ -18,11 +18,12 @@ pub struct QuestTracker {
     pub search: String,
     seen: Option<BTreeSet<u32>>,
     added: BTreeSet<u32>,
+    auto_tracked: BTreeSet<TrackedMission>,
     next_poll: Option<Instant>,
     next_change: Option<Instant>,
     attempted: Option<(u64, Vec<TrackedMission>)>,
     generation: u64,
-    awaiting: Option<Vec<TrackedMission>>,
+    awaiting: Option<(Vec<TrackedMission>, Vec<TrackedMission>)>,
     needs_fresh_list: bool,
 }
 impl QuestTracker {
@@ -31,18 +32,26 @@ impl QuestTracker {
     }
     /// Refresh command membership after resync, retaining the discovery baseline.
     pub fn reconcile(&mut self) {
-        self.awaiting = None;
+        self.command_failed();
         self.attempted = None;
         self.next_poll = None;
         self.needs_fresh_list = true;
     }
 
     /// Consume every authoritative observation, even when several arrive between UI frames.
-    pub fn confirm(&mut self, state: &QuestState) {
-        let confirmed = selection(state, false);
+    pub fn confirm(&mut self, tracked: &[QuestLine]) {
+        self.confirm_selection(legacy_selection(tracked));
+    }
+
+    pub fn confirm_state(&mut self, state: &QuestState) {
+        self.confirm_selection(selection(state));
+    }
+
+    fn confirm_selection(&mut self, confirmed: Vec<TrackedMission>) {
         self.added
             .retain(|id| !confirmed.iter().any(|pair| pair.quest_index == *id));
-        if self.awaiting.as_ref().is_some_and(|expected| {
+        self.auto_tracked.retain(|pair| confirmed.contains(pair));
+        if let Some((_, additions)) = self.awaiting.take_if(|(expected, _)| {
             *expected == confirmed
                 || self.seen.as_ref().is_some_and(|seen| {
                     expected
@@ -53,7 +62,8 @@ impl QuestTracker {
                         == confirmed
                 })
         }) {
-            self.awaiting = None;
+            self.auto_tracked
+                .extend(additions.into_iter().filter(|id| confirmed.contains(id)));
         }
     }
     pub fn command_failed(&mut self) {
@@ -84,19 +94,27 @@ pub enum TrackerRequest {
     Missions(Vec<TrackedMission>),
 }
 
-fn selection(state: &QuestState, remove_completed: bool) -> Vec<TrackedMission> {
-    let tracked = &state.log.tracked;
+impl QuestPanel {
+    pub fn tracker_automation_available(&self) -> bool {
+        self.state.selected && !self.state.mission_tracking
+    }
+}
+
+fn legacy_selection(tracked: &[QuestLine]) -> Vec<TrackedMission> {
+    tracked
+        .iter()
+        .map(|line| TrackedMission {
+            quest_index: line.quest_index,
+            mission_index: 0,
+        })
+        .collect()
+}
+
+fn selection(state: &QuestState) -> Vec<TrackedMission> {
     if state.mission_tracking {
-        tracked_missions(tracked, remove_completed).collect()
+        tracked_missions(&state.log.tracked, false).collect()
     } else {
-        tracked
-            .iter()
-            .filter(|line| !remove_completed || !line.completed)
-            .map(|line| TrackedMission {
-                quest_index: line.quest_index,
-                mission_index: 0,
-            })
-            .collect()
+        legacy_selection(&state.log.tracked)
     }
 }
 
@@ -124,9 +142,27 @@ pub fn tracker_request(
         t.added.clear();
     }
     if !t.needs_fresh_list {
-        t.confirm(&panel.state);
-        let confirmed = selection(&panel.state, false);
-        let mut desired = selection(&panel.state, t.auto_remove);
+        let confirmed = selection(&panel.state);
+        t.confirm_selection(confirmed.clone());
+        let mut desired = if !t.auto_remove {
+            confirmed.clone()
+        } else if panel.state.mission_tracking {
+            tracked_missions(&panel.state.log.tracked, true).collect()
+        } else {
+            confirmed
+                .iter()
+                .copied()
+                .filter(|pair| {
+                    !t.auto_tracked.contains(pair)
+                        || !panel
+                            .state
+                            .log
+                            .tracked
+                            .iter()
+                            .any(|line| line.quest_index == pair.quest_index && line.completed)
+                })
+                .collect()
+        };
         let mission_tracking = panel.state.mission_tracking;
         let limit = if mission_tracking {
             cap.unwrap_or(MAX_PREMIUM_TRACKED_MISSIONS)
@@ -169,7 +205,12 @@ pub fn tracker_request(
             }
             let attempt = (t.generation, desired.clone());
             if desired != confirmed && t.attempted.as_ref() != Some(&attempt) {
-                t.awaiting = Some(desired.clone());
+                let additions = desired
+                    .iter()
+                    .copied()
+                    .filter(|pair| !confirmed.contains(pair))
+                    .collect();
+                t.awaiting = Some((desired.clone(), additions));
                 t.attempted = Some(attempt);
                 t.next_change = Some(now + Duration::from_secs(1));
                 return Some(if mission_tracking {
@@ -195,10 +236,17 @@ pub fn tracker_lines(panel: &QuestPanel) -> Vec<&QuestLine> {
         .log
         .tracked
         .iter()
-        .filter(|line| match panel.tracker.filter {
-            TrackerFilter::All => true,
-            TrackerFilter::Active => !line.completed,
-            TrackerFilter::Completed => line.completed,
+        .filter(|line| {
+            let completed = if panel.state.mission_tracking {
+                line.missions.iter().all(|mission| mission.done)
+            } else {
+                line.completed
+            };
+            match panel.tracker.filter {
+                TrackerFilter::All => true,
+                TrackerFilter::Active => !completed,
+                TrackerFilter::Completed => completed,
+            }
         })
         .filter(|line| {
             lfmt!("Quest {}", line.quest_index)

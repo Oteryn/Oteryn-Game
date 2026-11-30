@@ -47,6 +47,21 @@ impl PlayLink {
         self.enqueue_quest_request(&mut lock(&self.mailbox), query);
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn quest_toggle_tracker_automation(&self, remove_completed: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.quest;
+        if !panel.tracker_open || !panel.tracker_automation_available() {
+            return;
+        }
+        let enabled = if remove_completed {
+            &mut panel.tracker.auto_remove
+        } else {
+            &mut panel.tracker.auto_add
+        };
+        *enabled = !*enabled;
+    }
+
     pub fn quest_toggle_tracking(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.quest.state.mission_tracking {

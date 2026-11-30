@@ -85,9 +85,7 @@ impl PlayLink {
         {
             panel.mission_tracking_cap = mission_allowance(&mailbox);
         }
-        if panel.tracker_selection.is_some()
-            && let Some(line) = panel.journal_line()
-        {
+        if let Some(line) = panel.tracker_line() {
             panel.state.log.view = Some(oteryn_client_ui::quest_log::QuestLogView::Line(
                 line.clone(),
             ));
@@ -146,6 +144,25 @@ impl crate::play::Outbox {
         state: oteryn_client_runtime::quest_log::QuestState,
     ) {
         self.quest_initialize(state);
+    }
+
+    pub(crate) fn bevy_journal_auto_track_fixture(
+        &self,
+        list: &[oteryn_client_runtime::quest_log::QuestListEntry],
+        line: &oteryn_client_runtime::quest_log::QuestLine,
+    ) -> bool {
+        use oteryn_client_ui::quest_log::{QuestLogQuery, tracker_query};
+        use std::time::{Duration, Instant};
+
+        let panel = &mut lock(&self.0).quest;
+        panel.tracker.auto_add = true;
+        panel.tracker.observe(list);
+        let sent = tracker_query(panel, Instant::now() - Duration::from_secs(1));
+        panel.tracker.auto_add = false;
+        panel.tracker.confirm(std::slice::from_ref(line));
+        sent == Some(QuestLogQuery::Track {
+            quest_indexes: vec![line.quest_index],
+        })
     }
 }
 #[cfg(all(test, bevy_shell))]

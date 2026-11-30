@@ -10,7 +10,7 @@ pub use input::{mission_tracking_replacement, open_key, tracker_key, tracking_qu
 pub use list::{QUEST_SORT_LABELS, QuestSort, quest_row_query, quest_rows};
 pub use protocol::request;
 pub use state::QuestPanel;
-pub use view::{mission_tracking_status, panel_text, tracker_text};
+pub use view::{mission_tracking_status, mission_tracking_summary, panel_text, tracker_text};
 #[cfg(test)]
 #[path = "tests/list_options.rs"]
 mod list_options_tests;

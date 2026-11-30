@@ -124,9 +124,19 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
                 .map(|mission| Row {
                     id: RowId::Mission(line.quest_index, mission.mission_index),
                     label: format!(
-                        "{}{}",
+                        "{}{}{}",
                         mission.name,
-                        if mission.done { " (completed)" } else { "" }
+                        if mission.done { " (completed)" } else { "" },
+                        if panel.state.mission_tracking
+                            && panel.confirmed_missions().any(|pair| {
+                                pair.quest_index == line.quest_index
+                                    && pair.mission_index == mission.mission_index
+                            })
+                        {
+                            " (tracked)"
+                        } else {
+                            ""
+                        }
                     ),
                     selected: panel.mission == Some(mission.mission_index),
                 })
