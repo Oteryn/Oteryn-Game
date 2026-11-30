@@ -87,6 +87,9 @@ pub struct CallbackEffects {
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
+    /// A successful selected weapon roll transforms the source and attempts this spawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_destruction: Option<EncounterMonster>,
     pub transform: Option<u16>,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,6 +109,10 @@ pub struct CallbackEffects {
     /// Create one volatile trap at the selected world target after its item debit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place_item: Option<u16>,
+    /// A selected carried item can be used directly within these inclusive corners.
+    /// The placement uses the activating player's current cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_use_area: Option<[Position; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merchant_entrance: Option<Position>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -837,41 +844,43 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let merchant_wave = callback.starts_merchant_wave();
-    if effects.place_item.is_some_and(|appearance| {
-        appearance != 12187
-            || callback.selector.appearance != Some(10480)
-            || callback.trigger != Trigger::Use
-            || callback.actor_kind != ActorKind::Player
-            || !callback.requires_world_admission
-            || !mission_active()
-            || !callback.storage.iter().any(|track| {
-                let bounds = if merchant_wave { (4, 4, 5) } else { (0, 3, 4) };
-                track.track == "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count"
-                    && (track.minimum, track.maximum, track.set) == bounds
-                    && track.add == Some(1)
-            })
-            || callback.reversible
-            || callback.opening_only
-            || callback.item_on_target.as_ref().is_none_or(|item| {
-                item.item != "oteryn:item.tibia.i12186"
-                    || !item.selected_instance
-                    || item.reusable
-                    || item.count != 1
-                    || item.replacement.is_some()
-                    || item.target_replacement.is_some()
-                    || item.target_remove
-            })
-            || callback.lever.is_some()
-            || (callback.teleport.is_some() && !merchant_wave)
-            || !callback.passages.is_empty()
-            || (effects.encounter.is_some() && !merchant_wave)
-            || effects.item_cycle.is_some()
-            || effects.item_presence.is_some()
-            || effects.portals.is_some()
-            || effects.scene.is_some()
-            || effects.transform.is_some()
-            || effects.target_transform.is_some()
-    }) {
+    if effects.direct_use_area.is_none()
+        && effects.place_item.is_some_and(|appearance| {
+            appearance != 12187
+                || callback.selector.appearance != Some(10480)
+                || callback.trigger != Trigger::Use
+                || callback.actor_kind != ActorKind::Player
+                || !callback.requires_world_admission
+                || !mission_active()
+                || !callback.storage.iter().any(|track| {
+                    let bounds = if merchant_wave { (4, 4, 5) } else { (0, 3, 4) };
+                    track.track == "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count"
+                        && (track.minimum, track.maximum, track.set) == bounds
+                        && track.add == Some(1)
+                })
+                || callback.reversible
+                || callback.opening_only
+                || callback.item_on_target.as_ref().is_none_or(|item| {
+                    item.item != "oteryn:item.tibia.i12186"
+                        || !item.selected_instance
+                        || item.reusable
+                        || item.count != 1
+                        || item.replacement.is_some()
+                        || item.target_replacement.is_some()
+                        || item.target_remove
+                })
+                || callback.lever.is_some()
+                || (callback.teleport.is_some() && !merchant_wave)
+                || !callback.passages.is_empty()
+                || (effects.encounter.is_some() && !merchant_wave)
+                || effects.item_cycle.is_some()
+                || effects.item_presence.is_some()
+                || effects.portals.is_some()
+                || effects.scene.is_some()
+                || effects.transform.is_some()
+                || effects.target_transform.is_some()
+        })
+    {
         return false;
     }
     let operations = usize::from(effects.portals.is_some())

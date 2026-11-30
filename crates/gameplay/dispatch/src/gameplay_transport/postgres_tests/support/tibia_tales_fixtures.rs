@@ -37,6 +37,12 @@ pub(super) async fn exercise(
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("Tibia Tales capabilities")?;
 
+    if name.ends_with("-spider-cult") {
+        return Box::pin(spider_cult(owner, admitted, harness, target)).await;
+    }
+    if name.ends_with("-jack") {
+        return Box::pin(jack(owner, admitted, harness, target)).await;
+    }
     if name.ends_with("-hallowed") {
         return Box::pin(hallowed(owner, admitted, harness)).await;
     }
@@ -396,4 +402,352 @@ async fn hallowed(
     assert_eq!(carried(harness, 268).await?, 5);
     assert_eq!(carried(harness, 266).await?, 5);
     Ok(())
+}
+
+pub(super) fn physical_callbacks(
+    suffix: &str,
+) -> TestResult<Vec<oteryn_gameplay_quests::quest::world_callbacks::Callback>> {
+    let prefix = format!("oteryn:quest-callback/tibia-tales/{suffix}");
+    Ok(oteryn_gameplay_quests::quest::world_callbacks::load()?
+        .into_iter()
+        .filter(|callback| callback.key.starts_with(&prefix))
+        .collect())
+}
+
+pub(super) fn physical_start(target: Position) -> Position {
+    // Approach each native egg from its cave opening. The other adjacent
+    // positions contain cave walls in the source crop.
+    let (x, y) = match (target.floor, target.x, target.y) {
+        (-12, 33173, 31869) => (target.x + 1, target.y),
+        (-12, 33178, 31862) => (target.x, target.y + 1),
+        (-12, 33178, 31873) => (target.x, target.y - 1),
+        _ => (target.x - 1, target.y),
+    };
+    Position { x, y, ..target }
+}
+
+pub(super) fn physical_world(
+    target: Position,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene_with_appearances};
+    let start = physical_start(target);
+    let coords = (start.x, start.y);
+    let (file, bounds, appearances) = if target.floor == -7 {
+        let mut appearances = physical_callbacks("jack-kit-")?
+            .iter()
+            .filter_map(|callback| callback.effects.place_item)
+            .collect::<Vec<_>>();
+        appearances.extend(
+            physical_callbacks("jack-statue")?
+                .iter()
+                .filter_map(|callback| callback.effects.transform),
+        );
+        (
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z07-x129-y124.b3"
+            ))
+            .as_slice(),
+            (33270, 31753, 33280, 31763),
+            appearances,
+        )
+    } else {
+        (
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z12-x129-y124.b3"
+            ))
+            .as_slice(),
+            (33170, 31859, 33192, 31877),
+            physical_callbacks("spider-egg-")?
+                .iter()
+                .filter_map(|callback| callback.effects.transform)
+                .collect(),
+        )
+    };
+    native_scene_with_appearances(
+        native,
+        vec![NativeCrop {
+            bytes: file,
+            region: (target.floor.unsigned_abs(), 129, 124),
+            bounds,
+            start: coords,
+            expected: Vec::new(),
+        }],
+        &[],
+        &appearances,
+    )
+}
+
+async fn spider_cult(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    harness: &Harness,
+    target: Position,
+) -> TestResult {
+    const WEAPON: u32 = 3271;
+    super::item_look_fixtures::seed_main_backpack(harness, &[("oteryn:item.tibia.i3271", 1)])
+        .await?;
+    let [daniel] = install(owner, admitted, ["oteryn:npc.daniel_steelsoul"]).await?;
+    for (id, phrase) in [
+        (1001, "hi"),
+        (1002, "mission"),
+        (1003, "yes"),
+        (1004, "bye"),
+    ] {
+        talk(owner, admitted, daniel, id, phrase).await?;
+    }
+    let track = format!("{ROOT}tibia_tales/against_the_spider_cult");
+    assert_eq!(stage(harness, &track).await?, Some(1));
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    for (index, egg) in physical_callbacks("spider-egg-")?.into_iter().enumerate() {
+        let at = egg.selector.position.ok_or("egg placement")?;
+        super::l6_native_signs_fixtures::relocate(owner, actor, session, physical_start(at))
+            .await?;
+        let ordinal = u8::try_from(egg.selector.ordinal.ok_or("egg ordinal")?)?;
+        let before = i64::try_from(index)? + 1;
+        for _ in 0..160 {
+            assert_eq!(
+                use_tool_at(owner, admitted, at, ordinal, WEAPON).await?,
+                UseDisposition::Committed
+            );
+            if stage(harness, &track).await? == Some(before + 1) {
+                break;
+            }
+        }
+        assert_eq!(stage(harness, &track).await?, Some(before + 1));
+        let spawn = egg
+            .effects
+            .weapon_destruction
+            .as_ref()
+            .ok_or("fixed spawn")?;
+        let runtime = owner.runtime.lock().await;
+        let fixed = crate::gameplay_transport::quest_callbacks::tile(spawn.position);
+        assert_eq!(
+            runtime
+                .positioned_melee_census()
+                .map_err(debug)?
+                .iter()
+                .filter(|(actor, position, _)| {
+                    crate::gameplay_transport::quest_callbacks::native(position.position())
+                        == Some(fixed)
+                        && runtime.matches_live_creature_identity(*actor, spawn.creature.as_bytes())
+                })
+                .count(),
+            1
+        );
+    }
+    assert_eq!(carried(harness, WEAPON).await?, 1);
+    super::l6_native_signs_fixtures::relocate(owner, actor, session, physical_start(target))
+        .await?;
+    talk(owner, admitted, daniel, 1005, "hi").await?;
+    talk(owner, admitted, daniel, 1006, "mission").await?;
+    assert_eq!(stage(harness, &track).await?, Some(6));
+    assert_eq!(carried(harness, 814).await?, 1);
+    Ok(())
+}
+
+async fn jack(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    harness: &Harness,
+    statue: Position,
+) -> TestResult {
+    let kits = physical_callbacks("jack-kit-")?;
+    let mut items = kits
+        .iter()
+        .map(|callback| {
+            Ok((
+                callback.item_on_target.as_ref().ok_or("kit")?.item.as_str(),
+                1,
+            ))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    items.extend([("oteryn:item.tibia.i3456", 1), (items[0].0, 1)]);
+    super::item_look_fixtures::seed_main_backpack(harness, &items).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        harness,
+        owner,
+        admitted,
+        &[(
+            "oteryn:quest-progress/quest/u8_54/sea_of_light/questline".to_owned(),
+            10,
+        )],
+        115,
+    )
+    .await?;
+    let [spectulus, jack, mother, sister] = super::classic_quests_fixtures::install_with_offsets(
+        owner,
+        admitted,
+        [
+            "oteryn:npc.spectulus",
+            "oteryn:npc.jack",
+            "oteryn:npc.mother_of_jack",
+            "oteryn:npc.sister_of_jack",
+        ],
+        Some([(0, 1), (1, 1), (2, 1), (2, 2)]),
+    )
+    .await?;
+    let line = "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line";
+    for (index, (npc, phrase)) in [
+        (spectulus, "hi"),
+        (spectulus, "mission"),
+        (spectulus, "yes"),
+        (spectulus, "yes"),
+        (spectulus, "yes"),
+        (spectulus, "bye"),
+        (jack, "hi"),
+        (jack, "spectulus"),
+        (jack, "yes"),
+        (jack, "yes"),
+        (jack, "bye"),
+        (spectulus, "hi"),
+        (spectulus, "mission"),
+        (spectulus, "yes"),
+        (spectulus, "yes"),
+        (spectulus, "bye"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        talk(owner, admitted, npc, 1001 + u64::try_from(index)?, phrase).await?;
+    }
+    assert_eq!(stage(harness, line).await?, Some(3));
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    let kit_cell = pos(33278, 31759, -7);
+    super::l6_native_signs_fixtures::relocate(owner, actor, session, kit_cell).await?;
+    for kit in &kits {
+        let source = &kit.item_on_target.as_ref().ok_or("kit")?.item;
+        assert_eq!(
+            direct_use(owner, admitted, source).await?,
+            UseDisposition::Committed
+        );
+        let at = crate::gameplay_transport::quest_callbacks::tile(kit_cell);
+        let map = owner.bundle_map().ok_or("map")?;
+        let tile = oteryn_gameplay_world::map::view::compose_tile(&map.overlay, &map.facts, at)
+            .map_err(debug)?
+            .ok_or("furniture tile")?;
+        assert_eq!(
+            tile.entries
+                .iter()
+                .filter(|entry| { Some(entry.facts.appearance_id) == kit.effects.place_item })
+                .count(),
+            1
+        );
+        let receipt = kit.storage.last().ok_or("kit receipt")?;
+        assert_eq!(stage(harness, &receipt.track).await?, Some(1));
+    }
+    let first = &kits
+        .first()
+        .and_then(|row| row.item_on_target.as_ref())
+        .ok_or("kit")?
+        .item;
+    assert_ne!(
+        direct_use(owner, admitted, first).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        carried(harness, first.rsplit('i').next().ok_or("kit id")?.parse()?).await?,
+        1
+    );
+    super::l6_native_signs_fixtures::relocate(owner, actor, session, physical_start(statue))
+        .await?;
+    for (index, (npc, phrase)) in [
+        (jack, "hi"),
+        (jack, "furniture"),
+        (jack, "spectulus"),
+        (jack, "bye"),
+        (spectulus, "hi"),
+        (spectulus, "mission"),
+        (spectulus, "yes"),
+        (spectulus, "bye"),
+        (mother, "hi"),
+        (mother, "jack"),
+        (mother, "yes"),
+        (mother, "no"),
+        (mother, "yes"),
+        (mother, "bye"),
+        (sister, "hi"),
+        (sister, "jack"),
+        (sister, "yes"),
+        (sister, "yes"),
+        (sister, "spectulus"),
+        (sister, "yes"),
+        (sister, "bye"),
+        (spectulus, "hi"),
+        (spectulus, "mission"),
+        (spectulus, "yes"),
+        (spectulus, "bye"),
+        (jack, "hi"),
+        (jack, "hobby"),
+        (jack, "bye"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        talk(owner, admitted, npc, 1050 + u64::try_from(index)?, phrase).await?;
+    }
+    assert_eq!(stage(harness, line).await?, Some(7));
+    assert_eq!(
+        use_tool_at(owner, admitted, statue, 1, 3456).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(stage(harness, line).await?, Some(8));
+    assert_eq!(carried(harness, 10426).await?, 1);
+    for (index, (npc, phrase)) in [
+        (jack, "hi"),
+        (jack, "bye"),
+        (spectulus, "hi"),
+        (spectulus, "mission"),
+        (spectulus, "bye"),
+        (jack, "hi"),
+        (jack, "yes"),
+        (jack, "yes"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        talk(owner, admitted, npc, 1100 + u64::try_from(index)?, phrase).await?;
+    }
+    assert_eq!(stage(harness, line).await?, Some(11));
+    Ok(())
+}
+
+async fn direct_use(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    item: &str,
+) -> TestResult<UseDisposition> {
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    let index = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|native| native.item_index())
+        .ok_or("kit index")?;
+    let definition = index
+        .definition_ref("Item", item, index.revision(item).ok_or("kit revision")?)
+        .ok_or("kit definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(definition),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let (next, disposition, _) = super::item_craft_fixtures::exchange(
+        owner,
+        *admitted,
+        admitted.continuity.next_command_id,
+        &payload,
+        Some(definition),
+    )
+    .await?;
+    *admitted = next;
+    Ok(disposition)
 }

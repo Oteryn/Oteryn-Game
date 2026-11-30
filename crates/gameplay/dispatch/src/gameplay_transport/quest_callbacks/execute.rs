@@ -147,6 +147,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        if callback.effects.direct_use_area.is_some()
+            && (selected_tool.is_none()
+                || !self
+                    .states
+                    .player_trades
+                    .physical(session, selected_tool.map(|(id, _)| *id)))
+        {
+            return UseDisposition::Rejected;
+        }
         if callback.effects.party_transfer.is_some()
             && self
                 .states
@@ -426,6 +435,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(facts) = map.facts.movement_item_facts(appearance) else {
                 return UseDisposition::Rejected;
             };
+            let pos = if callback.effects.direct_use_area.is_some() {
+                let Some(at) = runtime
+                    .read_actor_position(actor)
+                    .ok()
+                    .and_then(|p| native(p.position()))
+                else {
+                    return UseDisposition::Rejected;
+                };
+                if !callback.admits_direct_use(Position {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                }) {
+                    return UseDisposition::TooFar;
+                }
+                at
+            } else {
+                pos
+            };
             if projection.is_some() || facts.pickupable || map.facts.house_tile(pos) {
                 return UseDisposition::Rejected;
             }
@@ -632,6 +660,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
                 && callback.lever.is_some())
                 || super::amphoras::is_strike(callback)
+                || callback.effects.weapon_destruction.is_some()
+                || callback.effects.direct_use_area.is_some()
             {
                 Some(key)
             } else {
@@ -890,6 +920,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Exhausted;
         }
+        let direct_placement = if callback.effects.direct_use_area.is_some() {
+            let Some(staged) = map.facts.stage_scene_close(
+                key,
+                expected_revision,
+                after,
+                &[],
+                &[],
+                projection.as_ref(),
+            ) else {
+                return UseDisposition::Exhausted;
+            };
+            Some(staged)
+        } else {
+            None
+        };
         if oteryn_gameplay_quests::quest::shared_switches::recipe(&callback.key).is_some() {
             if expected_revision.checked_add(2).is_none()
                 || !map.facts.quest_callback_capacity(key, expected_revision, 8)
@@ -1307,7 +1352,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let (context, selected_tool, paid_arrivals) = context;
             let context = if let Some((source, intent)) = selected_tool {
-                let Some(context) = context.with_selected_tool(source, intent) else {
+                let Some(context) = context.with_selected_tool_for(
+                    source,
+                    intent,
+                    callback.effects.direct_use_area.is_some(),
+                ) else {
                     return UseDisposition::Rejected;
                 };
                 context
@@ -1771,7 +1820,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection.as_ref(),
                 )
             };
-            if let Some((scene, delay)) = paid_scene {
+            if let Some(staged) = direct_placement {
+                staged.publish();
+            } else if let Some((scene, delay)) = paid_scene {
                 scene.publish(self.owner_now().get().saturating_add(delay));
             } else if let Some(proof) = scene_moves {
                 if let Some(publication) = scene_publication {
@@ -1827,6 +1878,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return UseDisposition::Rejected;
             }
+        }
+        if let Some(spawn) = &callback.effects.weapon_destruction {
+            self.attempt_weapon_destruction_spawn(runtime, map, spawn);
         }
         if matches!(
             projection,
