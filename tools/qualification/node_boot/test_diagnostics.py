@@ -788,6 +788,8 @@ PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
 W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
+# run.sh sets w11_rows before seam_stages; this fixture selects no W11 row.
+w11_rows=""
 sleep() { :; }
 """
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")
