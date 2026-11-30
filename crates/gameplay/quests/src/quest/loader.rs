@@ -367,6 +367,8 @@ pub(super) fn lower_embedded_quest_state(
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::last_creep_native::retain_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_oramond_civic_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_warrior_reward_predecessor(&mut lowered.catalogue)

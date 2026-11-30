@@ -4,6 +4,7 @@ use super::fixture::{Harness, debug};
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
+use oteryn_gameplay_quests::quest::last_creep_native::{CLAIM, REPORT, TRIAL};
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 
 use oteryn_gameplay_quests::quest::{
@@ -50,7 +51,7 @@ pub(super) fn world(
     for key in ["return_portal", "exit_portal"] {
         expected.push(tile(pos(&d[key])?, vec![409, 1949]));
     }
-    let mut appearances = vec![12251];
+    let mut appearances = vec![907, 12057, 12251];
     for form in d["forms"].as_array().ok_or("forms")? {
         let id = u16::try_from(form["appearance"].as_u64().ok_or("appearance")?)?;
         appearances.push(id);
@@ -425,11 +426,26 @@ async fn assert_condition_key(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum TrialScenario {
+    Personal,
+    Winner,
+    Expired,
+}
+
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    scenario: TrialScenario,
 ) -> TestResult {
+    let competitive = !matches!(scenario, TrialScenario::Personal);
+    let winner = matches!(scenario, TrialScenario::Winner);
+    // 10:00 Berlin on the first day of an event, and the same time one day earlier.
+    let opens: i64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM timestamptz '2026-11-20 10:00 Europe/Berlin')::bigint",
+    ).fetch_one(&h.pool).await?;
+    owner.root.set_test_quest_clock(if competitive { opens } else { opens - 86_400 })?;
     let d = data()?;
     let forms = d["forms"].as_array().ok_or("forms")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
@@ -480,6 +496,7 @@ pub(super) async fn exercise(
             .cloned()
             .ok_or("start transition")?,
     );
+    transitions.push(canonical.transition(CLAIM).cloned().ok_or("winner claim")?);
     transitions.push(QuestTransition {
         key: fixture.into(),
         quest: s1.quest.clone(),
@@ -492,9 +509,11 @@ pub(super) async fn exercise(
         experience: None,
         world_change: None,
     });
-    owner.quest_catalogue = Some(std::sync::Arc::new(
-        QuestStateCatalogue::new(&revision, definitions, transitions).map_err(debug)?,
-    ));
+    if !competitive {
+        owner.quest_catalogue = Some(std::sync::Arc::new(
+            QuestStateCatalogue::new(&revision, definitions, transitions).map_err(debug)?,
+        ));
+    }
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -515,26 +534,51 @@ pub(super) async fn exercise(
             )
             .map_err(debug)?;
     }
-    // M01a owns TALK/acquisition. The fixture uses its ordinary durable writer and MINT.
-    super::quest_world_callbacks_fixtures::input_item(
-        owner,
-        fence.item_fence(),
-        &Offering {
-            position: start(),
-            item: "oteryn:item.tibia.i12251".into(),
-            count: 1,
-        },
-        710,
-        true,
-    )
-    .await?;
-    assert_eq!(
-        use_marker(owner, admitted, pos(&d["start"])?).await?,
-        UseDisposition::Rejected,
-        "retained tool cannot bypass canonical Casper TALK"
-    );
-    assert_eq!(position(owner, admitted).await?, start());
-    super::qengine_outfit_stories_fixtures::commit_fixture(owner, admitted, fixture, 9800).await?;
+    let outside = pos(&d["outside"])?;
+    let exits_to_south = Position { y: outside.y + 1, ..outside };
+    let waypoint = Position { x: start().x, ..exits_to_south };
+    let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::load().map_err(debug)?;
+    let casper = if competitive {
+        let intake = callbacks.iter().find(|row| row.key.ends_with("last-creep/intake")).ok_or("intake")?;
+        let [npc] = super::classic_quests_fixtures::install_positions(
+            owner, admitted, [intake.npc.as_str()],
+            [Position { x: 33265, y: 32365, floor: outside.floor }],
+        ).await?;
+        assert_eq!(use_marker(owner, admitted, pos(&d["start"])?).await?, UseDisposition::Rejected);
+        for cell in [waypoint, exits_to_south, outside] {
+            walk(owner, admitted, cell).await?;
+        }
+        let report = callbacks.iter().find(|row| row.key == REPORT).ok_or("report")?;
+        super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, report, false).await?;
+        assert!(journal(h).await?.get(format!("{prefix}11")).is_none());
+        super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, intake, false).await?;
+        for cell in [exits_to_south, waypoint, start()] {
+            walk(owner, admitted, cell).await?;
+        }
+        Some(npc)
+    } else {
+        // The original personal scenario independently proves tool custody cannot bypass s1.
+        super::quest_world_callbacks_fixtures::input_item(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                position: start(),
+                item: "oteryn:item.tibia.i12251".into(),
+                count: 1,
+            },
+            710,
+            true,
+        )
+        .await?;
+        assert_eq!(
+            use_marker(owner, admitted, pos(&d["start"])?).await?,
+            UseDisposition::Rejected,
+            "retained tool cannot bypass canonical Casper TALK"
+        );
+        assert_eq!(position(owner, admitted).await?, start());
+        super::qengine_outfit_stories_fixtures::commit_fixture(owner, admitted, fixture, 9800).await?;
+        None
+    };
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
@@ -802,6 +846,9 @@ pub(super) async fn exercise(
             },
         )
         .await?;
+        if i + 1 == forms.len() && matches!(scenario, TrialScenario::Expired) {
+            owner.root.advance_test_quest_clock(TRIAL.play_seconds)?;
+        }
         step(owner, admitted, StepDirection::North).await?;
         assert_eq!(position(owner, admitted).await?, pos(&d["safe"])?);
         let fresh = journal(h).await?;
@@ -821,6 +868,15 @@ pub(super) async fn exercise(
             },
         )
         .await?;
+        let claim_position = pos(&d["return_portal"])?;
+        if i == 0 {
+            assert_eq!(use_marker(owner, admitted, claim_position).await?, UseDisposition::Rejected);
+        }
+        if i + 1 == forms.len() {
+            let expected = if winner { UseDisposition::Committed } else { UseDisposition::Rejected };
+            assert_eq!(use_marker(owner, admitted, claim_position).await?, expected);
+            assert_eq!(use_marker(owner, admitted, claim_position).await?, UseDisposition::Rejected);
+        }
         let (return_id, return_payload) = step(owner, admitted, StepDirection::North).await?;
         assert_eq!(position(owner, admitted).await?, central);
         let restored = owner
@@ -858,17 +914,45 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
+    if let Some(npc) = casper {
+        let exit = pos(&d["exit_portal"])?;
+        walk(owner, admitted, Position { y: exit.y - 1, ..exit }).await?;
+        step(owner, admitted, StepDirection::South).await?;
+        let report = callbacks.iter().find(|row| row.key == REPORT).ok_or("report")?;
+        super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, report, false).await?;
+        super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, report, false).await?;
+        let boxes: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i12057'",
+        ).fetch_one(&h.pool).await?;
+        assert_eq!(boxes, i64::from(winner));
+    }
     let final_journal = journal(h).await?;
     for i in 10..=12 {
         let key = format!("{prefix}{i}");
-        assert_eq!(
-            final_journal.get(&key),
-            before_journal.get(&key),
-            "reward stages stay with their owner"
-        );
+        if winner {
+            assert_eq!(final_journal.get(&key).and_then(|value| value.as_i64()), Some(1));
+        } else {
+            assert_eq!(final_journal.get(&key), before_journal.get(&key));
+        }
     }
     let (consumptions,completed):(i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_quest_callback_consumptions WHERE transition_key LIKE 'oteryn:quest-callback/last-creep-native-%'),(SELECT count(*) FROM game_character_quest_states WHERE quest_key='oteryn:quest.authored.last_creep_standing' AND completed_character_revision IS NOT NULL)").fetch_one(&h.pool).await?;
-    assert_eq!((consumptions, completed), (0, 0));
+    assert_eq!((consumptions, completed), (0, i64::from(winner)));
+    let wins: Vec<(i64, i32, i64)> = sqlx::query_as(
+        "SELECT round_start,respawn_rate,bonus_until FROM game_competitive_quest_winners",
+    ).fetch_all(&h.pool).await?;
+    let ring_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i907'",
+    ).fetch_one(&h.pool).await?;
+    if winner {
+        let end: i64 = sqlx::query_scalar(
+            "SELECT extract(epoch FROM timestamptz '2026-11-25 10:00 Europe/Berlin')::bigint",
+        ).fetch_one(&h.pool).await?;
+        assert_eq!(wins, vec![(opens, TRIAL.respawn_rate, end)]);
+        assert_eq!(ring_count, 1);
+    } else {
+        assert!(wins.is_empty());
+        assert_eq!(ring_count, 0);
+    }
     for form in forms {
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",

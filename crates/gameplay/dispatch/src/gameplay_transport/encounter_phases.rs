@@ -406,7 +406,7 @@ pub(super) fn bind(
             }
         }
         if actors.len() != encounter.monsters.len()
-            || (phase == EncounterPhase::PodzillaRootkraken && protected.len() != 2)
+            || (*phase == EncounterPhase::PodzillaRootkraken && protected.len() != 2)
         {
             return Err(CarrierError::PlanConflict);
         }
@@ -428,7 +428,7 @@ pub(super) fn bind(
             } else {
                 600_000_000
             },
-            charge_required: phase == EncounterPhase::PodzillaRootkraken,
+            charge_required: *phase == EncounterPhase::PodzillaRootkraken,
         };
         let fight =
             InteractionEncounter::bind(runtime, players, prerequisites, protected, rules, now_us)?;

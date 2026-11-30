@@ -386,7 +386,9 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # The retained i10009 inputs agree with Crystal 201189f8 items.xml:26415-26418
     # and appearances.dat object 10009 (take, no cumulative/unmove/forceuse/multiuse).
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
-    ids = {10009, 29991, 30009}
+    # Last Creep's 12057 also agrees with Crystal 201189f8 XML and appearance:
+    # a movable, pickupable, nonstackable reward box with source weight 100.
+    ids = {10009, 12057, 29991, 30009}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (

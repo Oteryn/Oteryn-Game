@@ -1174,8 +1174,14 @@ pub(super) async fn exercise(
         ))
         .await;
     }
-    if name == "qengine-rewards-m23-last-creep" {
-        return Box::pin(super::m23_last_creep_fixtures::exercise(owner, admitted, h)).await;
+    if name.starts_with("qengine-rewards-m23-last-creep") {
+        use super::m23_last_creep_fixtures::TrialScenario;
+        let scenario = match name {
+            "qengine-rewards-m23-last-creep-competition" => TrialScenario::Winner,
+            "qengine-rewards-m23-last-creep-expired" => TrialScenario::Expired,
+            _ => TrialScenario::Personal,
+        };
+        return Box::pin(super::m23_last_creep_fixtures::exercise(owner, admitted, h, scenario)).await;
     }
     if name == "qengine-rewards-srvgap-disguise" {
         return Box::pin(super::srvgap_quest_disguise_fixtures::exercise(owner, admitted, h)).await;

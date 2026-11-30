@@ -1,10 +1,64 @@
-//! M23 explicitly chosen personal trial. Source identities are exact; geometry and
-//! the ItemEx visual bindings are Oteryn choices, not Global behavior claims.
+//! Last Creep Standing uses the retained Oteryn arena and its exact disguise items.
 use super::world_callbacks::{Callback, NativeSelector, Position, Selector, Storage, Trigger};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
 pub const QUEST: &str = "oteryn:quest.authored.last_creep_standing";
+pub const START: &str = "oteryn:quest-callback/last-creep-native-start";
+pub const FINISH: &str = "oteryn:quest-callback/last-creep-native-nightstalker";
+pub const CLAIM: &str = "oteryn:quest-callback/last-creep-native-winner";
+pub const REPORT: &str = "oteryn:quest-reward/last-creep/report";
+const REWARD_PREFIX: &str = "oteryn:quest-reward/last-creep/";
+
+#[derive(Clone, Copy)]
+pub struct CompetitiveTrial {
+    pub key: &'static str,
+    pub period_seconds: i64,
+    pub play_seconds: i64,
+    /// Relative spawn rate in percent.
+    pub respawn_rate: i32,
+    pub first_day: i32,
+    pub final_day: i32,
+    pub save_hour: i32,
+    pub excluded_months: &'static [i32],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Round {
+    pub starts: i64,
+    pub closes: i64,
+}
+
+impl CompetitiveTrial {
+    pub fn round(self, now: i64, first_start: i64, event_end: i64) -> Option<Round> {
+        if self.period_seconds <= 0
+            || self.play_seconds <= 0
+            || !(first_start..event_end).contains(&now)
+        {
+            return None;
+        }
+        let elapsed = now.checked_sub(first_start)?;
+        let starts = now - elapsed % self.period_seconds;
+        let closes = starts.saturating_add(self.play_seconds).min(event_end);
+        (now < closes).then_some(Round { starts, closes })
+    }
+}
+
+pub const TRIAL: CompetitiveTrial = CompetitiveTrial {
+    key: QUEST,
+    period_seconds: 4 * 3600,
+    play_seconds: 10 * 60,
+    respawn_rate: 125,
+    first_day: 20,
+    final_day: 25,
+    save_hour: 10,
+    excluded_months: &[3, 9, 10],
+};
+
+pub fn form_tracks() -> impl Iterator<Item = String> {
+    (2..=9).map(stage)
+}
+
 const EMBEDDED: &str = include_str!("../../../../../content/quests/last-creep-native.json");
 
 #[derive(Debug, Deserialize)]
@@ -171,7 +225,7 @@ fn callback(
 
 pub fn callbacks() -> Result<Vec<Callback>, String> {
     let document = document()?;
-    let mut result = Vec::with_capacity(11);
+    let mut result = Vec::with_capacity(12);
     let mut start = callback(
         document,
         "start",
@@ -238,6 +292,33 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
         leave.effects.restore_disguise = true;
         result.push(leave);
     }
+    let mut claim = callback(
+        document,
+        "winner",
+        Trigger::Use,
+        document.return_portal,
+        document.portal_appearance,
+        document.safe,
+    );
+    claim.teleport = None;
+    claim.storage = vec![
+        state(stage(9), 1, 1, 0, true),
+        state(stage(10), 0, 0, 1, false),
+    ];
+    claim.item_reward = Some(super::reward_callbacks::ItemReward {
+        item: "oteryn:item.tibia.i907".into(),
+        count: 1,
+        premium: false,
+        contents: Vec::new(),
+        key_number: None,
+        backpack_outputs: Vec::new(),
+        text: None,
+        additional: Vec::new(),
+    });
+    claim.success_message =
+        Some("You claimed the Shapeshifter Ring. Return to Casper for your prize box.".into());
+    claim.failure_message = Some("Only the winner of a timed round can claim this ring.".into());
+    result.push(claim);
     super::world_callbacks::validate_callbacks(&result)?;
     Ok(result)
 }
@@ -252,9 +333,9 @@ pub struct NativeBinding {
 }
 pub fn native_binding(key: &str) -> Option<NativeBinding> {
     let document = document().ok()?;
-    let (position, appearance) = if key == callback_key("start") {
+    let (position, appearance) = if key == START {
         (document.start, document.start_appearance)
-    } else if key == callback_key("return") {
+    } else if key == callback_key("return") || key == CLAIM {
         (document.return_portal, document.portal_appearance)
     } else if key == callback_key("exit") {
         (document.exit_portal, document.portal_appearance)
@@ -310,10 +391,10 @@ pub fn disguises() -> Vec<super::item_disguises::Rule> {
 
 /// All form journal state uses canonical s2..s9 directly. No parallel phase counter.
 /// Install existing-owner tracks before world_callbacks::extend.
-/// s10..s12 and reward/completion holds remain untouched.
+/// Settlement and the NPC reward use canonical s10..s12.
 pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestStateCatalogue, String> {
     let mut tracks = catalogue.tracks.clone();
-    for (key, maximum) in (1..=9).map(|number| (stage(number), 1)) {
+    for (key, maximum) in (1..=12).map(|number| (stage(number), 1)) {
         if let Some(existing) = tracks.get(&key) {
             if existing.quest != QUEST
                 || existing.initial != 0
@@ -343,9 +424,80 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
     .map_err(|e| format!("{e:?}"))
 }
 
+/// Additive reward bindings must admit characters pinned before competitive settlement.
+pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let mut tracks = catalogue.tracks.clone();
+    let mut transitions = catalogue.transitions.clone();
+    for stage_number in 10..=12 {
+        tracks.remove(&stage(stage_number));
+    }
+    for callback in super::reward_callbacks::load()?
+        .iter()
+        .filter(|row| row.key.starts_with(REWARD_PREFIX))
+    {
+        transitions.remove(&callback.key);
+        transitions.remove(&super::reward_callbacks::reward_rule_key(callback)?);
+    }
+    let claim = callbacks()?
+        .into_iter()
+        .find(|row| row.key == CLAIM)
+        .ok_or("Last Creep claim")?;
+    let claim_bytes = serde_json::to_vec(&claim).map_err(|error| error.to_string())?;
+    let digest: String = Sha256::digest(claim_bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    transitions.remove(CLAIM);
+    transitions.remove(&format!("oteryn:quest-world-plan/{digest}"));
+    let hash = super::definition_hash(QUEST, &tracks, &transitions);
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: Default::default(),
+        });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn competitive_trial_admits_casper_and_winner_bindings() -> Result<(), String> {
+        let lowered = super::super::loader::load_embedded_quest_state("q115-test")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::super::reward_callbacks::offered_for(lowered.catalogue())?;
+        for key in ["intake", "report", "open-box"] {
+            assert!(
+                callbacks
+                    .iter()
+                    .any(|callback| callback.key == format!("{REWARD_PREFIX}{key}"))
+            );
+        }
+        assert!(lowered.catalogue().transition(CLAIM).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn competitive_trial_round_admits_only_during_play_and_clips_to_event_end() {
+        let start = 100;
+        let second = start + TRIAL.period_seconds;
+        let end = second + 60;
+        assert_eq!(TRIAL.round(start - 1, start, end), None);
+        assert_eq!(TRIAL.round(start + TRIAL.play_seconds, start, end), None);
+        assert_eq!(
+            TRIAL.round(second, start, end),
+            Some(Round {
+                starts: second,
+                closes: end
+            })
+        );
+        assert_eq!(TRIAL.round(end, start, end), None);
+    }
+
     #[test]
     fn m23_last_creep_disguise_gates_require_player_steps_and_teleports() -> Result<(), String> {
         let callbacks = callbacks()?;
@@ -388,7 +540,7 @@ mod tests {
     fn m23_last_creep_uses_fixed_forms_and_bare_exact_step_bindings() -> Result<(), String> {
         let descriptor = document()?;
         let callbacks = callbacks()?;
-        assert_eq!(callbacks.len(), 11);
+        assert_eq!(callbacks.len(), 12);
         assert_eq!(disguises().len(), 8);
         for callback in &callbacks {
             let binding = native_binding(&callback.key).ok_or("missing native binding")?;
@@ -424,7 +576,7 @@ mod tests {
         }
         let start = callbacks
             .iter()
-            .find(|callback| callback.key == callback_key("start"))
+            .find(|callback| callback.key == START)
             .ok_or("start")?;
         assert!(
             start.storage.iter().any(|state| state.track == stage(1)
@@ -435,6 +587,7 @@ mod tests {
         assert!(
             callbacks
                 .iter()
+                .filter(|callback| callback.key != CLAIM)
                 .flat_map(|callback| &callback.storage)
                 .all(|state| ![stage(10), stage(11), stage(12)].contains(&state.track))
         );

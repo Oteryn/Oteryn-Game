@@ -1663,11 +1663,14 @@ impl DurabilityRoot {
                         oteryn_gameplay_quests::quest::monk_shrines::NAMES.iter().map(|name|
                             format!("{}{name}", oteryn_gameplay_quests::quest::monk_shrines::FLAG_PREFIX)).collect()
                     } else { Vec::new() };
+                    let trial = super::competitive_trial::TrialAction::for_transition(&request.transition_key);
+                    let trial_reset_tracks = trial.as_ref().map(|action| action.reset_tracks()).unwrap_or_default();
                     let mut keys: Vec<&str> = transition
                         .effects
                         .iter()
                         .map(|effect| effect.track.as_str())
                         .collect();
+                    keys.extend(trial_reset_tracks.iter().map(String::as_str));
                     keys.extend(catalogue.completion_tracks(quest));
                     let tower_rank = oteryn_gameplay_quests::quest::world_callbacks::tower_nightmare_rank(&transition.key);
                     keys.extend(tower_rank);
@@ -1955,6 +1958,11 @@ impl DurabilityRoot {
                         }
                     };
 
+                    if let Some(trial) = &trial
+                        && !trial.apply(&mut tx, fence.runtime_scope.world_id(), id, now, &stored, &mut changes).await?
+                    {
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
                     if let Some(Death(death)) = &native
                         && !death.apply_outfit(&mut tx, fence, &request, &catalogue).await? {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
