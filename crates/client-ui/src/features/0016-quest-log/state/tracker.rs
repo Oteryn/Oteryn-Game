@@ -84,6 +84,10 @@ impl QuestTracker {
         }
     }
 
+    pub fn legacy_lookup_deferred(&mut self, now: Instant) {
+        self.next_change = Some(now + Duration::from_secs(1));
+    }
+
     pub fn legacy_lookup_failed(&mut self, quest_index: u32) {
         if self.legacy_lookup == Some(quest_index)
             && self

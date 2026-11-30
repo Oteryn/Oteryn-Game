@@ -25,6 +25,7 @@ pub(super) struct Run {
     spent: u32,
     next_tick: u64,
     checkpoint_due: u64,
+    stop_at: Option<(u64, i64)>,
     pending: Option<Checkpoint>,
 }
 
@@ -93,11 +94,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         stop: bool,
     ) -> bool {
-        !matches!(
-            self.training_before_save_bound(actor, session, stop, None)
-                .await,
-            ExerciseAdvance::ControlLost
-        )
+        match self
+            .training_before_save_bound(actor, session, stop, None)
+            .await
+        {
+            ExerciseAdvance::Ready => true,
+            ExerciseAdvance::Deferred(_) => !stop,
+            ExerciseAdvance::ControlLost => false,
+        }
     }
     pub(in crate::gameplay_transport) async fn loop_training_activity(
         &self,
@@ -193,8 +197,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
     }
     async fn advance_exercise(&self, run: &mut Run, stop: bool) -> Option<bool> {
-        let now = self.owner_now().get();
-        let unix_now = current_unix_micros();
+        let sample_time = || (self.owner_now().get(), current_unix_micros());
+        if stop {
+            run.stop_at.get_or_insert_with(sample_time);
+        }
+        // After a deferred checkpoint, finish the ticks due at the original stop.
+        let (now, unix_now) = run.stop_at.unwrap_or_else(sample_time);
+        let stop = run.stop_at.is_some();
         let mut ticks_left = 30;
         loop {
             let running = self
@@ -640,6 +649,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 spent: 0,
                 next_tick: now.checked_add(2_000_000)?,
                 checkpoint_due: now.checked_add(60_000_000)?,
+                stop_at: None,
                 pending: None,
             });
         } else {

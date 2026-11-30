@@ -436,12 +436,34 @@ fn native_tracker_automates_missions_through_the_session() -> Result<(), Error> 
 
 #[test]
 fn native_tracker_falls_back_on_legacy_peer_without_changing_selection() -> Result<(), Error> {
-    native_tracker_case(DiscoveryReply::LegacyPeer { list_view: false })
+    native_tracker_case(DiscoveryReply::LegacyPeer {
+        list_view: false,
+        refusal: None,
+    })
 }
 
 #[test]
 fn native_tracker_restores_legacy_peer_list_before_tracking() -> Result<(), Error> {
-    native_tracker_case(DiscoveryReply::LegacyPeer { list_view: true })
+    native_tracker_case(DiscoveryReply::LegacyPeer {
+        list_view: true,
+        refusal: None,
+    })
+}
+
+#[test]
+fn native_tracker_retries_legacy_detail_after_rate_refusal() -> Result<(), Error> {
+    native_tracker_case(DiscoveryReply::LegacyPeer {
+        list_view: false,
+        refusal: Some(LegacyRefusal::Detail),
+    })
+}
+
+#[test]
+fn native_tracker_retries_foreground_restore_after_rate_refusal() -> Result<(), Error> {
+    native_tracker_case(DiscoveryReply::LegacyPeer {
+        list_view: true,
+        refusal: Some(LegacyRefusal::Restore),
+    })
 }
 
 #[test]
@@ -462,10 +484,19 @@ fn native_tracker_uses_empty_lookup_newer_than_buffered_progress() -> Result<(),
 #[derive(Clone, Copy)]
 enum DiscoveryReply {
     Lookup,
-    LegacyPeer { list_view: bool },
+    LegacyPeer {
+        list_view: bool,
+        refusal: Option<LegacyRefusal>,
+    },
     NewerLine,
     NewerLookup,
     EmptyLookup,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LegacyRefusal {
+    Detail,
+    Restore,
 }
 
 fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
@@ -487,7 +518,13 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
                 ..discovered.clone()
             })
             .collect();
-        let list_view = matches!(reply, DiscoveryReply::LegacyPeer { list_view: true });
+        let list_view = matches!(
+            reply,
+            DiscoveryReply::LegacyPeer {
+                list_view: true,
+                ..
+            }
+        );
         log.view = if list_view {
             Some(QuestLogView::List(vec![QuestListEntry {
                 quest_index: discovered.quest_index,
@@ -579,7 +616,7 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
         let mut revision = 0;
         let mut tick_at = std::time::Instant::now() + Duration::from_secs(1);
         let command_id = command.command_id;
-        if matches!(reply, DiscoveryReply::LegacyPeer { .. }) {
+        if let DiscoveryReply::LegacyPeer { refusal, .. } = reply {
             link.quest_open_tracked_mission(1, 1);
             assert_eq!(panel(owner)?.tracker_selection, Some(1));
             // The older peer offers 577 but rejects the lookup's command-22 field.
@@ -600,8 +637,74 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
             } else {
                 QuestLogQuery::Quest { quest_index: 1 }
             };
-            for query in [fallback.clone(), restore] {
+            for (query, kind) in [
+                (fallback.clone(), LegacyRefusal::Detail),
+                (restore, LegacyRefusal::Restore),
+            ] {
+                if refusal == Some(kind) {
+                    // Refresh shares the command-22 window with both background requests.
+                    for _ in 0..2 {
+                        link.quest_request(&QuestLogQuery::ListOnly);
+                        let frame = read_frame(&mut server).await?;
+                        let refresh = decode_wire_envelope(&frame)?.client_command(1)?;
+                        assert_eq!(refresh.command_type, 22);
+                        assert_eq!(
+                            decode_quest_log_query(refresh.payload),
+                            Ok(QuestLogQuery::ListOnly)
+                        );
+                        let payload = encode_quest_log(&QuestLog {
+                            view: Some(QuestLogView::List(vec![QuestListEntry {
+                                quest_index: discovered.quest_index,
+                                completed: false,
+                            }])),
+                            ..default()
+                        })
+                        .map_err(|_| "refresh encode")?;
+                        sequence += 1;
+                        write_frame(
+                            &mut server,
+                            &encode_command_result(
+                                1,
+                                sequence,
+                                refresh.command_id,
+                                CommandStatus::Accepted,
+                                &payload,
+                            )?,
+                        )
+                        .await?;
+                        wait_for(owner, |panel| !panel.tracking_pending()).await?;
+                    }
+                    link.quest_tracker_tick(tick_at);
+                    let frame = read_frame(&mut server).await?;
+                    let refused = decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(refused.command_type, 22);
+                    assert_eq!(decode_quest_log_query(refused.payload), Ok(query.clone()));
+                    sequence += 1;
+                    write_frame(
+                        &mut server,
+                        &encode_command_result(
+                            1,
+                            sequence,
+                            refused.command_id,
+                            CommandStatus::Rejected,
+                            &[],
+                        )?,
+                    )
+                    .await?;
+                    wait_for(owner, |panel| !panel.tracking_pending()).await?;
+
+                    link.quest_tracker_tick(std::time::Instant::now());
+                    assert!(
+                        !panel(owner)?.tracking_pending(),
+                        "wait for command-22 capacity"
+                    );
+                    tick_at = tick_at.max(std::time::Instant::now()) + Duration::from_secs(1);
+                }
                 link.quest_tracker_tick(tick_at);
+                assert!(
+                    panel(owner)?.tracking_pending(),
+                    "retry {query:?} after the window drains"
+                );
                 let frame = read_frame(&mut server).await?;
                 let detail = decode_wire_envelope(&frame)?.client_command(1)?;
                 assert_eq!(detail.command_type, 22);
@@ -644,6 +747,13 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
                 tick_at = tick_at.max(std::time::Instant::now()) + Duration::from_secs(1);
             }
 
+            if refusal == Some(LegacyRefusal::Restore) {
+                // Refresh invalidates the discovery candidate. The restored
+                // projection is independent of the next discovery lookup.
+                drop(app);
+                task.await?;
+                return Ok(());
+            }
             link.quest_tracker_tick(tick_at);
             let frame = read_frame(&mut server).await?;
             let replacement = decode_wire_envelope(&frame)?.client_command(1)?;

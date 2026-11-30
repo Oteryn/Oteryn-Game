@@ -120,20 +120,33 @@ impl Outbox {
             return;
         }
         mailbox.quest_pending = false;
+        let empty_rejection = result.status == CommandStatus::Rejected && result.payload.is_empty();
         if result.status != CommandStatus::Accepted {
             mailbox.quest.tracker.command_failed();
         }
         if automated
             && let QuestLogQuery::FirstUnfinishedMission { quest_index } = query
-            && result.status == CommandStatus::Rejected
-            && result.payload.is_empty()
+            && empty_rejection
         {
             mailbox.quest.tracker.lookup_rejected(quest_index);
             return;
         }
         if automated && let QuestLogQuery::Quest { quest_index } = query {
-            mailbox.quest.tracker.legacy_lookup_failed(quest_index);
+            if empty_rejection {
+                mailbox.quest.tracker.legacy_lookup_deferred(std::time::Instant::now());
+            } else {
+                mailbox.quest.tracker.legacy_lookup_failed(quest_index);
+            }
             return;
+        }
+        if result.status != CommandStatus::Accepted
+            && let Some((_, at)) = mailbox.quest_restore_view.as_mut().filter(|(restore, _)| *restore == query)
+        {
+            if empty_rejection {
+                *at = std::time::Instant::now() + std::time::Duration::from_secs(1);
+                return;
+            }
+            mailbox.quest_restore_view = None;
         }
         if result.status == CommandStatus::Accepted
             && matches!(query, QuestLogQuery::List | QuestLogQuery::Quest { .. })

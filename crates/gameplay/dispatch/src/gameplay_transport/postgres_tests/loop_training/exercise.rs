@@ -39,9 +39,23 @@ fn loop_training_postgres_exercise_real_wire_atomic_stop_replay_fence_and_reload
 
 #[test]
 fn loop_training_postgres_exercise_stop_banks_both_rates_at_server_save() -> TestResult {
+    exercise_boundary_case(BoundaryStop::Explicit)
+}
+
+#[test]
+fn loop_training_postgres_exercise_forced_save_retries_deferred_checkpoint() -> TestResult {
+    exercise_boundary_case(BoundaryStop::Forced)
+}
+
+#[test]
+fn loop_training_postgres_exercise_cadence_finishes_deferred_implicit_stop() -> TestResult {
+    exercise_boundary_case(BoundaryStop::Implicit)
+}
+
+fn exercise_boundary_case(stop: BoundaryStop) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(ExerciseCase::SplitBoundary, None).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(ExerciseCase::SplitBoundary(stop), None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "exercise boundary PG panic")??;
     Ok(())
@@ -497,8 +511,15 @@ enum ExerciseCase {
     AtomicStop,
     NodeBoot,
     SecondStart,
-    SplitBoundary,
+    SplitBoundary(BoundaryStop),
     TerminalReadback,
+}
+
+#[derive(Clone, Copy)]
+enum BoundaryStop {
+    Explicit,
+    Forced,
+    Implicit,
 }
 
 fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
@@ -511,7 +532,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let tag = match case {
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
             ExerciseCase::SecondStart => "exercise_second_start",
-            ExerciseCase::SplitBoundary => "exercise_split_boundary",
+            ExerciseCase::SplitBoundary(_) => "exercise_split_boundary",
             _ => "loop_training_exercise",
         };
         let h = Harness::create_with_admission_seed(admin, tag, !node_boot, false).await?;
@@ -902,12 +923,12 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         );
         let exercise_event = matches!(case, ExerciseCase::AtomicStop);
         let boundary = match case {
-            ExerciseCase::AtomicStop | ExerciseCase::SplitBoundary => Some(1_788_494_400), // September opening
+            ExerciseCase::AtomicStop | ExerciseCase::SplitBoundary(_) => Some(1_788_494_400), // September opening
             ExerciseCase::TerminalReadback => Some(1_795_410_000), // November closing
             _ => None,
         };
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
-        let lead = if matches!(case, ExerciseCase::SplitBoundary) { 3 } else { 1 };
+        let lead = if matches!(case, ExerciseCase::SplitBoundary(_)) { 3 } else { 1 };
         let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
         let result = crate::gameplay_transport::loop_training::wire::dispatch(
             &owner,
@@ -922,50 +943,98 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
         drop(exercise_clock);
-        if matches!(case, ExerciseCase::SplitBoundary) {
+        if let ExerciseCase::SplitBoundary(stop) = case {
             let edge = boundary.ok_or("opening boundary")?;
             let _clock = test_clock::set(schedule.clone(), edge + 1);
             owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
             use crate::durability::DurabilityError;
             use crate::gameplay_transport::loop_training::EXERCISE_COMMIT_ERROR;
             use std::cell::Cell;
-            let deferred = EXERCISE_COMMIT_ERROR
-                .scope(
-                    Cell::new(Some(DurabilityError::RootUnavailable)),
+            use crate::gameplay_transport::actor_spell::TrainingSave;
+            let status = match stop {
+                BoundaryStop::Explicit => {
+                    let deferred = EXERCISE_COMMIT_ERROR
+                        .scope(
+                            Cell::new(Some(DurabilityError::RootUnavailable)),
+                            crate::gameplay_transport::loop_training::wire::dispatch(
+                                &owner,
+                                admitted,
+                                UseCommand { command_id: 2, ..command },
+                                COMMAND_TYPE_EXERCISE_TRAINING,
+                                &[8, 3],
+                                Some(&items),
+                            ),
+                        )
+                        .await
+                        .ok_or("deferred explicit stop must keep the session")?;
+                    assert_eq!((deferred.disposition, deferred.charges), (1, 499));
+
+                    assert!(
+                        EXERCISE_COMMIT_ERROR
+                            .scope(
+                                Cell::new(Some(DurabilityError::RootPassDeadlineExceeded)),
+                                owner.training_activity(
+                                    admitted,
+                                    oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                                ),
+                            )
+                            .await,
+                        "deferred implicit stop must let the ordinary command proceed"
+                    );
+                    crate::gameplay_transport::loop_training::wire::dispatch(
+                        &owner,
+                        admitted,
+                        UseCommand { command_id: 3, ..command },
+                        COMMAND_TYPE_EXERCISE_TRAINING,
+                        &[8, 3],
+                        Some(&items),
+                    ).await.ok_or("boundary stop")?
+                }
+                BoundaryStop::Forced | BoundaryStop::Implicit => {
+                    EXERCISE_COMMIT_ERROR.scope(
+                        Cell::new(Some(DurabilityError::RootUnavailable)),
+                        async {
+                            if matches!(stop, BoundaryStop::Forced) {
+                                let save = owner
+                                    .save_spell_training(deps.actor, admitted.game_session_id, true)
+                                    .await;
+                                assert_eq!(save, TrainingSave::Unknown, "terminal callers must retry");
+                            } else {
+                                assert!(owner.training_activity(
+                                    admitted,
+                                    oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                                ).await, "step preflight must let the command proceed");
+                            }
+                            assert!(EXERCISE_COMMIT_ERROR.with(|error| error.take().is_none()));
+                        },
+                    ).await;
+                    let receipts: i64 =
+                        sqlx::query_scalar("SELECT count(*) FROM game_character_exercise_receipts")
+                            .fetch_one(&h.pool).await?;
+                    assert_eq!(receipts, 0);
+
+                    // Stay in range, as when a step is rejected by terrain. Two more ticks
+                    // would now be due if the stop failed to preserve its original cutoff.
+                    owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
+                    let _clock = test_clock::set(schedule.clone(), edge + 5);
+                    let save = if matches!(stop, BoundaryStop::Forced) {
+                        owner.save_spell_training(deps.actor, admitted.game_session_id, true).await
+                    } else {
+                        owner.save_periodic_spell_training(deps.actor, admitted.game_session_id).await
+                    };
+                    assert!(matches!(save, TrainingSave::Saved | TrainingSave::NotApplicable));
+                    assert_eq!(owner.idle_training(admitted).await, Some(false));
                     crate::gameplay_transport::loop_training::wire::dispatch(
                         &owner,
                         admitted,
                         UseCommand { command_id: 2, ..command },
                         COMMAND_TYPE_EXERCISE_TRAINING,
-                        &[8, 3],
+                        &[8, 2],
                         Some(&items),
-                    ),
-                )
-                .await
-                .ok_or("deferred explicit stop must keep the session")?;
-            assert_eq!((deferred.disposition, deferred.charges), (1, 499));
-
-            assert!(
-                EXERCISE_COMMIT_ERROR
-                    .scope(
-                        Cell::new(Some(DurabilityError::RootPassDeadlineExceeded)),
-                        owner.training_activity(
-                            admitted,
-                            oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-                        ),
-                    )
-                    .await,
-                "deferred implicit stop must let the ordinary command proceed"
-            );
-            let stopped = crate::gameplay_transport::loop_training::wire::dispatch(
-                &owner,
-                admitted,
-                UseCommand { command_id: 3, ..command },
-                COMMAND_TYPE_EXERCISE_TRAINING,
-                &[8, 3],
-                Some(&items),
-            ).await.ok_or("boundary stop")?;
-            assert_eq!((stopped.disposition, stopped.charges), (2, 498));
+                    ).await.ok_or("status after retry")?
+                }
+            };
+            assert_eq!((status.disposition, status.charges), (2, 498));
             let receipts: Vec<(i32, i64)> = sqlx::query_as(
                 "SELECT charges_before - charges_after, gain FROM game_character_exercise_receipts ORDER BY committed_character_revision"
             ).fetch_all(&h.pool).await?;

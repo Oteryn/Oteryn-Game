@@ -149,11 +149,11 @@ impl PlayLink {
         if mailbox.quest_pending || !panel.state.selected {
             return;
         }
-        if let Some((query, _)) = mailbox.quest_restore_view.take_if(|(_, at)| now >= *at) {
-            self.enqueue_quest_request(&mut mailbox, &query);
-            return;
-        }
-        if mailbox.quest_restore_view.is_some() {
+        if let Some((query, at)) = &mailbox.quest_restore_view {
+            if now >= *at {
+                let query = query.clone();
+                self.enqueue_quest_request(&mut mailbox, &query);
+            }
             return;
         }
         let panel = &mailbox.quest;
