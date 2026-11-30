@@ -124,7 +124,6 @@ pub(super) struct PendingCallbacks {
     source_boss: std::sync::Mutex<Option<court_warlock::PendingSourceBoss>>,
     pub(super) elemental: std::sync::Mutex<std::collections::HashMap<[u8; 16], ExactActorRef>>,
     personal: personal_encounter::Cohorts,
-    boss_admissions: std::sync::Mutex<court_warlock::PendingBossAdmissions>,
     scene_item_receipts: scene_items::SceneItemReceipts,
     #[cfg(test)]
     pub(super) nest_draw: std::sync::atomic::AtomicU8,
@@ -1698,6 +1697,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             super::world_map::resolve_map_target(&source, target, |_| None::<()>).ok()?
         };
+        if let Some(disposition) = self
+            .retry_direct_source_boss(
+                actor,
+                command,
+                map,
+                resolved.placement_key,
+                target.expected_revision,
+            )
+            .await
+        {
+            return Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            });
+        }
         if !self
             .reconcile_pending_scene_items(map, resolved.placement_key)
             .await

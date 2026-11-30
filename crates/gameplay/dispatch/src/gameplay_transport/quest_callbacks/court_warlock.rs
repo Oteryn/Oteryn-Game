@@ -17,17 +17,6 @@ pub(super) struct SourceBossUse<'a> {
     pub(super) publication: Option<&'a std::sync::atomic::AtomicBool>,
 }
 
-/// The SQL receipt remains the authority for payment. Keep the command identity
-/// for a fresh USE by the same party if publication was interrupted.
-pub(super) type PendingBossAdmissions = std::collections::HashMap<
-    (u64, Vec<[u8; 16]>),
-    (
-        oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding,
-        std::time::Instant,
-        [u8; 16],
-    ),
->;
-
 tokio::task_local! {
     pub(super) static INITIATOR_FENCE: crate::durability::item_transfer::CurrentCharacterItemFence;
 }
@@ -77,6 +66,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(initiator) = INITIATOR_FENCE.try_with(|fence| *fence) else {
             return UseDisposition::Rejected;
         };
+        let wire_command = self
+            .states
+            .command_ingress
+            .pending(command)
+            .then_some(command);
         let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
         let ready = self.execute_quest_encounter(
             runtime, states, actor, session, map, callback, key, revision, after, true, cause,
@@ -157,7 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         identity.extend_from_slice(&key.to_be_bytes());
         identity.extend_from_slice(&revision.to_be_bytes());
-        let mut admission = SourceBossReservation {
+        let admission = SourceBossReservation {
             id: super::super::npc_trade_command::derived(
                 &identity,
                 command.game_session_id(),
@@ -170,21 +164,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return UseDisposition::Rejected;
         };
-        let direct = if self.states.command_ingress.pending(command) {
-            let staged = match self.stage_source_boss(runtime, states, actor, session, &source_use)
-            {
-                Ok(staged) => staged,
-                Err(disposition) => return disposition,
-            };
+        {
             let Ok(mut pending) = self.states.quest_callbacks.source_boss.lock() else {
                 return UseDisposition::Rejected;
             };
             if pending.is_some() {
                 return UseDisposition::Rejected;
             }
+            let staged = match self.stage_source_boss(runtime, states, actor, session, &source_use) {
+                Ok(staged) => staged,
+                Err(disposition) => return disposition,
+            };
             *pending = Some(PendingSourceBoss {
                 admission: admission.clone(),
-                wire_command: Some(command),
+                wire_command,
                 staged,
                 projection: Some(lever_projection),
                 actor,
@@ -195,40 +188,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 after,
                 cause,
             });
-            None
-        } else {
-            let reserved =
-                match self.reserve_direct_source_boss(runtime, states, actor, session, &source_use)
-                {
-                    Ok(reserved) => reserved,
-                    Err(disposition) => return disposition,
-                };
-            Some((reserved, lever_projection))
-        };
-        let mut characters: Vec<_> = admission
-            .party
-            .iter()
-            .map(|member| *member.character_id.as_bytes())
-            .collect();
-        characters.sort_unstable();
-        let party_key = (key, characters);
-        let pending = &self.states.quest_callbacks.boss_admissions;
-        let fresh_id = admission.id;
-        let binding = runtime.binding();
-        let recovering = direct.is_some() && {
-            let mut pending = pending
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            pending.retain(|_, (owner, since, _)| {
-                *owner == binding && since.elapsed() < std::time::Duration::from_secs(20 * 60 * 60)
-            });
-            let recovering = pending.contains_key(&party_key);
-            admission.id = pending
-                .entry(party_key.clone())
-                .or_insert((binding, std::time::Instant::now(), admission.id))
-                .2;
-            recovering
-        };
+        }
         drop(states_guard);
         drop(runtime_guard);
         #[cfg(test)]
@@ -240,34 +200,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             publication.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         let retry = super::super::AdmissionRetryBudget::for_command(self.root);
-        let receipt = if recovering {
-            retry
-                .retry_durability("source_boss_admission_reconcile", || {
-                    self.source_boss_admission(&admission, SourceBossAdmission::Reconcile)
-                })
-                .await
-        } else {
-            Ok(false)
-        };
-        let paid = if matches!(receipt, Ok(false)) {
-            if admission.id != fresh_id {
-                pending
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(
-                        party_key.clone(),
-                        (binding, std::time::Instant::now(), fresh_id),
-                    );
-            }
-            admission.id = fresh_id;
-            retry
-                .retry_durability("source_boss_admission", || {
-                    self.source_boss_admission(&admission, SourceBossAdmission::Commit)
-                })
-                .await
-        } else {
-            receipt
-        };
+        let paid = retry
+            .retry_durability("source_boss_admission", || {
+                self.source_boss_admission(&admission, SourceBossAdmission::Commit)
+            })
+            .await;
         #[cfg(test)]
         let paid = if matches!(paid, Ok(true))
             && self
@@ -293,32 +230,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             paid
         };
-        let Some((reserved, lever_projection)) = direct else {
-            return match paid {
-                Ok(true) => {
-                    #[cfg(test)]
-                    if self
-                        .states
-                        .quest_callbacks
-                        .interrupt_source_boss_before_projection
-                        .swap(false, std::sync::atomic::Ordering::AcqRel)
-                    {
-                        return UseDisposition::Rejected;
-                    }
-                    if self.publish_paid_source_boss(map, admission.id).await {
-                        UseDisposition::Committed
-                    } else {
-                        UseDisposition::Rejected
-                    }
-                }
-                Ok(false) => {
-                    self.clear_source_boss(admission.id);
-                    UseDisposition::Rejected
-                }
-                Err(_) => UseDisposition::Rejected,
-            };
+        self.finish_source_boss_payment(map, admission.id, paid)
+            .await
+    }
+
+    pub(super) async fn retry_direct_source_boss(
+        &self,
+        actor: ExactActorRef,
+        command: crate::gameplay_transport::connection::UseCommand,
+        map: &BundleMap,
+        key: u64,
+        revision: u64,
+    ) -> Option<UseDisposition> {
+        let initiator = command.item_fence?;
+        let pending_admission = || {
+            self.states
+                .quest_callbacks
+                .source_boss
+                .lock()
+                .ok()?
+                .as_ref()
+                .filter(|p| {
+                    p.wire_command.is_none()
+                        && p.actor == actor
+                        && p.session == command.game_session_id
+                        && p.key == key
+                        && p.revision == revision
+                        && p.admission.party.contains(&initiator)
+                })
+                .map(|p| p.admission.clone())
         };
-        let (mut runtime, mut states) = self.lock_callback_guards().await;
+        pending_admission()?;
+        let Some(_permit) = self.spell_lane_permit().await else {
+            return Some(UseDisposition::Rejected);
+        };
+        // Reconcile a retained payment before fresh map admission sees the held lever.
+        let admission = pending_admission()?;
+        let paid = super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("source_boss_admission_reconcile", || {
+                self.source_boss_admission(&admission, SourceBossAdmission::Reconcile)
+            })
+            .await;
+        Some(self.finish_source_boss_payment(map, admission.id, paid).await)
+    }
+
+    async fn finish_source_boss_payment(
+        &self,
+        map: &BundleMap,
+        id: [u8; 16],
+        paid: Result<bool, DurabilityError>,
+    ) -> UseDisposition {
         match paid {
             Ok(true) => {
                 #[cfg(test)]
@@ -328,50 +289,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .interrupt_source_boss_before_projection
                     .swap(false, std::sync::atomic::Ordering::AcqRel)
                 {
-                    reserved.slots.cancel(&mut runtime);
                     return UseDisposition::Rejected;
                 }
-                if !party_is_current(&runtime, &states)
-                    || staging(&runtime).ok().as_ref() != Some(&census)
-                {
-                    reserved.slots.cancel(&mut runtime);
-                    return UseDisposition::StaleState;
+                if self.publish_paid_source_boss(map, id).await {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
                 }
-                let disposition = self.publish_reserved_encounter(
-                    reserved,
-                    &mut runtime,
-                    &mut states,
-                    actor,
-                    session,
-                    map,
-                    callback,
-                    key,
-                    revision,
-                    after,
-                    cause,
-                    lever_projection,
-                    None,
-                );
-                if disposition == UseDisposition::Committed {
-                    pending
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .remove(&party_key);
-                }
-                disposition
             }
             Ok(false) => {
-                reserved.slots.cancel(&mut runtime);
-                if !recovering && !ambiguous {
-                    pending
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .remove(&party_key);
-                }
+                self.clear_source_boss(id);
                 UseDisposition::Rejected
             }
             Err(error) => {
-                reserved.slots.cancel(&mut runtime);
                 super::super::operator_event(&format!(
                     "source_boss_admission_deferred reason={error:?}"
                 ));

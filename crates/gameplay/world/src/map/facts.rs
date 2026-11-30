@@ -442,6 +442,7 @@ impl BundleFacts {
         // 7845: the lava created by Crystal Brotherhood lever 3047.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
         // 15800, 19213 and 19379: repaired crystal, charged pacifier and discharged monolith.
+        // 19212: a spent Spike mound (Crystal actions_spirit_shovel.lua:19).
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
@@ -449,7 +450,7 @@ impl BundleFacts {
             6474, 7175, 7177, 7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937,
             9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020,
             14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 15800, 17678, 17680,
-            17939, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362,
+            17939, 19212, 19213, 19379, 21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362,
         ]
         .into_iter()
         .chain(6594..=6608)

@@ -247,35 +247,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         staged.ok_or(disposition)
     }
 
-    pub(super) fn reserve_direct_source_boss(
-        &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        source: &super::court_warlock::SourceBossUse<'_>,
-    ) -> Result<ReservedEncounter, UseDisposition> {
-        let mut staged = None;
-        let disposition = self.quest_encounter(
-            runtime,
-            states,
-            actor,
-            session,
-            source.map,
-            source.callback,
-            source.key,
-            source.revision,
-            source.after,
-            false,
-            source.cause,
-            None,
-            None,
-            Some(PaidEncounter::Reserve(&mut staged)),
-            None,
-        );
-        staged.ok_or(disposition)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn publish_reserved_encounter(
         &self,

@@ -2698,9 +2698,19 @@ impl BundleFacts {
         let Some(first) = placement_key(pos, 0) else {
             return true;
         };
+        let spent_mound = |key| {
+            states
+                .changed
+                .get(&key)
+                .is_some_and(|(_, entry)| entry.appearance_id == 19212)
+        };
         if states.hidden.range(first..=first + 63).next().is_none()
             && states.passable.range(first..=first + 63).next().is_none()
             && rotations.range(first..=first + 63).next().is_none()
+            && !states
+                .changed
+                .range(first..=first + 63)
+                .any(|(&key, _)| spent_mound(key))
         {
             return !tile.walkable() || baseline;
         }
@@ -2740,6 +2750,16 @@ impl BundleFacts {
                 .ok()
                 .map(|i| self.placements[i].1.palette)
                 .or_else(|| self.unique_index(id));
+            // Crystal's spirit shovel transforms the mound before creating the monster.
+            // The projected spent mound (19212) is non-solid in the source collision record.
+            if spent_mound(key)
+                && palette
+                    .and_then(|index| self.palette.get(index as usize))
+                    .is_some_and(|entry| entry.facts.appearance_id == 19211)
+            {
+                changed = true;
+                continue;
+            }
             blocked |= palette.is_none_or(|p| self.blocks(p));
         }
         let ground_walkable = tile
