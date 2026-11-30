@@ -917,7 +917,10 @@ pub fn restore_parked_parameter(
     }
 }
 enum ParameterCastPass<'a> {
-    Foreground(&'a mut Option<crate::foundation::ConnectionGeneration>),
+    Foreground {
+        connection: &'a mut Option<crate::foundation::ConnectionGeneration>,
+        fiend_origin: Option<crate::foundation::MovementPositionSnapshot>,
+    },
     Retained(&'a mut SpellLanePermit),
 }
 
@@ -1040,8 +1043,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         }
         super::native_combat_cast::dispatch_outcome_token(&dispatch.cast)
     }
-    /// Called by negotiated CHAT_V1 speech through the common cast dispatcher.
-    /// The internal parameter intent never reinterprets the accepted v1 command.
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn cast_parameters<
         A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
     >(
@@ -1052,12 +1054,29 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         intent: &ParameterSpellCastIntent,
         access: &A,
     ) -> ParameterCastDispatch {
+        self.cast_parameters_at(actor, session, command_id, intent, access, None)
+            .await
+    }
+
+    /// Called by V2, speech and the action bar through the common dispatcher.
+    /// The internal parameter intent never reinterprets the accepted v1 command.
+    pub(in crate::gameplay_transport) async fn cast_parameters_at<
+        A: super::super::spell_access_facts::CurrentSpellAccessOwner + Sync,
+    >(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        intent: &ParameterSpellCastIntent,
+        access: &A,
+        fiend_origin: Option<crate::foundation::MovementPositionSnapshot>,
+    ) -> ParameterCastDispatch {
         let retry = self
             .spells
             .indexed(intent.intent.spell)
             .filter(|spell| is_find_fiend(spell))
             .map(|_| super::super::AdmissionRetryBudget::for_root(&session, self.root));
-        // Keep the original connection binding across retries. The existing
+        // Keep the original caster binding across retries. The existing
         // retained attempt or receipt takes precedence over a new occurrence.
         let mut connection = None;
         loop {
@@ -1068,7 +1087,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     command_id,
                     intent,
                     access,
-                    ParameterCastPass::Foreground(&mut connection),
+                    ParameterCastPass::Foreground {
+                        connection: &mut connection,
+                        fiend_origin,
+                    },
                 )
                 .await;
             let Some(retry) = &retry else {
@@ -1145,15 +1167,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             return rejected();
         }
         let connection = current.current_connection_generation();
-        let lane = match cast_pass {
-            ParameterCastPass::Foreground(expected) => {
+        let (lane, fiend_origin) = match cast_pass {
+            ParameterCastPass::Foreground {
+                connection: expected,
+                fiend_origin,
+            } => {
                 if expected.is_some_and(|generation| generation != connection) {
                     return rejected();
                 }
                 *expected = Some(connection);
-                None
+                (None, fiend_origin)
             }
-            ParameterCastPass::Retained(permit) => Some(permit),
+            ParameterCastPass::Retained(permit) => (Some(permit), None),
         };
         let Ok(character) =
             crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
@@ -1249,14 +1274,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => (),
             Err(_) => return rejected(),
         }
-        let fiend_position = if find_fiend {
-            let Ok(position) = runtime.read_actor_position(actor) else {
-                return rejected();
-            };
-            Some(position)
-        } else {
-            None
-        };
         // The marker (§1.4) stays for the whole pass; the pass holds the attempt itself.
         let retained = match states
             .pending_parameters
@@ -1352,13 +1369,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     &mut tx,&authority,&definition,&intent).await.map_err(|_|DurabilityError::Unavailable)?;
                 let reconnect = crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
                     &mut tx,&authority,&original_fence,&item_fence).await?;
-                Some((read, history, reconnect))
+                let mute_end = if history.is_none() {
+                    owner.root.spell_staff_mute_end_in_transaction(&mut tx, &authority).await?
+                } else {
+                    0
+                };
+                Some((read, history, reconnect, mute_end))
             } else {
                 None
             };
             let mut bestiary_read = None;
-            let mut fiend_turn = if let Some((_, history, _)) = &fiend_io {
-                let fresh = pending.is_none() && history.is_none();
+            let mut fiend_turn = if let Some((_, history, _, _)) = &fiend_io {
+                let fresh = history.is_none();
                 Some(loop {
                     let guards = owner.lock_spell_cast_owners(fresh).await;
                     let now = owner.owner_now();
@@ -1392,33 +1414,46 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     (None,Some((runtime,states)))=>(&mut **runtime,&mut **states,None,None,None),
                     (None,None)=>return Err(DurabilityError::Unavailable),
                 };
-                let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
-                let owned=if let Some((read,history,_))=&fiend_io {
+                let owned=if let Some((read,history,_,mute_end))=&fiend_io {
                     let now = fiend_now.ok_or(DurabilityError::Unavailable)?;
                     runtime.owner_fence().map_err(|_| DurabilityError::Unavailable)?;
-                    let current_position = runtime.read_actor_position(actor).map_err(|_| DurabilityError::Unavailable)?;
-                    if pending.is_none() && history.is_none() {
+                    if history.is_none() {
+                        // The transaction has proved absence of a receipt under the current
+                        // admission and Item locks. Rebuild any uncommitted proposal from
+                        // the original caster position and today's live target and costs.
+                        let original_position = pending.as_ref().map(|attempt| attempt.position).or(fiend_origin);
+                        if let Some(installation) = pending.as_ref().and_then(|attempt| attempt.installation.as_ref())
+                            && installation.physical.will_apply()
+                            && runtime.actor_spell_reserved(actor)
+                        {
+                            runtime.release_definitely_uncommitted_spell_batch(&installation.physical)
+                                .map_err(|_| DurabilityError::Unavailable)?;
+                        }
+                        *pending = None;
                         runtime.assert_actor_spell_unreserved(actor).map_err(|_| DurabilityError::Unavailable)?;
                         let binding = runtime.binding();
                         if binding.runtime_scope() != fence.runtime_scope
                             || binding.scope_generation() != fence.scope_ownership_generation
                             || !runtime.bound_attacker_lease(actor, session).is_ok_and(|lease| lease.character_id() == attacker && lease.accepts_generation(fence.character_lease_generation))
-                            || Some(current_position) != fiend_position
+                            || !runtime.read_actor_position(actor).is_ok_and(|position| Some(position) == original_position)
+                            || super::super::staff::staff_mute_end_is_active(*mute_end)
                             || owner.states.chat.muted_cast(session, now).is_some()
                             || super::condition_gated_cast(runtime, states, owner.spells, actor, session, &intent.intent, now).is_some()
                         {
                             return Ok(rejected());
                         }
                     }
+                    let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
                     qualify_owned_cast_read(read,command,&item_fence,runtime,actor,state,active,
                         *access,now.get()).map_err(|_|DurabilityError::Unavailable)?
                 } else {
+                    let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
                     load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
                         command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?
                 };
                 if pending.is_none(){
                     let loaded;
-                    let history=if let Some((_,history,_))=&fiend_io {
+                    let history=if let Some((_,history,_,_))=&fiend_io {
                         history.as_ref()
                     } else {
                         let definition=parameter_definition(spell).ok_or(DurabilityError::Unavailable)?;
@@ -1447,7 +1482,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let attempt=pending.as_mut().ok_or(DurabilityError::Unavailable)?;
                 let loaded_reconnect;
                 let reconnect=match &fiend_io {
-                    Some((_,_,reconnect))=>reconnect.as_ref(),
+                    Some((_,_,reconnect,_))=>reconnect.as_ref(),
                     None=>{
                         loaded_reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(&mut tx,&authority,&attempt.fence,&item_fence).await?;
                         loaded_reconnect.as_ref()
@@ -1464,7 +1499,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     runtime.reserve_spell_batch(&mut installation.physical).map_err(|_|DurabilityError::Unavailable)?;
                 }
                 let existing=match fiend_io {
-                    Some((_,history,_))=>history,
+                    Some((_,history,_,_))=>history,
                     None=>crate::durability::spell_parameter_result::read_parameter_result_in_transaction(&mut tx,&authority,&attempt.definition,&attempt.intent).await.map_err(|_|DurabilityError::Unavailable)?,
                 };
                 if let Some(record)=&existing

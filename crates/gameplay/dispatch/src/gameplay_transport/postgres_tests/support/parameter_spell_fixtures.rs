@@ -82,7 +82,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
     };
     h.seed_pvp_target().await?;
     let same_floor_fiend_case = matches!(case, 19 | 20);
-    let find_fiend_case = (109..=124).contains(&case);
+    let find_fiend_case = (109..=128).contains(&case);
     let cooldown_cast_replay_case = matches!(case, COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE);
     let has_observer = !matches!(case, 1 | 5 | 6) && !same_floor_fiend_case && !cooldown_cast_replay_case;
     if has_observer {

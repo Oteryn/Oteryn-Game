@@ -79,3 +79,23 @@ fn find_fiend_retries_when_the_first_sql_pass_times_out() -> TestResult {
 fn find_fiend_rechecks_runtime_mute_after_sql() -> TestResult {
     scenario(124)
 }
+
+#[test]
+fn find_fiend_rechecks_original_position_after_sql_timeout() -> TestResult {
+    scenario(125)
+}
+
+#[test]
+fn find_fiend_v2_rechecks_durable_staff_mute_after_sql_timeout() -> TestResult {
+    scenario(126)
+}
+
+#[test]
+fn find_fiend_speech_rechecks_durable_staff_mute_after_sql_timeout() -> TestResult {
+    scenario(127)
+}
+
+#[test]
+fn find_fiend_action_bar_rechecks_durable_staff_mute_after_sql_timeout() -> TestResult {
+    scenario(128)
+}

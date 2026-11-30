@@ -155,7 +155,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
         });
         let parameter = parameter.or(implicit.as_ref());
-        if self.staff_muted(game_session_id).await {
+        let find_fiend = self
+            .spells
+            .indexed(intent.spell)
+            .is_some_and(actor_spell::is_find_fiend);
+        let missing_fiend_feedback = find_fiend
+            && matches!(feedback, CastFeedback::Core { chat_selected }
+                if !(chat_selected && self.states.chat.knows(game_session_id)));
+        // A payable Find Fiend proves the durable mute together with its
+        // receipt. The no-feedback route still checks the sanction first.
+        let staff_muted = if missing_fiend_feedback {
+            self.observe_staff_mute(game_session_id).await?
+        } else {
+            !find_fiend && self.staff_muted(game_session_id).await
+        };
+        if staff_muted {
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
         // CHAT-0 §6: a muted character cannot cast any spell.
@@ -167,9 +181,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(outcome);
         }
         // CONDITIONS-0 §3.5: the condition gates answer next, ahead of every dispatcher.
-        let gated = {
+        let (gated, fiend_origin) = {
             let (runtime, states, _) = self.lock_spell_cast_owners(false).await;
-            actor_spell::condition_gated_cast(
+            let gated = actor_spell::condition_gated_cast(
                 &runtime,
                 &states,
                 self.spells,
@@ -177,7 +191,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 game_session_id,
                 &intent,
                 self.owner_now(),
-            )
+            );
+            let fiend_origin = if find_fiend {
+                runtime.read_actor_position(actor).ok()
+            } else {
+                None
+            };
+            (gated, fiend_origin)
         };
         if let Some(gate) = gated {
             // §7: the typed gate stays in the operator log; the wire answer is `REJECTED`.
@@ -187,17 +207,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ));
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
-        if let CastFeedback::Core { chat_selected } = feedback
-            && !(chat_selected && self.states.chat.knows(game_session_id))
-            && self
-                .spells
-                .indexed(intent.spell)
-                .is_some_and(actor_spell::is_find_fiend)
-        {
+        if missing_fiend_feedback {
             return Some(actor_spell::SpellCastOutcome {
                 disposition: actor_spell::SpellCastDisposition::NotAvailable,
                 vitals: None,
             });
+        }
+        if find_fiend && fiend_origin.is_none() {
+            return Some(actor_spell::SpellCastOutcome::rejected());
         }
         {
             let (runtime, states, _) = self.lock_spell_cast_owners(false).await;
@@ -242,7 +259,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         if let Some(parameter) = parameter {
             let dispatch = self
-                .cast_parameters(actor, game_session_id, command_id, parameter, &access)
+                .cast_parameters_at(
+                    actor,
+                    game_session_id,
+                    command_id,
+                    parameter,
+                    &access,
+                    fiend_origin,
+                )
                 .await;
             let outcome = match dispatch.cast {
                 actor_spell::NativeCastDispatch::Outcome(outcome) => outcome,

@@ -88,11 +88,13 @@ pub(super) async fn exercise(
         .chat
         .admit(observer_session, "Fixture Watcher", owner.owner_now());
     let expiry = matches!(case, 119..=122);
-    let spoken = matches!(case, 109 | 121);
-    let explicit = matches!(case, 111 | 112 | 114 | 117 | 119 | 120 | 123 | 124);
+    let spoken = matches!(case, 109 | 121 | 127);
+    let relocated = matches!(case, 114 | 125);
+    let mute_after_timeout = matches!(case, 126..=128);
+    let explicit = matches!(case, 111 | 112 | 114 | 117 | 119 | 120 | 123..=126);
     let capabilities: &[u32] = match case {
         111 => &[4, 6, 608],
-        112 | 114 | 117 | 119 | 120 | 123 | 124 => &[4, 6, 7, 608],
+        112 | 114 | 117 | 119 | 120 | 123..=126 => &[4, 6, 7, 608],
         113 | 116 | 118 => &[4, 6],
         115 => &[4, 6, 7, actor_spell::CAPABILITY_SPELL_AIM_MODE_V1],
         _ => &[4, 6, 7],
@@ -173,16 +175,22 @@ pub(super) async fn exercise(
             "muted",
         );
     }
-    let _staff = if case == 118 {
-        Some(commit_staff_mute(h, owner, session).await?)
+    let staff = if case == 118 || mute_after_timeout {
+        let signing = super::super::staff_fixtures::Signing::new()?;
+        signing.bootstrap(h).await?;
+        let fence = current_fence(owner, session).await?.item_fence();
+        if case == 118 {
+            commit_staff_mute(owner, session, fence, &signing).await?;
+        }
+        Some((signing, fence))
     } else {
         None
     };
     let mut commands = vec![command.clone()];
-    if case == 114 {
+    if relocated {
         commands.push(command);
     }
-    let starting_mana = if without_feedback || matches!(case, 119 | 124) {
+    let starting_mana = if without_feedback || mute_after_timeout || matches!(case, 119 | 124) {
         Some(mana(owner, caster, session).await?)
     } else {
         None
@@ -192,9 +200,9 @@ pub(super) async fn exercise(
         &mut admitted,
         &commands,
         false,
-        !explicit && !without_feedback,
+        !explicit && !without_feedback && !mute_after_timeout,
     );
-    let (results, feedback) = if matches!(case, 112 | 114 | 117 | 123 | 124) || expiry {
+    let (results, feedback) = if matches!(case, 112 | 114 | 117 | 123..=128) || expiry {
         let mut tx = h.pool.begin().await?;
         let blocker = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(&mut *tx)
@@ -220,15 +228,19 @@ pub(super) async fn exercise(
         let observe = async {
             let observed: TestResult = async {
                 wait_until_blocked(h, blocker, blocked_query).await?;
-                if case == 123 {
-                    // Keep the relation locked until PostgreSQL has ended the first wait.
+                if let Some((signing, fence)) = &staff {
+                    // The signed writer queues behind the cast's admission lock.
+                    // The result relation stays locked until the mute has committed.
+                    commit_staff_mute(owner, session, *fence, signing).await?;
+                } else if case == 123 {
+                    // Keep the result relation locked through the first pass's timeout.
                     wait_for_blocked_state(h, blocker, blocked_query, false).await?;
                 } else if case == 124 {
                     let mut runtime =
                         tokio::time::timeout(Duration::from_millis(500), owner.runtime.lock())
                             .await?;
                     install_runtime_mute(&mut runtime, caster, session, owner.owner_now())?;
-                } else if case == 114 {
+                } else if relocated {
                     let mut runtime =
                         tokio::time::timeout(Duration::from_millis(500), owner.runtime.lock())
                             .await?;
@@ -238,6 +250,10 @@ pub(super) async fn exercise(
                     runtime
                         .relocate_arena_player(caster, session, from, to)
                         .map_err(debug)?;
+                    drop(runtime);
+                    if case == 125 {
+                        wait_for_blocked_state(h, blocker, blocked_query, false).await?;
+                    }
                 } else if expiry {
                     let runtime =
                         tokio::time::timeout(Duration::from_millis(500), owner.runtime.lock())
@@ -278,7 +294,7 @@ pub(super) async fn exercise(
         cast.await?
     };
     let (status, payload) = results.first().ok_or("Find Fiend result")?;
-    if case == 114 {
+    if relocated {
         assert_eq!(*status, CommandStatus::Rejected);
         let relocated = wire::decode_parameter_spell_cast_result(payload).map_err(debug)?;
         assert_eq!(
@@ -314,15 +330,25 @@ pub(super) async fn exercise(
         assert!(owner.states.chat.drain(observer_session).is_empty());
         return Ok(());
     }
-    if case == 124 {
+    if case == 124 || mute_after_timeout {
         assert_eq!(*status, CommandStatus::Rejected);
-        let result = wire::decode_parameter_spell_cast_result(payload).map_err(debug)?;
-        assert_eq!(
-            result.disposition,
-            actor_spell::SpellCastDisposition::Rejected
-        );
-        assert!(result.feedback.is_none());
+        if explicit {
+            let result = wire::decode_parameter_spell_cast_result(payload).map_err(debug)?;
+            assert_eq!(result.disposition, actor_spell::SpellCastDisposition::Rejected);
+            assert!(result.feedback.is_none());
+        } else if spoken {
+            assert_eq!(
+                chat::decode_chat_intent_result(payload).map_err(debug)?.disposition,
+                chat::ChatDisposition::Rejected
+            );
+        } else {
+            assert_eq!(
+                actor_spell::decode_spell_cast_result(payload).map_err(debug)?,
+                actor_spell::SpellCastDisposition::Rejected
+            );
+        }
         assert_eq!(Some(mana(owner, caster, session).await?), starting_mana);
+        assert!(feedback.is_empty());
         return Ok(());
     }
     if let Some(starting_mana) = starting_mana {
@@ -466,12 +492,13 @@ fn install_runtime_mute(
 }
 
 async fn commit_staff_mute(
-    h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     session: GameSessionId,
-) -> TestResult<super::super::staff_fixtures::Signing> {
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    signing: &super::super::staff_fixtures::Signing,
+) -> TestResult {
     use crate::durability::staff::rules::Action;
-    use super::super::staff_fixtures::{Signing, canonical, hex};
+    use super::super::staff_fixtures::{canonical, hex};
     use oteryn_protocol_oteryn::staff;
 
     fn clock() -> Option<(u64, u64)> {
@@ -479,9 +506,6 @@ async fn commit_staff_mute(
         Some((now, now))
     }
 
-    let signing = Signing::new()?;
-    signing.bootstrap(h).await?;
-    let fence = current_fence(owner, session).await?.item_fence();
     let (now, _) = clock().ok_or("staff fixture clock")?;
     let mute = signing.request(
         2,
@@ -493,14 +517,24 @@ async fn commit_staff_mute(
             duration_ms: "60000".into(),
         },
     );
-    let result = owner.root
-        .submit_staff(owner.character, owner.holder, fence, signing.sign(&canonical(&mute)?, false)?, false, clock)
-        .await?.ok_or("committed staff mute")?;
+    let envelope = signing.sign(&canonical(&mute)?, false)?;
+    let retry = crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, owner.root);
+    let result = retry
+        .retry_command_guard(async || {
+            owner.root
+                .submit_staff(owner.character, owner.holder, fence, envelope.clone(), false, clock)
+                .await
+        })
+        .await?
+        .ok_or("committed staff mute")?;
     assert_eq!(staff::decode_result(&result)?.disposition, 1);
-    let ends_at = owner.root
-        .staff_mute_for_session(owner.character, owner.holder, fence)
-        .await?.ok_or("durable staff sanction")?;
+    let ends_at = retry
+        .retry_command_guard(async || {
+            owner.root.staff_mute_for_session(owner.character, owner.holder, fence).await
+        })
+        .await?
+        .ok_or("durable staff sanction")?;
     assert!(ends_at > now);
     assert!(owner.staff_muted(session).await);
-    Ok(signing)
+    Ok(())
 }
