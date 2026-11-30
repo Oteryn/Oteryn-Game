@@ -27,6 +27,7 @@ QUESTS = {
     "lumberjack": "oteryn:quest.authored.lumberjack_mini_world_change",
     "noodles_is_gone": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
     poacher_caves.KEY: poacher_caves.QUEST,
+    "spirit_grounds": "oteryn:quest.authored.spirit_grounds_mini_world_change",
 }
 
 
@@ -153,7 +154,7 @@ def expected(root=ROOT):
                    "requires_premium": recipe["requirements"]["premium"],
                    "minimum_level": recipe["requirements"]["min_level"],
                    "journal": {"name": definition["display_name"], "objectives": [s["objective"] for s in stages]},
-                   "runtime_enabled": key in {"down_the_drain", "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion", poacher_caves.KEY},
+                   "runtime_enabled": key in {"down_the_drain", "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion", poacher_caves.KEY, "spirit_grounds"},
                    "phase_track": track(key), "tracks": [], "world_callbacks": [],
                    "npc_callbacks": [], "counters": [], "stage_bindings": {},
                    "completion": {"callbacks": [], "counter_track": None, "counter_target": None},
@@ -335,6 +336,39 @@ def expected(root=ROOT):
                  give={"item": rewards["item"]["item"]["key"],
                        "count": rewards["item"]["count"], "contents": []},
                  reply=["Thank you for bringing Noodles home. Please accept this reward."])
+    p = programs["spirit_grounds"]
+    rotating = json.loads((root / "content/encounters/world-changes/rotating-passages.json").read_text())
+    recipe = next(row for row in rotating["passages"] if row["key"] == p["key"])
+    definition = definitions[p["quest"]]["recipe"]
+    count = next(stage["count"] for stage in definition["stages"] if stage["key"] == "s2")
+    floor = recipe["arrival"][2]
+    room = [t["position"] for t in recipe["room_tiles"]]
+    xs, ys, _ = zip(*room)
+    area = [min(xs), max(xs), min(ys), max(ys), floor, floor]
+    creatures = [key.removeprefix("oteryn:creature.") for key in recipe["populations"]]
+    p["journal"]["objectives"] = [
+        "Enter the Spirit Grounds through today's open gate.",
+        f"Defeat {count} creatures from the current Spirit Grounds population.",
+        "Leave the grounds through the return gate after the scouting run.",
+        "Record the Spirit Grounds scouting run.",
+    ]
+    progress, active = kills(p, creatures, count, ["s2"], area)
+    for counter in p["counters"]:
+        creature = counter["creature"].removeprefix("oteryn:creature.")
+        counter["world_change"] = f'{p["key"]}_population_{creature}'
+
+    entry = world(p, "arrival", position(*recipe["arrival"]), recipe["ground"], (-1, 0), 1,
+                  ["s1"], trigger="step_in", writes=[state(active, 0, 0, 1)])
+    entry["sources"].append("oteryn-native:daily-passage-arrival:v1")
+    for gate in recipe["gates"]:
+        name = gate["layer"].split("/", 1)[1]
+        completed = world(
+            p, f"return-{name}", position(*gate["return_to"]), recipe["ground"], (1, 1), 4,
+            ["s3", "s4"], trigger="step_in",
+            guards=[state(progress, count, count, count, preserve=True)],
+            writes=[state(active, 1, 1, 0)], completes=True,
+        )
+        completed["sources"].append("oteryn-native:daily-passage-arrival:v1")
 
     return {"schema": 1, "programs": list(programs.values())}
 

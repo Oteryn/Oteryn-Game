@@ -15,6 +15,15 @@ pub struct DailyMap {
     pub items: Vec<(u16, (u16, u16, i8))>,
     /// One of the three committed `oriental_trader/<town>` layer keys.
     pub trader: Option<&'static str>,
+    pub rotating_spawns: Option<RotatingSpawns>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RotatingSpawns {
+    pub layer: &'static str,
+    pub creature: &'static str,
+    pub homes: &'static [(u16, u16, i8)],
+    pub respawn_ms: u64,
 }
 
 impl DailyMap {
@@ -410,6 +419,45 @@ fn project(
         }
     }
     Ok(())
+}
+
+pub(super) fn rotating_spawns(
+    world: &super::boot::BundleWorld,
+    spawns: &RotatingSpawns,
+    profile: impl Fn(&str) -> Option<(u64, bool)>,
+) -> Option<Vec<super::boot::BundleSpawnFacts>> {
+    if !world
+        .base()
+        .active_layers()
+        .iter()
+        .any(|key| key == spawns.layer)
+    {
+        return Some(Vec::new());
+    }
+    let (health, blockable) = profile(spawns.creature)?;
+    spawns
+        .homes
+        .iter()
+        .map(|&(x, y, z)| {
+            let floor = z.checked_neg()?;
+            let at = super::overlay::TilePos { x, y, floor };
+            if !world.enterable(at) || world.base().tile(x, y, floor)?.protection_zone() {
+                return None;
+            }
+            Some((
+                vec![
+                    oteryn_gameplay_entities::carrier::ActivationSpawnPoint::from((
+                        (i32::from(x), i32::from(y), i16::from(z)),
+                        spawns.respawn_ms,
+                        spawns.creature.to_owned(),
+                        health,
+                        blockable,
+                    )),
+                ],
+                super::boot::BUNDLE_OCCUPANCY_RETRY_MS,
+            ))
+        })
+        .collect()
 }
 
 /// Crystal grimvale_respawn_event.lua:5-29. At most one eligible position per x-column.

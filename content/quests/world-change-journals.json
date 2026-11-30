@@ -2976,6 +2976,358 @@
           "trigger": "step_in"
         }
       ]
+    },
+    {
+      "achievement": null,
+      "completion": {
+        "callbacks": [
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-darashia",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-vengoth",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-ghostlands"
+        ],
+        "counter_target": null,
+        "counter_track": null
+      },
+      "counters": [
+        {
+          "area": [
+            32854,
+            32860,
+            32422,
+            32428,
+            10,
+            10
+          ],
+          "creature": "oteryn:creature.nightmare",
+          "gate": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "maximum": 3,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/spirit_grounds/nightmare",
+          "world_change": "spirit_grounds_population_nightmare"
+        },
+        {
+          "area": [
+            32854,
+            32860,
+            32422,
+            32428,
+            10,
+            10
+          ],
+          "creature": "oteryn:creature.nightmare_scion",
+          "gate": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "maximum": 3,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/spirit_grounds/nightmare_scion",
+          "world_change": "spirit_grounds_population_nightmare_scion"
+        },
+        {
+          "area": [
+            32854,
+            32860,
+            32422,
+            32428,
+            10,
+            10
+          ],
+          "creature": "oteryn:creature.spectre",
+          "gate": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "maximum": 3,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/spirit_grounds/spectre",
+          "world_change": "spirit_grounds_population_spectre"
+        },
+        {
+          "area": [
+            32854,
+            32860,
+            32422,
+            32428,
+            10,
+            10
+          ],
+          "creature": "oteryn:creature.phantasm",
+          "gate": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "maximum": 3,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/spirit_grounds/phantasm",
+          "world_change": "spirit_grounds_population_phantasm"
+        }
+      ],
+      "journal": {
+        "name": "Spirit Grounds Mini World Change",
+        "objectives": [
+          "Enter the Spirit Grounds through today's open gate.",
+          "Defeat 3 creatures from the current Spirit Grounds population.",
+          "Leave the grounds through the return gate after the scouting run.",
+          "Record the Spirit Grounds scouting run."
+        ]
+      },
+      "key": "spirit_grounds",
+      "minimum_level": 0,
+      "mode": "personal_on_demand",
+      "npc_callbacks": [],
+      "phase_track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase",
+      "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+      "repeat": "once",
+      "requires_premium": true,
+      "runtime_enabled": true,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+        "https://tibia.fandom.com/index.php?curid=76264&oldid=887160"
+      ],
+      "stage_bindings": {
+        "s1": [
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/arrival"
+        ],
+        "s2": [
+          "oteryn:quest-transition/native-kills/m31/spirit_grounds/nightmare",
+          "oteryn:quest-transition/native-kills/m31/spirit_grounds/nightmare_scion",
+          "oteryn:quest-transition/native-kills/m31/spirit_grounds/spectre",
+          "oteryn:quest-transition/native-kills/m31/spirit_grounds/phantasm"
+        ],
+        "s3": [
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-darashia",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-vengoth",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-ghostlands"
+        ],
+        "s4": [
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-darashia",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-vengoth",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-ghostlands"
+        ]
+      },
+      "taming": null,
+      "tracks": [
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase",
+          "max": 7,
+          "min": -1,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "max": 3,
+          "min": 0,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "max": 1,
+          "min": 0,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change"
+        }
+      ],
+      "world_callbacks": [
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spirit_grounds/arrival",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -10,
+              "x": 32857,
+              "y": 32425
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+            "https://tibia.fandom.com/index.php?curid=76264&oldid=887160",
+            "oteryn-native:daily-passage-arrival:v1"
+          ],
+          "storage": [
+            {
+              "maximum": 0,
+              "minimum": -1,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase"
+            },
+            {
+              "maximum": 0,
+              "minimum": 0,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        },
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-darashia",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -1,
+              "x": 33143,
+              "y": 32545
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+            "https://tibia.fandom.com/index.php?curid=76264&oldid=887160",
+            "oteryn-native:daily-passage-arrival:v1"
+          ],
+          "storage": [
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 4,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase"
+            },
+            {
+              "maximum": 3,
+              "minimum": 3,
+              "preserve": true,
+              "set": 3,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills"
+            },
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 0,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        },
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-vengoth",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -7,
+              "x": 32911,
+              "y": 31541
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+            "https://tibia.fandom.com/index.php?curid=76264&oldid=887160",
+            "oteryn-native:daily-passage-arrival:v1"
+          ],
+          "storage": [
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 4,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase"
+            },
+            {
+              "maximum": 3,
+              "minimum": 3,
+              "preserve": true,
+              "set": 3,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills"
+            },
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 0,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        },
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-ghostlands",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -7,
+              "x": 32180,
+              "y": 31778
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+            "https://tibia.fandom.com/index.php?curid=76264&oldid=887160",
+            "oteryn-native:daily-passage-arrival:v1"
+          ],
+          "storage": [
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 4,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase"
+            },
+            {
+              "maximum": 3,
+              "minimum": 3,
+              "preserve": true,
+              "set": 3,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills"
+            },
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 0,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        }
+      ]
     }
   ],
   "schema": 1

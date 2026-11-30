@@ -83,6 +83,8 @@ struct AreaCounter {
     maximum: i64,
     area: [u16; 6],
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    world_change: Option<&'static str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     spawn_cohort: Option<&'static str>,
     #[serde(skip)]
     compiled: Option<Counter>,
@@ -315,6 +317,14 @@ fn parse(source: &'static str) -> Result<Document, String> {
                     program.key
                 ))
                 || !super::valid_quest_key(counter.creature)
+                || counter.world_change.is_some_and(|change| {
+                    counter
+                        .creature
+                        .strip_prefix("oteryn:creature.")
+                        .is_none_or(|creature| {
+                            change != format!("{}_population_{creature}", program.key)
+                        })
+                })
                 || counter.spawn_cohort.is_some_and(|key| key != program.key)
                 || !program
                     .tracks
@@ -335,7 +345,7 @@ fn parse(source: &'static str) -> Result<Document, String> {
                 track: counter.track,
                 gate: counter.gate,
                 maximum: counter.maximum,
-                world_change: program.reset_gate.as_ref().map(|gate| gate.key),
+                world_change: counter.world_change.or_else(|| program.reset_gate.as_ref().map(|gate| gate.key)),
             });
             events.insert(counter.transition.into());
         }
@@ -474,6 +484,10 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
                     | (
                         "hive_outpost",
                         "oteryn:quest.authored.hive_outpost_mini_world_change"
+                    )
+                    | (
+                        "spirit_grounds",
+                        "oteryn:quest.authored.spirit_grounds_mini_world_change"
                     )
                     | (
                         "poacher_caves",
@@ -1510,7 +1524,7 @@ mod tests {
     fn m31_selected_native_journals_are_lowered_without_calendar_gates() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("m31-test")
             .map_err(|e| format!("{e:?}"))?;
-        for key in ["fury_gates", "grimvale", "hive_outpost"] {
+        for key in ["fury_gates", "grimvale", "hive_outpost", "spirit_grounds"] {
             let phase = format!("oteryn:quest-progress/world-change-journal/{key}/phase");
             assert!(
                 lowered.catalogue().tracks.contains_key(&phase),
@@ -1522,6 +1536,7 @@ mod tests {
             "oteryn:quest.fury_gates_mini_world_change",
             "oteryn:quest.grimvale_mini_world_change",
             "oteryn:quest.authored.hive_outpost_mini_world_change",
+            "oteryn:quest.authored.spirit_grounds_mini_world_change",
         ] {
             assert!(
                 journal

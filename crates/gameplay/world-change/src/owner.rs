@@ -156,6 +156,13 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     if day.reset_epoch == 0 {
         return false;
     }
+    if let Some((key, creature)) = key.split_once("_population_") {
+        return day
+            .spirit_grounds_binding()
+            .is_some_and(|(passage, _, active)| {
+                passage.key == key && active.strip_prefix("oteryn:creature.") == Some(creature)
+            });
+    }
     if let Some((key, stage)) = key.rsplit_once('@') {
         return crate::counter::CounterKind::from_key(key).is_some_and(|kind| {
             counter_admitted(kind)
@@ -184,6 +191,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         };
     }
     match key {
+        "spirit_grounds" => day.spirit_grounds_binding().is_some(),
         "thawing" => day.thawing,
         "their_masters_voice" => day.their_masters_voice,
         "oriental_trader" => day.oriental_trader.is_some(),
