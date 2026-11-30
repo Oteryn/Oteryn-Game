@@ -649,6 +649,9 @@ impl ChannelSpellStates {
             Some(index) => index,
             None => {
                 let mut state = PlayerSpellState::new(facts, harmony, serene_forced_micros)?;
+                state.set_seasonal_regeneration_multiplier(
+                    runtime.seasonal_regeneration_multiplier(),
+                );
                 state.make_playable(now).ok()?;
                 self.actors.try_reserve(1).ok()?;
                 self.actors.push((actor, game_session_id, state));

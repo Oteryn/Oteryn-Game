@@ -3,18 +3,57 @@
   "changes": [
     {
       "key": "fury_gates",
-      "schedule": {"kind": "native_daily", "change": "fury_gates"},
-      "sources": ["oteryn:production/crates/gameplay/world-change/src/daily.rs#fury_gates"]
+      "schedule": {
+        "kind": "native_daily",
+        "change": "fury_gates"
+      },
+      "sources": [
+        "oteryn:production/crates/gameplay/world-change/src/daily.rs#fury_gates"
+      ]
     },
     {
       "key": "grimvale",
-      "schedule": {"kind": "native_daily", "change": "grimvale"},
-      "sources": ["oteryn:production/crates/gameplay/world-change/src/daily.rs#grimvale_full_moon"]
+      "schedule": {
+        "kind": "native_daily",
+        "change": "grimvale"
+      },
+      "sources": [
+        "oteryn:production/crates/gameplay/world-change/src/daily.rs#grimvale_full_moon"
+      ]
     },
     {
       "key": "their_masters_voice",
-      "schedule": {"kind": "native_daily", "change": "their_masters_voice"},
-      "sources": ["oteryn:production/crates/gameplay/world-change/src/daily.rs#their_masters_voice"]
+      "schedule": {
+        "kind": "native_daily",
+        "change": "their_masters_voice"
+      },
+      "sources": [
+        "oteryn:production/crates/gameplay/world-change/src/daily.rs#their_masters_voice"
+      ]
+    },
+    {
+      "key": "winterlight_solstice",
+      "schedule": {
+        "kind": "seasonal_reward",
+        "months": [
+          1
+        ],
+        "days": [
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        "respawn_multiplier": 2,
+        "regeneration_multiplier": 2
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=Winterlight_Solstice&oldid=401381",
+        "https://tibia.fandom.com/index.php?curid=87276&oldid=1048344"
+      ]
     }
   ]
 }

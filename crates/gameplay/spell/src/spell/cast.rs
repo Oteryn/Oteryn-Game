@@ -109,6 +109,7 @@ pub struct PlayerSpellState {
     pub(super) regen_health_carry: u32,
     pub(super) regen_mana_carry: u32,
     /// Runtime-only clock, anchored when admission makes this actor playable.
+    pub(super) seasonal_regeneration_multiplier: u8,
     pub(super) regeneration_next_tick_us: Option<u64>,
     /// Owner-qualified daily streak for the current resting tile; runtime-only.
     pub(super) resting_streak: u32,
@@ -191,6 +192,11 @@ fn solo() -> SoloParty {
 }
 
 impl PlayerSpellState {
+    /// Set the current Channel's native HP and mana regeneration factor.
+    pub fn set_seasonal_regeneration_multiplier(&mut self, multiplier: u8) {
+        self.seasonal_regeneration_multiplier = multiplier.clamp(1, 4);
+    }
+
     /// A new runtime actor starts at its maxima (SPELL-D2), with the durable Harmony and remaining
     /// forced Serene time the Character owner loaded (§8.2; both 0 for any other vocation).
     /// Maxima above the SPELL-D8 wire bounds, and corrupt Harmony values, are refused.
@@ -216,6 +222,7 @@ impl PlayerSpellState {
                 regen_mana_ms: 0,
                 regen_health_carry: 0,
                 regen_mana_carry: 0,
+                seasonal_regeneration_multiplier: 1,
                 regeneration_next_tick_us: None,
                 resting_streak: 0,
                 equipped_regeneration: Vec::new(),

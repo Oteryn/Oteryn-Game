@@ -152,6 +152,13 @@ impl DurabilityRoot {
         epoch: u64,
         definition: oteryn_gameplay_world_change::rules::Definition,
     ) -> Result<(), DurabilityError> {
+        // Seasonal rates are owned by the authored catalogue pinned by reset.
+        if matches!(
+            definition.schedule,
+            oteryn_gameplay_world_change::rules::Schedule::SeasonalReward { .. }
+        ) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
         definition
             .validate()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -180,6 +187,18 @@ impl DurabilityRoot {
         world: WorldId,
         epoch: u64,
     ) -> Result<oteryn_gameplay_world_change::daily::DailyWorldChanges, DurabilityError> {
+        self.world_change_projection(world, epoch).await.map(|(daily, _)| daily)
+    }
+
+    /// Channel boot consumes the same pinned catalogue and calendar as the daily map.
+    pub async fn world_change_projection(
+        &self,
+        world: WorldId,
+        epoch: u64,
+    ) -> Result<(
+        oteryn_gameplay_world_change::daily::DailyWorldChanges,
+        oteryn_gameplay_world_change::rules::SeasonalRewards,
+    ), DurabilityError> {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             lock_admission_relations(&mut tx).await?;
@@ -187,13 +206,16 @@ impl DurabilityRoot {
                 .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut *tx).await?;
             let bound = occurrence::load(&mut tx, world, epoch).await?;
             if i16::from(bound.month) != month || i16::from(bound.day) != day { return Err(DurabilityError::InvalidStoredState); }
+            let rewards = bound.catalogue.seasonal_rewards(
+                world.as_bytes(), epoch, bound.month, bound.day, &bound.native,
+            );
             let mut changes = bound.native;
             // Same key order as definition and kill writers.
             changes.fury_gates = change_active(&mut tx, world, "fury_gates").await?.then_some(changes.fury_exit);
             changes.grimvale_full_moon = change_active(&mut tx, world, "grimvale").await?;
             changes.their_masters_voice = change_active(&mut tx, world, "their_masters_voice").await?;
             commit_semantic_transaction(tx, deadline).await?;
-            Ok(changes)
+            Ok((changes, rewards))
         })).await
     }
 
