@@ -52,7 +52,7 @@ async fn admission(
         world
     );
 
-    let (client, mut peer) = tokio::io::duplex(64 * 1024);
+    let (client, mut peer) = tokio::io::duplex(capture.len().max(64 * 1024));
     let transfer = tokio::spawn(async move {
         read_frame(&mut peer).await?;
         peer.write_all(&capture).await?;

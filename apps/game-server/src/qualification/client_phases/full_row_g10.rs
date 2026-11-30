@@ -543,8 +543,9 @@ async fn journey(clients: &SeamClients<'_>, replay_passed: &mut bool) -> TestRes
     let weight = carried_weight(&carried)?;
     // G10's local Newhaven build applies the 200 oz base offset to Global's level-50 formula.
     const ADMISSION_CAPACITY: u64 = 109_000;
-    let mut first_frames = Vec::new();
-    let mut client = connect_character_recording(clients, 0xd1, 0, Some(&mut first_frames)).await?;
+    let first_frames = oteryn_dev_client::WireCapture::default();
+    let mut client =
+        connect_character_recording(clients, 0xd1, 0, Some(first_frames.clone())).await?;
     let first_sequence = client.session_mut().last_server_sequence();
     let session = client.join_snapshot().game_session_id;
     let mut capacity = harness_support::capacity_baseline(
@@ -651,8 +652,9 @@ async fn journey(clients: &SeamClients<'_>, replay_passed: &mut bool) -> TestRes
     }
     observe_read_only_events(&mut client, &mut capacity)?;
     drop(client);
-    let mut second_frames = Vec::new();
-    let mut again = connect_character_recording(clients, 0xd2, 0, Some(&mut second_frames)).await?;
+    let second_frames = oteryn_dev_client::WireCapture::default();
+    let mut again =
+        connect_character_recording(clients, 0xd2, 0, Some(second_frames.clone())).await?;
     let second_sequence = again.session_mut().last_server_sequence();
     let mut relog_capacity = harness_support::capacity_baseline(
         again.selected_capabilities(),
@@ -695,29 +697,23 @@ async fn journey(clients: &SeamClients<'_>, replay_passed: &mut bool) -> TestRes
         return Err("step=relog-logout;observed=inventory-or-container-change".into());
     }
     observe_read_only_events(&mut again, &mut relog_capacity)?;
+    drop(again);
     use sha2::{Digest, Sha256};
     let mut digests = Vec::new();
     for (name, frames) in [
         ("entry.frames", first_frames),
         ("relog.frames", second_frames),
     ] {
-        let mut digest = Sha256::new();
+        let (server_frames, _) = frames.finish().await?;
+        let digest = Sha256::digest(&server_frames);
         use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
+        std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(root.join(name))?;
-        for frame in frames {
-            let length = oteryn_protocol_oteryn::FrameLength::new(u32::try_from(frame.len())?)?;
-            let prefix = length.to_prefix();
-            digest.update(prefix);
-            digest.update(&frame);
-            file.write_all(&prefix)?;
-            file.write_all(&frame)?;
-        }
+            .open(root.join(name))?
+            .write_all(&server_frames)?;
         digests.push(
             digest
-                .finalize()
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>(),
