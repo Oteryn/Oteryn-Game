@@ -17,11 +17,16 @@ use std::time::Duration;
 
 const DROME_DRUNK_KEY: &str = "drome.drunk";
 
+enum SwimmingAppearanceCase {
+    EnterAndExit,
+    GhostEntry,
+}
+
 #[test]
 fn fixm10_swimming_and_map_traps_postgres() -> TestResult {
     on_thread(|| {
         scenario(None, false)?;
-        scenario_in_world(None, false, false, false)
+        scenario_in_world(None, false, false, None)
     })
 }
 
@@ -30,7 +35,12 @@ fn m10_swimming_spatial_wire_restores_original_outfit_postgres() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(|| scenario_in_world(None, false, true, true))
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::EnterAndExit)))
+}
+
+#[test]
+fn ghost_mode_denies_swimming_entry() -> TestResult {
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::GhostEntry)))
 }
 
 #[test]
@@ -282,6 +292,7 @@ async fn step(
 async fn assert_swimming_wire(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    case: SwimmingAppearanceCase,
 ) -> TestResult {
     use crate::foundation::{CharacterId, CharacterLease};
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -329,6 +340,33 @@ async fn assert_swimming_wire(
     );
     for x in 1..=4 {
         step(owner, mover, StepDirection::East, x).await?;
+    }
+    if matches!(case, SwimmingAppearanceCase::GhostEntry) {
+        let origin = {
+            let mut runtime = owner.runtime.lock().await;
+            runtime
+                .set_staff_visibility(actor, session, true, false)
+                .map_err(debug)?;
+            runtime.read_actor_position(actor).map_err(debug)?
+        };
+        let denied = crate::gameplay_transport::connection::regression_routed_step(
+            owner, admitted, actor, StepDirection::East,
+        )
+        .await?;
+        assert_eq!(denied.disposition, StepDisposition::Blocked);
+        assert_eq!(
+            owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?,
+            origin
+        );
+        let (entities, mut upserts) = wire.refresh(owner).await.ok_or("ghost step spatial delta")?;
+        upserts.push(base.clone());
+        assert_eq!(wire_outfit(actor, &entities, upserts)?.look, base.look);
+        owner
+            .runtime
+            .lock()
+            .await
+            .set_staff_visibility(actor, session, false, false)
+            .map_err(debug)?;
     }
     step(owner, mover, StepDirection::East, 5).await?;
     let (entities, upserts) = wire
@@ -408,19 +446,19 @@ async fn install(
 }
 
 fn scenario(callback: Option<(u16, u16, bool)>, portals: bool) -> TestResult {
-    scenario_in_world(callback, portals, true, false)
+    scenario_in_world(callback, portals, true, None)
 }
 
 fn scenario_in_world(
     callback: Option<(u16, u16, bool)>,
     portals: bool,
     optional: bool,
-    appearance_wire: bool,
+    appearance_case: Option<SwimmingAppearanceCase>,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let result = run(async |admin| {
         reset();
-        let h = if appearance_wire {
+        let h = if appearance_case.is_some() {
             Harness::create_appearance(admin, "underwater_drown").await?
         } else {
             Harness::create_with_admission_seed(admin, "underwater_drown", true, false).await?
@@ -436,7 +474,7 @@ fn scenario_in_world(
             .await
             .map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
-        let (controller, pin) = if appearance_wire {
+        let (controller, pin) = if appearance_case.is_some() {
             use crate::content::native_gameplay::test_support::cosmetics_fixture::{
                 activated_with_optional_cosmetics, cosmetics_test_packet,
             };
@@ -532,8 +570,8 @@ fn scenario_in_world(
             .bind(id(42).as_slice()).bind(if optional { 1_i16 } else { 2_i16 }).execute(&h.pool).await?;
         let (actor, session) = (deps.actor, deps.admitted.game_session_id);
         let mover = (deps.admitted, actor, session);
-        if appearance_wire {
-            assert_swimming_wire(&mut owner, deps.admitted).await?;
+        if let Some(case) = appearance_case {
+            assert_swimming_wire(&mut owner, deps.admitted, case).await?;
             drop(owner);
             drop(authority);
             drop(seal);
