@@ -92,6 +92,7 @@ fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
                 true,
                 &format!("oteryn:creature.{species}"),
                 Some(crate::foundation::MovementLocalPosition { x, y, floor }),
+                None,
                 &hunters,
             );
             let expected = if shared {
