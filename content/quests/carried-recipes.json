@@ -87,5 +87,20 @@
     ],
     "ordered": true,
     "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/lucky_charm.lua:3-21"
+  },
+  {
+    "key": "oteryn:quest-craft/tinder-box/melting-horn",
+    "ingredients": [
+      20357,
+      20356
+    ],
+    "outputs": [
+      [
+        20355,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_tinder_box.lua:9-20"
   }
 ]

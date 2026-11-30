@@ -1,0 +1,1056 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/tinder-box/closed-bridge-1",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32056,
+          "y": 31088,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "position_aliases": [
+          {
+            "x": 32057,
+            "y": 31087,
+            "floor": -7
+          },
+          {
+            "x": 32058,
+            "y": 31086,
+            "floor": -7
+          },
+          {
+            "x": 32059,
+            "y": 31085,
+            "floor": -7
+          },
+          {
+            "x": 32060,
+            "y": 31084,
+            "floor": -7
+          },
+          {
+            "x": 32061,
+            "y": 31083,
+            "floor": -7
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32063,
+        "y": 31091,
+        "floor": -7
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/movements_prohibit_entry.lua:9-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3087-3103"
+      ],
+      "success_message": "You cannot pass here outside the period from April 1 to May 1.",
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ],
+          "outside": true
+        },
+        "teleport_effect": 10
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/closed-bridge-2",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32060,
+          "y": 31083,
+          "floor": -7
+        },
+        "ordinal": 0,
+        "position_aliases": [
+          {
+            "x": 32059,
+            "y": 31084,
+            "floor": -7
+          },
+          {
+            "x": 32058,
+            "y": 31085,
+            "floor": -7
+          },
+          {
+            "x": 32057,
+            "y": 31086,
+            "floor": -7
+          },
+          {
+            "x": 32056,
+            "y": 31087,
+            "floor": -7
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32063,
+        "y": 31091,
+        "floor": -7
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/movements_prohibit_entry.lua:9-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3087-3103"
+      ],
+      "success_message": "You cannot pass here outside the period from April 1 to May 1.",
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ],
+          "outside": true
+        },
+        "teleport_effect": 10
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-2-20358-crack",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32140,
+          "y": 31000,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 20358,
+        "position_aliases": [
+          {
+            "x": 32143,
+            "y": 30992,
+            "floor": -8
+          },
+          {
+            "x": 32165,
+            "y": 31007,
+            "floor": -8
+          },
+          {
+            "x": 32166,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20361,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-2-20358-melt",
+          "percent": 90,
+          "base_appearance": 20358
+        },
+        "reset_after_ms": 600000
+      },
+      "success_message": "The ice cracked and the frozen creature with it."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-2-20358-melt",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32140,
+          "y": 31000,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 20358,
+        "position_aliases": [
+          {
+            "x": 32143,
+            "y": 30992,
+            "floor": -8
+          },
+          {
+            "x": 32165,
+            "y": 31007,
+            "floor": -8
+          },
+          {
+            "x": 32166,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20359,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-2-20358-crack",
+          "percent": 10,
+          "base_appearance": 20358
+        }
+      },
+      "success_message": "You managed to melt about half of the ice block."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-2-20359-crack",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32140,
+          "y": 31000,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 20359,
+        "position_aliases": [
+          {
+            "x": 32143,
+            "y": 30992,
+            "floor": -8
+          },
+          {
+            "x": 32165,
+            "y": 31007,
+            "floor": -8
+          },
+          {
+            "x": 32166,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20361,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-2-20359-melt",
+          "percent": 90,
+          "base_appearance": 20358
+        },
+        "reset_after_ms": 600000
+      },
+      "success_message": "The ice cracked and the frozen creature with it."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-2-20359-melt",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32140,
+          "y": 31000,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 20359,
+        "position_aliases": [
+          {
+            "x": 32143,
+            "y": 30992,
+            "floor": -8
+          },
+          {
+            "x": 32165,
+            "y": 31007,
+            "floor": -8
+          },
+          {
+            "x": 32166,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20360,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-2-20359-crack",
+          "percent": 10,
+          "base_appearance": 20358
+        }
+      },
+      "success_message": "Only the feet of the creature are still stuck in the ice."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-2-20360-crack",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32140,
+          "y": 31000,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 20360,
+        "position_aliases": [
+          {
+            "x": 32143,
+            "y": 30992,
+            "floor": -8
+          },
+          {
+            "x": 32165,
+            "y": 31007,
+            "floor": -8
+          },
+          {
+            "x": 32166,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20361,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-2-20360-melt",
+          "percent": 90,
+          "base_appearance": 20358
+        },
+        "reset_after_ms": 600000
+      },
+      "success_message": "The ice cracked and the frozen creature with it."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-2-20360-melt",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32140,
+          "y": 31000,
+          "floor": -8
+        },
+        "ordinal": 2,
+        "appearance": 20360,
+        "position_aliases": [
+          {
+            "x": 32143,
+            "y": 30992,
+            "floor": -8
+          },
+          {
+            "x": 32165,
+            "y": 31007,
+            "floor": -8
+          },
+          {
+            "x": 32166,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20361,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-2-20360-crack",
+          "percent": 10,
+          "base_appearance": 20358
+        },
+        "reset_after_ms": 600000,
+        "mount_reward": {
+          "mount": "oteryn:content.mount.ursagrodon"
+        }
+      },
+      "success_message": "The freed ursagrodon looks at you with glowing, obedient eyes."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-3-20358-crack",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32070,
+          "y": 30991,
+          "floor": -8
+        },
+        "ordinal": 3,
+        "appearance": 20358,
+        "position_aliases": [
+          {
+            "x": 32071,
+            "y": 31002,
+            "floor": -8
+          },
+          {
+            "x": 32078,
+            "y": 30985,
+            "floor": -8
+          },
+          {
+            "x": 32084,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20361,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-3-20358-melt",
+          "percent": 90,
+          "base_appearance": 20358
+        },
+        "reset_after_ms": 600000
+      },
+      "success_message": "The ice cracked and the frozen creature with it."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-3-20358-melt",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32070,
+          "y": 30991,
+          "floor": -8
+        },
+        "ordinal": 3,
+        "appearance": 20358,
+        "position_aliases": [
+          {
+            "x": 32071,
+            "y": 31002,
+            "floor": -8
+          },
+          {
+            "x": 32078,
+            "y": 30985,
+            "floor": -8
+          },
+          {
+            "x": 32084,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20359,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-3-20358-crack",
+          "percent": 10,
+          "base_appearance": 20358
+        }
+      },
+      "success_message": "You managed to melt about half of the ice block."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-3-20359-crack",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32070,
+          "y": 30991,
+          "floor": -8
+        },
+        "ordinal": 3,
+        "appearance": 20359,
+        "position_aliases": [
+          {
+            "x": 32071,
+            "y": 31002,
+            "floor": -8
+          },
+          {
+            "x": 32078,
+            "y": 30985,
+            "floor": -8
+          },
+          {
+            "x": 32084,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20361,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-3-20359-melt",
+          "percent": 90,
+          "base_appearance": 20358
+        },
+        "reset_after_ms": 600000
+      },
+      "success_message": "The ice cracked and the frozen creature with it."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-3-20359-melt",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32070,
+          "y": 30991,
+          "floor": -8
+        },
+        "ordinal": 3,
+        "appearance": 20359,
+        "position_aliases": [
+          {
+            "x": 32071,
+            "y": 31002,
+            "floor": -8
+          },
+          {
+            "x": 32078,
+            "y": 30985,
+            "floor": -8
+          },
+          {
+            "x": 32084,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20360,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-3-20359-crack",
+          "percent": 10,
+          "base_appearance": 20358
+        }
+      },
+      "success_message": "Only the feet of the creature are still stuck in the ice."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-3-20360-crack",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32070,
+          "y": 30991,
+          "floor": -8
+        },
+        "ordinal": 3,
+        "appearance": 20360,
+        "position_aliases": [
+          {
+            "x": 32071,
+            "y": 31002,
+            "floor": -8
+          },
+          {
+            "x": 32078,
+            "y": 30985,
+            "floor": -8
+          },
+          {
+            "x": 32084,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20361,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-3-20360-melt",
+          "percent": 90,
+          "base_appearance": 20358
+        },
+        "reset_after_ms": 600000
+      },
+      "success_message": "The ice cracked and the frozen creature with it."
+    },
+    {
+      "key": "oteryn:quest-callback/tinder-box/ice-3-20360-melt",
+      "quest": "oteryn:quest.tinder_box_quest_chyllfroest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32070,
+          "y": 30991,
+          "floor": -8
+        },
+        "ordinal": 3,
+        "appearance": 20360,
+        "position_aliases": [
+          {
+            "x": 32071,
+            "y": 31002,
+            "floor": -8
+          },
+          {
+            "x": 32078,
+            "y": 30985,
+            "floor": -8
+          },
+          {
+            "x": 32084,
+            "y": 30985,
+            "floor": -8
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/tinder-box/obedience",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This can only be used between April 1 and May 1.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua:22-62"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i20355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "effects": {
+        "annual_window": {
+          "start": [
+            4,
+            1
+          ],
+          "end": [
+            5,
+            1
+          ]
+        },
+        "transform": 20361,
+        "random_outcome": {
+          "peer": "oteryn:quest-callback/tinder-box/ice-3-20360-crack",
+          "percent": 10,
+          "base_appearance": 20358
+        },
+        "reset_after_ms": 600000,
+        "mount_reward": {
+          "mount": "oteryn:content.mount.ursagrodon"
+        }
+      },
+      "success_message": "The freed ursagrodon looks at you with glowing, obedient eyes."
+    }
+  ]
+}

@@ -103,9 +103,35 @@ pub struct ItemDisguiseRequirement {
     pub condition: String,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AnnualWindow {
+    pub start: [u8; 2],
+    pub end: [u8; 2],
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outside: bool,
+}
+
+impl AnnualWindow {
+    pub fn admits(self, date: [u8; 2]) -> bool {
+        ((self.start..=self.end).contains(&date)) != self.outside
+    }
+
+    fn valid(self) -> bool {
+        let valid_date = |[month, day]: [u8; 2]| {
+            [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+                .get(usize::from(month.wrapping_sub(1)))
+                .is_some_and(|days| (1..=*days).contains(&day))
+        };
+        valid_date(self.start) && valid_date(self.end) && self.start <= self.end
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annual_window: Option<AnnualWindow>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub add_item: Option<GroundAddItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,6 +194,9 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup_transform: Option<StartupTransform>,
     pub transform: Option<u16>,
+    /// One of two mutually exclusive effects for an exact live tool target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_outcome: Option<RandomOutcome>,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_after_ms: Option<u32>,
@@ -612,6 +641,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if effects.annual_window.is_some_and(|window| !window.valid()) {
+        return false;
+    }
+
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
         encounter.phase.is_some_and(|phase| {

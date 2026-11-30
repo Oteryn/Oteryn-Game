@@ -726,6 +726,18 @@ def build():
             "compatible_provenance": [PROVENANCE],
         }
     )
+    ursagrodon = next(row for row in ET.fromstring(inputs["data/XML/mounts.xml"])
+                     if row.get("id") == "38")
+    if ursagrodon.get("name") != "Ursagrodon":
+        raise ValueError("Chyllfroest mount source identity drift")
+    mount = "oteryn:content.mount.ursagrodon"
+    if not any(row["key"] == mount for row in doc["mounts"]):
+        raise ValueError("Chyllfroest mount absent from native catalogue")
+    mappings.append({
+        "grant_key": mount + "/quest-grant",
+        "target": {"kind": "Mount", "mount_key": mount},
+        "compatible_provenance": [PROVENANCE],
+    })
     grant_keys = {row["grant_key"] for row in mappings}
     for row in nx5_doc["grant_mappings"]:
         if row["grant_key"] not in grant_keys:
