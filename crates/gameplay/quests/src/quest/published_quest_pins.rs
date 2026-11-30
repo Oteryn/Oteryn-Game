@@ -413,9 +413,19 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
     &[NEW_FRONTIER_SOURCE_PIN],
 );
 
+// The staging survey and chamber tracks keep their previous save identity.
+const CHAKOYA_ICEBERG_PREDECESSORS: GameplayPredecessors = (
+    "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+    hash(b"7fe3e9a53f0506dce4db177fbffbf995d3a7b5c30f6ae1650910ecff9acf05ce"),
+    &[hash(
+        b"dcc9003ce8adaa91ab3c64f09d851ad985a939736cee59f41af9d89340d9c8e4",
+    )],
+);
+
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    CHAKOYA_ICEBERG_PREDECESSORS,
     // Captured by quest_definition_hashes on main 9295760b3 and the reviewed route definitions.
     (
         "oteryn:quest.factions",
@@ -940,6 +950,16 @@ fn retain<'a>(
 mod tests {
     use super::*;
     use crate::quest::{loader, npc_rules};
+
+    #[test]
+    fn iceberg_raid_journey_allows_the_staging_survey_save() -> Result<(), String> {
+        let state =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let (quest, current, previous) = CHAKOYA_ICEBERG_PREDECESSORS;
+        assert_eq!(state.catalogue().definition_hash(quest), Some(current));
+        assert!(npc_rules::legacy_defaults(state.catalogue(), quest, &previous[0]).is_some());
+        Ok(())
+    }
 
     #[test]
     fn nomads_land_accepts_main_save_under_the_composed_tibia_tales_pin() -> Result<(), String> {

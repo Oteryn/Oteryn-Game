@@ -987,6 +987,51 @@ def build_records(
     return records
 
 
+def iceberg_raid(placements, creatures, stampede):
+    """Use the donor's Chakoya roster on the retained northern iceberg floor."""
+    source = {
+        "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219",
+        "donor": "https://github.com/zimbadev/crystalserver/blob/"
+                 "201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+    }
+    area = {"from": {"x": 32609, "y": 32547, "floor": 6},
+            "to": {"x": 32619, "y": 32557, "floor": 6}}
+    waves = []
+    for delay, species in [(2000, "windcaller"), (92000, "tribewarden"), (182000, "toolshaper")]:
+        waves.append({"delay_ms": delay, "entries": [{
+            "creature": "oteryn:creature.chakoya_" + species,
+            "source_name": "Chakoya " + species.title(),
+            "amount": {"min": 3, "max": 3},
+            "area_anchor": area_anchor(area),
+            "area": copy.deepcopy(area),
+            "boss": False,
+            "spawn_mode": "area",
+            "source": source,
+        }]})
+    schedule = copy.deepcopy(stampede["schedule"])
+    schedule["source_order"] = 65535  # After the pinned donor XML registry.
+    record = {
+        "key": "raid:porthope.chakoya_iceberg",
+        "name": "porthope.chakoya_iceberg",
+        "schedule": schedule,
+        "end": {"kind": "despawn_after", "despawn_after_ms": schedule["margin_ms"]},
+        "inactive_reasons": [],
+        "variant_group": None,
+        "sources": [source],
+        "compatibility_decision": "Oteryn: Port Hope Stampede's schedule and six-hour margin "
+                                  "supply the cadence and lifetime; Crystal's 90-second "
+                                  "Chakoya respawn supplies the wave spacing.",
+        "variants": [{"key": "oteryn:chakoya_iceberg", "announcements": [{
+            "delay_ms": 1000,
+            "kind": "advance",
+            "text": "A Chakoya iceberg has washed ashore north of Port Hope.",
+            "source": source,
+        }], "waves": waves}],
+    }
+    qualify(record, creatures, placements)
+    return record
+
+
 def registered(project: dict, manifest: dict, lock: dict, count: int) -> tuple:
     project, manifest, lock = map(copy.deepcopy, (project, manifest, lock))
     if FAMILY not in project["migrated_families"]:
@@ -1020,6 +1065,9 @@ def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
             )
         )
         records.sort(key=lambda record: record["key"])
+    stampede = next(r for r in records if r["key"] == "raid:porthope.stampede")
+    records.append(iceberg_raid(load(root, PLACEMENTS), creature_catalogue(root), stampede))
+    records.sort(key=lambda record: record["key"])
     totals = {
         kind: {
             "total": sum(r["kind"] == kind for r in records),

@@ -85,6 +85,9 @@ pub(super) fn world(
     if name == "m01b/katana/s1/id4603" {
         return key_entries::world(native);
     }
+    if name == iceberg_raid::JOURNEY {
+        return iceberg_raid::world(native);
+    }
     if name == "m01b/chakoya-iceberg-mini-world-change/s3/entry" {
         return iceberg_chamber::world(native);
     }
@@ -337,6 +340,9 @@ pub(super) async fn exercise(
         || callback.key.ends_with("m01b/edron-goblin/s3/edrongoblin1")
     {
         return followup_entries::exercise(owner, admitted, h, callback).await;
+    }
+    if callback.key.ends_with(iceberg_raid::JOURNEY) {
+        return Box::pin(iceberg_raid::exercise(owner, admitted, h)).await;
     }
     if callback.key == "oteryn:quest-callback/m01b/chakoya-iceberg-mini-world-change/s3/entry" {
         return iceberg_chamber::exercise(owner, admitted, h).await;
@@ -718,6 +724,8 @@ pub(super) mod infernal_entry;
 
 #[path = "m01b_explore/iceberg_entry.rs"]
 pub(super) mod iceberg_entry;
+#[path = "m01b_explore/iceberg_raid.rs"]
+pub(super) mod iceberg_raid;
 
 #[path = "m01b_explore/key_entries.rs"]
 pub(super) mod key_entries;

@@ -527,3 +527,40 @@ impl DurabilityRoot {
         })).await
     }
 }
+
+/// A quest crossing is available only to the current Channel owner after a
+/// wave of the current World occurrence has been realized.
+pub(super) async fn quest_raid_is_active(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &super::character_progression::CurrentCharacterGameplayFence,
+    key: &str,
+) -> Result<bool, DurabilityError> {
+    use crate::foundation::RuntimeScopeRefV1;
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = fence.runtime_scope
+    else {
+        return Ok(false);
+    };
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM game_world_raid_firings f
+            JOIN game_world_reset_active a USING(world_id, reset_epoch)
+            JOIN game_world_raid_channel_runs r USING(firing_id)
+            WHERE f.world_id=encode($1,'hex')::uuid AND f.raid_key=$2 AND f.state=1
+              AND r.channel_id=encode($3,'hex')::uuid AND r.owner_generation=$4::text::numeric
+              AND r.state=1 AND f.deadline_ms > floor(extract(epoch FROM clock_timestamp())*1000)
+              AND EXISTS(SELECT 1 FROM game_world_raid_creature_placements p
+                  WHERE p.firing_id=f.firing_id AND p.channel_id=r.channel_id AND p.placed)
+              AND NOT EXISTS(SELECT 1 FROM game_world_reset_jobs j
+                  WHERE j.world_id=f.world_id AND j.phase='RETIRING')
+        )",
+    )
+    .bind(world_id.as_bytes().as_slice())
+    .bind(key)
+    .bind(channel_id.as_bytes().as_slice())
+    .bind(fence.scope_ownership_generation.get().to_string())
+    .fetch_one(&mut **tx)
+    .await?)
+}

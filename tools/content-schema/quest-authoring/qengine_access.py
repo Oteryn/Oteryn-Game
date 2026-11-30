@@ -301,6 +301,9 @@ def document():
                 raise ValueError("Asura entry owners disagree")
         else:
             rows.append(row)
+    import questpc_iceberg_approaches
+
+    rows.extend(questpc_iceberg_approaches.route(ROOT))
     import qmech_m03_entry_bindings
 
     # Machine counterparts belong to the authored owner; retain the separate
@@ -333,6 +336,14 @@ def main():
     machine_text = (
         json.dumps(qm03_world_admission.machine_document(ROOT), ensure_ascii=False, indent=2) + "\n"
     )
+    import questpc_iceberg_approaches
+    deaths = ROOT / "content/quests/iceberg-raid-death-objectives.json"
+    death_text = json.dumps(questpc_iceberg_approaches.death_objectives(ROOT), indent=2) + "\n"
+    if args.check:
+        if deaths.read_text() != death_text:
+            raise ValueError("stale iceberg raid death objectives")
+    else:
+        deaths.write_text(death_text)
     if args.check:
         if machine.read_text() != machine_text:
             raise ValueError("stale authored time-machine counterparts")

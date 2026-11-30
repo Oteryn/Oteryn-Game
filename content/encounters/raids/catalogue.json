@@ -35740,6 +35740,173 @@
       "wiki_sources": []
     },
     {
+      "active": true,
+      "compatibility_decision": "Oteryn: Port Hope Stampede's schedule and six-hour margin supply the cadence and lifetime; Crystal's 90-second Chakoya respawn supplies the wave spacing.",
+      "end": {
+        "despawn_after_ms": 21600000,
+        "kind": "despawn_after"
+      },
+      "inactive_reasons": [],
+      "key": "raid:porthope.chakoya_iceberg",
+      "kind": "area",
+      "name": "porthope.chakoya_iceberg",
+      "schedule": {
+        "interval_s": 86400,
+        "kind": "legacy_xml",
+        "margin_ms": 21600000,
+        "repeat": false,
+        "source_order": 65535
+      },
+      "sources": [
+        {
+          "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+          "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [
+            {
+              "delay_ms": 1000,
+              "kind": "advance",
+              "source": {
+                "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+                "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+              },
+              "text": "A Chakoya iceberg has washed ashore north of Port Hope."
+            }
+          ],
+          "key": "oteryn:chakoya_iceberg",
+          "waves": [
+            {
+              "delay_ms": 2000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 3,
+                    "min": 3
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32609,
+                      "y": 32547
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x127-y127.b3",
+                        "sha256": "cbcc1f01b84d5f1edddfe2917ba8cae987169eb26c0f303065529b5da1acfd6f"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32619,
+                      "y": 32557
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32609_32547_6-32619_32557_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.chakoya_windcaller",
+                  "source": {
+                    "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+                    "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+                  },
+                  "source_name": "Chakoya Windcaller",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 92000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 3,
+                    "min": 3
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32609,
+                      "y": 32547
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x127-y127.b3",
+                        "sha256": "cbcc1f01b84d5f1edddfe2917ba8cae987169eb26c0f303065529b5da1acfd6f"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32619,
+                      "y": 32557
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32609_32547_6-32619_32557_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.chakoya_tribewarden",
+                  "source": {
+                    "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+                    "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+                  },
+                  "source_name": "Chakoya Tribewarden",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 182000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 3,
+                    "min": 3
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32609,
+                      "y": 32547
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x127-y127.b3",
+                        "sha256": "cbcc1f01b84d5f1edddfe2917ba8cae987169eb26c0f303065529b5da1acfd6f"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32619,
+                      "y": 32557
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32609_32547_6-32619_32557_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.chakoya_toolshaper",
+                  "source": {
+                    "donor": "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L20474",
+                    "url": "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219"
+                  },
+                  "source_name": "Chakoya Toolshaper",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
       "active": false,
       "boss_names": [],
       "end": {
@@ -50875,8 +51042,8 @@
   "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
   "totals": {
     "area": {
-      "active": 35,
-      "total": 100
+      "active": 36,
+      "total": 101
     },
     "boss": {
       "active": 70,
