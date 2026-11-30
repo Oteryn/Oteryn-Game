@@ -1,0 +1,397 @@
+use super::tests::{charm_reply, click, enabled, labels};
+use super::*;
+use crate::play::{PlayView, play_channel, run_session};
+use oteryn_client_ui::quick_loot as loot;
+use oteryn_input_actions::{ButtonState, Modifier, Modifiers, NormalizedInputEvent};
+use oteryn_session::test_support::wire::{
+    self, animus_mastery as animus, charm_progression::catalogue,
+};
+use oteryn_session::{Admission, CommandStatus, Session, read_frame, write_frame};
+use std::{num::NonZeroU32, time::Duration};
+
+type Error = Box<dyn std::error::Error + Send + Sync>;
+type Exchange = (u32, Vec<u8>, Vec<u8>);
+
+fn id(marker: u8) -> [u8; 16] {
+    [1, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, marker]
+}
+
+fn scenario(
+    selected: &'static [u32],
+    exchanges: Vec<Exchange>,
+    actions: impl FnOnce(&mut App) -> Result<(), Error> + Send + 'static,
+) -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), Error> {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .thread_stack_size(64 << 20)
+                .enable_all()
+                .build()?;
+            let (client, mut server) = tokio::io::duplex(64 * 1024);
+            let peer = runtime.spawn(async move {
+                let bootstrap = read_frame(&mut server).await?;
+                let envelope = wire::decode_wire_envelope(&bootstrap)?;
+                let hello = envelope.client_bootstrap()?;
+                for id in selected {
+                    assert!(
+                        hello.supported_capabilities.contains(id),
+                        "client did not advertise {id}"
+                    );
+                }
+                write_frame(
+                    &mut server,
+                    &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+                        game_session_id: wire::GameSessionId::decode(&id(1))?,
+                        world_id: wire::WorldId::decode(&id(2))?,
+                        channel_id: wire::ChannelId::decode(&id(3))?,
+                        connection_generation: 1,
+                        current_server_sequence: 0,
+                        next_command_id: 1,
+                        schema_revision: 1,
+                        selected_capabilities: selected,
+                    })?,
+                )
+                .await?;
+                let position = wire::world_spatial::ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                };
+                let (spatial_type, spatial) = if selected
+                    .contains(&wire::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES)
+                {
+                    use wire::world_spatial_entities as entities;
+                    let own_identity = id(5);
+                    let snapshot = entities::WorldSpatialEntitiesSnapshot {
+                        content_generation: [1; 32],
+                        actor_position: position,
+                        own_identity,
+                        entities: vec![entities::WorldSpatialEntity {
+                            entity: entities::EntityRef {
+                                identity: own_identity,
+                                generation: 1,
+                            },
+                            kind: entities::EntityKind::Player,
+                            display_name: None,
+                            motion: None,
+                            position,
+                            detail: entities::EntityDetail::Actor {
+                                direction: wire::world_spatial::StepDirection::South,
+                                appearance_ref: 1,
+                                health_percent: 100,
+                            },
+                        }],
+                    };
+                    (
+                        entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                        entities::encode_world_spatial_entities_snapshot(&snapshot)
+                            .map_err(|error| format!("{error:?}"))?,
+                    )
+                } else {
+                    (
+                        wire::world_spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
+                        wire::world_spatial::encode_world_spatial(
+                            &wire::world_spatial::WorldSpatialObservation {
+                                content_generation: [1; 32],
+                                actor_position: position,
+                            },
+                        ),
+                    )
+                };
+                let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
+                    .map_err(|e| format!("{e:?}"))?;
+                for frame in wire::encode_single_chunk_snapshot(
+                    1,
+                    1,
+                    1,
+                    &[
+                        wire::DomainSnapshot {
+                            domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                            revision: 1,
+                            snapshot_type: spatial_type,
+                            payload: &spatial,
+                        },
+                        wire::DomainSnapshot {
+                            domain_id: wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                            revision: 1,
+                            snapshot_type:
+                                wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                            payload: &overlay,
+                        },
+                    ],
+                )? {
+                    write_frame(&mut server, &frame).await?;
+                }
+                for (index, (kind, request, reply)) in exchanges.into_iter().enumerate() {
+                    let frame = read_frame(&mut server).await?;
+                    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(
+                        (command.command_type, command.payload),
+                        (kind, request.as_slice())
+                    );
+                    let reply = wire::encode_command_result(
+                        1,
+                        index as u64 + 2,
+                        command.command_id,
+                        CommandStatus::Accepted,
+                        &reply,
+                    )?;
+                    write_frame(&mut server, &reply).await?;
+                }
+                // Keep the transport live until the client has displayed the last reply.
+                assert!(
+                    read_frame(&mut server).await.is_err(),
+                    "unexpected extra command"
+                );
+                Ok::<_, Error>(())
+            });
+            let session = runtime.block_on(Session::admit(
+                client,
+                Admission {
+                    appearance_items: None,
+                    schema_revision: 1,
+                    character_id: oteryn_session::CharacterId::decode(&id(4))?,
+                    admission_material: b"grant",
+                    supported_capabilities: selected,
+                    client_build_id: "bestiary-gap-test",
+                    deadline: Duration::from_secs(5),
+                },
+            ));
+            let session = match session {
+                Ok(session) => session,
+                Err(error) => {
+                    runtime.block_on(peer)??;
+                    return Err(error.into());
+                }
+            };
+            let (link, incoming, outbox) = play_channel();
+            link.use_shared_frontend();
+            let session_task = runtime.spawn(run_session(session, incoming, outbox));
+            let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+            let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+            view.use_shared_frontend();
+            owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
+            owner.phase = Phase::Playing;
+            let mut app = App::new();
+            app.add_plugins((
+                MinimalPlugins,
+                bevy::asset::AssetPlugin::default(),
+                oteryn_client_ui_bevy::GlobalUiPlugin,
+            ))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<InputFocus>()
+            .insert_non_send(owner)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+            super::super::modal::install(&mut app);
+            super::super::feature_forms::install(&mut app);
+            install(&mut app);
+            let result = actions(&mut app);
+            session_task.abort();
+            runtime
+                .block_on(async { tokio::time::timeout(Duration::from_secs(5), peer).await })???;
+            result
+        })?
+        .join()
+        .map_err(|_| "Bestiary gap scenario panicked")?
+}
+
+fn ready(app: &mut App, mut condition: impl FnMut(&mut App) -> bool) -> Result<(), Error> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        app.update();
+        if condition(app) {
+            return Ok(());
+        }
+        std::thread::yield_now();
+    }
+    Err(format!("native panel did not reach expected state: {}", labels(app)).into())
+}
+
+fn link(app: &App) -> Result<&crate::play::PlayLink, Error> {
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .map(|play| &play.link)
+        .ok_or_else(|| "missing active play".into())
+}
+
+fn open_bestiary(app: &mut App) -> Result<(), Error> {
+    ready(app, |app| {
+        link(app).is_ok_and(|link| link.charm_progression_panel().selected)
+    })?;
+    link(app)?.charm_progression_open();
+    ready(app, |app| enabled(app, Kind::Select(9)).unwrap_or(false))?;
+    click(app, Kind::Select(9)).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn catalogue(detail: &str) -> catalogue::Page {
+    catalogue::Page {
+        next: None,
+        categories: vec!["Amphibic".into()],
+        cards: vec![catalogue::Card {
+            race: 9,
+            name: "Toad".into(),
+            category: "Amphibic".into(),
+            detail: detail.into(),
+            ..Default::default()
+        }],
+    }
+}
+
+fn bestiary_opening() -> Result<Vec<Exchange>, Error> {
+    Ok(vec![
+        (
+            84,
+            wire::charm_progression::encode_charm_progression_request(
+                &wire::charm_progression::CharmProgressionAction::Query,
+            )
+            .map_err(|e| format!("{e:?}"))?,
+            charm_reply(
+                wire::charm_progression::CharmProgressionOutcome::Query,
+                0,
+                (1, None, 10),
+                None,
+            )
+            .map_err(|e| e.to_string())?,
+        ),
+        (
+            84,
+            vec![255, 1, 0, 0, 0, 0, 0, 1],
+            catalogue::encode_page(&catalogue("")).map_err(|e| format!("{e:?}"))?,
+        ),
+        (
+            84,
+            vec![254, 1, 0],
+            catalogue::encode_page(&catalogue::Page::default()).map_err(|e| format!("{e:?}"))?,
+        ),
+    ])
+}
+
+#[test]
+fn gap_0609_bestiary_quick_loot() -> Result<(), Error> {
+    let mut exchanges = bestiary_opening()?;
+    exchanges.extend([
+        (84, vec![255, 4, 0, 0, 9, 0], catalogue::quick_loot::Page {
+            catalogue: catalogue("Health: 20\r\nLoot (base content chances, before session modifiers):\r\nGold coin: 1-2, 10000 ppm\r\n  Toad leg: 1-1, table selection (conditional on parent)\r\n"),
+            references: vec![None, NonZeroU32::new(42)],
+        }.encode().map_err(|e| format!("{e:?}"))?),
+        (114, loot::encode_quick_loot_request(&loot::QuickLootRequest {
+            action: loot::QuickLootAction::FilterAdd,
+            corpse: None,
+            category: None,
+            recipient: None,
+            recipient_id: None,
+            fallback_to_main: false,
+            filter_mode: Some(loot::QuickLootFilterMode::Skip),
+            filter_definition_ref: Some(42),
+        }).map_err(|e| format!("{e:?}"))?, loot::encode_quick_loot_result(&loot::QuickLootResult { items: vec![] }).map_err(|e| format!("{e:?}"))?),
+    ]);
+    scenario(&[4, 6, 67, 98, 609], exchanges, |app| {
+        open_bestiary(app)?;
+        ready(app, |app| labels(app).contains("Toad leg"))?;
+        assert!(labels(app).contains("Gold coin"));
+        assert_eq!(labels(app).matches("Add to Skip List").count(), 1);
+        let entity = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find(|(text, _)| text.0 == "Add to Skip List")
+            .map(|(_, parent)| parent.parent())
+            .ok_or("skip list action")?;
+        app.world_mut().trigger(Activate { entity });
+        ready(app, |app| labels(app).contains("Remove from Skip List"))?;
+        assert!(link(app)?.discovery_panel().loot.skipped.contains(&42));
+        Ok(())
+    })
+}
+
+#[test]
+fn gap_0613_animus_mastery_xp() -> Result<(), Error> {
+    let mut exchanges = vec![(
+        6388,
+        vec![0, 0, 0, animus::MAX_ANIMUS_PAGE_KEYS],
+        animus::encode_xp_page(230, 1, &["oteryn:creature.toad".into()]).ok_or("Animus XP page")?,
+    )];
+    exchanges.extend(bestiary_opening()?);
+    let detail = catalogue("Health: 20");
+    exchanges.extend([
+        (
+            84,
+            vec![255, 1, 0, 0, 9, 0, 0, 1],
+            catalogue::encode_page(&detail).map_err(|e| format!("{e:?}"))?,
+        ),
+        (
+            6389,
+            vec![255, 1, 0, 0, 9, 0, 0],
+            catalogue::encode_animus_xp_page(&detail, &[230]).map_err(|e| format!("{e:?}"))?,
+        ),
+    ]);
+    scenario(&[67, 168, 613], exchanges, |app| {
+        open_animus(app)?;
+        ready(app, |app| {
+            let text = labels(app);
+            text.contains("Animus Mastery") && text.contains("toad") && text.contains("+2.30% XP")
+        })?;
+        close_animus(app)?;
+        open_bestiary(app)?;
+        ready(app, |app| labels(app).contains("Animus Mastery: +2.30% XP"))?;
+        Ok(())
+    })
+}
+
+fn open_animus(app: &mut App) -> Result<(), Error> {
+    ready(app, |app| {
+        link(app).is_ok_and(|link| link.animus_panel().selected)
+    })?;
+    let event = NormalizedInputEvent::Key {
+        code: oteryn_input_actions::KeyCode::new(4)?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::one(Modifier::Control),
+        repeat: false,
+    };
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .route_input(&[event], false);
+    Ok(())
+}
+
+fn close_animus(app: &App) -> Result<(), Error> {
+    let link = link(app)?;
+    let form = crate::play::FeatureForm::all()
+        .iter()
+        .find(|form| form.title(link).starts_with("Animus Mastery"))
+        .ok_or("Animus form")?;
+    link.feature_form_close(*form);
+    Ok(())
+}
+
+#[test]
+fn bestiary_animus_legacy_request_bytes() -> Result<(), Error> {
+    let mut exchanges = vec![(
+        232,
+        vec![0, 0, 0, 50],
+        vec![1, 0, 1, 4, b't', b'o', b'a', b'd'],
+    )];
+    exchanges.extend(bestiary_opening()?);
+    exchanges.push((
+        84,
+        vec![255, 1, 0, 0, 9, 0, 0, 1],
+        catalogue::encode_page(&catalogue("Health: 20")).map_err(|e| format!("{e:?}"))?,
+    ));
+    scenario(&[67, 168], exchanges, |app| {
+        open_animus(app)?;
+        ready(app, |app| labels(app).contains("toad"))?;
+        assert!(!labels(app).contains("+2.30% XP"));
+        close_animus(app)?;
+        open_bestiary(app)?;
+        ready(app, |app| labels(app).contains("Health: 20"))?;
+        assert!(!labels(app).contains("Add to Skip List"));
+        assert!(!labels(app).contains("Animus Mastery:"));
+        Ok(())
+    })
+}

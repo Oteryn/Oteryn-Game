@@ -229,9 +229,9 @@ impl Queue {
                         return std::task::Poll::Ready(Ready::Held);
                     }
                     if reading && let std::task::Poll::Ready(frame) = read.as_mut().poll(cx) {
-                        return std::task::Poll::Ready(Ready::Frame(
-                            frame.map_err(|_| ServeEnd::Disconnected),
-                        ));
+                        return std::task::Poll::Ready(Ready::Frame(frame.map_err(|error| {
+                            ServeEnd::failure("house_frame_read", error.kind())
+                        })));
                     }
                     if podium
                         .as_mut()

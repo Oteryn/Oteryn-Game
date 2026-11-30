@@ -50,10 +50,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 cause,
                 origin: None,
                 context: None,
+                paid_arrivals: Vec::new(),
                 flame: None,
                 ingress_settled: false,
                 participants: Vec::new(),
                 projection_target: None,
+                tomb: None,
                 flame_effect_sent: false,
                 selected_tool: None,
             });

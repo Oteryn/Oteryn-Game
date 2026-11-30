@@ -67,8 +67,10 @@ fn slice_one_reconciled_points_realize_from_world_sources() -> Result<(), Box<dy
         missing.first().map(|point| point.to)
     );
 
-    assert_eq!((report.sources, report.points), (54_691, 87_819));
-    assert_eq!(report.realized_points, 85_744);
+    // Includes Crystal 201189f8 Shard of Corruption from world-monster.xml:190614–190616.
+    // Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
+    assert_eq!((report.sources, report.points), (55_076, 88_478));
+    assert_eq!(report.realized_points, 86_403);
     assert_eq!(report.dropped.len(), 2_075);
     for (reason, expected) in [
         (SpawnReason::NoGround, 2),

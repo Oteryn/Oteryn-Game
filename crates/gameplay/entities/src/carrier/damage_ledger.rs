@@ -1412,6 +1412,7 @@ impl ChannelActorCarrier {
         }
         self.cascade_native_summon_deaths(continuity, actor)?;
         let projected = receipt.projection;
+        let death_at_ms = projected.death_at_ms;
         // Bounded FIFO retention (`MAX_RETAINED_CORPSE_PROJECTIONS`): a retained projection
         // deliberately outlives its actor's slot (lost-response replay, above), so this Vec is
         // not otherwise pruned; evict the oldest unpinned entry rather than grow without bound
@@ -1420,6 +1421,11 @@ impl ChannelActorCarrier {
         // outlives, and is never evicted independently of, its projection, so a retained
         // projection can never re-mint a second occurrence for the same death.
         self.retain_corpse_projection(projected);
+        if let Some(at) = death_at_ms
+            && let Some((source, ordinal)) = self.locate_spawn_cell(actor)
+        {
+            super::spawn_realization::log_spawn_event("creature_death", actor, source, ordinal, at);
+        }
         if let (Some(hooks), Some(key)) = (self.encounter_hooks.as_mut(), captured_sealed_key) {
             hooks.projected_death(actor, key);
         }

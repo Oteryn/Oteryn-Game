@@ -44,15 +44,15 @@ impl CaptureSet {
         Ok(())
     }
 
-    fn save_wire(
+    async fn save_wire(
         &mut self,
         role: &str,
         recording: WireCapture,
         character: &[u8; 16],
     ) -> TestResult {
-        let wire = recording.finish()?;
-        self.save(&format!("{role}.server"), &wire.server)?;
-        self.save(&format!("{role}.commands"), &wire.commands)?;
+        let (server, commands) = recording.finish().await?;
+        self.save(&format!("{role}.server"), &server)?;
+        self.save(&format!("{role}.commands"), &commands)?;
         self.save(&format!("{role}.character"), character)
     }
 }
@@ -351,14 +351,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     request_fixture_control(
         uuid_text(founder.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "s03-sorcerer".into(),
+        "s03-sorcerer".to_owned(),
     )
     .await?;
     harness_support::asserted_logout(&mut founder, clients.url).await?;
     drop(founder);
     let founder_wire = WireCapture::default();
-    let mut founder = founder_wire
-        .record(connect_character(&founder_scope, 0x51, 0))
+    let mut founder = connect_character_recording(&founder_scope, 0x51, 0, Some(founder_wire.clone()))
         .await?;
     let founder_initial_sequence = founder.last_server_sequence() + 1;
     if full_e2ef7::player_level(&mut founder).await? != 8 {
@@ -373,8 +372,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         uuid_text(founder_session.as_bytes())
     )))?;
     let invitee_wire = WireCapture::default();
-    let mut invitee = invitee_wire
-        .record(connect_character(clients, 0x50, 1))
+    let mut invitee = connect_character_recording(clients, 0x50, 1, Some(invitee_wire.clone()))
         .await?;
     let invitee_initial_sequence = invitee.last_server_sequence() + 1;
     let founder_name = own_name(&founder)?;
@@ -515,15 +513,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     check_events(&mut founder, &mut founder_capacity)?;
     check_events(&mut invitee, &mut invitee_capacity)?;
     drop((founder, invitee));
-    captures.save_wire("founder", founder_wire, &founder_scope.characters[0])?;
-    captures.save_wire("invitee", invitee_wire, &clients.characters[1])?;
+    captures.save_wire("founder", founder_wire, &founder_scope.characters[0]).await?;
+    captures.save_wire("invitee", invitee_wire, &clients.characters[1]).await?;
     let founder_wire = WireCapture::default();
     let invitee_wire = WireCapture::default();
-    let mut founder = founder_wire
-        .record(connect_character(&founder_scope, 0x52, 0))
+    let mut founder = connect_character_recording(&founder_scope, 0x52, 0, Some(founder_wire.clone()))
         .await?;
-    let mut invitee = invitee_wire
-        .record(connect_character(clients, 0x53, 1))
+    let mut invitee = connect_character_recording(clients, 0x53, 1, Some(invitee_wire.clone()))
         .await?;
     let mut founder_capacity = capacity_baseline(
         &founder,
@@ -597,8 +593,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("S03 durable carried inventory or nested placement changed".into());
     }
     drop((founder, invitee));
-    captures.save_wire("founder-relog", founder_wire, &founder_scope.characters[0])?;
-    captures.save_wire("invitee-relog", invitee_wire, &clients.characters[1])?;
+    captures.save_wire("founder-relog", founder_wire, &founder_scope.characters[0]).await?;
+    captures.save_wire("invitee-relog", invitee_wire, &clients.characters[1]).await?;
     const TEST: &str = "guild::e2e_s03::guild_replay_found_summary_roster_and_invitation";
     let replay = required("NODE_BOOT_S03_REPLAY_BIN")?;
     let capture_root = captures.root;
