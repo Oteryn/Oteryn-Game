@@ -307,10 +307,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let entry = carried
                 .clone()
                 .find(|entry| entry.item.item_instance_id == ingredient);
-            let crusher = carried.find(|entry| {
-                entry.item.item_instance_id == source
-                    && entry.item.definition.production_key == CRUSHER_KEY
-            });
+            let source_entry = carried.find(|entry| entry.item.item_instance_id == source);
+            let crusher =
+                source_entry.filter(|entry| entry.item.definition.production_key == CRUSHER_KEY);
             if let Some(crusher) = crusher {
                 if !matches!(intent.use_with_map_item, Some(MapUseTarget::Item(_)))
                     || intent.use_with.is_some()
@@ -325,8 +324,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request.tool = Some(source);
                 request.station = Some(crusher.item.definition.clone());
             } else if let Some(entry) = entry {
-                request.ingredient = Some(ingredient);
-                request.station = Some(entry.item.definition.clone());
+                let retained_tool = source_entry.filter(|tool| {
+                    oteryn_gameplay_items::item_craft::carried_tool_conversion(
+                        native,
+                        &tool.item.definition,
+                        &entry.item.definition,
+                    )
+                    .is_some()
+                });
+                if let Some(tool) = retained_tool {
+                    request.source = ingredient;
+                    request.tool = Some(source);
+                    request.station = Some(tool.item.definition.clone());
+                } else {
+                    request.ingredient = Some(ingredient);
+                    request.station = Some(entry.item.definition.clone());
+                }
             } else {
                 let Some(placement) = sculpture_tile(self, actor).await else {
                     return disposition(UseDisposition::Rejected);

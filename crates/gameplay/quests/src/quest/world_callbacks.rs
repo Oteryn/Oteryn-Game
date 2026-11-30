@@ -336,17 +336,48 @@ pub struct MonkReward {
     pub final_shrine: bool,
 }
 
-/// Choose the alternate destination when a live base object has this appearance.
-/// The ordinary teleport is the destination when that object is absent.
+/// A guarded destination with a bounded set of live native tile predicates.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GuardedDestination {
+    pub position: Position,
+    pub appearance: u16,
+    pub destination: Position,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub all: Vec<WorldRequirement>,
+}
+
+/// Test the primary destination, then its ordered alternatives.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RemoteTeleport {
     pub position: Position,
     pub appearance: u16,
     pub destination: Position,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub all: Vec<WorldRequirement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<GuardedDestination>,
 }
 
-/// A native paid transport receipt, optionally later than a named earned milestone.
+impl RemoteTeleport {
+    pub fn select_destination(&self, has: impl Fn(Position, u16) -> bool) -> Option<Position> {
+        let eligible = |position, appearance, requirements: &[WorldRequirement]| {
+            has(position, appearance)
+                && requirements
+                    .iter()
+                    .all(|requirement| has(requirement.position, requirement.appearance))
+        };
+        if eligible(self.position, self.appearance, &self.all) {
+            return Some(self.destination);
+        }
+        self.alternatives
+            .iter()
+            .find(|route| eligible(route.position, route.appearance, &route.all))
+            .map(|route| route.destination)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct TravelRequirement {
@@ -808,6 +839,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/beginning.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/beregar-railway.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/calassa-comb-door.json"
@@ -1274,7 +1308,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && ((!callback.has_state_writes() && callback.effects.reward_draw.is_none())
+                && ((!callback.has_state_writes() && !callback.has_fenced_scene() && callback.effects.reward_draw.is_none())
                     || callback.native_rule.is_some()))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
@@ -1348,10 +1382,20 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             })
             || callback.remote_teleport.as_ref().is_some_and(|remote| {
                 !callback.is_read_only()
-                    || callback.trigger != Trigger::StepIn
-                    || remote.appearance == 0
-                    || !valid_pos(remote.position)
-                    || !valid_pos(remote.destination)
+                    || !matches!(callback.trigger, Trigger::StepIn | Trigger::Use)
+                    || (callback.trigger == Trigger::Use && callback.selector.position.is_none())
+                    || remote.alternatives.len() >= MAX_EFFECTS
+                    || std::iter::once((remote.position, remote.appearance, remote.destination, &remote.all))
+                        .chain(remote.alternatives.iter().map(|route| {
+                            (route.position, route.appearance, route.destination, &route.all)
+                        }))
+                        .any(|(position, appearance, destination, all)| {
+                            appearance == 0 || !valid_pos(position) || !valid_pos(destination)
+                                || all.len() >= MAX_EFFECTS || all.iter().any(|requirement| {
+                                    !requirement.is_map() || requirement.appearance == 0
+                                        || !valid_pos(requirement.position)
+                                })
+                        })
             })
             || unique_materials.len() != callback.offerings.len()
             || (unique_offerings.len() != callback.offerings.len() && !paid_workbench)
@@ -1384,6 +1428,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
+                        && (callback.trigger != Trigger::Use || callback.remote_teleport.is_none())
                         && !matches!(callback.effects.shared_trial, Some(SharedTrial::Entry { .. })))
                     || (callback.trigger == Trigger::StepIn && !callback.return_on_failure)
                     || callback.lever.is_some()
@@ -1863,7 +1908,16 @@ pub fn tower_nightmare_rank(key: &str) -> Option<&'static str> {
 /// Exact canonical state operation used by both lowering and the mutation boundary.
 pub fn primary_transition(callback: &Callback) -> Result<QuestTransition, String> {
     let binding = gated_binding(callback)?;
-    let bound_index = callback.storage.iter().position(|state| !state.preserve);
+    let bound_index = callback
+        .storage
+        .iter()
+        .position(|state| !state.preserve)
+        .or_else(|| {
+            (callback.has_fenced_scene()
+                && callback.operation_count() == 0
+                && !callback.storage.is_empty())
+            .then_some(0)
+        });
     let mut effects: Vec<_> = callback
         .storage
         .iter()
@@ -1878,7 +1932,10 @@ pub fn primary_transition(callback: &Callback) -> Result<QuestTransition, String
                     value: state.set,
                 },
                 None if state.add.is_some() => QuestEffectKind::Add(state.add.unwrap_or(0)),
-                None if state.preserve => QuestEffectKind::Add(0),
+                None if state.preserve => match binding.filter(|_| Some(index) == bound_index) {
+                    Some(binding) => QuestEffectKind::AddWithBinding { delta: 0, binding },
+                    None => QuestEffectKind::Add(0),
+                },
                 None if state.at_least => match binding.filter(|_| Some(index) == bound_index) {
                     Some(binding) => QuestEffectKind::RaiseToWithBinding {
                         value: state.set,

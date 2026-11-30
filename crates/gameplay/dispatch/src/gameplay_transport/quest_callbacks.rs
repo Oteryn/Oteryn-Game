@@ -67,6 +67,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::{
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use std::sync::OnceLock;
 
+type FencedSceneReservation =
+    std::sync::Arc<std::sync::Mutex<Option<crate::map::facts::PreparedSceneClose>>>;
+
 #[derive(Clone)]
 struct Pending {
     actor: ExactActorRef,
@@ -86,6 +89,7 @@ struct Pending {
     flame_effect_sent: bool,
     /// The exact carried tool bound into the durable World context, if any.
     selected_tool: Option<([u8; 16], Vec<u8>)>,
+    fenced_scene: Option<FencedSceneReservation>,
 }
 
 struct ReadOnlyGate {
@@ -2210,6 +2214,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         projection_target: None,
                         flame_effect_sent: false,
                         selected_tool: None,
+                        fenced_scene: None,
                     });
                     pending.origin = Some(origin);
                 }
@@ -2396,35 +2401,49 @@ fn world_requirements_match(map: &BundleMap, callback: &Callback) -> bool {
                     .tile(position.x, position.y, position.floor)
                     .is_some();
         }
-        let position = tile(requirement.position);
-        !map.facts.house_tile(position)
-            && map
-                .overlay
-                .base()
-                .tile(position.x, position.y, position.floor)
-                .is_some_and(|base| {
-                    base.ids()
-                        .iter()
-                        .zip(base.depths())
-                        .filter(|(_, depth)| **depth == 0)
-                        .enumerate()
-                        .any(|(ordinal, (id, _))| {
-                            let Ok(ordinal) = u8::try_from(ordinal) else {
-                                return false;
-                            };
-                            let Some(key) = placement_key(position, ordinal) else {
-                                return false;
-                            };
-                            !map.facts.base_hidden(key)
-                                && map.facts.base_entry(position, ordinal, *id).is_some_and(
-                                    |entry| {
-                                        !entry.pickupable
-                                            && entry.appearance_id == requirement.appearance
-                                    },
-                                )
-                        })
-                })
+        visible_base_appearance(
+            map,
+            tile(requirement.position),
+            requirement.appearance,
+            true,
+        )
     })
+}
+
+fn visible_base_appearance(
+    map: &BundleMap,
+    position: crate::map::overlay::TilePos,
+    appearance: u16,
+    require_immovable: bool,
+) -> bool {
+    (!require_immovable || !map.facts.house_tile(position))
+        && map
+            .overlay
+            .base()
+            .tile(position.x, position.y, position.floor)
+            .is_some_and(|base| {
+                base.ids()
+                    .iter()
+                    .zip(base.depths())
+                    .filter(|(_, depth)| **depth == 0)
+                    .enumerate()
+                    .any(|(ordinal, (id, _))| {
+                        let Ok(ordinal) = u8::try_from(ordinal) else {
+                            return false;
+                        };
+                        let Some(key) = placement_key(position, ordinal) else {
+                            return false;
+                        };
+                        !map.facts.base_hidden(key)
+                            && map
+                                .facts
+                                .base_entry(position, ordinal, *id)
+                                .is_some_and(|entry| {
+                                    (!require_immovable || !entry.pickupable)
+                                        && entry.appearance_id == appearance
+                                })
+                    })
+            })
 }
 
 /// Literal fixed external reset under the retained origin scope owner. This is

@@ -93,8 +93,8 @@ impl SceneItemReceipts {
     }
 }
 
-pub(super) struct ScenePublication<'a> {
-    pub(super) map: crate::map::facts::PreparedSceneClose<'a>,
+pub(super) struct ScenePublication {
+    pub(super) map: crate::map::facts::PreparedSceneClose,
     pub(super) expected: MovementPositionSnapshot,
     pub(super) fresh_effects: bool,
     pub(super) success_message: Option<String>,
@@ -526,7 +526,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         original_use: CommandRef,
         optional_pvp: Option<bool>,
         prepared: PreparedSceneItems,
-        publication: ScenePublication<'_>,
+        publication: ScenePublication,
     ) -> UseDisposition {
         let Some(native) = self
             .active_generation

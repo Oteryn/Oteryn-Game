@@ -77,18 +77,34 @@ pub struct SceneEdits {
     pub relocate_items_close: bool,
 }
 
+impl Callback {
+    /// A fenced scene uses the durable callback receipt and reserves native geometry
+    /// before the character transaction starts.
+    pub fn has_fenced_scene(&self) -> bool {
+        self.effects.scene.is_some() && self.lever.is_none()
+    }
+}
+
 pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
+    let fenced = callback.has_fenced_scene();
     let valid = |edits: &[SceneEdit]| {
         edits.len() <= MAX_SCENE_EDITS
             && edits
                 .iter()
-                .map(|edit| (edit.position, edit.remove))
+                .map(|edit| {
+                    let creation = if fenced && edit.remove.is_none() {
+                        edit.create
+                    } else {
+                        None
+                    };
+                    (edit.position, edit.remove, creation)
+                })
                 .collect::<BTreeSet<_>>()
                 .len()
                 == edits.len()
             && edits.iter().all(|edit| {
                 (-15..=0).contains(&edit.position.floor)
-                    && (callback.selector.position.is_none()
+                    && (fenced || callback.selector.position.is_none()
                         || !callback.selector.matches_position(edit.position))
                     && edit.destination.is_none_or(|destination| {
                         edit.create.is_some()
@@ -167,6 +183,7 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             )
     } else {
         callback.lever.is_some()
+            || (fenced && scene.close.is_empty() && scene.open.iter().all(|edit| !edit.allow_missing))
     };
     let movement_scene = !scene.toggle_by_presence
         && callback.actor_kind == ActorKind::Player
@@ -217,9 +234,11 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             && scene.relocations.is_empty()
             && scene.evacuate_open.is_empty()))
         && callback.passages.is_empty()
-        && callback.teleport.is_none()
+        && (fenced || callback.teleport.is_none())
         && (callback.offerings.is_empty() || offering_scene)
-        && callback.item_on_target.is_none()
+        && callback.item_on_target.as_ref().is_none_or(|tool| {
+            fenced && tool.selected_instance && tool.reusable && !tool.target_remove
+        })
         && callback.native_rule.is_none()
         && callback.experience.is_none()
         && callback.monk_reward.is_none()
@@ -231,7 +250,14 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && callback.effects.outfit_reward.is_none()
         && !callback.completes
         && !callback.premium_required
-        && (!scene.open.is_empty() || scene.remove_self || movement_scene)
+        && (!scene.open.is_empty()
+            || scene.remove_self
+            || movement_scene
+            || (fenced
+                && callback
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|tool| tool.target_replacement.is_some())))
         && (!scene.remove_self || (!callback.reversible && scene.close.is_empty()))
         && (!callback.reversible || !scene.close.is_empty())
         && relocation_valid

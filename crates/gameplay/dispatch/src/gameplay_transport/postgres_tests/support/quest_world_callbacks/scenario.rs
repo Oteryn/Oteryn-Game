@@ -57,6 +57,8 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    let beregar = name.starts_with("the_hidden_city_of_beregar/");
+    let beregar_foundation = beregar && name.ends_with("/bridge-foundation");
     use super::super::calassa_comb_door_fixtures as calassa_comb_door;
     let calassa = name.starts_with(calassa_comb_door::PREFIX);
     use super::super::demon_helmet_access_fixtures as demon_helmet;
@@ -1822,8 +1824,6 @@ fn scenario_case(
                 },
                 generation.native_gameplay().ok_or("Elvenbane policies")?,
             )?
-    } else if calassa {
-        Position { y: trigger.y - 1, ..trigger }
         } else if erayo {
             let landing = callback.teleport.ok_or("Erayo stair landing")?;
             let refusal = callback.failure_teleport.ok_or("Erayo refusal destination")?;
@@ -1832,7 +1832,14 @@ fn scenario_case(
                 [tile(start), tile(landing), tile(refusal)],
                 generation.native_gameplay().ok_or("Erayo native policies")?,
             )?
-        } else if cursed_crystal_stairs {
+        } else if beregar_foundation {
+            super::super::source_world_crop::compiled_region(
+                crate::map::overlay::TilePos { x: start.x.min(trigger.x), y: start.y.min(trigger.y), floor: trigger.floor },
+                crate::map::overlay::TilePos { x: start.x.max(trigger.x), y: start.y.max(trigger.y), floor: trigger.floor },
+                crate::map::overlay::TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Beregar policies")?,
+            )?
+        } else if cursed_crystal_stairs || beregar {
             let landing = stateless_destination.ok_or("Cursed Crystal stair landing")?;
             let tile = |position: Position| crate::map::overlay::TilePos {
                 x: position.x,
@@ -2574,8 +2581,6 @@ fn scenario_case(
                 name,
             )
             .await?;
-    } else if calassa {
-        Position { y: trigger.y - 1, ..trigger }
         } else if erayo {
             Box::pin(super::super::assassin_erayo_fixtures::exercise(
                 &mut owner, &mut admitted, &h, &deps, fence, &callback, variant,
@@ -3619,6 +3624,10 @@ fn scenario_case(
             );
             let map = owner.bundle_map().ok_or("Waterfall Cliff map")?;
             assert!(map.facts.movement_effects_since(0).is_empty());
+        } else if beregar_foundation {
+            Box::pin(super::super::beregar_railway::exercise_foundation(
+                &mut owner, &mut admitted, &h, fence, &callback, trigger,
+            )).await?;
         } else if outfit_world
             || (callback.effects != Default::default() && !name.starts_with("crystal-stairs-"))
             || callback.quest == "oteryn:quest.waterfall_quest" && stateless_destination.is_none()
