@@ -77,7 +77,10 @@ async fn durable_custody(scope: &SeamClients<'_>) -> TestResult<Vec<serde_json::
 
 fn committed_capacity(
     custody: &[serde_json::Value],
-) -> TestResult<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
+) -> TestResult<(
+    oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+    u64,
+)> {
     use crate::content::ReferenceItemField::Known;
     use crate::content::native_gameplay::{ItemProfilesDocument, NativeGameplayInput};
     use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
@@ -118,7 +121,36 @@ fn committed_capacity(
             .ok_or("carried weight overflow")?;
     }
     // Global's 600 oz base, plus 49 sorcerer levels at 10 oz.
-    InventoryCapacity::from_carried(109_000, carried).ok_or_else(|| "capacity out of range".into())
+    Ok((
+        InventoryCapacity::from_carried(109_000, carried).ok_or("capacity out of range")?,
+        carried,
+    ))
+}
+
+fn capacity_baseline(
+    client: &mut DevClientSession,
+    (committed, carried): (
+        oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+        u64,
+    ),
+) -> TestResult<harness_support::CapacityAssertions> {
+    if !client
+        .selected_capabilities()
+        .contains(&oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1)
+    {
+        return Err("capacity capability was not negotiated".into());
+    }
+    let first_sequence = client
+        .session_mut()
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("admission sequence overflow")?;
+    harness_support::CapacityAssertions::new(
+        client.selected_capabilities(),
+        committed,
+        carried,
+        first_sequence,
+    )
 }
 
 fn check_events(
@@ -128,7 +160,7 @@ fn check_events(
     use oteryn_dev_client::native_session::SessionEvent;
     for event in client.take_events() {
         if let SessionEvent::InventoryCapacity(delta) = &event {
-            capacity.observe(delta)?;
+            capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
         }
         if matches!(
             event,
@@ -209,7 +241,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let committed_capacity = committed_capacity(&baseline)?;
     let mut client = connect_character(&scope, 0xf8, 0).await?;
-    let mut capacity = harness_support::capacity_baseline(&mut client, committed_capacity)?;
+    let mut capacity = capacity_baseline(&mut client, committed_capacity)?;
     let session = *client.join_snapshot().game_session_id.as_bytes();
     let level = full_e2ef7::player_level(&mut client).await?;
     check_events(&mut client, &mut capacity)?;
@@ -262,9 +294,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         info::CharacterInfoOperation::Select(Some(unearned)),
     )
     .await?;
-    // Retain the legacy wire failure as diagnostic evidence. The replay will
-    // fail closed until the server supplies the separately identifiable refusal.
-    if refused.status != CommandStatus::Rejected || !refused.payload.is_empty() {
+    if refused.status != CommandStatus::Rejected
+        || oteryn_protocol_oteryn::character_info::decode_ineligible_title(&refused.payload)
+            != Some(unearned)
+    {
         return Err(format!("N07a unearned Select reply {refused:?}").into());
     }
     let after = send(&mut client, &mut capacity, operation).await?;
@@ -280,7 +313,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     check_events(&mut client, &mut capacity)?;
     drop(client);
     let mut again = connect_character(&scope, 0xf9, 0).await?;
-    let mut fresh_capacity = harness_support::capacity_baseline(&mut again, committed_capacity)?;
+    let mut fresh_capacity = capacity_baseline(&mut again, committed_capacity)?;
     let fresh = *again.join_snapshot().game_session_id.as_bytes();
     if session == fresh {
         return Err("N07a relog reused the original session".into());

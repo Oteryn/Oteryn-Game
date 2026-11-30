@@ -12,6 +12,7 @@ CLIENTS = {
     "premium", "loyalty-snapshot", "loyalty-stream", "coins", "sanctions",
     "security-revocations", "public-projections",
 }
+JOURNAL_CLIENTS = {"journal-items", "journal-progress"}
 
 
 def validate(report, work):
@@ -24,14 +25,17 @@ def validate(report, work):
         url = urlsplit(report["baseUrls"][name])
         if url.scheme != scheme or url.hostname != "127.0.0.1" or not url.port or url.username or url.password:
             raise ValueError("nonlocal_listener")
-    if report["internalServerName"] != "localhost" or set(report["clients"]) != CLIENTS:
+    clients = report["clients"]
+    if report["internalServerName"] != "localhost" or set(clients) not in (
+        CLIENTS, CLIENTS | JOURNAL_CLIENTS
+    ):
         raise ValueError("missing_client_identity")
     paths = [report["caFile"]]
     identities = set()
-    for client in report["clients"].values():
+    for client in clients.values():
         identities.add(client["san"])
         paths += [client["cert"], client["key"]]
-    if len(identities) != 16:
+    if len(identities) != len(clients):
         raise ValueError("overlapping_client_identities")
     paths += [report["logs"][role] for role in ["migrate", "serve", "worker", "gateway"]]
     for value in paths:

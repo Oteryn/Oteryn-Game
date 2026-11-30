@@ -349,7 +349,7 @@ async fn replay_title_session(frames: &[LiveFrame], fresh: bool) -> Result<(), L
 
 #[test]
 #[ignore = "requires a fresh, session-bound node-boot capture"]
-fn e2e_n07a_live_replays_captured_title_change() -> Result<(), LiveError> {
+fn e2e_n07a_replays_title_ownership_selection_and_refusal() -> Result<(), LiveError> {
     use sha2::{Digest, Sha256};
 
     let directory =
@@ -378,10 +378,13 @@ fn e2e_n07a_live_replays_captured_title_change() -> Result<(), LiveError> {
             tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
                 replay_title_session(&frames[..5], false).await?;
                 replay_title_session(&frames[5..], true).await?;
-                let (_, command_id, sequence, _, payload) = &frames[3];
-                // The server integration must supply a typed unearned-title result
-                // before the replay can emit an accepted marker.
-                Err(format!("BLOCKER-SERVER missing typed unearned-title result command_id={command_id} server_sequence={sequence} payload={payload:?}").into())
+                let (_, _, _, _, payload) = &frames[3];
+                assert_eq!(
+                    oteryn_session::property_services::character_info::decode_ineligible_title(payload),
+                    Some(wire::CharacterTitle::AdeptArmorer),
+                );
+                eprintln!("N07A_LIVE_REPLAY session={session} relog={relog} sha256={digest}");
+                Ok(())
             })
         })?
         .join().map_err(|_| "native title replay panicked")?

@@ -6,10 +6,9 @@ impl PlayLink {
     }
 }
 
-
 /// Animus Mastery pages for the shared frontend.
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
-    use oteryn_client_ui::animus_mastery::{Intent, panel_text, request};
+    use oteryn_client_ui::animus_mastery::{Intent, panel_text};
     crate::play::feature_0115_mail::view::form::Form {
         title: tr!("Animus Mastery — Ctrl+A"),
         labels: &[],
@@ -31,14 +30,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                 2 => Intent::Next,
                 _ => return,
             };
-            if let Some(payload) = request(&mut mailbox.animus, intent)
-                && commands
-                    .send(crate::combat_input::PlayCommand::Animus(payload))
-                    .is_err()
-            {
-                mailbox.animus.pending = None;
-                mailbox.animus.error = Some(tr!("Session ended"));
-            }
+            super::input::submit(&mut mailbox.animus, commands, intent);
         },
     }
 }
