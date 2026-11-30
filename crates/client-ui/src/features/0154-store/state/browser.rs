@@ -44,7 +44,12 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     }
     panel.category = BLESSINGS_CATEGORY.into();
     panel.catalogue = None;
-    let command = super::protocol::catalogue(panel)?;
+    let command = if panel.browser.page.is_none() || panel.browser.recent {
+        browse(panel, BLESSINGS_CATEGORY, "", 0, 0)?
+    } else {
+        super::protocol::catalogue(panel)?
+    };
+    panel.page = super::StorePage::Catalogue;
     panel.open = true;
     panel.product_navigation = panel.product_navigation.wrapping_add(1);
 
@@ -63,42 +68,26 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
 }
 
 pub(super) fn apply_blessings(panel: &mut StorePanel, catalogue: store::StoreCataloguePage) {
-    let categories = panel.browser.page.take().map_or_else(
-        || {
-            vec![
-                b::Category {
-                    key: "featured".into(),
-                    parent: String::new(),
-                    title: tr!("Store").into(),
-                },
-                b::Category {
-                    key: BLESSINGS_CATEGORY.into(),
-                    parent: String::new(),
-                    title: tr!("Blessings").into(),
-                },
-            ]
-        },
-        |page| page.categories,
-    );
-    panel.browser.page = Some(b::Page {
-        categories,
-        products: catalogue
-            .offers
-            .into_iter()
-            .map(|offer| b::Product {
-                category: BLESSINGS_CATEGORY.into(),
-                revision: catalogue.catalog_revision.clone(),
-                offer,
-                artwork: b::Artwork::default(),
-            })
-            .collect(),
-        // The blessings catalogue fits on one page. Its cursor is a different type
-        // from the search and sort cursors returned by the Store browser.
-        next: String::new(),
-        total: catalogue.total_coins,
-        transferable: catalogue.transferable_coins,
-        transferable_known: true,
-    });
+    let Some(page) = &mut panel.browser.page else {
+        panel.selected_offer = 0;
+        panel.catalogue = Some(catalogue);
+        return;
+    };
+    page.products = catalogue
+        .offers
+        .into_iter()
+        .map(|offer| b::Product {
+            category: BLESSINGS_CATEGORY.into(),
+            revision: catalogue.catalog_revision.clone(),
+            offer,
+            artwork: b::Artwork::default(),
+        })
+        .collect();
+    // The catalogue cursor cannot be used by the Store browser.
+    page.next.clear();
+    page.total = catalogue.total_coins;
+    page.transferable = catalogue.transferable_coins;
+    page.transferable_known = true;
     select_product(panel, 0);
 }
 
