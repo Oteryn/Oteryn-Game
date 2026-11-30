@@ -250,6 +250,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_wheel_vitals(actor, game_session_id).await;
         // Spell-capable sessions can omit the combat-state domain and its faster cadence.
         let _ = self.actor_combat_state(actor, game_session_id, true).await;
+        #[cfg(test)]
+        self.states.test_vitals_momentum_checked.notify_one();
         if self
             .active_generation
             .and_then(|active| active.native_gameplay())

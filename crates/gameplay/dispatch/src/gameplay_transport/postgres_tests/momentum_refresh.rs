@@ -257,54 +257,16 @@ async fn overlap_vitals(
     session: crate::foundation::GameSessionId,
     at: u64,
 ) -> TestResult {
-    use crate::foundation::{ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionValues};
     use std::time::Duration;
 
-    // Condition expiry happens after Momentum and before the fifth-taint writer.
-    let definition = ConditionDefinition::new(
-        "fixture:momentum_vitals",
-        1,
-        ConditionValues::Invisible { duration_ms: 1 },
-    ).ok_or("expiry marker")?;
-    {
-        let runtime = owner.runtime.lock().await;
-        let mut states = owner.states.spell_states.lock().await;
-        let state = states.get_mut(&runtime, actor, session).ok_or("current actor")?;
-        let before = state.owned_conditions().clone();
-        let mut next = before.clone();
-        assert!(before.instances().is_empty());
-        next.apply(&definition, None, ConditionSourceKind::SelfUse, &[], &ApplicationFacts {
-            now: at,
-            base_speed: u16::try_from(state.owned_base_speed())?,
-            mana_shield_capacity: 0,
-            target_reentry_protected: false,
-            source_reentry_protected: false,
-            target_is_player: true,
-            decision_root: &GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest()),
-            occurrence: DecisionOccurrenceId::from_bytes(id(247)),
-        }).map_err(debug)?;
-        state.apply_batch_conditions(&before, &next).map_err(debug)?;
-    }
     let permit = owner.spell_lane_permit().await.ok_or("held writer lane")?;
-    owner.states.test_owner_time.store(at + 2_000, Ordering::Relaxed);
+    owner.states.test_owner_time.store(at, Ordering::Relaxed);
     let mut refresh = std::pin::pin!(owner.tick_actor_vitals(actor, session));
-    let expiry = async {
-        loop {
-            {
-                let runtime = owner.runtime.lock().await;
-                let states = owner.states.spell_states.lock().await;
-                let state = states.get(&runtime, actor, session).ok_or("current actor")?;
-                if state.owned_conditions().instances().is_empty() {
-                    return Ok::<_, Box<dyn std::error::Error>>(());
-                }
-            }
-            tokio::task::yield_now().await;
-        }
-    };
+    // The production refresh still has other spell work after Momentum.
     tokio::time::timeout(Duration::from_secs(3), async {
         tokio::select! {
-            result = expiry => result,
-            _ = &mut refresh => Err("vitals returned before its condition tick".into()),
+            _ = owner.states.test_vitals_momentum_checked.notified() => Ok(()),
+            _ = &mut refresh => Err("vitals returned before its Momentum check"),
         }
     })
     .await
