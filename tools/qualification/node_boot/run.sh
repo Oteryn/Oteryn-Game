@@ -851,6 +851,10 @@ PY_REGION_PIN
   install_owned root:root -d -m 0755 "$BASE/world"
   install_owned root:root -m 0644 "$WORK/world.otwb" "$BASE/world/world.otbundle"
   install_owned root:root -m 0644 "$PIN" "$BASE/world/world.json"
+  if [[ -n "$w16_rows" ]]; then
+    source "$GAME_SOURCE/tools/qualification/node_boot/npc_data.sh"
+    node_boot_stage_npc_data
+  fi
   MAP_REVISION="$WORLD_DIGEST"
 fi
 install_owned "$SERVICE_UID" -d -m 0700 "$BASE/fence-parent/fence" "$BASE/run"
