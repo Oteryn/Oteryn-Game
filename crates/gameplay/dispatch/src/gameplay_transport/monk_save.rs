@@ -13,7 +13,8 @@ use std::collections::HashSet;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 use super::connection::AdmittedSession;
-use super::{ComposedFreshAdmission, RECONCILE_ATTEMPTS, RECONCILE_BACKOFF, SecureIdentifiers};
+use super::logout::LogoutFenceWait;
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, RECONCILE_ATTEMPTS, SecureIdentifiers};
 use crate::domain::CharacterId;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -118,16 +119,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn save_monk_state_of(&self, session: GameSessionId, actor: ExactActorRef) -> MonkSave {
         #[cfg(test)]
         postgres_tests::record_save_attempt();
+        let mut wait = LogoutFenceWait::for_save("monk_save");
         for attempt in 0..RECONCILE_ATTEMPTS {
             if attempt > 0 {
-                tokio::time::sleep(RECONCILE_BACKOFF).await;
+                LogoutFenceWait::sleep_save_backoff(&mut wait).await;
             }
-            let fence = match self.current_monk_fence(session).await {
-                Ok(Some(fence)) => fence,
-                // The session no longer owns the actor: any write would be fenced out.
-                Ok(None) => return MonkSave::FencedOut,
-                Err(()) => continue,
-            };
+            let fence =
+                match LogoutFenceWait::attempt(&mut wait, self.current_monk_fence(session)).await {
+                    Ok(Some(fence)) => fence,
+                    // The session no longer owns the actor: any write would be fenced out.
+                    Ok(None) => {
+                        LogoutFenceWait::save_recovered(wait);
+                        return MonkSave::FencedOut;
+                    }
+                    Err(()) => continue,
+                };
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
             let values = {
                 let runtime = self.runtime.lock().await;
@@ -139,6 +145,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             };
             let Some((harmony, micros)) = values else {
+                LogoutFenceWait::save_recovered(wait);
                 return MonkSave::NotApplicable;
             };
             let Ok(state) = DurableMonkState::new(harmony, micros) else {
@@ -152,19 +159,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             };
             let request = MonkStateSaveRequest { occurrence, state };
-            match slot
-                .commit_monk_state_save(self.root, self.character, self.holder, fence, request)
-                .await
+            match LogoutFenceWait::observe(
+                &mut wait,
+                slot.commit_monk_state_save(self.root, self.character, self.holder, fence, request),
+            )
+            .await
             {
                 Ok(
                     MonkStateSaveOutcome::Committed(_)
                     | MonkStateSaveOutcome::AlreadyCommitted(_)
                     | MonkStateSaveOutcome::Unchanged,
-                ) => return MonkSave::Saved,
+                ) => {
+                    LogoutFenceWait::save_recovered(wait);
+                    return MonkSave::Saved;
+                }
                 Err(
                     CharacterProgressionError::AuthorityRejected
                     | CharacterProgressionError::RespawnPending,
-                ) => return MonkSave::FencedOut,
+                ) => {
+                    LogoutFenceWait::save_recovered(wait);
+                    return MonkSave::FencedOut;
+                }
                 // Under the slot only a writer that bypassed the sequencer moves the revision:
                 // the save's binding includes it, so it fails closed (the slot reports the
                 // defect) and is not retried at another revision.
@@ -172,17 +187,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return MonkSave::Unknown;
                 }
                 Err(CharacterProgressionError::Unavailable(_)) => {
-                    if let Ok(Some(_)) = self
+                    let reconcile = self
                         .root
-                        .reconcile_character_monk_state_save(self.character, occurrence)
-                        .await
-                    {
+                        .reconcile_character_monk_state_save(self.character, occurrence);
+                    if let Ok(Some(_)) = LogoutFenceWait::observe(&mut wait, reconcile).await {
+                        LogoutFenceWait::save_recovered(wait);
                         return MonkSave::Saved;
                     }
                 }
                 Err(_) => return MonkSave::Unknown,
             }
         }
+        LogoutFenceWait::save_exhausted(wait);
         MonkSave::Unknown
     }
 
@@ -193,16 +209,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session_id: GameSessionId,
     ) -> Result<Option<CurrentCharacterGameplayFence>, ()> {
+        use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let (session, _) = store.current_session_at(session_id).await.map_err(|_| ())?;
+        let budget = AdmissionRetryBudget::for_root(&session_id, self.root);
+        let (session, _) = budget
+            .retry_durability("monk_save_session", || store.current_session_at(session_id))
+            .await
+            .map_err(|_| ())?;
         if session.session_state() == GameSessionState::Terminal {
             return Ok(None);
         }
         let character_id =
             CharacterId::from_bytes(*session.commit().character_id().as_bytes()).map_err(|_| ())?;
-        let record = self
-            .root
-            .read_current_character(self.character, character_id)
+        let record = budget
+            .retry_holder(
+                || {
+                    self.root
+                        .read_current_character(self.character, character_id)
+                },
+                |error| {
+                    matches!(
+                        error,
+                        CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable)
+                    )
+                },
+            )
             .await
             .map_err(|_| ())?;
         Ok(Some(CurrentCharacterGameplayFence {

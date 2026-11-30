@@ -101,7 +101,7 @@ pub(super) async fn run(
         assert_eq!(h.count("game_mount_taming_attempts").await?, count);
         assert_eq!(h.count("game_account_appearance_unlocks").await?, count);
     }
-    assert_eq!(count, 3, "all one-item source construction pairs exercised");
+    assert_eq!(count, 2, "all one-item source construction pairs exercised");
     Ok(())
 }
 

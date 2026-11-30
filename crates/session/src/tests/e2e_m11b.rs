@@ -18,17 +18,20 @@ fn e2e_m11b_magic_rope_replay() -> Result<(), Box<dyn std::error::Error + Send +
     let teleport_capture = std::fs::read(path.join("m11b-teleport.bin"))?;
     let teleport = presentation::decode_presentation_batch(&teleport_capture)
         .map_err(|error| format!("rope presentation codec: {error:?}"))?;
-    assert!(matches!(
-        teleport.as_slice(),
-        [event] if matches!(
-            event.kind,
-            presentation::PresentationEventKind::MagicEffect {
-                position: world_spatial::ActorPosition { x: 32296, y: 32335, floor: 7 },
-                effect_id: 11,
-                source: presentation::PresentationSource::Own,
-            }
-        )
-    ), "expected exactly one own teleport cue at the rope landing: {teleport:?}");
+    assert!(
+        matches!(
+            teleport.as_slice(),
+            [event] if matches!(
+                event.kind,
+                presentation::PresentationEventKind::MagicEffect {
+                    position: world_spatial::ActorPosition { x: 32296, y: 32335, floor: 7 },
+                    effect_id: 11,
+                    source: presentation::PresentationSource::Own,
+                }
+            )
+        ),
+        "expected exactly one own teleport cue at the rope landing: {teleport:?}"
+    );
     block_on(async {
         let (client, mut server) = tokio::io::duplex(64 * 1024);
         let peer = tokio::spawn(async move {
@@ -77,7 +80,10 @@ fn e2e_m11b_magic_rope_replay() -> Result<(), Box<dyn std::error::Error + Send +
         let vitals = session.actor_vitals().ok_or("missing replayed vitals")?;
         assert_eq!((position.x, position.y, position.floor), (32296, 32335, 7));
         let mut expected_vitals = initial_vitals;
-        expected_vitals.mana = initial_vitals.mana.checked_sub(20).ok_or("insufficient mana")?;
+        expected_vitals.mana = initial_vitals
+            .mana
+            .checked_sub(20)
+            .ok_or("insufficient mana")?;
         assert_eq!(*vitals, expected_vitals);
 
         let before = (*session.world_spatial(), session.actor_vitals().cloned());

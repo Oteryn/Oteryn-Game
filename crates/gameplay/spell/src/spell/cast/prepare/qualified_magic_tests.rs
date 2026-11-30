@@ -7,8 +7,7 @@ use crate::content::native_gameplay::{
     PinnedGameplayBytes, compile_native_gameplay, decode,
 };
 use crate::durability::character_build::DurableBuildState;
-use crate::durability::character_equipment::{CombatMode, EquipmentSnapshot, EquippedItem};
-use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::spell::cast::CharacterCastFacts;
 use crate::spell::chain::TilePosition;
@@ -17,7 +16,6 @@ use crate::spell::owned_cast_facts::{
 };
 use crate::spell::{OperationalCastFacts, Vocation};
 use oteryn_protocol_oteryn::{ChannelId, WorldId};
-use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const NOW: u64 = 1_000;
@@ -34,10 +32,6 @@ fn id(last: u8) -> [u8; 16] {
 }
 
 fn content() -> Result<NativeGameplayState, String> {
-    content_with_item_profiles(br#"{"schema":"OTERYN_NATIVE_ITEM_PROFILES/v1","records":[]}"#)
-}
-
-fn content_with_item_profiles(item_profiles: &[u8]) -> Result<NativeGameplayState, String> {
     let pinned = |bytes: &[u8]| PinnedGameplayBytes {
         bytes: bytes.to_vec(),
         sha256: Sha256::digest(bytes)
@@ -61,7 +55,9 @@ fn content_with_item_profiles(item_profiles: &[u8]) -> Result<NativeGameplayStat
         source_selection: sample!("spell-authoring/samples/executable-spell-source-selection.json"),
         creature_profiles: sample!("native-gameplay/creature_profiles.json"),
         presentation_profiles: sample!("native-gameplay/presentation_profiles.json"),
-        item_profiles: Some(pinned(item_profiles)),
+        item_profiles: Some(pinned(
+            br#"{"schema":"OTERYN_NATIVE_ITEM_PROFILES/v1","records":[]}"#,
+        )),
         spell_appearances: Some(sample!("native-gameplay/spell_appearances.json")),
         build_training: Some(NativeTrainingInput {
             profile: sample!("native-gameplay/build-training.json"),
@@ -118,8 +114,13 @@ fn owner_with_equipment(
 ) -> Result<(PlayerSpellState, OwnedCastFacts), String> {
     let (vocation, key) = match spell.name.as_str() {
         "Food" | "Heal Friend" | "Druid familiar" => (Vocation::Druid, "druid"),
-        "Chained Penance" => (Vocation::Monk, "monk"),
+        _ if spell.vocations.len() == 1 && spell.vocations.contains(&Vocation::Monk) => {
+            (Vocation::Monk, "monk")
+        }
         "Annihilation" => (Vocation::Knight, "knight"),
+        _ if spell.vocations.len() == 1 && spell.vocations.contains(&Vocation::Monk) => {
+            (Vocation::Monk, "monk")
+        }
         _ => (Vocation::Paladin, "paladin"),
     };
     let mut state = PlayerSpellState::new(
@@ -160,8 +161,8 @@ fn owner_with_equipment(
         content_digest: binding.content_digest,
         character_revision: binding.character_revision,
         revision: binding.equipment_revision,
-        combat_mode,
-        items,
+        combat_mode: None,
+        items: vec![],
     };
     let mut access = AccessProjections {
         loyalty_points: loyalty,
@@ -384,6 +385,55 @@ fn gp001_qualified_magic_keeps_raw_build_binding_and_live_state_checks() -> Resu
 }
 
 #[test]
+fn qualified_unarmed_skill_casts_receive_source_attack_inputs() -> Result<(), String> {
+    let content = content()?;
+    for name in [
+        "Lesser Ethereal Spear",
+        "Ethereal Spear",
+        "Strong Ethereal Spear",
+        "Ethereal Barrage",
+        "Swift Jab",
+        "Double Jab",
+        "Forceful Uppercut",
+        "Tiger Clash",
+        "Greater Tiger Clash",
+        "Devastating Knockout",
+        "Greater Flurry of Blows",
+        "Mystic Repulse",
+        "Thousand Fist Blows",
+        "Chained Penance",
+        "Spiritual Outburst",
+        "Flurry of Blows",
+    ] {
+        let mut spell = spell(&content, name)?;
+        let (state, owned) = owner(&content, &spell, 0, 0)?;
+        let caster = owned
+            .caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+            .map_err(|error| format!("{name}: {error:?}"))?;
+        assert_eq!(
+            (
+                caster.attack_skill,
+                caster.attack_value,
+                caster.attack_factor,
+                caster.melee_weapon
+            ),
+            (0, 7, 0.0, false),
+            "{name}"
+        );
+        assert!(
+            owned.intrinsic_weapon_for_spell(&spell, &content).is_none(),
+            "{name}"
+        );
+        spell.needs_weapon = true;
+        assert!(matches!(
+            owned.caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW),
+            Err(OwnedFactsError::UnavailableEquipment)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn source_skill_formulas_without_a_weapon_use_unarmed_inputs() -> Result<(), String> {
     let content = content()?;
     for name in ["Chained Penance", "Ethereal Spear"] {
@@ -408,7 +458,7 @@ fn missing_equipment_reaches_the_ordered_cast_rules_without_payment() -> Result<
     let (state, owned) = owner(&content, &spell, 0, 0)?;
     assert!(spell.needs_weapon);
     let caster = owned
-        .caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+        .caster_for_admission(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
         .map_err(|error| format!("qualified caster without equipment: {error:?}"))?;
     assert!(!caster.melee_weapon);
     let empty_cooldowns = crate::spell::Cooldowns::default();
@@ -466,7 +516,7 @@ fn missing_equipment_reaches_the_ordered_cast_rules_without_payment() -> Result<
     spell.needs_weapon = false;
     spell.needs_shield = true;
     let caster = owned
-        .caster(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
+        .caster_for_admission(&state, &spell, &content, HarmonyMultiplier::ONE, NOW)
         .map_err(|error| format!("qualified caster without shield: {error:?}"))?;
     assert_eq!(caster.shield_defense, None);
     assert_eq!(
@@ -556,13 +606,15 @@ fn equipped_spell_fixture() -> Result<(NativeGameplayState, Vec<EquippedItem>), 
         )),
         hatchet,
     )?;
-    let offhand = record(
+    let mut offhand = record(
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../content/items/definitions/starting-loadout-profiles.json"
         )),
         spellbook,
     )?;
+    // Hold the offhand observation unknown even as the shipped spellbook gains facts.
+    offhand["semantics"]["weapon"] = json!({"state": "UNKNOWN"});
     assert_eq!(offhand["semantics"]["weapon"]["state"], "UNKNOWN");
     let profiles = serde_json::to_vec(&json!({
         "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
