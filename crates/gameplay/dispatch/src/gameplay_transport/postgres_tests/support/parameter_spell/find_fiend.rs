@@ -7,17 +7,22 @@ pub(super) fn spawn(
     runtime: &mut ChannelRuntimeV1,
     native: &NativeGameplayState,
     actor: ExactActorRef,
+    case: u8,
 ) -> TestResult {
     let p = runtime
         .read_actor_position(actor)
         .map_err(debug)?
         .position();
     assert!(p.floor < 0);
+    let survivor = matches!(case, 120..=122);
     let policy = native
         .policies()
         .policies()
         .iter()
-        .find(|policy| policy.forge_difficulty.is_some())
+        .find(|policy| {
+            policy.forge_difficulty.is_some()
+                && (!survivor || policy.definition_key == "oteryn:creature.rat")
+        })
         .ok_or("Forge-eligible creature")?;
     runtime
         .install_companion_policies(native.policies().clone())
@@ -35,18 +40,38 @@ pub(super) fn spawn(
         )])
         .map_err(debug)?;
     runtime.realize_activation_spawn_window(0).map_err(debug)?;
-    let selected = Duration::from_mins(1).as_micros() as u64;
+    let selected = u64::try_from(Duration::from_mins(1).as_micros())?;
     runtime
         .drive_spawn_respawns(selected, |_, _| false)
         .map_err(debug)?;
-    assert_eq!(
+    let nearer = runtime.nearest_fiendish(p, selected).ok_or("live fiend")?;
+    assert_eq!(nearer.position.floor, p.floor - 1);
+    if survivor {
+        let other = native
+            .policies()
+            .policies()
+            .iter()
+            .find(|other| {
+                other.forge_difficulty.is_some() && other.definition_key != policy.definition_key
+            })
+            .ok_or("second Forge-eligible species")?;
+        // Introduce the second spawn on a later Forge turn so it has a later deadline.
+        let replacement = runtime
+            .realize_native_qualification_spawn(
+                runtime.content_pin().clone(),
+                &other.definition_key,
+                crate::foundation::MovementLocalPosition { x: p.x + 2, ..p },
+            )
+            .map_err(debug)?;
+        let later = selected + u64::try_from(Duration::from_mins(1).as_micros())?;
         runtime
-            .nearest_fiendish(p, selected)
-            .ok_or("live fiend")?
-            .position
-            .floor,
-        p.floor - 1
-    );
+            .drive_spawn_respawns(later, |_, _| false)
+            .map_err(debug)?;
+        let remaining = runtime
+            .nearest_fiendish(p, nearer.reverts_at)
+            .ok_or("surviving fiend")?;
+        assert_eq!(remaining.actor, replacement.actor);
+    }
     Ok(())
 }
 
@@ -62,10 +87,12 @@ pub(super) async fn exercise(
         .states
         .chat
         .admit(observer_session, "Fixture Watcher", owner.owner_now());
-    let explicit = matches!(case, 111 | 112 | 114 | 117);
+    let expiry = matches!(case, 119..=122);
+    let spoken = matches!(case, 109 | 121);
+    let explicit = matches!(case, 111 | 112 | 114 | 117 | 119 | 120 | 123 | 124);
     let capabilities: &[u32] = match case {
         111 => &[4, 6, 608],
-        112 | 114 | 117 => &[4, 6, 7, 608],
+        112 | 114 | 117 | 119 | 120 | 123 | 124 => &[4, 6, 7, 608],
         113 | 116 | 118 => &[4, 6],
         115 => &[4, 6, 7, actor_spell::CAPABILITY_SPELL_AIM_MODE_V1],
         _ => &[4, 6, 7],
@@ -109,7 +136,7 @@ pub(super) async fn exercise(
             })
             .map_err(debug)?,
         )
-    } else if case == 109 {
+    } else if spoken {
         (
             chat::COMMAND_TYPE_CHAT_INTENT,
             chat::encode_chat_intent(&chat::ChatIntent::Say {
@@ -155,7 +182,7 @@ pub(super) async fn exercise(
     if case == 114 {
         commands.push(command);
     }
-    let starting_mana = if without_feedback {
+    let starting_mana = if without_feedback || matches!(case, 119 | 124) {
         Some(mana(owner, caster, session).await?)
     } else {
         None
@@ -167,7 +194,7 @@ pub(super) async fn exercise(
         false,
         !explicit && !without_feedback,
     );
-    let (results, feedback) = if matches!(case, 112 | 114 | 117) {
+    let (results, feedback) = if matches!(case, 112 | 114 | 117 | 123 | 124) || expiry {
         let mut tx = h.pool.begin().await?;
         let blocker = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(&mut *tx)
@@ -179,6 +206,11 @@ pub(super) async fn exercise(
                 .execute(&mut *tx)
                 .await?;
             "%pg_advisory_xact_lock(45,%"
+        } else if case == 120 {
+            sqlx::query("LOCK TABLE game_character_bestiary_progress IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *tx)
+                .await?;
+            "%FROM game_character_bestiary_progress%"
         } else {
             sqlx::query("LOCK TABLE game_spell_parameter_results IN ACCESS EXCLUSIVE MODE")
                 .execute(&mut *tx)
@@ -188,7 +220,15 @@ pub(super) async fn exercise(
         let observe = async {
             let observed: TestResult = async {
                 wait_until_blocked(h, blocker, blocked_query).await?;
-                if case == 114 {
+                if case == 123 {
+                    // Keep the relation locked until PostgreSQL has ended the first wait.
+                    wait_for_blocked_state(h, blocker, blocked_query, false).await?;
+                } else if case == 124 {
+                    let mut runtime =
+                        tokio::time::timeout(Duration::from_millis(500), owner.runtime.lock())
+                            .await?;
+                    install_runtime_mute(&mut runtime, caster, session, owner.owner_now())?;
+                } else if case == 114 {
                     let mut runtime =
                         tokio::time::timeout(Duration::from_millis(500), owner.runtime.lock())
                             .await?;
@@ -198,6 +238,23 @@ pub(super) async fn exercise(
                     runtime
                         .relocate_arena_player(caster, session, from, to)
                         .map_err(debug)?;
+                } else if expiry {
+                    let runtime =
+                        tokio::time::timeout(Duration::from_millis(500), owner.runtime.lock())
+                            .await?;
+                    let position = runtime
+                        .read_actor_position(caster)
+                        .map_err(debug)?
+                        .position();
+                    let first = runtime
+                        .nearest_fiendish(position, owner.owner_now().get())
+                        .ok_or("nearest before expiry")?;
+                    owner
+                        .states
+                        .test_owner_time
+                        .store(first.reverts_at + 1, std::sync::atomic::Ordering::Relaxed);
+                    let next = runtime.nearest_fiendish(position, owner.owner_now().get());
+                    assert_eq!(next.is_some(), case != 119);
                 } else {
                     let position = tokio::time::timeout(
                         Duration::from_millis(500),
@@ -239,6 +296,35 @@ pub(super) async fn exercise(
         assert!(subsequent.feedback.is_some());
         return Ok(());
     }
+    if case == 119 {
+        assert_eq!(*status, CommandStatus::Rejected);
+        let result = wire::decode_parameter_spell_cast_result(payload).map_err(debug)?;
+        assert_eq!(
+            result.disposition,
+            actor_spell::SpellCastDisposition::Rejected
+        );
+        let result = result.feedback.ok_or("no-fiend feedback")?;
+        assert_eq!(
+            result.text,
+            "At the moment there is no fiend with special loot roaming this world."
+        );
+        assert_eq!(result.effect, wire::PrivateSpellEffect::Poff);
+        assert_eq!(Some(mana(owner, caster, session).await?), starting_mana);
+        assert!(feedback.is_empty());
+        assert!(owner.states.chat.drain(observer_session).is_empty());
+        return Ok(());
+    }
+    if case == 124 {
+        assert_eq!(*status, CommandStatus::Rejected);
+        let result = wire::decode_parameter_spell_cast_result(payload).map_err(debug)?;
+        assert_eq!(
+            result.disposition,
+            actor_spell::SpellCastDisposition::Rejected
+        );
+        assert!(result.feedback.is_none());
+        assert_eq!(Some(mana(owner, caster, session).await?), starting_mana);
+        return Ok(());
+    }
     if let Some(starting_mana) = starting_mana {
         assert_eq!(mana(owner, caster, session).await?, starting_mana);
         let (expected_status, expected_disposition) = if muted {
@@ -252,18 +338,26 @@ pub(super) async fn exercise(
         return Ok(());
     }
     assert_eq!(*status, CommandStatus::Accepted);
-    let expected = "The monster is below you. Be prepared to find a creature of difficulty level \"Unknown\".";
+    let expected = if expiry {
+        "The monster is standing next to you. Be prepared to find a creature of difficulty level \"Unknown\"."
+    } else {
+        "The monster is below you. Be prepared to find a creature of difficulty level \"Unknown\"."
+    };
     if explicit {
         let result = wire::decode_parameter_spell_cast_result(payload).map_err(debug)?;
         assert_eq!(result.disposition, actor_spell::SpellCastDisposition::Cast);
-        if case == 111 {
+        if matches!(case, 111 | 120 | 123) {
             let feedback = result.feedback.ok_or("private Find Fiend result")?;
-            assert_eq!(feedback.text, expected);
+            if expiry {
+                assert!(feedback.text.starts_with(expected), "{}", feedback.text);
+            } else {
+                assert_eq!(feedback.text, expected);
+            }
             assert_eq!(feedback.effect, wire::PrivateSpellEffect::MagicBlue);
         }
         assert!(feedback.is_empty());
     } else {
-        if case == 109 {
+        if spoken {
             assert_eq!(
                 chat::decode_chat_intent_result(payload)
                     .map_err(debug)?
@@ -281,7 +375,7 @@ pub(super) async fn exercise(
                 .iter()
                 .any(|line| matches!(line, chat::ChatLine::Private {
             speaker_name, text
-        } if speaker_name == "Game" && text == expected)),
+        } if speaker_name == "Game" && if expiry { text.starts_with(expected) } else { text == expected })),
             "{feedback:?}"
         );
     }
@@ -302,6 +396,15 @@ async fn mana(
 }
 
 async fn wait_until_blocked(h: &Harness, blocker: i32, blocked_query: &str) -> TestResult {
+    wait_for_blocked_state(h, blocker, blocked_query, true).await
+}
+
+async fn wait_for_blocked_state(
+    h: &Harness,
+    blocker: i32,
+    blocked_query: &str,
+    expected: bool,
+) -> TestResult {
     tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             let blocked: bool = sqlx::query_scalar(
@@ -311,12 +414,54 @@ async fn wait_until_blocked(h: &Harness, blocker: i32, blocked_query: &str) -> T
             .bind(blocked_query)
             .fetch_one(&h.pool)
             .await?;
-            if blocked {
+            if blocked == expected {
                 return Ok::<_, sqlx::Error>(());
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }).await??;
+    Ok(())
+}
+
+fn install_runtime_mute(
+    runtime: &mut ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    now: oteryn_simulation_determinism::SemanticTimeMicros,
+) -> TestResult {
+    use oteryn_gameplay_domain::domain::condition::ConditionValues;
+    use oteryn_gameplay_entities::{ActorConditionTransition, ConditionSource};
+    use oteryn_gameplay_foundation::foundation::condition::{
+        ApplicationFacts, ConditionDefinition, ConditionSourceKind,
+    };
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+
+    let values = ConditionValues::gate("muted", 10_000).ok_or("mute condition values")?;
+    let definition = ConditionDefinition::new("cond.gate", 1, values).ok_or("mute definition")?;
+    let root = GameplayDecisionRoot::from_bytes([5; 32]);
+    let transition = ActorConditionTransition::Apply {
+        definition: &definition,
+        source: ConditionSource {
+            actor,
+            session: Some(session),
+            kind: ConditionSourceKind::SelfUse,
+        },
+        immunities: &[],
+        facts: ApplicationFacts {
+            now: now.get(),
+            base_speed: 220,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &root,
+            occurrence: DecisionOccurrenceId::from_bytes([6; 16]),
+        },
+    };
+    let plan = runtime
+        .prepare_actor_condition(actor, Some(session), transition, now)
+        .map_err(debug)?;
+    assert!(runtime.commit_actor_condition(&plan, now).map_err(debug)?);
     Ok(())
 }
 

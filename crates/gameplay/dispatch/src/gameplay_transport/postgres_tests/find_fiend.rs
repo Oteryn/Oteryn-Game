@@ -49,3 +49,33 @@ fn find_fiend_party_wait_allows_an_unrelated_position_read() -> TestResult {
 fn find_fiend_without_chat_rejects_durable_staff_mute() -> TestResult {
     scenario(118)
 }
+
+#[test]
+fn find_fiend_expiry_during_sql_returns_no_fiend_poff() -> TestResult {
+    scenario(119)
+}
+
+#[test]
+fn find_fiend_expiry_during_sql_selects_survivor_for_v2() -> TestResult {
+    scenario(120)
+}
+
+#[test]
+fn find_fiend_expiry_during_sql_selects_survivor_for_speech() -> TestResult {
+    scenario(121)
+}
+
+#[test]
+fn find_fiend_expiry_during_sql_selects_survivor_for_action_bar() -> TestResult {
+    scenario(122)
+}
+
+#[test]
+fn find_fiend_retries_when_the_first_sql_pass_times_out() -> TestResult {
+    scenario(123)
+}
+
+#[test]
+fn find_fiend_rechecks_runtime_mute_after_sql() -> TestResult {
+    scenario(124)
+}
