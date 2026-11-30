@@ -8,9 +8,10 @@ use oteryn_protocol_oteryn::{
 };
 use oteryn_session::{Admission, CharacterId, CommandStatus, Session, read_frame, write_frame};
 use quest_log::{
-    CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACKING_V1, MAX_FREE_TRACKED_MISSIONS,
-    MAX_PREMIUM_TRACKED_MISSIONS, QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView,
-    QuestMission, QuestMissionTrackRefusal, QuestRefusal, TrackedMission, decode_quest_log_query,
+    CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
+    CAPABILITY_QUEST_MISSION_TRACKING_V1, MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
+    QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView, QuestMission,
+    QuestMissionTrackRefusal, QuestRefusal, TrackedMission, decode_quest_log_query,
     decode_quest_mission_track, encode_quest_log, encode_quest_log_missions,
 };
 use std::time::Duration;
@@ -173,6 +174,7 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         let caps = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
+            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
         ];
         let snapshot = encode_quest_log_missions(&log).map_err(|_| "snapshot encode")?;
         let session = admit(client, &mut server, &caps, &snapshot).await?;
@@ -551,10 +553,13 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
         } else {
             Some(QuestLogView::Line(log.tracked[0].clone()))
         };
-        let caps = [
+        let mut caps = vec![
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
         ];
+        if !matches!(reply, DiscoveryReply::LegacyPeer { .. }) {
+            caps.push(CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1);
+        }
         let snapshot = encode_quest_log_missions(&log).map_err(|_| "snapshot encode")?;
         let session = admit(client, &mut server, &caps, &snapshot).await?;
         let task = tokio::spawn(run_session(session, commands, outbox));
@@ -646,6 +651,7 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
             wait_for(owner, |panel| !panel.tracking_pending()).await?;
 
             let mut peer_log = log.clone();
+            let mut retired_view = None;
             let mut journal = quest_log::QuestPanel::default();
             let fallback = QuestLogQuery::Quest {
                 quest_index: discovered.quest_index,
@@ -777,6 +783,13 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
                     wait_for(owner, |panel| !panel.tracking_pending()).await?;
                     tick_at = tick_at.max(std::time::Instant::now()) + Duration::from_secs(1);
                     if refusal == Some(LegacyRefusal::RestoreUnavailable) {
+                        retired_view = Some(QuestLogView::List(quest_list()));
+                        link.update_quest_snapshot(&mut journal);
+                        assert_eq!(journal.state.log.view, retired_view);
+                        assert_eq!(journal.state.list, quest_list());
+                        assert!(journal.journal_line().is_none());
+                        assert_eq!(journal.tracker_selection, None);
+                        assert_eq!(journal.mission, None);
                         break;
                     }
                 }
@@ -882,12 +895,18 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
             .await?;
             wait_for(owner, |panel| panel.state.revision == Some(revision + 1)).await?;
             link.update_quest_snapshot(&mut journal);
-            if refusal == Some(LegacyRefusal::RestoreUnavailable) {
-                peer_log.view = log.view;
+            if retired_view.is_some() {
+                // The legacy peer keeps publishing its discovery detail.
+                assert_eq!(journal.state.log.view, retired_view);
+                assert!(journal.journal_line().is_none());
+                assert_eq!(journal.tracker_selection, None);
+                assert_eq!(journal.mission, None);
+            } else {
+                assert_eq!(journal.state.log.view, peer_log.view);
+                assert_eq!(journal.tracker_selection, Some(1));
+                assert_eq!(journal.mission, Some(1));
             }
-            assert_eq!(journal.state.log, peer_log);
-            assert_eq!(panel(owner)?.tracker_selection, Some(1));
-            assert_eq!(panel(owner)?.mission, Some(1));
+            assert_eq!(journal.state.log.tracked, peer_log.tracked);
             drop(app);
             task.await?;
             return Ok(());
@@ -1111,6 +1130,7 @@ fn lapsed_tracker_case(resolution: LapseResolution) -> Result<(), Error> {
         let caps = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
+            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
         ];
         let snapshot = encode_quest_log_missions(&log).map_err(|_| "snapshot encode")?;
         let session = admit(client, &mut server, &caps, &snapshot).await?;
@@ -1367,6 +1387,7 @@ fn full_free_tracker() -> Result<quest_log::QuestState, Error> {
         return Err("journal line".into());
     };
     state.mission_tracking = true;
+    state.mission_tracking_cap_refusal = true;
     state.log.tracked = (1..=MAX_FREE_TRACKED_MISSIONS)
         .map(|index| QuestLine {
             quest_index: index as u32,
@@ -1471,6 +1492,7 @@ fn journal_manual_refresh_reports_failure_after_tracking_refusal() -> Result<(),
         let caps = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
+            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
         ];
         let snapshot = encode_quest_log_missions(&state.log).map_err(|_| "snapshot encode")?;
         let session = admit(client, &mut server, &caps, &snapshot).await?;

@@ -29,6 +29,15 @@ pub struct QuestTracker {
     needs_fresh_list: bool,
 }
 impl QuestTracker {
+    pub fn set_auto_add(&mut self, enabled: bool) {
+        self.auto_add = enabled;
+        if !enabled {
+            self.added.clear();
+            self.candidate = None;
+            self.legacy_lookup = None;
+        }
+    }
+
     pub fn observed_list(&self) -> bool {
         self.seen.is_some()
     }
@@ -208,7 +217,7 @@ pub fn tracker_request(
     }
     let t = &mut panel.tracker;
     if !t.auto_add {
-        t.added.clear();
+        t.set_auto_add(false);
     }
     if !t.needs_fresh_list {
         let confirmed = selection(&panel.state);

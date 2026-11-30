@@ -248,11 +248,25 @@ where
     use oteryn_protocol_oteryn::loop_training::{
         COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE, decode_offline_training_skill,
     };
-    let training_action = command.command_type != COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE
-        || (session
-            .selected_capabilities
-            .command_selected(command.command_type)
-            && decode_offline_training_skill(command.payload).is_ok());
+    use oteryn_protocol_oteryn::{
+        character_info::{COMMAND_TYPE_CHARACTER_INFO, CharacterInfoOperation},
+        quest_log::{COMMAND_TYPE_QUEST_LOG_QUERY, COMMAND_TYPE_QUEST_MISSION_TRACK},
+    };
+    let training_action = match command.command_type {
+        // Journal automation and the allowance refresh can run while idle.
+        COMMAND_TYPE_QUEST_LOG_QUERY | COMMAND_TYPE_QUEST_MISSION_TRACK => false,
+        COMMAND_TYPE_CHARACTER_INFO => !matches!(
+            crate::gameplay_transport::character_info::decode(command.payload),
+            Ok(CharacterInfoOperation::QueryPremium)
+        ),
+        COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE => {
+            session
+                .selected_capabilities
+                .command_selected(command.command_type)
+                && decode_offline_training_skill(command.payload).is_ok()
+        }
+        _ => true,
+    };
     if input_permit.is_some()
         && !guard_deferred
         && training_action

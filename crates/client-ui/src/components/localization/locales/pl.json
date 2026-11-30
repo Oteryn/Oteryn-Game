@@ -615,6 +615,7 @@
  "This object is too heavy for you to carry.": "Ten przedmiot jest dla ciebie za ciężki.",
  "Too far away.": "Za daleko.",
  "You cannot take this object.": "Nie możesz zabrać tego przedmiotu.",
+ "Deferred loot receipts omitted: {}\r\n": "Pominięte oczekujące wpisy o łupach: {}\r\n",
  "Additional tracked drops: {count}": "Dodatkowe śledzone łupy: {count}",
  "Tracked drop: {item} from {creature}": "Śledzony łup: {item} z {creature}",
  "Item #{item}": "Przedmiot #{item}",

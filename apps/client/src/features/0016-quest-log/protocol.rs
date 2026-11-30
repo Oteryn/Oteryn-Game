@@ -85,6 +85,7 @@ impl Outbox {
             return;
         }
         if result.status == CommandStatus::Rejected
+            && panel.state.mission_tracking_cap_refusal
             && let Ok(QuestMissionTrackRefusal::TrackingCapReached { cap }) =
                 QuestMissionTrackRefusal::decode(&result.payload)
         {
@@ -195,25 +196,38 @@ impl Outbox {
                         view: Some(oteryn_client_runtime::quest_log::QuestLogView::List(list)),
                         tracked,
                     }) if tracked.is_empty() => {
+                        let mut retired_foreground = false;
                         if let Some(restore) = mailbox.quest_restore_view.as_mut().filter(|restore| restore.verify_listing)
                             && let QuestLogQuery::Quest { quest_index } = restore.query
                         {
                             if list.iter().any(|entry| entry.quest_index == quest_index) {
                                 restore.verify_listing = false;
                                 restore.retried = false;
+                                if automated {
+                                    return;
+                                }
                             } else {
                                 mailbox.quest_restore_view = None;
-                            }
-                            if automated {
-                                // This probe only needs listing authority. A regular
-                                // Refresh still updates the tracker and journal list.
-                                return;
+                                retired_foreground = true;
                             }
                         }
                         let panel = &mut mailbox.quest;
                         #[cfg(bevy_shell)]
                         let prior = before_list(panel);
-                        panel.tracker.observe(&list);
+                        if retired_foreground {
+                            // The peer still has the discovery detail selected. Keep
+                            // its updates in the background and display the live list.
+                            panel.state.log.view = Some(QuestLogView::List(list.clone()));
+                            if panel.tracker_line().is_none_or(|line| {
+                                !list.iter().any(|entry| entry.quest_index == line.quest_index)
+                            }) {
+                                panel.tracker_selection = None;
+                                panel.mission = None;
+                            }
+                            panel.tracker.observe_restored_list(&list);
+                        } else {
+                            panel.tracker.observe(&list);
+                        }
                         panel.state.list = list;
                         panel.tracker.confirm_state(&panel.state);
                         if !preserve_cap {

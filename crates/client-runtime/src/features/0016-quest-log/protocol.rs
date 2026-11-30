@@ -46,14 +46,26 @@ pub async fn send<S: SessionStream>(
         (CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY)
     };
     let result = session.gated_command(capability, command, payload).await?;
-    let valid = match (result.status, decode_quest_log_query(payload)) {
-        (CommandStatus::Accepted, Ok(QuestLogQuery::ListOnly)) => valid_list_only(&result.payload),
-        (CommandStatus::Accepted, Ok(QuestLogQuery::FirstUnfinishedMission { quest_index })) => {
-            decode_quest_mission_track(&result.payload).is_ok_and(|pairs| {
+    let valid = if command == COMMAND_TYPE_QUEST_MISSION_TRACK {
+        result.payload.is_empty()
+            || (result.status == CommandStatus::Rejected
+                && session
+                    .selected_capabilities()
+                    .contains(&CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1)
+                && QuestMissionTrackRefusal::decode(&result.payload).is_ok())
+    } else {
+        match (result.status, decode_quest_log_query(payload)) {
+            (CommandStatus::Accepted, Ok(QuestLogQuery::ListOnly)) => {
+                valid_list_only(&result.payload)
+            }
+            (
+                CommandStatus::Accepted,
+                Ok(QuestLogQuery::FirstUnfinishedMission { quest_index }),
+            ) => decode_quest_mission_track(&result.payload).is_ok_and(|pairs| {
                 pairs.is_empty() || (pairs.len() == 1 && pairs[0].quest_index == quest_index)
-            })
+            }),
+            _ => result.payload.is_empty(),
         }
-        _ => result.payload.is_empty(),
     };
     if !valid {
         return Err(SessionError::InconsistentCommandResult {

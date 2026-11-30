@@ -594,6 +594,9 @@ fn journal_tracks_selected_mission_with_capability_577() -> Result {
         QuestState::from_snapshot(&[16, CAPABILITY_QUEST_MISSION_TRACKING_V1], Some(&snapshot))
             .map_err(|_| "quest snapshot")?;
     outbox.bevy_journal_quest_state(quest);
+    outbox
+        .bevy_journal_premium_observation(std::time::Duration::ZERO)
+        .ok_or("confirmed Premium allowance")?;
     let link = &host.play.as_ref().ok_or("play")?.link;
     link.quest_set_open(true);
     assert!(link.quest_select_mission(73, 1));

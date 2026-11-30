@@ -479,8 +479,9 @@ mod connection {
         encode_command_result, encode_single_chunk_snapshot, encode_state_delta,
     };
     use oteryn_protocol_oteryn::quest_log::{
-        CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, DELTA_TYPE_QUEST_LOG_V1,
-        SNAPSHOT_TYPE_QUEST_LOG_V1, STATE_DOMAIN_QUEST_LOG, encode_quest_log_query,
+        CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
+        COMMAND_TYPE_QUEST_LOG_QUERY, DELTA_TYPE_QUEST_LOG_V1, SNAPSHOT_TYPE_QUEST_LOG_V1,
+        STATE_DOMAIN_QUEST_LOG, encode_quest_log_query,
     };
     use oteryn_protocol_oteryn::world_object::{
         SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1, STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
@@ -509,12 +510,20 @@ mod connection {
             requires: &[],
         },
         OfferedCapability {
+            id: 97,
+            requires: &[],
+        },
+        OfferedCapability {
             id: 451,
             requires: &[],
         },
         OfferedCapability {
             id: 577,
             requires: &[16],
+        },
+        OfferedCapability {
+            id: CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
+            requires: &[577],
         },
     ];
 
@@ -529,6 +538,7 @@ mod connection {
         map_marks: Vec<oteryn_protocol_oteryn::quest_log::QuestMapMark>,
         content: QuestLogLines,
         premium: bool,
+        training_commands: RefCell<Vec<u32>>,
     }
 
     impl QuestAuthority {
@@ -542,6 +552,7 @@ mod connection {
                 map_marks: Vec::new(),
                 content: content(),
                 premium: false,
+                training_commands: RefCell::new(Vec::new()),
             }
         }
     }
@@ -571,6 +582,11 @@ mod connection {
 
         async fn step(&self, _actor: ExactActorRef, _direction: StepDirection) -> StepOutcome {
             StepOutcome::rejected()
+        }
+
+        async fn training_activity(&self, _: AdmittedSession, kind: u32) -> bool {
+            self.training_commands.borrow_mut().push(kind);
+            true
         }
 
         async fn quest_tracker_is_premium(&self, _session: GameSessionId) -> bool {
@@ -872,6 +888,7 @@ mod connection {
         let supported = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
+            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
         ];
         for offered in [
             PRODUCTION_OFFERED_CAPABILITIES,
@@ -910,6 +927,54 @@ mod connection {
     }
 
     #[test]
+    fn tracker_background_commands_skip_exercise_preflight() -> TestResult {
+        let authority = QuestAuthority::new(Some(listed()));
+        let requests = [
+            query(1, &QuestLogQuery::ListOnly)?,
+            encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: 2,
+                    command_type: 6318,
+                    payload: &[],
+                },
+            )?,
+            encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: 3,
+                    command_type: 113,
+                    payload: &[5],
+                },
+            )?,
+            encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: 4,
+                    command_type: 113,
+                    payload: &[3, 0],
+                },
+            )?,
+        ];
+        run(async {
+            let (end, _) = serve(&authority, session(selected(&[16, 97, 577]))?, &requests).await?;
+            ended(end)?;
+            assert_eq!(*authority.training_commands.borrow(), [113]);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn quest_tracker_over_cap_is_empty_for_legacy_clients() -> TestResult {
+        for (premium, cap) in [(false, 5), (true, 20)] {
+            let (frames, tracked) = track_at_and_over_cap(premium, cap, selected(&[16, 577]))?;
+            assert_eq!(tracked, usize::from(cap));
+            assert!(frames.contains(&result(3, 2, CommandStatus::Rejected)));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn quest_tracker_over_cap_returns_typed_refusal() -> TestResult {
         use oteryn_protocol_oteryn::{
             PROTOCOL_OTERYN_V1_REGISTRY_JSON, quest_log::COMMAND_TYPE_QUEST_MISSION_TRACK,
@@ -925,7 +990,11 @@ mod connection {
             .and_then(|entry| entry["max_result_payload_bytes"].as_u64())
             .ok_or("missing mission tracking result bound")?;
         for (premium, cap) in [(false, 5), (true, 20)] {
-            let (frames, _) = track_at_and_over_cap(premium, cap, selected(&[16, 577]))?;
+            let (frames, _) = track_at_and_over_cap(
+                premium,
+                cap,
+                selected(&[16, 577, CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1]),
+            )?;
             let payload = [8, cap];
             let refusal = encode_command_result(1, 3, 2, CommandStatus::Rejected, &payload)?;
             assert!(

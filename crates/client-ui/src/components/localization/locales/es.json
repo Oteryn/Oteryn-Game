@@ -615,6 +615,7 @@
  "This object is too heavy for you to carry.": "Este objeto pesa demasiado para que lo lleves.",
  "Too far away.": "Está demasiado lejos.",
  "You cannot take this object.": "No puedes coger este objeto.",
+ "Deferred loot receipts omitted: {}\r\n": "Registros de botín pendientes omitidos: {}\r\n",
  "Additional tracked drops: {count}": "Botines rastreados adicionales: {count}",
  "Tracked drop: {item} from {creature}": "Botín rastreado: {item} de {creature}",
  "Item #{item}": "Objeto #{item}",

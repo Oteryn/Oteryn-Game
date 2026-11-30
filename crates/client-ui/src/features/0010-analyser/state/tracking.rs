@@ -13,6 +13,7 @@ use std::{
 };
 pub const MAX_TRACKED: usize = 128;
 pub const MAX_RECENT: usize = 1024;
+pub const MAX_DEFERRED_RECEIPTS: usize = 16_384;
 const TRACKED_DROP_LIFETIME: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drop {
@@ -220,9 +221,26 @@ pub(super) fn receive(
     if panel.pending_drop_groups.is_empty() && advance(panel, &mut receipt, tracked_entries) {
         return;
     }
-    // Recent history is bounded independently. Dropping a deferred receipt
-    // would also erase the auto-track decisions it makes for later receipts.
-    Arc::make_mut(&mut panel.pending_drop_groups.0).push_back(receipt);
+    // Already tracked drops need no catalogue decision. Deliver them even
+    // when an earlier receipt is waiting for metadata or the FIFO is full.
+    let mut pending = std::mem::take(&mut receipt.items);
+    pending.retain(|&(item, qualification)| {
+        if matches!(qualification, Qualification::Earned) {
+            record_tracked(panel, &mut receipt, item, tracked_entries);
+            false
+        } else {
+            true
+        }
+    });
+    if pending.is_empty() {
+        return;
+    }
+    if panel.pending_drop_groups.len() < MAX_DEFERRED_RECEIPTS {
+        receipt.items = pending;
+        Arc::make_mut(&mut panel.pending_drop_groups.0).push_back(receipt);
+    } else {
+        panel.omitted_deferred_receipts = panel.omitted_deferred_receipts.saturating_add(1);
+    }
 }
 
 /// Consume a contiguous prefix of the head. An incomplete receipt stays in the same queue slot.
@@ -247,21 +265,30 @@ fn advance(panel: &mut Panel, receipt: &mut Receipt, tracked_entries: &mut Track
         };
         receipt.items.pop_front();
         if earned {
-            if !receipt.counted {
-                panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
-                receipt.counted = true;
-            }
-            panel.pending_drop_alerts.push(
-                receipt.alert_epoch,
-                DropAlert {
-                    item,
-                    race: receipt.race,
-                },
-            );
-            tracked_entries.insert((receipt.sequence, item));
+            record_tracked(panel, receipt, item, tracked_entries);
         }
     }
     true
+}
+
+fn record_tracked(
+    panel: &mut Panel,
+    receipt: &mut Receipt,
+    item: u32,
+    tracked_entries: &mut TrackedEntries,
+) {
+    if !receipt.counted {
+        panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
+        receipt.counted = true;
+    }
+    panel.pending_drop_alerts.push(
+        receipt.alert_epoch,
+        DropAlert {
+            item,
+            race: receipt.race,
+        },
+    );
+    tracked_entries.insert((receipt.sequence, item));
 }
 
 fn drain(panel: &mut Panel, queue: &mut VecDeque<Receipt>, tracked_entries: &mut TrackedEntries) {
@@ -414,6 +441,13 @@ pub fn text(panel: &Panel, now: Duration) -> String {
             text,
             "Earlier recent entries omitted: {}. Item counters and minute charts remain available.\r\n",
             panel.omitted_drops
+        );
+    }
+    if panel.omitted_deferred_receipts != 0 {
+        let _ = lwrite!(
+            text,
+            "Deferred loot receipts omitted: {}\r\n",
+            panel.omitted_deferred_receipts
         );
     }
     if panel.omitted_items != 0 {

@@ -17,6 +17,7 @@ pub struct QuestState {
     pub selected: bool,
     /// Capability 577 projects each confirmed pair as a single-mission quest line.
     pub mission_tracking: bool,
+    pub mission_tracking_cap_refusal: bool,
     pub revision: Option<u64>,
     pub log: QuestLog,
     pub list: Vec<QuestListEntry>,
@@ -36,7 +37,11 @@ impl QuestState {
             QuestUpdate::Delta(delta) => self.apply(delta),
             QuestUpdate::Snapshot(snapshot) => {
                 self.require_selected()?;
-                *self = Self::from_selected_snapshot(self.mission_tracking, snapshot)?;
+                *self = Self::from_selected_snapshot(
+                    self.mission_tracking,
+                    self.mission_tracking_cap_refusal,
+                    snapshot,
+                )?;
                 Ok(())
             }
         }
@@ -55,12 +60,14 @@ impl QuestState {
         }
         Self::from_selected_snapshot(
             selected.contains(&CAPABILITY_QUEST_MISSION_TRACKING_V1),
+            selected.contains(&CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1),
             snapshot.ok_or(QuestRefusal::Malformed)?,
         )
     }
 
     fn from_selected_snapshot(
         mission_tracking: bool,
+        mission_tracking_cap_refusal: bool,
         snapshot: &GatedSnapshot,
     ) -> Result<Self, QuestRefusal> {
         if snapshot.domain_id != STATE_DOMAIN_QUEST_LOG
@@ -72,6 +79,7 @@ impl QuestState {
         let mut state = Self {
             selected: true,
             mission_tracking,
+            mission_tracking_cap_refusal,
             revision: Some(snapshot.revision),
             ..Self::default()
         };

@@ -1,0 +1,17 @@
+{
+  "id": 676,
+  "name": "QUEST_MISSION_TRACK_CAP_REFUSAL_V1",
+  "constant": "quest_log::CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1",
+  "requires": [
+    577
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": true,
+    "item_view": true,
+    "bundle_world": true
+  }
+}

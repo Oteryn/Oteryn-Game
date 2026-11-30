@@ -204,3 +204,90 @@ mod tracker_filters;
 
 #[path = "../native.rs"]
 mod native_projection;
+
+#[cfg(bevy_shell)]
+#[test]
+fn disabling_auto_add_discards_discoveries_for_both_trackers() -> Result<(), Box<dyn std::error::Error>> {
+    use mailbox::lock;
+    use oteryn_client_runtime::quest_log::{QuestLine, QuestMission};
+    use oteryn_client_runtime::quest_log::{QuestLogQuery, decode_quest_log_query};
+    for mission_tracking in [false, true] {
+        let (link, mut commands, outbox) = play_channel();
+        let mut mailbox = lock(&outbox.0);
+        let quest = &mut mailbox.quest;
+        quest.state.selected = true;
+        quest.state.mission_tracking = mission_tracking;
+        quest.tracker_open = true;
+        let limit = if mission_tracking { 5 } else { 10 };
+        quest.state.log.tracked = (1..=limit)
+            .map(|quest_index| QuestLine {
+                quest_index,
+                completed: false,
+                missions: vec![QuestMission {
+                    mission_index: 1,
+                    name: "Mission".into(),
+                    text: String::new(),
+                    done: false,
+                }],
+            })
+            .collect();
+        quest.mission_tracking_cap = Some(5);
+        quest.mission_tracking_cap_observed = Some(std::time::Instant::now());
+        quest.tracker.observe(&[]);
+        drop(mailbox);
+        link.quest_toggle_tracker_automation(false);
+        let mut mailbox = lock(&outbox.0);
+        let quest = &mut mailbox.quest;
+        quest.state.list = vec![QuestListEntry {
+            quest_index: limit + 1,
+            completed: false,
+        }];
+        quest.tracker.observe(&quest.state.list);
+        drop(mailbox);
+
+        link.quest_toggle_tracker_automation(false);
+        lock(&outbox.0).quest.state.log.tracked.pop();
+        link.quest_tracker_tick(std::time::Instant::now());
+        assert!(commands.try_recv().is_err());
+        link.quest_toggle_tracker_automation(false);
+        link.quest_tracker_tick(std::time::Instant::now());
+        let PlayCommand::QuestLog(payload) = commands.try_recv()? else {
+            return Err("expected the regular list poll".into());
+        };
+        assert_eq!(
+            decode_quest_log_query(&payload),
+            Ok(QuestLogQuery::ListOnly)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn native_manual_tracking_stops_at_allowance_with_legacy_peer() -> Result<(), Box<dyn std::error::Error>> {
+    use mailbox::lock;
+    use oteryn_client_runtime::quest_log::{QuestLine, QuestMission};
+    let (link, mut commands, outbox) = play_channel();
+    let mut mailbox = lock(&outbox.0);
+    let quest = &mut mailbox.quest;
+    quest.state.selected = true;
+    quest.state.mission_tracking = true;
+    quest.open = true;
+    let line = |quest_index| QuestLine {
+        quest_index,
+        completed: false,
+        missions: vec![QuestMission {
+            mission_index: 1,
+            name: "Mission".into(),
+            text: String::new(),
+            done: false,
+        }],
+    };
+    quest.state.log.tracked = (1..=5).map(line).collect();
+    quest.state.log.view = Some(QuestLogView::Line(line(6)));
+    quest.mission = Some(1);
+    drop(mailbox);
+
+    assert!(!link.quest_toggle_tracking(Some(6), Some(1)));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

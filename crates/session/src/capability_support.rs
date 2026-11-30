@@ -236,6 +236,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -494,6 +495,10 @@ mod native_advertisement_tests {
         assert!(
             CLIENT_SUPPORTED_CAPABILITIES
                 .contains(&quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1)
+        );
+        assert!(
+            CLIENT_SUPPORTED_CAPABILITIES
+                .contains(&quest_log::CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1)
         );
         let id = |last: u8| {
             let mut bytes = [1; 16];
