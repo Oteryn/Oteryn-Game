@@ -1,33 +1,43 @@
 //! Bounded admission for foreground owners between separate semantic passes.
 use super::{
     DurabilityError, DurabilityRoot, HOLDER_RETURN_POLL, IssuedSemanticPass, ROOT_RECOVERY_WINDOW,
+    Site, holder_deadline,
 };
 use crate::durability::SqlxFailureClass;
+use std::{future::Future, panic::Location};
 use tokio::time::Instant;
 
 impl DurabilityRoot {
     /// Recover or wait for the holder before issuing work. A previous successful
     /// pass can retire its connection during cleanup. Maintenance remains the
     /// only connector, and the issued pass keeps its ordinary independent budget.
-    pub async fn issue_ready_semantic_pass(&self) -> Result<IssuedSemanticPass, DurabilityError> {
-        self.issue_ready_semantic_pass_with_budget(None).await
+    #[track_caller]
+    pub fn issue_ready_semantic_pass(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
+        self.issue_ready_semantic_pass_at(Location::caller(), None)
     }
 
     /// Wait for the same foreground holder under an existing operation deadline.
-    pub(in crate::durability) async fn issue_ready_semantic_pass_by(
+    #[track_caller]
+    pub(in crate::durability) fn issue_ready_semantic_pass_by(
         &self,
         deadline: Instant,
-    ) -> Result<IssuedSemanticPass, DurabilityError> {
-        self.issue_ready_semantic_pass_with_budget(Some(deadline)).await
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> {
+        self.issue_ready_semantic_pass_at(Location::caller(), Some(deadline))
     }
 
-    async fn issue_ready_semantic_pass_with_budget(
+    async fn issue_ready_semantic_pass_at(
         &self,
+        caller: Site,
         budget: Option<Instant>,
     ) -> Result<IssuedSemanticPass, DurabilityError> {
         let _foreground = self.foreground_demand()?;
         let recovery_deadline = Instant::now() + ROOT_RECOVERY_WINDOW;
-        let deadline = budget.map_or(recovery_deadline, |end| end.min(recovery_deadline));
+        let deadline = budget
+            .into_iter()
+            .chain(holder_deadline())
+            .fold(recovery_deadline, Instant::min);
         // From the first refusal on, a returned holder goes to this owner before owners
         // refused later (see `HolderWaiter`).
         let mut waiter = None;
@@ -40,8 +50,8 @@ impl DurabilityRoot {
                 return Err(DurabilityError::RootUnavailable);
             }
             let pass = match budget {
-                Some(end) => self.try_issue_semantic_pass_by(end),
-                None => self.try_issue_semantic_pass(),
+                Some(end) => self.try_issue_semantic_pass_by_at(end, caller),
+                None => self.try_issue_semantic_pass_at(caller),
             };
             match pass {
                 Ok(pass) => return Ok(pass),

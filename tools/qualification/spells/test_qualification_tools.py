@@ -215,6 +215,7 @@ class StagingTests(unittest.TestCase):
         document = json.loads(manifest.read_bytes())
         pinned = {k: v for k, v in document.items() if isinstance(v, dict) and 'sha256' in v}
         self.assertIn('loot_tables', pinned)
+        self.assertIn('library_corpse_item_profiles', pinned)
         with tempfile.TemporaryDirectory() as temp:
             staged = Path(temp) / 'staged'
             stage.main(['stage', str(manifest.relative_to(ROOT)), str(ROOT), str(staged)])
