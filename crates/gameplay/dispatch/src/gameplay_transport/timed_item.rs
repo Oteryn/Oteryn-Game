@@ -1,12 +1,12 @@
 //! ITEM-TIMED-1: real command, admitted content and server-owned duration cadence.
+use super::furniture_catalog::WRAP_TRANSFORMS;
 use super::item_ref_admission::{generation_item_facts, pinned_index};
 pub(super) use super::timed_item_content::facts;
 use super::{ComposedFreshAdmission, connection::UseCommand, item_view::ItemKey};
 use crate::content::{
-    ReferenceItemField as F, ReferenceItemTarget, ReferenceMilliseconds, ReferenceTemporalMode,
-    item_ref::ItemDefinitionIndex, native_gameplay::NativeGameplayState,
+    ReferenceItemField as F, item_ref::ItemDefinitionIndex, native_gameplay::NativeGameplayState,
 };
-use crate::domain::timed_item_host::resolve_timed_definition;
+use crate::domain::hireling::catalogue::DECORATION_KIT_ITEM_ID;
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_fee_burn::FeeChangeFacts;
@@ -37,7 +37,7 @@ pub(super) struct TimedRuntime {
 // Cache on the Channel owner and replace the set if its active generation changes.
 struct TimedRowEligibility {
     digest: [u8; 32],
-    definitions: HashSet<NonZeroU32>,
+    without_timed_rows: HashSet<NonZeroU32>,
 }
 
 impl TimedRuntime {
@@ -47,17 +47,17 @@ impl TimedRuntime {
         definition: &TypedDefinitionRef,
     ) -> bool {
         let Some(index) = native.item_index() else {
-            return false;
+            return true;
         };
         let Some(reference) = index.definition_ref(
             &definition.family,
             &definition.production_key,
             &definition.revision_ref,
         ) else {
-            return false;
+            return true;
         };
         let Ok(mut eligibility) = self.refusal_rows.lock() else {
-            return false;
+            return true;
         };
         if eligibility
             .as_ref()
@@ -67,56 +67,61 @@ impl TimedRuntime {
         }
         eligibility
             .as_ref()
-            .is_some_and(|cached| cached.definitions.contains(&reference))
+            .is_none_or(|cached| !cached.without_timed_rows.contains(&reference))
     }
 }
 
 impl TimedRowEligibility {
     fn from_native(native: &NativeGameplayState, index: &ItemDefinitionIndex) -> Self {
-        let mut definitions = HashSet::new();
+        let mut without_timed_rows = HashSet::new();
+        let mut transform_targets = HashSet::new();
         for profile in native.item_profiles() {
             let source = &profile.production_definition;
             let semantics = &profile.semantics;
-            if !matches!(semantics.temporal, F::Known(_))
-                && !matches!(semantics.charges, F::Known(_))
+            if semantics.temporal == F::NotApplicable
+                && semantics.charges == F::NotApplicable
+                && let Some(reference) = index.definition_ref(
+                    &source.family,
+                    &source.production_key,
+                    &source.revision_ref,
+                )
             {
-                continue;
+                without_timed_rows.insert(reference);
             }
-            let Some(reference) =
-                index.definition_ref(&source.family, &source.production_key, &source.revision_ref)
-            else {
-                continue;
-            };
-            let Ok(definition) =
-                ReferenceItemTarget::new(&source.production_key, &source.revision_ref)
-            else {
-                continue;
-            };
-            let decay = if let F::Known(temporal) = &semantics.temporal
-                && temporal.consumption_mode
-                    == F::Known(ReferenceTemporalMode::DurableAbsoluteDeadline)
-                && matches!(temporal.duration, F::Known(ReferenceMilliseconds(duration)) if duration > 0)
+            // A same-instance transform can retain a timed row under an untimed definition.
+            if let F::Known(temporal) = &semantics.temporal
+                && let F::Known(target) = &temporal.decay_target
             {
-                match &temporal.decay_target {
-                    F::Known(target) => Some(target.clone()),
-                    _ => None,
-                }
-            } else {
-                let Ok(Some(timed)) = resolve_timed_definition(&definition, semantics) else {
-                    continue;
-                };
-                timed.decay_target
-            };
-            definitions.insert(reference);
-            // Expiry can preserve the same instance and a spent row under an untimed definition.
-            definitions
-                .extend(decay.and_then(|target| {
+                transform_targets.extend(index.definition_ref(
+                    "Item",
+                    &target.key,
+                    &target.revision,
+                ));
+            }
+            if let F::Known(transforms) = &semantics.use_transform {
+                transform_targets.extend(transforms.targets.iter().filter_map(|entry| {
+                    let F::Known(target) = &entry.target else {
+                        return None;
+                    };
                     index.definition_ref("Item", &target.key, &target.revision)
                 }));
+            }
         }
+        // House wraps also change the definition in place. Their outputs come from the
+        // furniture catalogue and the shared decoration kit used by the native wrap route.
+        let wrap_targets: HashSet<_> = std::iter::once(DECORATION_KIT_ITEM_ID)
+            .chain(WRAP_TRANSFORMS.iter().map(|&(_, _, target)| target))
+            .collect();
+        for target in wrap_targets {
+            let key = format!("oteryn:item.tibia.i{target}");
+            if let Some(revision) = index.revision(&key) {
+                transform_targets.extend(index.definition_ref("Item", &key, revision));
+            }
+        }
+        without_timed_rows.retain(|reference| !transform_targets.contains(reference));
         Self {
             digest: native.source_digest(),
-            definitions,
+            without_timed_rows,
         }
     }
 }

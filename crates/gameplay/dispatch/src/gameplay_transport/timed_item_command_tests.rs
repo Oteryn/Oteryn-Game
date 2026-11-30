@@ -478,3 +478,22 @@ fn timed_item_inspect_reads_only_eligible_refusal_revisions() -> TestResult {
 fn timed_item_read_failures_emit_refusals_for_both_capability_sets() -> TestResult {
     run(read_failures)
 }
+
+#[test]
+fn timed_item_inspect_returns_wrapped_kit_revision() -> TestResult {
+    run(async || {
+        use crate::domain::hireling::catalogue::DECORATION_KIT_ITEM_ID;
+
+        let fixture = Fixture::new()?;
+        // Wrapping a timed decoration leaves the same instance in the backpack with a spent row.
+        let owner = fixture.owner(DECORATION_KIT_ITEM_ID, Read::StoredRevision, false)?;
+        let results = fixture.exchange(&owner, TimedAction::Inspect, true).await?;
+        assert_eq!(
+            results,
+            [wire_refusal(TimedDisposition::Rejected, STORED_REVISION)?]
+        );
+        assert_eq!(owner.revision_reads.get(), 1);
+        assert_eq!(owner.commits.get(), 0);
+        Ok(())
+    })
+}
