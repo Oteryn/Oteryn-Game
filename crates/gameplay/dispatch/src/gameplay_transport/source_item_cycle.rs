@@ -30,6 +30,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .npc_talk()
                 .map(|book| super::npc_voice::NpcVoiceCycle::new(&runtime, book))
         };
+        let mut startup_transforms = self
+            .bundle_map()
+            .filter(|map| {
+                matches!(
+                    map.overlay.runtime_scope(),
+                    crate::foundation::RuntimeScopeRefV1::Channel { .. }
+                )
+            })
+            .map(|map| {
+                super::quest_callbacks::startup_transforms::Cycle::new(map, self.callback_content())
+            });
         loop {
             let mut notified = pin!(wake.notified());
             notified.as_mut().enable();
@@ -52,6 +63,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .chain(
                         self.bundle_map()
                             .and_then(|map| map.facts.next_movement_decay_time()),
+                    )
+                    .chain(
+                        startup_transforms
+                            .as_ref()
+                            .and_then(super::quest_callbacks::startup_transforms::Cycle::next_due),
                     )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
                     .chain(
@@ -107,7 +123,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return;
                 }
                 if let Some(map) = self.bundle_map() {
-                    map.facts.expire_movement_items(self.owner_now().get());
+                    let now = self.owner_now().get();
+                    map.facts.expire_movement_items(now);
+                    if let Some(cycle) = &mut startup_transforms {
+                        cycle.tick(map, now, || {
+                            super::SecureIdentifiers::random::<8>().map(u64::from_le_bytes)
+                        });
+                    }
                 }
                 if let Ok(mut gate) = self.states.world_gate.lock() {
                     gate.begin_turn();

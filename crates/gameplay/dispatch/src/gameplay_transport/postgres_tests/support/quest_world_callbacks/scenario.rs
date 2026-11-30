@@ -112,6 +112,8 @@ fn scenario_case(
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
     let qm47 = name == "barbarian-test-mead-native";
+    use super::super::q115_druid_griffinclaw;
+    let griffinclaw = name == q115_druid_griffinclaw::NAME;
     let m44_flower = name.starts_with("m44-lions-flower-0/");
     let m44_amphora = name == "m44-lions-amphora-1";
     let m44_lions = name.starts_with("m44-lions-strength/");
@@ -293,6 +295,8 @@ fn scenario_case(
             y: 32289,
             floor: -14,
         }
+    } else if griffinclaw {
+        q115_druid_griffinclaw::START
     } else if m44_flower {
         Position {
             x: trigger.x + 1,
@@ -582,6 +586,8 @@ fn scenario_case(
             "dreamers-challenge-death-ring-reset"
         } else if carrot {
             "dreamers-challenge-carrot-entry"
+        } else if griffinclaw {
+            q115_druid_griffinclaw::NAME
         } else if m44_flower {
             "m44-lions-flower-0"
         } else if frontier {
@@ -1259,6 +1265,11 @@ fn scenario_case(
         } else if m03_pits {
             super::super::qengine_m03_pits_fixtures::world(
                 generation.native_gameplay().ok_or("Pits native policies")?,
+            )?
+        } else if griffinclaw {
+            q115_druid_griffinclaw::world(
+                generation.native_gameplay().ok_or("flower policies")?,
+                &callback,
             )?
         } else if m44_flower {
             super::super::m44_flower_lifecycle_fixtures::world(
@@ -2644,6 +2655,8 @@ fn scenario_case(
                 deps.actor,
             ))
             .await?;
+        } else if griffinclaw {
+            Box::pin(q115_druid_griffinclaw::exercise(&owner, &mut admitted, &h, &callback, fence)).await?;
         } else if m44_flower {
             Box::pin(super::super::m44_flower_lifecycle_fixtures::exercise(
                 &owner,

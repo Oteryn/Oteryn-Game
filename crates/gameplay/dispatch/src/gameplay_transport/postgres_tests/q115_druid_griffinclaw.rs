@@ -1,0 +1,164 @@
+use super::{
+    AdmittedSession, ComposedFreshAdmission, TestResult,
+    fixture::{Harness, debug},
+};
+use crate::gameplay_transport::quest_callbacks::{matches, startup_transforms::Cycle};
+use crate::map::view::{MapFacts, placement_key};
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Offering, Position};
+use oteryn_protocol_oteryn::world_object::{
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
+};
+
+pub(super) const NAME: &str = "druid-griffinclaw";
+pub(super) const AT: Position = Position {
+    x: 32024,
+    y: 32830,
+    floor: -4,
+};
+pub(super) const START: Position = Position {
+    x: AT.x + 1,
+    y: AT.y + 1,
+    ..AT
+};
+
+#[test]
+fn druid_griffinclaw_startup_retries_reverts_and_dispatches_selected_container() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(NAME, || {
+        super::quest_world_callbacks_fixtures::scenario(NAME, AT, false)
+    })
+}
+
+pub(super) fn world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    callback: &Callback,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    use super::l6_world_pickups_fixtures::{NativeCrop, native_scene_with_appearances};
+    let rule = callback.effects.startup_transform.ok_or("startup rule")?;
+    native_scene_with_appearances(
+        native,
+        vec![NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z04-x125-y128.b3"
+            )),
+            region: (4, AT.x / 256, AT.y / 256),
+            bounds: (AT.x, AT.y, START.x, START.y),
+            start: (START.x, START.y),
+            expected: vec![],
+        }],
+        &[],
+        &[rule.dormant],
+    )
+}
+
+pub(super) async fn exercise(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    callback: &Callback,
+    fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
+) -> TestResult {
+    let map = owner.bundle_map().ok_or("map")?;
+    let binding = callback
+        .selector
+        .native
+        .as_ref()
+        .ok_or("flower placement")?;
+    let rule = callback.effects.startup_transform.ok_or("startup rule")?;
+    let tool = callback
+        .item_on_target
+        .as_ref()
+        .ok_or("botanist's container")?;
+    let key = placement_key(
+        crate::map::overlay::TilePos {
+            x: AT.x,
+            y: AT.y,
+            floor: AT.floor,
+        },
+        binding.ordinal,
+    )
+    .ok_or("flower key")?;
+    let mut cycle = Cycle::new(map, std::slice::from_ref(callback));
+    let interval = u64::from(rule.interval_ms) * 1_000;
+    assert!(
+        !matches(map, callback, key),
+        "packed bloom is not a live occurrence"
+    );
+    cycle.tick(map, 0, || Some(1));
+    assert_eq!(cycle.next_due(), Some(interval));
+    assert!(!matches(map, callback, key));
+    cycle.tick(map, interval, || Some(0));
+    assert!(matches(map, callback, key));
+    let end = cycle.next_due().ok_or("first bloom deadline")?;
+    assert_eq!(map.facts.expire_movement_items(end - 1), 0);
+    assert_eq!(map.facts.expire_movement_items(end), 1);
+    assert!(!matches(map, callback, key));
+    cycle.tick(map, end, || Some(0));
+    assert!(matches(map, callback, key));
+
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        fence.item_fence(),
+        &Offering {
+            position: START,
+            item: tool.item.clone(),
+            count: tool.count,
+        },
+        61,
+        true,
+    )
+    .await?;
+    let reference = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", &tool.item, "definition-r1"))
+        .ok_or("container reference")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
+            placement,
+            expected_revision: map.facts.object_revision(key),
+        })),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let (next, result, _) = super::item_craft_fixtures::exchange(
+        owner,
+        *admitted,
+        admitted.continuity.next_command_id,
+        &payload,
+        Some(reference),
+    )
+    .await?;
+    *admitted = next;
+    assert_eq!(result, UseDisposition::Committed);
+    assert!(!matches(map, callback, key));
+    assert_eq!(
+        map.facts
+            .expire_movement_items(cycle.next_due().ok_or("second bloom deadline")?),
+        0
+    );
+    let inventory = super::paradox_tower_journey_fixtures::carried(owner, admitted, h).await?;
+    let sample = tool.replacement.as_ref().ok_or("sample key")?;
+    assert!(
+        inventory
+            .iter()
+            .any(|(item, count)| item == sample && *count == 1)
+    );
+    assert!(!inventory.iter().any(|(item, _)| item == &tool.item));
+    let harvest = callback.storage.first().ok_or("harvest track")?;
+    let state = h
+        .root
+        .read_character_quest_state(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert_eq!(state.tracks().get(&harvest.track), Some(&harvest.set));
+    Ok(())
+}

@@ -1190,6 +1190,43 @@ impl BundleFacts {
         after: EntryFacts,
         due: u64,
     ) -> bool {
+        self.override_blocks(after) == Some(false)
+            && self.publish_timed_base_item(key, expected, before, after, due)
+    }
+
+    /// Project a timed startup state with the same revision and collision owner.
+    /// Both states must be immovable, non-ground native entries with known collision.
+    pub fn start_timed_tile_transform(
+        &self,
+        key: u64,
+        expected: u64,
+        before: EntryFacts,
+        after: EntryFacts,
+        due: u64,
+    ) -> bool {
+        self.timed_tile_replacement(before).is_some()
+            && self.timed_tile_replacement(after).is_some()
+            && self.publish_timed_base_item(key, expected, before, after, due)
+    }
+
+    pub fn timed_tile_replacement(&self, entry: EntryFacts) -> Option<bool> {
+        if entry.bound || entry.pickupable || entry.terrain_kind.is_some() {
+            return None;
+        }
+        self.override_blocks(entry).map(|blocked| !blocked)
+    }
+
+    fn publish_timed_base_item(
+        &self,
+        key: u64,
+        expected: u64,
+        before: EntryFacts,
+        after: EntryFacts,
+        due: u64,
+    ) -> bool {
+        let Some(passable) = self.override_blocks(after).map(|blocked| !blocked) else {
+            return false;
+        };
         let Some((pos, _)) = view::placement_of(key) else {
             return false;
         };
@@ -1200,7 +1237,6 @@ impl BundleFacts {
             // A native wall Item can carry a Terrain classification in the base palette.
             || !matches!(before.terrain_kind, None | Some(TerrainKind::Wall))
             || after.pickupable
-            || self.override_blocks(after) != Some(false)
             || expected >= u64::MAX - 1
         {
             return false;
@@ -1218,7 +1254,7 @@ impl BundleFacts {
         }
         let states = Arc::make_mut(&mut states);
         let revision = expected + 1;
-        let passable = states.passable.insert(key, true);
+        let previous_passable = states.passable.insert(key, passable);
         states.changed.insert(key, (revision, after));
         states.timed_base_items.insert(key, revision);
         states.movement_decays.insert(
@@ -1226,10 +1262,20 @@ impl BundleFacts {
             MovementDecay {
                 revision,
                 restore: before,
-                overlay: Some((false, passable)),
+                overlay: Some((false, previous_passable)),
             },
         );
         true
+    }
+
+    /// A packed appearance alone cannot stand in for a live timed transformation.
+    pub fn timed_base_item_active(&self, key: u64) -> bool {
+        self.callbacks.lock().is_ok_and(|states| {
+            states
+                .changed
+                .get(&key)
+                .is_some_and(|(revision, _)| states.timed_base_items.get(&key) == Some(revision))
+        })
     }
 
     pub fn next_movement_decay_time(&self) -> Option<u64> {
