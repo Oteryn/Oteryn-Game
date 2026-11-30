@@ -1435,11 +1435,12 @@
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
-      "success_message": "The conspiracy is ended. You recover the blueprint, four Glooth Bags and five platinum coins.",
+      "success_message": "You opened the Maxxen's chest.",
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:9bef0df86bcec7d46d69c038588a21cf51738845a67efbb480170b121d54788d",
         "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:2-12,18"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:4-11",
+        "https://www.tibiawiki.com.br/index.php?oldid=398690"
       ],
       "completes": true,
       "achievements": [
@@ -1467,8 +1468,20 @@
             "count": 1
           },
           {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
+          },
+          {
             "item": "oteryn:item.tibia.i3035",
-            "count": 5
+            "count": 4
+          },
+          {
+            "item": "oteryn:item.tibia.i9058",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i836",
+            "count": 1
           }
         ]
       }

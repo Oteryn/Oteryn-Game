@@ -22,7 +22,7 @@ def build(root):
         ('entry','step_in',33564,31951,20536,-1,1,'A voice beneath Rathleton leads you toward the workshop. Examine the machinery for evidence.'),
         ('evidence','use',33567,31950,20476,1,2,'The workshop evidence exposes the plot. Follow the passage east into the dungeon.'),
         ('dungeon','step_in',33568,31951,20545,2,3,'You have earned access to this investigation route. Defeat ten hostile Glooth Golems, then Professor Maxxen.'),
-        ('reward','use',33571,31952,1855,3,4,'The conspiracy is ended. You recover the blueprint, four Glooth Bags and five platinum coins.'),
+        ('reward','use',33571,31952,1855,3,4,"You opened the Maxxen's chest."),
     ]:
         storage=[{'track':TRACK,'minimum':before,'maximum':before,'set':after}]
         if name=='entry':storage += [{'track':t,'minimum':-1,'maximum':-1,'set':0} for t in [KILLS,BOSS]]
@@ -38,9 +38,14 @@ def build(root):
             row['completes']=True
             row['achievements']=['oteryn:achievement/the_professor_s_nut']
             row['sources']=[*sources,
-                'crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:2-12,18']
+                'crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:4-11',
+                'https://www.tibiawiki.com.br/index.php?oldid=398690']
             row['item_reward']={'item':'oteryn:item.tibia.i21897','count':1,'contents':[],
-                'backpack_outputs':[{'item':'oteryn:item.tibia.i21203','count':1} for _ in range(4)]+[{'item':'oteryn:item.tibia.i3035','count':5}]}
+                'backpack_outputs': (
+                    [{'item':'oteryn:item.tibia.i21203','count':1} for _ in range(5)]
+                    + [{'item':f'oteryn:item.tibia.i{item}','count':count}
+                       for item,count in [(3035,4),(9058,1),(836,1)]]
+                )}
         rows.append(row)
     objectives=[]
     for name,creature,counter,required,x,y in [('construct','glooth_golem',KILLS,10,33566,31950),('maxxen','professor_maxxen',BOSS,1,33570,31951)]:

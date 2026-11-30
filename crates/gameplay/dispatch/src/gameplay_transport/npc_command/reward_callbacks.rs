@@ -638,11 +638,8 @@ pub(super) fn prepare(
                         c.meets_track_requirements(catalogue, tracks)
                     };
                     let matching_stage = callbacks.clone().filter(|c| {
-                        c.carried_item.is_none()
+                        matches_reward_request(c, &context.2, topic, &text)
                             && (c.quest != TWENTY_MILES || placement)
-                            && c.npc == context.2
-                            && c.topic == topic
-                            && matches_reward_keyword(c, &text)
                             && skip_opening != Some(c.key.as_str())
                             // Hairycles continues a saved source journey before
                             // offering the start of the separate authored route.
@@ -931,10 +928,7 @@ pub(super) fn prepare(
             // Let the locked writer return the stage refusal, rather than falling
             // through to an unrelated legacy dialogue with the same text.
             let mut matching = callbacks.filter(|c| {
-                c.carried_item.is_none()
-                    && c.npc == context.2
-                    && c.topic == topic.number
-                    && matches_reward_keyword(c, &text)
+                matches_reward_request(c, &context.2, topic.number, &text)
                     // The wolf and swan also use "mission" to start their chapters.
                     // Their hand-ins claim it only in the eligible reward pass above.
                     && !matches!(
@@ -1321,6 +1315,18 @@ fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> 
     })
 }
 
+fn matches_reward_request(
+    callback: &reward_callbacks::RewardCallback,
+    npc: &str,
+    topic: u16,
+    text: &str,
+) -> bool {
+    callback.carried_item.is_none()
+        && callback.npc == npc
+        && callback.topic == topic
+        && matches_reward_keyword(callback, text)
+}
+
 fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &str) -> bool {
     if matches!(
         callback.key.as_str(),
@@ -1454,6 +1460,83 @@ fn fifth_outpost_accepts_a_delivery_sentence() -> Result<(), String> {
         "i have something to deliver"
     ));
     assert!(!matches_reward_keyword(outpost, "handsomething"));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn q5_chondur_dispatch_admits_the_source_shaman_hand_ins() -> Result<(), String> {
+    let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
+    let callbacks = reward_callbacks::offered_for(catalogue)?;
+    let offers = offers::embedded().ok_or("embedded offers")?;
+    let npc = "oteryn:npc.chondur";
+    let stage = "oteryn:quest-progress/quest/u7_8/shaman_outfits/addon_staff_mask";
+    for (topic, step, prompt, addon, mission, expected) in [
+        (5, 1, "mandrake", 2, "mission_staff", [(3002, 5), (5014, 1)]),
+        (
+            6,
+            3,
+            "banana staff",
+            1,
+            "mission_mask",
+            [(3348, 5), (3403, 5)],
+        ),
+    ] {
+        let mut candidates = callbacks
+            .iter()
+            .filter(|row| matches_reward_request(row, npc, topic, "yes"));
+        let callback = candidates.next().ok_or("missing Chondur hand-in")?;
+        assert!(candidates.next().is_none());
+        let tracks = std::collections::BTreeMap::from([(stage.into(), step)]);
+        assert!(offers.offers.iter().any(|offer| {
+            offer.next_topic == topic && offer.admits(npc, 0, prompt, catalogue, &tracks, None)
+        }));
+        assert_eq!(callback.next_topic, 0);
+        assert_eq!(
+            callback
+                .take
+                .iter()
+                .map(|item| (item.item.clone(), item.count))
+                .collect::<Vec<_>>(),
+            expected.map(|(item, count)| (format!("oteryn:item.tibia.i{item}"), count))
+        );
+        let outfit = callback.outfit.as_ref().ok_or("shaman addon grant")?;
+        assert_eq!(outfit.outfit, "oteryn:outfit.shaman");
+        assert_eq!(outfit.addons, addon);
+        assert!(callback.addon_only);
+        assert_eq!(callback.requires_outfits, ["oteryn:outfit.shaman"]);
+        assert_eq!(
+            callback.forbids_addons.as_slice(),
+            std::slice::from_ref(outfit)
+        );
+        assert_eq!(
+            callback.requires_addons.first().map(|outfit| outfit.addons),
+            (topic == 6).then_some(2)
+        );
+        assert_eq!(
+            callback.achievement.as_deref(),
+            Some("oteryn:achievement/way_of_the_shaman")
+        );
+        assert_eq!(
+            callback
+                .magic_effects
+                .iter()
+                .map(|cue| cue.effect.as_str())
+                .collect::<Vec<_>>(),
+            ["CONST_ME_MAGIC_GREEN"]
+        );
+        let completion = callback
+            .storage
+            .iter()
+            .find(|gate| gate.track.ends_with(mission))
+            .ok_or("Shaman journal progress")?;
+        assert_eq!(
+            (completion.minimum, completion.maximum, completion.set),
+            (1, 1, 2)
+        );
+    }
     Ok(())
 }
 

@@ -778,6 +778,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/shaman-outfits.json"),
     include_str!("../../../../../content/quests/npc-callbacks/sinatuki.json"),
     include_str!("../../../../../content/quests/npc-callbacks/travora-tickets.json"),
     WARRIOR_COMPLETIONS,
