@@ -1,5 +1,5 @@
 //! W05b selected native attributes reach the production step event and sealed movement owner.
-use super::daily_world_gates_fixtures::scenario;
+use super::daily_world_gates_fixtures::{scenario, scenario_at_level};
 
 use super::TestResult;
 
@@ -93,7 +93,7 @@ fn fury_gate_entry_postgres_boundary() -> TestResult {
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("fury-gate-entry-boundary", || {
         let started = std::time::Instant::now();
-        scenario(
+        scenario_at_level(
             Some(9710),
             None,
             "fury_gates/thais",
@@ -103,10 +103,21 @@ fn fury_gate_entry_postgres_boundary() -> TestResult {
                 y: 31786,
                 floor: 13,
             },
-            true,
+            Some(60),
         )?;
         eprintln!("Fury Gates level-60 PostgreSQL entry executed in {:?}", started.elapsed());
-        Ok(())
+        scenario_at_level(
+            Some(9710),
+            None,
+            "fury_gates/thais",
+            true,
+            MovementLocalPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            },
+            Some(59),
+        )
     })
 }
 

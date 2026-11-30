@@ -59,6 +59,9 @@ pub(super) fn scenario_in_world(case: u8, world_type: Option<i16>) -> TestResult
 }
 
 async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> TestResult {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+    let _clock = (case == 6).then(|| test_clock::set(Schedule::default(), 0));
     let h = Harness::create_with_admission_seed(
         admin,
         &format!("parameter_spell_{case}"),
