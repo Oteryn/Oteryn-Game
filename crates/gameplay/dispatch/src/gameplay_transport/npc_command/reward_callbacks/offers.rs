@@ -22,7 +22,6 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/make-believe.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qc-programmes.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qc-twenty-miles.json"),
-    include_str!("../../../../../../../content/quests/npc-offers/qc-programmes.json"),
     include_str!("../../../../../../../content/quests/npc-offers/nomads-land.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qd-steal-from-thieves.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
@@ -81,7 +80,10 @@ fn parse(sources: &[&str]) -> Option<Offers> {
 fn valid(offers: &[Offer]) -> bool {
     offers.len() <= MAX_OFFERS
         && !offers.iter().any(|offer| {
-            offer.requires.len() > 8
+            // Only the two Explorer Society leaders share these source offers.
+            offer.shared_with.as_deref().is_some_and(|other| {
+                offer.npc != "oteryn:npc.angus" || other != "oteryn:npc.mortimer"
+            }) || offer.requires.len() > 8
                 || offer.inventory.len() > 8
                 || offer.inventory.iter().any(|rule| {
                     !rule.item.starts_with("oteryn:item.") || rule.minimum > rule.maximum

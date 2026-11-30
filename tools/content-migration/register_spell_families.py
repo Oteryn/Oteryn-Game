@@ -418,6 +418,21 @@ def admit_agony_field(root: Path, generated: dict[str, bytes]) -> None:
     generated[path] = spell_import.canonical_bytes(document)
 
 
+def admit_quest_reward_profiles(root: Path, generated: dict[str, bytes]) -> None:
+    import qengine_reward_item_profiles
+    import s06_golden_box_profile
+
+    for admit in (qengine_reward_item_profiles.admit, s06_golden_box_profile.admit):
+        admit(
+            root,
+            generated,
+            spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+            NATIVE_MANIFEST,
+            provider_order,
+            spell_import.canonical_bytes,
+        )
+
+
 def admit_portable_quest_items(root: Path, items: dict) -> None:
     """Admit portable quest items from the pinned XML and client appearance inputs."""
     import build_source_item_profiles as source
@@ -1112,16 +1127,7 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
-    import qengine_reward_item_profiles
-
-    qengine_reward_item_profiles.admit(
-        root,
-        generated,
-        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
-        NATIVE_MANIFEST,
-        provider_order,
-        spell_import.canonical_bytes,
-    )
+    admit_quest_reward_profiles(root, generated)
     import quest_finish_newhaven_items
 
     quest_finish_newhaven_items.apply_native(
@@ -1361,14 +1367,7 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
-    qengine_reward_item_profiles.admit(
-        root,
-        generated,
-        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
-        NATIVE_MANIFEST,
-        provider_order,
-        spell_import.canonical_bytes,
-    )
+    admit_quest_reward_profiles(root, generated)
     import elephant_corpse_profiles
 
     elephant_corpse_profiles.admit(

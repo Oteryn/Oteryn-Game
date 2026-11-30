@@ -11,7 +11,7 @@ pub const ITEM_STACK_DEFAULT_SUCCESSOR8_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-stack-default-successor8-promotion-v1.json"
 );
 pub const ITEM_STACK_DEFAULT_SUCCESSOR8_PACKET_SHA256: &str =
-    "9f3fee6783fce4f9a6d647a1049208e559fda6f4b2b3953cdb8be0459fa4e84f";
+    "752421f49c58ef2f20f0958c7a7f3ce7fedbdcfc0c68e9b82d44cad3767c0d99";
 
 fn validate_targets<'a>(
     identities: impl Iterator<Item = &'a DefinitionIdentityDocument>,

@@ -38,6 +38,8 @@ struct OfferCooldown {
 #[serde(deny_unknown_fields)]
 pub(super) struct Offer {
     npc: String,
+    #[serde(default)]
+    shared_with: Option<String>,
     keywords: Vec<String>,
     topic: u16,
     #[serde(default)]
@@ -285,9 +287,9 @@ pub(super) fn prepare(
                 "yes" | "hi" | "hello" | "bye" | "farewell"
             )
             && placement
-            && offers
-                .iter()
-                .any(|offer| offer.npc == context.2 && offer.matches_keyword(requests_offer)))
+            && offers.iter().any(|offer| {
+                offer.matches_npc(&context.2) && offer.matches_keyword(requests_offer)
+            }))
     {
         let mut sessions = admission.states.npc_conversations.sessions.lock().ok()?;
         sessions
@@ -355,7 +357,7 @@ pub(super) fn prepare(
                 };
                 if !report_names.is_empty()
                     && offers.iter().any(|offer| {
-                        offer.npc == context.2
+                        offer.matches_npc(&context.2)
                             && offer.cooldown.is_some()
                             && offer.matches_keyword(&text)
                     })
@@ -370,7 +372,7 @@ pub(super) fn prepare(
             }
             let offers = offers.iter().filter(|offer| {
                 eroth_uses_authored != Some(true)
-                    || offer.npc != context.2
+                    || !offer.matches_npc(&context.2)
                     || !offer
                         .storage
                         .iter()
@@ -714,7 +716,7 @@ pub(super) fn prepare(
             // A source-owned offer may explain why a mission prerequisite is
             // missing. Select an unambiguous stage before falling back to lore.
             let mut blocked = offers.filter(|offer| {
-                offer.npc == context.2
+                offer.matches_npc(&context.2)
                     && offer.matches_topic(topic.number)
                     && offer.matches_keyword(&text)
                     && eligible(&offer.storage)

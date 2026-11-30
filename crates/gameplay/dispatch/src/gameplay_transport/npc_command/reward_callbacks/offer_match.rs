@@ -4,6 +4,10 @@ use oteryn_gameplay_quests::quest::QuestStateCatalogue;
 use std::collections::BTreeMap;
 
 impl Offer {
+    pub(super) fn matches_npc(&self, npc: &str) -> bool {
+        self.npc == npc || self.shared_with.as_deref() == Some(npc)
+    }
+
     pub(super) fn matches_keyword(&self, text: &str) -> bool {
         if self.crystal_keyword {
             if self.npc == "oteryn:npc.zalamon" && text == "wrath mission" {
@@ -25,7 +29,7 @@ impl Offer {
         catalogue: &QuestStateCatalogue,
         tracks: &BTreeMap<String, i64>,
     ) -> bool {
-        self.npc == npc
+        self.matches_npc(npc)
             && self.matches_topic(topic)
             && self.matches_keyword(text)
             && self.storage.iter().all(|s| {

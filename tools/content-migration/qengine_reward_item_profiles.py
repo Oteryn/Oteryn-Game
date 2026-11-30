@@ -763,10 +763,6 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
         packet["records"] + packet["custody_promotions"],
     )
 
-    import s06_golden_box_profile
-
-    s06_golden_box_profile.admit(root, generated, profile_path, manifest_path, order, canonical)
-
 
 def admit_records(
     root, generated, profile_path, manifest_path, order, canonical, records

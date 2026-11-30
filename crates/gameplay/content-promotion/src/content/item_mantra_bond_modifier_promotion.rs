@@ -10,7 +10,7 @@ pub const ITEM_MANTRA_BOND_MODIFIER_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-mantra-bond-promotion-v1.json"
 );
 pub const ITEM_MANTRA_BOND_MODIFIER_PACKET_SHA256: &str =
-    "615ae73aa58eb45af0916664e8056fc1cb3550086d3fa9b1fc35dd5e0898fef0";
+    "6cb3dc38ed9f26b6a044da2a9ab3b39a7b852fa9067802e4204b2adafb5472e2";
 
 fn validate_targets<'a>(
     bytes: &[u8],

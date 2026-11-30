@@ -47,7 +47,7 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "5a5aeffe0cc2ef68f13456b91da1b4753d2624d8609dadbc5616519d22a55f7f",
+        "83132dc2d6022c6e603d4de82d7a30c52c8da73382c715596dcef4ea2fbbaf23",
     ),
     (
         "content/world/placements/region-z07-x130-y127.b3",
@@ -82,6 +82,14 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
 # (pinned path, pinned sha256) -> (current path, current sha256)
 RELOCATIONS = {
     **QUEST_PLAN_PLACEMENT_RELOCATIONS,
+    # Train 7c's Bear Cave replay helper now also verifies main's traversal shard.
+    (
+        "tools/content-schema/item-authoring/historical_world_owner_context.py",
+        "d8e971242c7d7a973d5f66e15879801017da041a291eced360e33d42f0355344",
+    ): (
+        "tools/content-schema/item-authoring/historical_world_owner_context.py",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
+    ),
     # Crystal traversal adds exact qualified map-only scenery to these indexes.
     ("content/world/objects/index.json", "1a7e2a2a99b2dd5b59cb52970928e58d46296884c3fa519319da905d4b62bb30"): (
         "content/world/objects/index.json",
@@ -89,32 +97,32 @@ RELOCATIONS = {
     ),
     ("content/world/terrain/index.json", "a70c44e3dcd9c09d5bcc9bae6079cfc391e4a56f659ff8ec10123da89aa7401b"): (
         "content/world/terrain/index.json",
-        "cad3667f163b4e957efed226f4c5a708b782588623f3432ace8b270426c9dcc0",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     ('tools/content-schema/item-authoring/historical_world_owner_context.py', "9da46301c8805ae2a1db85de498172383cc8e177ee3de78898c2319f0c4d1898"): (
         'tools/content-schema/item-authoring/historical_world_owner_context.py',
-        "1905e47821f82acf0e4cb039104d2d6390aa5136defff4cc99085b891a7ccaf1",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "content/world/terrain/index.json",
         "ce986ca83b92f5ea2b7aeaa5bdc75b591cb28d63ab1a93dce0077215ce90979f",
     ): (
         "content/world/terrain/index.json",
-        "cad3667f163b4e957efed226f4c5a708b782588623f3432ace8b270426c9dcc0",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
         "bb5e66f244a6a512baf9044e7accca7e4c74dfc642debc5d2ab28ea224cf0262",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "1905e47821f82acf0e4cb039104d2d6390aa5136defff4cc99085b891a7ccaf1",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
         "96b24f0cbedb168d73aeca26644536693d97b7fe2d2f49ecbd150bdfd4f3037b",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "1905e47821f82acf0e4cb039104d2d6390aa5136defff4cc99085b891a7ccaf1",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     # The source-qualified Anomaly ground retains its pre-existing Item route;
     # the complete terrain row otherwise remains byte-identical.
@@ -132,7 +140,7 @@ RELOCATIONS = {
         "704991a60238795986358b6d2bcb7ac25f2172a04723b541e3f959a50eb9d768",
     ): (
         "content/world/terrain/index.json",
-        "cad3667f163b4e957efed226f4c5a708b782588623f3432ace8b270426c9dcc0",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/terrain-05500-05999.json",
@@ -146,7 +154,7 @@ RELOCATIONS = {
         "db9150a3639c4d6bcd596c040b7d2ad39047fbc3f51c925761bebfbb6def26fd",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "1905e47821f82acf0e4cb039104d2d6390aa5136defff4cc99085b891a7ccaf1",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/lower_wiki_stack_default_packet.py",
@@ -202,21 +210,21 @@ RELOCATIONS = {
         "a3c59faa4b6ccab7e0b4029004c0a1bbe22a8e246c6029ae479d63029972d0f9",
     ): (
         "docs/agents/evidence/OTV2-20261002-item-name-promotion-v1.json",
-        "a3a48f0fc1741b7937a2c12f34b3faf963825239d6fd90e6e9408758d5baf9a8",
+        "a5ace3698ddc74b875e954b5d0f00d7efcc34ffb95d5b4567f1b39923e40cb5f",
     ),
     (
         "crates/gameplay/content/src/content/item_name_promotion.rs",
         "36b822f96bab04e4ac6566a5742ee29f8616d6c283fb67e92f1528ee8e8eee0d",
     ): (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
-        "4dbbea48a0c8faac3452a7e2f569493f11c3e08cc8e703166045aed0247977fb",
+        "b89cb1156dc9e25b152df8b128b0529dae7dc9f5a83a879d0bebdfba92ff9961",
     ),
     (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
         "36b822f96bab04e4ac6566a5742ee29f8616d6c283fb67e92f1528ee8e8eee0d",
     ): (
         "crates/gameplay/content-promotion/src/content/item_name_promotion.rs",
-        "4dbbea48a0c8faac3452a7e2f569493f11c3e08cc8e703166045aed0247977fb",
+        "b89cb1156dc9e25b152df8b128b0529dae7dc9f5a83a879d0bebdfba92ff9961",
     ),
     # QMINT3's tree-first reference view changes only the Forge289 compiler and
     # mapper fingerprints. All454 binding rows and289 literal promotions are
@@ -268,42 +276,42 @@ RELOCATIONS = {
         "0549b3567749436b9e6f91f79751d32d9ea4431fe6b1be7505566d50b797e27d",
     ): (
         "content/world/terrain/index.json",
-        "cad3667f163b4e957efed226f4c5a708b782588623f3432ace8b270426c9dcc0",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "22cb600cca441ac68526501c8e3576ec9c1dd07f77b276db470c70b996028fec",
     ): (
         "content/world/terrain/index.json",
-        "cad3667f163b4e957efed226f4c5a708b782588623f3432ace8b270426c9dcc0",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "360e65beb939450179cb6c99b5c19a0e2842051fd9c3beaf21e6366b9c9245a4",
     ): (
         "content/world/terrain/index.json",
-        "cad3667f163b4e957efed226f4c5a708b782588623f3432ace8b270426c9dcc0",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "89ae879da01b6a81e1e6a1c6a06b2632a2678066e0eb71404a5a7882bd516c44",
     ): (
         "content/world/terrain/index.json",
-        "cad3667f163b4e957efed226f4c5a708b782588623f3432ace8b270426c9dcc0",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "abffe2dd83dfec1ce1afd657bd0fcaae3760a10a509f8e1034e35834a714ba79",
     ): (
         "content/world/terrain/index.json",
-        "cad3667f163b4e957efed226f4c5a708b782588623f3432ace8b270426c9dcc0",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/index.json",
         "baf9f79b334c9478895ae824c67aad32e06eb4e7b09435570389dd64ad455836",
     ): (
         "content/world/terrain/index.json",
-        "cad3667f163b4e957efed226f4c5a708b782588623f3432ace8b270426c9dcc0",
+        "ed09ebad4cc01befd26a774364fe4eab811de24b395f30c3913a6009eb5778a4",
     ),
     (
         "content/world/terrain/terrain-08614-08668.json",
@@ -317,21 +325,21 @@ RELOCATIONS = {
         "00878d28eb56c84f57734956505f60eb1fe7d248b7d1002c19209172a5125cfd",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "1905e47821f82acf0e4cb039104d2d6390aa5136defff4cc99085b891a7ccaf1",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
         "8e41e838db44b527e4a243d4be1dc5245fe74def7145d9a68cdfc1436d609d5c",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "1905e47821f82acf0e4cb039104d2d6390aa5136defff4cc99085b891a7ccaf1",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
         "ae1a4f2c09345efbda4293eee96a93f9054bb33e40f658ab483b8b0c88027477",
     ): (
         "tools/content-schema/item-authoring/historical_world_owner_context.py",
-        "1905e47821f82acf0e4cb039104d2d6390aa5136defff4cc99085b891a7ccaf1",
+        "47637a700c90f2bbf5281c16c6a132464fdd2509c28b1c0a8a3e16b1dcf015e5",
     ),
     (
         "tools/content-schema/item-authoring/lower_wiki_stack_default_packet.py",
