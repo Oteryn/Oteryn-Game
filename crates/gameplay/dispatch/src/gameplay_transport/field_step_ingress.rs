@@ -10,9 +10,36 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState, MovementLocalPosition,
     MovementPositionSnapshot,
 };
+use crate::map::floor::CellBlocker;
 use crate::movement::{CardinalStep, MovementError};
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget;
+
+struct EntryStepBlocker<'a> {
+    inner: &'a dyn CellBlocker,
+    doors: Option<std::collections::BTreeSet<crate::content::LogicalCell>>,
+}
+
+impl CellBlocker for EntryStepBlocker<'_> {
+    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
+        self.doors
+            .as_ref()
+            .is_some_and(|doors| doors.contains(&cell))
+            || self.inner.blocks(cell)
+    }
+
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        self.inner.admits_door_entry(requirement)
+    }
+
+    fn suppresses_native_teleport(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.suppresses_native_teleport(cell)
+    }
+
+    fn owns_native_transition(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.owns_native_transition(cell)
+    }
+}
 
 /// Detached read evidence grants no movement or damage authority. The private
 /// constructor binds actual origin, source destination and predecessor owner.
@@ -399,6 +426,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn field_step_actors<'b>(
+        &self,
+        blocking: &'b dyn CellBlocker,
+    ) -> (
+        super::player_field::FieldActorGuards<'_>,
+        EntryStepBlocker<'b>,
+    ) {
+        let legacy = self.bundle_map().is_none()
+            && !self
+                .rooms()
+                .gate_source_world()
+                .is_some_and(|room| room.source_world().is_some());
+        loop {
+            let actors = self.field_actors().await;
+            let doors = if legacy {
+                let Ok(door) = self.door.try_lock() else {
+                    // A peer reader can hold the door lock. Wait without actors,
+                    // then snapshot under runtime so USE cannot race the STEP.
+                    drop(actors);
+                    drop(self.door.lock().await);
+                    continue;
+                };
+                Some(door.blocking_cells().clone())
+            } else {
+                None
+            };
+            return (
+                actors,
+                EntryStepBlocker {
+                    inner: blocking,
+                    doors,
+                },
+            );
+        }
+    }
+
     /// The transport caller supplies the initial owner observation. Ground
     /// advisory and SQL row locks remain held through the synchronous physical
     /// movement commit. This read-only transaction creates no cast command.
@@ -438,7 +501,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Self::return_unused_field_step_pass(pass).await?;
             #[cfg(test)]
             pause_before_step_actor_reacquire().await;
-            let (mut runtime, mut states) = self.field_actors().await;
+            let ((mut runtime, mut states), blocking) = self.field_step_actors(blocking).await;
             if !current_step(&runtime, &states, origin) {
                 return fail();
             }
@@ -450,7 +513,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 session,
                 now_us,
                 direction,
-                blocking,
+                &blocking,
                 equipment_delta,
                 None,
                 &|| self.owner_now().get(),
@@ -482,7 +545,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Self::return_unused_field_step_pass(pass).await?;
             #[cfg(test)]
             pause_before_step_actor_reacquire().await;
-            let (mut runtime, mut states) = self.field_actors().await;
+            let ((mut runtime, mut states), blocking) = self.field_step_actors(blocking).await;
             if !current_step(&runtime, &states, origin) {
                 return fail();
             }
@@ -494,7 +557,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 session,
                 now_us,
                 direction,
-                blocking,
+                &blocking,
                 equipment_delta,
                 None,
                 &|| self.owner_now().get(),
@@ -656,13 +719,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     } else {
                         None
                     };
-                    let (mut runtime_guard, mut states_guard) = owner.field_actors().await;
+                    let ((mut runtime_guard, mut states_guard), step_blocking) = owner.field_step_actors(*blocking).await;
                     let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
                     if !current_step(runtime, states, Some(origin))
                         || states.get(runtime, actor, session) != before.as_ref()
                         || states.has_pending_spell_commit(actor, session)
                         || (uses_static_step
-                            && self::destination(runtime, owner.movement_cells(), actor, session, origin, direction, *blocking)
+                            && self::destination(runtime, owner.movement_cells(), actor, session, origin, direction, &step_blocking)
                                 != Ok(destination))
                         || !tile_reader.current_for(runtime)
                         || player.as_ref().is_some_and(|field| !field.staging_players_current(runtime, states))
@@ -675,7 +738,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if !source.qualifies_soul_war_callbacks(source.source_digest()) || states.cloak_blood_steps.len()>=32 {return Err(crate::durability::DurabilityError::Unavailable)}
                         states.cloak_blood_steps.try_reserve(1).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                     }
-                    *outcome=Some(states.step_with_non_player_field_contact(runtime,owner.movement_cells(),actor,session,now_us,direction,*blocking,equipment_delta,proof,contact,&|| owner.owner_now().get()));
+                    *outcome=Some(states.step_with_non_player_field_contact(runtime,owner.movement_cells(),actor,session,now_us,direction,&step_blocking,equipment_delta,proof,contact,&|| owner.owner_now().get()));
                     if let Some(Ok((committed,_)))=outcome.as_ref() {
                         // Retain the actual translation and its actor reservation
                         // before COMMIT, rollback or pool-return can be cancelled.

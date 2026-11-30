@@ -41,6 +41,12 @@ pub(super) struct HouseCheckoutBarrier {
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static HOUSE_CHECKOUT_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
+    pub(super) static HOUSE_COLLISION_CONTENDED: std::sync::Arc<tokio::sync::Notify>;
+}
+
+#[cfg(test)]
+fn note_house_collision_contention() {
+    let _ = HOUSE_COLLISION_CONTENDED.try_with(|event| event.notify_one());
 }
 
 /// A new command stream does not make the same physical player active again
@@ -1067,37 +1073,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 house: HouseId::new(self.world_id, &state.house).ok_or(Rejected)?,
                 content_digest: stored.record.server_artifact_digest,
             };
-            let mut context = (self, install, Err(Unavailable));
-            let read = self
-                .root
-                .with_house_step_read(
-                    self.character,
-                    self.holder,
-                    request,
-                    &mut context,
-                    |read, (owner, install, installed)| {
-                        let (Ok(mut runtime), Ok(doors), Ok(mut spells), Ok(mut attack)) = (
-                            owner.runtime.try_lock(),
-                            owner.door.try_lock(),
-                            owner.states.spell_states.try_lock(),
-                            owner.states.attack.try_lock(),
-                        ) else {
-                            return false;
-                        };
-                        *installed =
-                            install(&mut runtime, &mut spells, &mut attack, Some((read, &doors)));
-                        false
-                    },
-                )
-                .await;
-            // This read-only transaction cannot undo an installed actor.
-            match context.2 {
-                Ok(actor) => actor,
-                Err(error) => {
-                    read.map_err(|_| Unavailable)?;
-                    return Err(error);
-                }
-            }
+            retry
+                .retry_durability("recover_house_placement", || async {
+                    use crate::durability::DurabilityError;
+                    let mut context = (self, &install, None);
+                    let read = self
+                        .root
+                        .with_house_step_read(
+                            self.character,
+                            self.holder,
+                            request.clone(),
+                            &mut context,
+                            |read, (owner, install, installed)| {
+                                let (Ok(mut runtime), Ok(doors), Ok(mut spells), Ok(mut attack)) = (
+                                    owner.runtime.try_lock(),
+                                    owner.door.try_lock(),
+                                    owner.states.spell_states.try_lock(),
+                                    owner.states.attack.try_lock(),
+                                ) else {
+                                    #[cfg(test)]
+                                    note_house_collision_contention();
+                                    return false;
+                                };
+                                *installed = Some(install(
+                                    &mut runtime,
+                                    &mut spells,
+                                    &mut attack,
+                                    Some((read, &doors)),
+                                ));
+                                false
+                            },
+                        )
+                        .await;
+                    // SQL cleanup cannot undo an installed actor. When contention
+                    // prevented the install, retry only the fenced read.
+                    if let Some(Ok(actor)) = context.2 {
+                        return Ok(Ok(actor));
+                    }
+                    read?;
+                    context.2.ok_or(DurabilityError::RootUnavailable)
+                })
+                .await
+                .map_err(|_| Unavailable)??
         } else {
             loop {
                 let (mut runtime, mut spells) = self.field_actors().await;

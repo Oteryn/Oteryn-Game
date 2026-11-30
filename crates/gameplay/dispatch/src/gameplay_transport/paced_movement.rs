@@ -82,18 +82,6 @@ fn reject_stale_step() -> (StepOutcome, Option<Duration>) {
     (StepOutcome::rejected(), None)
 }
 
-struct EntryDoorBlocker<'a>(&'a tokio::sync::Mutex<crate::world_runtime::LocalObjectRuntime>);
-
-impl crate::map::floor::CellBlocker for EntryDoorBlocker<'_> {
-    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
-        // Door USE holds the runtime through the toggle. Movement queries this
-        // blocker under that same runtime, including after detached SQL reads.
-        self.0
-            .try_lock()
-            .map_or(true, |door| door.blocking_cells().contains(&cell))
-    }
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn ordinary_paced_step(
         &self,
@@ -268,20 +256,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Check live doors and the entrant's level per candidate cell, including
         // floor changes and teleport landings.
-        let (none, bundle_doors, legacy);
-        let blocking: &dyn crate::map::floor::CellBlocker = if self
+        let (none, bundle_doors);
+        let blocking: &dyn crate::map::floor::CellBlocker = if !self
             .rooms()
             .gate_source_world()
             .is_some_and(|room| room.source_world().is_some())
+            && let Some(map) = self.bundle_map()
         {
-            none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
-            &none
-        } else if let Some(map) = self.bundle_map() {
             bundle_doors = player_bundle_doors(&map.facts, &states, &runtime, actor, session);
             &bundle_doors
         } else {
-            legacy = EntryDoorBlocker(&self.door);
-            &legacy
+            none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
+            &none
         };
         let pvp_blocking = super::pvp_live::PvpBlocker {
             inner: blocking,

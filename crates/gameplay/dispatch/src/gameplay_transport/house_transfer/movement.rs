@@ -719,7 +719,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self,
             state,
             record,
-            Err(crate::durability::DurabilityError::Unavailable),
+            Err(crate::durability::DurabilityError::RootUnavailable),
         );
         let request = HouseStepReadRequest {
             fence,
@@ -740,6 +740,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let (Ok(runtime), Ok(doors)) =
                         (owner.runtime.try_lock(), owner.door.try_lock())
                     else {
+                        #[cfg(test)]
+                        super::note_house_collision_contention();
                         return false;
                     };
                     if runtime.house_actor_state(actor, session).as_ref().ok() != Some(state) {

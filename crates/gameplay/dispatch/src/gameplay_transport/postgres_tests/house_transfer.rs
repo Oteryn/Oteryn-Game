@@ -1579,6 +1579,8 @@ enum SavedHouseJoinCase {
     NativeReadWaiting,
     ResumeReadWaiting,
     ResumeBusy,
+    ResumeCollisionContended,
+    LiveRecoveryCollisionContended,
 }
 
 #[test]
@@ -1617,11 +1619,22 @@ fn house_resume_leaves_runtime_available_during_collision_read_postgres() -> Tes
     run_saved_house_join_case("house_resume_collision_read_wait", SavedHouseJoinCase::ResumeReadWaiting)
 }
 
+#[test]
+fn committed_house_resume_retries_runtime_contention_postgres() -> TestResult {
+    run_saved_house_join_case("house_resume_runtime_busy", SavedHouseJoinCase::ResumeCollisionContended)
+}
+
+#[test]
+fn live_saved_house_recovery_retries_runtime_contention_postgres() -> TestResult {
+    run_saved_house_join_case("house_recovery_runtime_busy", SavedHouseJoinCase::LiveRecoveryCollisionContended)
+}
+
 async fn while_house_read_waits<T: std::fmt::Debug>(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     house: &crate::durability::house_scope_handoff::HouseId,
     lane_available: bool,
+    contention: Option<&tokio::sync::Notify>,
     read: impl std::future::Future<Output = T>,
 ) -> Result<T, Box<dyn std::error::Error>> {
     use std::time::Duration;
@@ -1652,7 +1665,17 @@ async fn while_house_read_waits<T: std::fmt::Debug>(
             .ok_or("the SQL wait must leave the spell lane open")?;
         drop(lane);
     }
-    blocker.rollback().await?;
+    if let Some(contention) = contention {
+        let runtime = owner.runtime.try_lock().map_err(debug)?;
+        blocker.rollback().await?;
+        tokio::select! {
+            result = &mut read => return Err(format!("recovery ended with runtime held: {result:?}").into()),
+            result = tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, contention.notified()) => result?,
+        }
+        drop(runtime);
+    } else {
+        blocker.rollback().await?;
+    }
     Ok(read.await)
 }
 
@@ -1721,10 +1744,10 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         let custody = owner.runtime.lock().await.house_actor_state(actor, inside.game_session_id).map_err(debug)?;
         let house = crate::durability::house_scope_handoff::HouseId::new(owner.world_id, &custody.house)
             .ok_or("House id")?;
-        assert!(while_house_read_waits(h, &owner, &house, false, owner.read_house_resume(actor, inside.game_session_id)).await??);
+        assert!(while_house_read_waits(h, &owner, &house, false, None, owner.read_house_resume(actor, inside.game_session_id)).await??);
         return Ok(());
     }
-    if case == SavedHouseJoinCase::ResumeBusy {
+    if matches!(case, SavedHouseJoinCase::ResumeBusy | SavedHouseJoinCase::ResumeCollisionContended) {
         owner.note_house_input(inside).await?;
         assert!(
             h.root
@@ -1740,8 +1763,10 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             crate::gameplay_transport::connection::ControlLossResult::Recorded
         );
         let token = RecoverySource::token(7)?;
+        let contend_runtime = case == SavedHouseJoinCase::ResumeCollisionContended;
         let barrier = Arc::new(crate::gameplay_transport::resume::PrepareTestBarrier {
-            pause_before_house_placement: true,
+            pause_before_house_placement: !contend_runtime,
+            pause_after_house_resume_commit: contend_runtime,
             ..Default::default()
         });
         let mut resume = std::pin::pin!(
@@ -1756,6 +1781,25 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
                 )
             )
         );
+        if contend_runtime {
+            wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;
+            let actor = inside.runtime_actor.ok_or("House actor")?;
+            let state = owner.runtime.lock().await.house_actor_state(actor, inside.game_session_id).map_err(debug)?;
+            let house = crate::durability::house_scope_handoff::HouseId::new(owner.world_id, &state.house)
+                .ok_or("House id")?;
+            let contention = Arc::new(Notify::new());
+            let collision_read = crate::gameplay_transport::house_transfer::HOUSE_COLLISION_CONTENDED.scope(
+                Arc::clone(&contention),
+                async {
+                    barrier.readback_release.notify_one();
+                    resume.await
+                },
+            );
+            let resumed = while_house_read_waits(h, &owner, &house, false, Some(&contention), collision_read).await??;
+            assert_eq!(resumed.runtime_actor, Some(actor));
+            assert_eq!(resumed.game_session_id, inside.game_session_id);
+            return Ok(());
+        }
         wait_for_resume_barrier(resume.as_mut(), &barrier.ready).await?;
         let mut held = h.root.try_acquire_ready()?;
         barrier.release.notify_one();
@@ -1933,6 +1977,19 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             .remove_terminal_house_session(neighbor, neighbor_actor)
             .map_err(debug)?;
     }
+    if case == SavedHouseJoinCase::LiveRecoveryCollisionContended {
+        let request = &pending.house.as_ref().ok_or("pending house")?.request;
+        let token = RecoverySource::token(8)?;
+        let contention = Arc::new(Notify::new());
+        let recovery = crate::gameplay_transport::house_transfer::HOUSE_COLLISION_CONTENDED.scope(
+            Arc::clone(&contention),
+            resume_same_session(&owner, source_session, &token, 96, inside.continuity.selected_capabilities.as_slice()),
+        );
+        let recovered = while_house_read_waits(h, &owner, &request.house, false, Some(&contention), recovery).await??;
+        assert_eq!(recovered.game_session_id.as_bytes(), &request.ack.session);
+        assert_eq!(recovered.runtime_actor, ended.runtime_actor);
+        return Ok(());
+    }
     let recovered = if matches!(case, SavedHouseJoinCase::ReadWaiting | SavedHouseJoinCase::NativeReadWaiting) {
         let house = pending.house.as_ref().ok_or("pending house")?.request.house.clone();
         if case == SavedHouseJoinCase::NativeReadWaiting {
@@ -1956,9 +2013,9 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
                 house: None,
                 committed: true,
             };
-            while_house_read_waits(h, &owner, &house, false, owner.settle_unpublished_join(&mut native, source)).await?
+            while_house_read_waits(h, &owner, &house, false, None, owner.settle_unpublished_join(&mut native, source)).await?
         } else {
-            while_house_read_waits(h, &owner, &house, true, owner.settle_unpublished_join(&mut pending, ended)).await?
+            while_house_read_waits(h, &owner, &house, true, None, owner.settle_unpublished_join(&mut pending, ended)).await?
         }
     } else {
         owner.settle_unpublished_join(&mut pending, ended).await

@@ -187,8 +187,19 @@ fn entry_room_postgres_step_survives_peer_using_unrelated_door() -> TestResult {
                 game_session_id: peer_session, command_id: 1, item_fence: None,
             }, door).await;
             assert_eq!(used.disposition, UseDisposition::Committed);
+            // Model the peer's movement projection reading the door state
+            // without holding runtime just as STEP reacquires its owners.
+            let doors = owner.door.lock().await;
             barrier.1.notify_one();
-            assert_eq!(step.await.0.disposition, StepDisposition::Moved);
+            let first_poll = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(step.as_mut(), cx))
+            }).await;
+            drop(doors);
+            let outcome = match first_poll {
+                std::task::Poll::Ready(outcome) => outcome,
+                std::task::Poll::Pending => step.await,
+            };
+            assert_eq!(outcome.0.disposition, StepDisposition::Moved);
             Ok(())
         }).await??;
         drop(owner);
