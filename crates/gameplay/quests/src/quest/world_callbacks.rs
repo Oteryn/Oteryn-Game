@@ -45,7 +45,7 @@ mod admission_tests;
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;
-pub use character_requirements::CharacterRequirements;
+pub use character_requirements::{ActiveCondition, CharacterRequirements};
 mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
@@ -1167,7 +1167,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || callback
                 .effects
                 .teleport_effect
-                .is_some_and(|effect| effect == 0 || effect > 255 || callback.teleport.is_none())
+                .is_some_and(|effect| effect == 0 || effect > 255 || (callback.teleport.is_none() && callback.step_any().is_none()))
             || (callback.actor_kind == ActorKind::Monster
                 && (callback.selector.position.is_none()
                     || callback.trigger == Trigger::Use
@@ -1400,8 +1400,12 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .as_ref()
                 .is_some_and(|requirements| {
                     !requirements.valid()
-                        || !callback.requires_world_admission
-                        || callback.actor_kind != ActorKind::Player
+                        || if requirements.step_any.is_some() {
+                            !character_requirements::step_any_admitted(callback)
+                        } else {
+                            !callback.requires_world_admission
+                                || callback.actor_kind != ActorKind::Player
+                        }
                 })
             || callback.present.len() > MAX_EFFECTS
             || callback

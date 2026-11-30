@@ -215,7 +215,10 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if vampire_coffin {
+    let erayo = name == super::super::assassin_erayo_fixtures::NAME;
+    let start = if erayo {
+        Position { x: trigger.x + 1, ..trigger }
+    } else if vampire_coffin {
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
         let reverse = if name.ends_with("-climb") {
@@ -1741,6 +1744,14 @@ fn scenario_case(
                 },
                 generation.native_gameplay().ok_or("Elvenbane policies")?,
             )?
+        } else if erayo {
+            let landing = callback.teleport.ok_or("Erayo stair landing")?;
+            let refusal = callback.failure_teleport.ok_or("Erayo refusal destination")?;
+            let tile = |p: Position| crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
+            super::super::source_world_crop::compiled_step_passage(
+                [tile(start), tile(landing), tile(refusal)],
+                generation.native_gameplay().ok_or("Erayo native policies")?,
+            )?
         } else if cursed_crystal_stairs {
             let landing = stateless_destination.ok_or("Cursed Crystal stair landing")?;
             let tile = |position: Position| crate::map::overlay::TilePos {
@@ -2470,6 +2481,10 @@ fn scenario_case(
                 name,
             )
             .await?;
+        } else if erayo {
+            Box::pin(super::super::assassin_erayo_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &deps, fence, &callback, variant,
+            )).await?;
         } else if failure_landing {
             super::super::conditional_callback_failure_fixtures::exercise(
                 &owner,

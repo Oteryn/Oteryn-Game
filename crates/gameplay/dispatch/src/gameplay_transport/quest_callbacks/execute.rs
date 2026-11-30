@@ -1822,6 +1822,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             } else if !merchant_projected
                 && !callback.is_read_only()
+                && callback.step_any().is_none()
                 && !personal_claim_preserves_object
                 && !apply_scene()
             {
@@ -1939,6 +1940,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .effects
             .teleport_effect
             .or_else(|| callback.starts_merchant_wave().then_some(45))
+            && callback.step_any().is_none()
             && let Some(destination) = callback.teleport
         {
             map.facts.emit_movement_effect(tile(destination), effect);
