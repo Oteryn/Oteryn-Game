@@ -537,6 +537,7 @@ def regenerate(
     engine_npc_shared=(),
     duplicate_keys=(),
     *,
+    library_corpses=None,
     custody=None,
     frozen=None,
     overlap_keys=frozenset(),
@@ -703,7 +704,9 @@ def regenerate(
         pick = "oteryn:item.tibia.i3456"
         if pick not in keys(base) or pick not in keys(qengine):
             raise ValueError("declared pick overlap lacks both source owners")
-    actual = keys(base) | keys(updates) | keys(starting or {"records": []})
+    providers = [base, updates]
+    providers.extend(document for document in (starting, library_corpses) if document is not None)
+    actual = set().union(*(keys(document) for document in providers))
     if frozen is not None and actual != expected:
         raise ValueError("generated profile keys differ from frozen published union")
     engine_keys, npc_keys = keys(qengine), keys(npc)
@@ -716,7 +719,7 @@ def regenerate(
         declared -= len(duplicate_keys)
     actual_rows = {
         row["production_definition"]["production_key"]: row
-        for document in (base, updates, starting or {"records": []})
+        for document in providers
         for row in document["records"]
     }
     coowner_rows = {}
@@ -1001,6 +1004,9 @@ def main():
     documents[2], documents[3] = registered_engine_npc_documents(
         ROOT, documents[2], documents[3]
     )
+    library_corpses = json.loads(
+        (ROOT / "content/items/definitions/library-corpse-profiles.json").read_bytes()
+    )
     # Compare the independently generated source rows after replaying the same
     # qualified Global facts that supersede them in the final native provider.
     from forge_item_profiles import owners, project
@@ -1029,6 +1035,7 @@ def main():
         coowners=coowners,
         engine_npc_shared=("oteryn:item.tibia.i27654",),
         duplicate_keys=merged_source_duplicates(ROOT, source),
+        library_corpses=library_corpses,
         custody=custody,
         baseline_cohorts=baseline_cohorts,
         baseline_qengine_count=baseline_qengine_count,

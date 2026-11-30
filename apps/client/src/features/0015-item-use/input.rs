@@ -130,6 +130,34 @@ impl PlayView {
         Ok(())
     }
 
+    /// Consume a Battle List activation while item targeting is armed or awaiting its reply.
+    #[cfg(bevy_shell)]
+    pub(crate) fn battle_row_use_with(&self, link: &PlayLink, target: oteryn_session::EntityRef) -> bool {
+        let mut mailbox = lock(&link.mailbox);
+        if mailbox.world_context.pending
+            && (mailbox.use_with_pending || mailbox.world_context.targeting.is_some())
+        {
+            return true;
+        }
+        let Some(source) = mailbox.world_context.targeting else {
+            return false;
+        };
+        if self.context_creature_position(target).is_some() {
+            PlayLink::submit_use_with(
+                &mut mailbox,
+                &link.commands,
+                source,
+                Target::Creature(target),
+                None,
+            );
+        } else {
+            mailbox
+                .world_context
+                .set_feedback(tr!("Target changed").into(), std::time::Instant::now());
+        }
+        true
+    }
+
     pub fn use_with_click(&self, tile: TileCoord, link: &PlayLink) -> bool {
         let mut mailbox = lock(&link.mailbox);
         if mailbox.world_context.pending

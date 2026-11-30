@@ -1,7 +1,7 @@
 //! The WU26 chat extensions (capabilities 493-496) applied to the console. Every field of
 //! [`ChatExtras`] is `None` while its capability is not selected, and the console then behaves
 //! as before.
-use super::{ChannelTab, ChatPanel, Console};
+use super::{ChannelTab, ChatPanel, Console, ConsoleTab};
 use crate::chat_channel_participants::{MAX_NOTICES, NoticeLine};
 use oteryn_client_runtime::chat::ChatLine;
 use oteryn_client_runtime::chat_private_channel::ChatChannelList;
@@ -60,6 +60,14 @@ impl Console {
         for notice in notices.iter().filter(|notice| notice.serial > seen) {
             self.notice_seen = notice.serial;
             self.channel_notices.push(notice.clone());
+            if self.show_server_messages
+                && self.shows_messages(ConsoleTab::Private)
+                && self
+                    .filters
+                    .shows_participant_notice(notice, notice.channel_id)
+            {
+                self.mark_channel_unread(ChannelTab::Private(notice.channel_id));
+            }
         }
         let surplus = self.channel_notices.len().saturating_sub(MAX_NOTICES);
         self.channel_notices.drain(..surplus);
@@ -82,18 +90,25 @@ impl Console {
             return;
         }
         for name in senders {
-            let open = self.channels.iter().any(
-                |tab| matches!(tab, ChannelTab::Conversation(open) if open.eq_ignore_ascii_case(&name)),
-            );
-            if !open && self.communication.allows_private(&name) {
-                self.channels.push(ChannelTab::Conversation(name));
+            if !self.has_conversation(&name) && self.communication.allows_private(&name) {
+                let unread = self.filters.private_messages
+                    && self.shows_messages(ConsoleTab::Private)
+                    && self
+                        .pending_private_receipts
+                        .iter()
+                        .any(|(sender, _)| sender.eq_ignore_ascii_case(&name));
+                let tab = ChannelTab::Conversation(name);
+                self.channels.push(tab.clone());
+                if unread {
+                    self.mark_channel_unread(tab);
+                }
             }
         }
     }
 
     /// A new session starts its own sequences and notices.
     pub fn reset_extensions(&mut self) {
-        self.reset_transcript_cutoffs();
+        self.reset_chat_history();
         self.owners.clear();
         self.participants.clear();
         self.channel_notices.clear();
@@ -122,9 +137,11 @@ impl ChatPanel {
         if let Some(notices) = &extras.notices {
             self.console.sync_notices(notices);
         }
+        self.console.sequences_available = extras.sequences.is_some();
         if let Some(sequences) = &extras.sequences {
             self.console
                 .sync_conversations(&self.lines, sequences, &self.recipients);
         }
+        self.console.finish_private_receipts();
     }
 }

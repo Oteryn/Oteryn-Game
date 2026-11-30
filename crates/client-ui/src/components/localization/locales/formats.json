@@ -232,5 +232,7 @@
  "Death type: {}",
  "Experience lost: {}",
  "Final blow: {}",
- "You are dead.\n{}\n{}\nExact skill and item losses are unavailable."
+ "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.",
+ "Tracked drop: {item} from {creature}",
+ "Item #{item}"
 ]
