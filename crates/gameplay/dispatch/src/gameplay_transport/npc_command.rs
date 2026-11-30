@@ -68,6 +68,7 @@ mod planegazer_finale;
 mod premium_purchase;
 mod quest_dialogue;
 mod quest_shop;
+mod rathleton;
 pub(super) mod reward_callbacks;
 pub use reward_callbacks::validate_quest_reward_offers;
 mod reward_facts;
@@ -1136,6 +1137,28 @@ pub(super) async fn npc_bank_talk(
         return quest_dialogue::apply(admission, actor, command, intent, step).await;
     }
     if let Some(step) = dark_trails::prepare(admission, actor, command, &intent, &runtime) {
+        drop(runtime);
+        drop(_trade_permit);
+        return quest_dialogue::apply(admission, actor, command, intent, step).await;
+    }
+    let civic_results = if intent.text.trim().eq_ignore_ascii_case("results")
+        && oteryn_gameplay_world_change::owner::civic::rathleton().is_some_and(|election| {
+            admission
+                .states
+                .npc_conversations
+                .current_npc(&admission.states.chat, &runtime, actor, session, &intent)
+                .is_some_and(|context| context.2 == election.npc)
+        }) {
+        drop(runtime);
+        let lines = rathleton::results(admission, command).await;
+        runtime = admission.runtime.lock().await;
+        Some(lines)
+    } else {
+        None
+    };
+    if let Some(step) =
+        rathleton::prepare(admission, actor, command, &intent, &runtime, civic_results)
+    {
         drop(runtime);
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;

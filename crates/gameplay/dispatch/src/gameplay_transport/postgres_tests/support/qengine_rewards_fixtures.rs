@@ -1030,6 +1030,9 @@ async fn capacity_refusal(
     Ok(())
 }
 
+#[path = "qengine_rewards/rathleton_civic.rs"]
+mod rathleton_civic;
+
 // Lane futures stay on the heap: adding a story must not enlarge every scenario frame.
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -1039,6 +1042,9 @@ pub(super) async fn exercise(
     name: &str,
 ) -> TestResult {
     // Keep each route's future state out of this shared dispatcher's inline state.
+    if name.starts_with("qengine-rewards-civic-rathleton-") {
+        return Box::pin(rathleton_civic::exercise(owner, admitted, h, name.ends_with("-replay"))).await;
+    }
     if name == "qengine-rewards-black-bert-arthei" {
         return Box::pin(questl2_djinn_journeys::black_bert(owner, admitted, h)).await;
     }

@@ -16,6 +16,12 @@ pub async fn require(
     epoch: u64,
     callback: &str,
 ) -> Result<bool, DurabilityError> {
+    if let Some(election) = oteryn_gameplay_world_change::owner::civic::rathleton()
+        && let Some(route) = election.route(callback)
+    {
+        return Ok(super::civic::results(tx, world, election).await?.iter()
+            .any(|(topic, choice)| *topic == route.topic && *choice == route.choice));
+    }
     let Some((key, stage)) = world_change_requirement(callback) else {
         return Ok(true);
     };

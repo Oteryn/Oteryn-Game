@@ -322,12 +322,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for the five marked roots. Your personal daily harvest is recorded. The next route opens one day after you started this one."
+        "Thank you for the five marked roots. You earned one Rathleton voting right. The next route opens one day after you started this one."
       ],
       "sources": [
         "content/quests/authoring/oramond-native-roots.md",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d/data-global/scripts/quests/oramond/to_take_roots/actions_to_take_roots.lua",
-        "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/oramond/to_take_roots/actions_to_take_roots.lua:14-44;explicit-native-daily-adaptation"
+        "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/oramond/to_take_roots/actions_to_take_roots.lua:14-44;explicit-native-daily-adaptation",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/chavis.lua:78-96"
       ],
       "storage": [
         {
@@ -342,6 +343,21 @@
           "maximum": 5,
           "set": 5,
           "preserve": true
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "from": {
+            "kind": "between",
+            "minimum": -1,
+            "maximum": 2147483646
+          },
+          "effect": {
+            "kind": "add_at_least",
+            "value": 1,
+            "minimum": 1
+          }
         }
       ]
     }

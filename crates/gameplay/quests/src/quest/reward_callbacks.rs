@@ -612,6 +612,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
@@ -633,6 +634,48 @@ const OUTFIT_COMPLETIONS: &str =
 
 const WARRIOR_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/warrior-completions.json");
+
+/// Accept the previously published Oramond pin. The added participants keep
+/// the native vote track's owner, range and default.
+pub(super) fn retain_oramond_civic_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let election =
+        oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("missing civic election")?;
+    let owner = catalogue
+        .track(&election.rights)
+        .ok_or("missing Oramond vote track")?
+        .quest
+        .clone();
+    let mut previous = catalogue.transitions.clone();
+    for ballot in &election.ballots {
+        previous.remove(&participant_key(&ballot.transition, 0));
+    }
+    let mut report = load()?
+        .into_iter()
+        .find(|callback| callback.key == "oteryn:quest-reward/oramond/native-roots-report")
+        .ok_or("missing Oramond root report")?;
+    let current_marker = reward_rule_key(&report)?;
+    let marker = previous.remove(&current_marker);
+    report.state_ops.clear();
+    previous.insert(report.key.clone(), primary_transition(&report)?);
+    if let Some(mut marker) = marker {
+        marker.key = reward_rule_key(&report)?;
+        if published_markers::needs_marker(&report, &published_markers::keys()?) {
+            previous.insert(marker.key.clone(), marker);
+        }
+    }
+    let hash = super::definition_hash(&owner, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(owner)
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
+}
 
 /// The two completion branches add transitions without changing any prior track defaults.
 pub(super) fn retain_warrior_reward_predecessor(
@@ -685,6 +728,10 @@ pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback
     // A replacement can retire a source offer only in a catalogue that admits it.
     callbacks.retain(|callback| catalogue.transition(&callback.key).is_some());
     retain_offered_callbacks(&mut callbacks);
+    // Civic confirmations must match the exact ballot prepared by Marvin.
+    if let Some(election) = oteryn_gameplay_world_change::owner::civic::rathleton() {
+        callbacks.retain(|callback| callback.quest != election.quest);
+    }
     Ok(callbacks)
 }
 
@@ -1424,7 +1471,8 @@ fn validate_document_with_capacity(
                     .iter()
                     .chain(c.participants.iter().flat_map(|p| &p.storage))
                     .all(|s| s.preserve || (s.minimum..=s.maximum).contains(&s.set))
-                && !c.is_guarded_topic_change())
+                && !c.is_guarded_topic_change()
+                && !civic_ballot_is_valid(c))
             || c.required_receipts.len() > 8
             || c.required_receipts.iter().collect::<BTreeSet<_>>().len()
                 != c.required_receipts.len()
@@ -1666,6 +1714,55 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
     } else {
         Ok(current)
     }
+}
+
+// Civic ballots are command receipts with equal and opposite bounded vote
+// changes across the two existing quest owners. They carry no item rewards.
+fn civic_ballot_is_valid(callback: &RewardCallback) -> bool {
+    let Some(election) = oteryn_gameplay_world_change::owner::civic::rathleton() else {
+        return false;
+    };
+    let Some(ballot) = election.ballot(&callback.key) else {
+        return false;
+    };
+    let [credit] = callback.state_ops.as_slice() else {
+        return false;
+    };
+    let [participant] = callback.participants.as_slice() else {
+        return false;
+    };
+    let [debit] = participant.state_ops.as_slice() else {
+        return false;
+    };
+    callback.quest == election.quest
+        && callback.npc == election.npc
+        && callback.requires_premium
+        && ballot.amount > 0
+        && callback.storage.is_empty()
+        && participant.storage.is_empty()
+        && credit.track == election.spent_track
+        && credit.effect
+            == (StateMutation::Add {
+                value: ballot.amount,
+            })
+        && debit.track == election.rights
+        && debit.from
+            == (StateCondition::Between {
+                minimum: ballot.amount,
+                maximum: i64::from(i32::MAX),
+            })
+        && debit.effect
+            == (StateMutation::Add {
+                value: -ballot.amount,
+            })
+        && callback.take.is_empty()
+        && callback.give.is_none()
+        && callback.fee.is_none()
+        && callback.cosmetic_targets().next().is_none()
+        && callback.achievement.is_none()
+        && callback.achievement_progress.is_empty()
+        && callback.experience.is_none()
+        && !callback.completes
 }
 
 fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {

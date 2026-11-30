@@ -1986,6 +1986,7 @@ fn scenario_case(
             || name == "questpc7-hoist-story"
             || (name.starts_with("questpc7-eligibility-") && !name.ends_with("no-premium"))
             || name.starts_with("questpc7-outfits-")
+            || name.starts_with("qengine-rewards-civic-rathleton-")
             || name.starts_with("qengine-rewards-qb-")
             || name.starts_with("qengine-rewards-l1-warmaster")
             || (name.starts_with("qengine-rewards-l1-wayfarer")

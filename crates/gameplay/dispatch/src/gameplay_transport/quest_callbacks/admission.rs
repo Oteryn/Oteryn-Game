@@ -5,6 +5,8 @@ use world_callbacks::Callback;
 pub(super) fn stateless_observation_required(callback: &Callback) -> bool {
     !callback.has_personal_state()
         && (world_callbacks::world_change_requirement(&callback.key).is_some()
+            || oteryn_gameplay_world_change::owner::civic::rathleton()
+                .is_some_and(|election| election.route(&callback.key).is_some())
             || world_callbacks::stateless_ground_requirements(&callback.key).is_some())
 }
 

@@ -2101,6 +2101,14 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
+                    if let Some(election) = oteryn_gameplay_world_change::owner::civic::rathleton()
+                        && let Some(ballot) = election.ballot(&request.transition_key)
+                        && !super::super::world_event::changes::civic::credit(
+                            &mut tx, fence, request.cause, election, ballot,
+                        ).await?
+                    {
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
                     if request.transition_key==oteryn_gameplay_quests::quest::fire_feathered_native::COMPLETE {
                         let world=fence.runtime_scope.world_id();
                         let epoch:String=sqlx::query_scalar("SELECT coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid),0)::text")
