@@ -302,28 +302,75 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = source.runtime_actor.ok_or(())?;
         let mut placement = pending.placement.clone();
         placement.generation = fence.scope_ownership_generation;
-        let mut runtime = self.runtime.lock().await;
-        let pin = runtime.content_pin();
-        if pin.frame_binding_digest() != request.last_position.coordinate_frame_digest
-            || pin.server_artifact_digest() != request.last_position.server_artifact_digest
-            || runtime.map_revision_digest() != request.last_position.map_revision_digest
-        {
+        let mut record = request.last_position;
+        record.cell = crate::durability::character_last_position::LastPositionCell {
+            x: placement.position.x,
+            y: placement.position.y,
+            floor: placement.position.floor,
+        };
+        let read = crate::durability::house_interior::HouseStepReadRequest {
+            fence,
+            origin_channel: *request.origin.as_bytes(),
+            house: request.house.clone(),
+            content_digest: record.server_artifact_digest,
+        };
+        let mut install = (self, placement, record, false);
+        self.root
+            .with_house_step_read(
+                self.character,
+                self.holder,
+                read,
+                &mut install,
+                move |read, (owner, placement, record, installed)| {
+                    // Take the runtime and door guards only at the synchronous
+                    // placement point, while the durable collision facts are locked.
+                    let (Ok(mut runtime), Ok(doors)) =
+                        (owner.runtime.try_lock(), owner.door.try_lock())
+                    else {
+                        return false;
+                    };
+                    let pin = runtime.content_pin();
+                    if pin.frame_binding_digest() != record.coordinate_frame_digest
+                        || pin.server_artifact_digest() != record.server_artifact_digest
+                        || runtime.map_revision_digest() != record.map_revision_digest
+                    {
+                        return false;
+                    }
+                    *installed = match runtime.house_actor_state(actor, destination) {
+                        Ok(held) => held == *placement,
+                        Err(_) => {
+                            let check = PlacementCheck {
+                                owner,
+                                runtime: &runtime,
+                                candidate: placement,
+                                record,
+                                doors: doors.blocking_cells(),
+                                except: Some(actor),
+                                retain_hireling_overlap: false,
+                                valid: false,
+                            };
+                            check.validates(crate::durability::house_transfer::HouseAdmissionRead {
+                                interior: read.interior,
+                                hirelings: read.hirelings,
+                            }) && runtime
+                                .restore_admitted_house_actor(
+                                    actor,
+                                    source.game_session_id,
+                                    destination,
+                                    source_lease,
+                                    placement.clone(),
+                                )
+                                .is_ok()
+                        }
+                    };
+                    false
+                },
+            )
+            .await
+            .map_err(|_| ())?;
+        if !install.3 {
             return Err(());
         }
-        match runtime.house_actor_state(actor, destination) {
-            Ok(held) if held == placement => {}
-            Ok(_) => return Err(()),
-            Err(_) => runtime
-                .restore_admitted_house_actor(
-                    actor,
-                    source.game_session_id,
-                    destination,
-                    source_lease,
-                    placement,
-                )
-                .map_err(|_| ())?,
-        }
-        drop(runtime);
         let admitted = AdmittedSession {
             game_session_id: destination,
             first_entry: FirstEntryOutcome::Positioned,

@@ -1,6 +1,6 @@
 //! Bounded foreground preference for the single ready durability holder.
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
@@ -8,7 +8,7 @@ struct State {
     foreground: usize,
     until: Option<Instant>,
     background_turn_until: Option<Instant>,
-    active_background: Option<(Weak<AtomicBool>, Instant)>,
+    active_background: Option<Weak<OnceLock<Instant>>>,
 }
 
 pub(super) const BACKGROUND_HANDOFF: Duration = Duration::from_millis(100);
@@ -20,9 +20,11 @@ impl State {
 
     fn background_has_turn(&self, now: Instant) -> bool {
         self.background_turn_until.is_some_and(|until| now < until)
-            || self.active_background.as_ref().is_some_and(|(grant, until)| {
-                now < *until && grant.strong_count() > 0
-            })
+            || self.active_background
+                .as_ref()
+                .and_then(Weak::upgrade)
+                .and_then(|grant| grant.get().copied())
+                .is_some_and(|until| now < until)
     }
 }
 
@@ -35,7 +37,7 @@ pub(super) struct HolderPriority {
 
 tokio::task_local! {
     static BACKGROUND_PROGRESS: Vec<(Arc<HolderPriority>, Arc<AtomicBool>)>;
-    static BACKGROUND_OPERATION: Option<(Arc<HolderPriority>, Weak<AtomicBool>)>;
+    static BACKGROUND_OPERATION: Option<(Arc<HolderPriority>, Weak<OnceLock<Instant>>)>;
 }
 
 pub(super) async fn operation<F: Future>(priority: &Arc<HolderPriority>, future: F) -> F::Output {
@@ -51,7 +53,7 @@ pub(super) async fn operation<F: Future>(priority: &Arc<HolderPriority>, future:
     {
         return future.await;
     }
-    let grant = Arc::new(AtomicBool::new(false));
+    let grant = Arc::new(OnceLock::new());
     BACKGROUND_OPERATION
         .scope(
             Some((Arc::clone(priority), Arc::downgrade(&grant))),
@@ -82,13 +84,13 @@ pub(super) async fn operation_progress<F: Future>(
             (Arc::ptr_eq(current, priority) && granted.strong_count() > 0).then(|| granted.clone()))
     }).ok().flatten() {
         let output = future.await;
-        return (output, granted.upgrade().is_some_and(|grant| grant.load(Ordering::Relaxed)));
+        return (output, granted.upgrade().is_some_and(|grant| grant.get().is_some()));
     }
-    let granted = Arc::new(AtomicBool::new(false));
+    let granted = Arc::new(OnceLock::new());
     let output = BACKGROUND_OPERATION
         .scope(Some((Arc::clone(priority), Arc::downgrade(&granted))), future)
         .await;
-    (output, granted.load(Ordering::Relaxed))
+    (output, granted.get().is_some())
 }
 
 pub(super) fn inherit_operation<F: Future>(future: F) -> impl Future<Output = F::Output> {
@@ -136,8 +138,10 @@ impl HolderPriority {
     }
 
     pub(super) fn background_can_attempt(&self, now: Instant) -> bool {
-        self.current_grant().is_some_and(|grant| grant.load(Ordering::Relaxed))
-            || self.state.lock().is_ok_and(|state| !state.prefers_foreground(now))
+        match self.current_grant().and_then(|grant| grant.get().copied()) {
+            Some(until) => now < until,
+            None => self.state.lock().is_ok_and(|state| !state.prefers_foreground(now)),
+        }
     }
 
     pub(super) fn foreground_can_attempt(&self, now: Instant) -> bool {
@@ -161,6 +165,9 @@ impl HolderPriority {
     // A scheduled owner that actually encounters a busy holder can wait for one
     // return. Foreground cannot repeatedly win that return after its window.
     pub(super) fn reserve_background_turn(&self, now: Instant, until: Instant) -> bool {
+        if self.current_grant().and_then(|grant| grant.get().copied()).is_some_and(|until| now >= until) {
+            return false;
+        }
         let Ok(mut state) = self.state.lock() else { return false };
         if state.prefers_foreground(now) {
             return false;
@@ -171,7 +178,7 @@ impl HolderPriority {
         true
     }
 
-    fn current_grant(&self) -> Option<Arc<AtomicBool>> {
+    fn current_grant(&self) -> Option<Arc<OnceLock<Instant>>> {
         BACKGROUND_OPERATION
             .try_with(|operation| {
                 let (priority, grant) = operation.as_ref()?;
@@ -191,12 +198,12 @@ impl HolderPriority {
     ) -> Option<T> {
         let mut state = self.state.lock().ok()?;
         let grant = self.current_grant();
-        let granted = grant
-            .as_ref()
-            .is_some_and(|grant| grant.load(Ordering::Relaxed));
-        if !granted && state.prefers_foreground(now) {
-            return None;
-        }
+        let granted = match grant.as_ref().and_then(|grant| grant.get()) {
+            Some(until) if now < *until => true,
+            Some(_) => return None,
+            None if state.prefers_foreground(now) => return None,
+            None => false,
+        };
         let holder = acquire()?;
         state.background_turn_until = None;
         if !granted {
@@ -205,10 +212,10 @@ impl HolderPriority {
             });
             state.until = (state.foreground > 0).then_some(now + window);
             if let Some(grant) = grant {
-                grant.store(true, Ordering::Relaxed);
-                // The awarded operation keeps that return across its short sequence
-                // of passes. A slow or cancelled unit cannot starve a foreground head.
-                state.active_background = Some((Arc::downgrade(&grant), now + BACKGROUND_HANDOFF));
+                // Both sides observe the same cutoff. An expired operation
+                // cannot reacquire with priority over the queued foreground head.
+                let _ = grant.set(now + BACKGROUND_HANDOFF);
+                state.active_background = Some(Arc::downgrade(&grant));
             }
         }
         Some(holder)
@@ -220,6 +227,26 @@ mod tests {
     use super::*;
 
     const WINDOW: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn expired_background_operation_cannot_reuse_its_grant()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+        runtime.block_on(async {
+            let priority = Arc::new(HolderPriority::default());
+            let start = Instant::now();
+            operation(&priority, async {
+                assert_eq!(priority.background(start, WINDOW, || Some(())), Some(()));
+                let _demand = priority.foreground(start, WINDOW);
+                let expired = start + BACKGROUND_HANDOFF;
+                assert!(priority.foreground_can_attempt(expired));
+                assert!(!priority.background_can_attempt(expired));
+                assert_eq!(priority.background(expired, WINDOW, || Some(())), None);
+            })
+            .await;
+        });
+        Ok(())
+    }
 
     #[test]
     fn nbhold_background_observation_does_not_create_foreground_demand()

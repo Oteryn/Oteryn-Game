@@ -23,6 +23,11 @@ use oteryn_protocol_oteryn::cyclopedia_tracker::{
     TrackerSnapshot,
 };
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TRACKER_JOIN_READ_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 macro_rules! authority_methods {
     () => {
         fn cyclopedia_tracker(
@@ -44,7 +49,7 @@ macro_rules! authority_methods {
             async { None }
         }
 
-        /// Join can defer the advisory domain when a live holder blocks its read.
+        /// Join waits for both stored trackers within the admission deadline.
         fn cyclopedia_tracker_join(
             &self,
             admitted: $crate::gameplay_transport::connection::AdmittedSession,
@@ -259,9 +264,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Result<Option<Vec<u8>>, ()> {
         let expected = current_fence(&admitted).ok_or(())?;
-        // A missing or replaced item fence is a required session failure.
-        // Only the tracker values themselves may wait for a future refresh.
-        let current = super::AdmissionRetryBudget::for_command(self.root)
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let current = budget
             .retry_durability("cyclopedia_tracker_fence", || {
                 self.current_quest_fence_durable(admitted.game_session_id)
             })
@@ -270,13 +274,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if current.item_fence() != expected {
             return Err(());
         }
-        let (read, contended) =
-            crate::durability::with_holder_contention(self.read_cyclopedia_domains(expected)).await;
-        match read {
-            Ok(payload) => Ok(Some(payload)),
-            Err(DurabilityError::RootUnavailable) if contended => Ok(None),
-            Err(_) => Err(()),
+        #[cfg(test)]
+        if let Ok(barrier) = TRACKER_JOIN_READ_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
+        budget
+            .retry_durability("cyclopedia_tracker_join", || self.read_cyclopedia_domains(expected))
+            .await
+            .map(Some)
+            .map_err(|_| ())
     }
 
     /// A tracker is pushed when one of its marked kills is on it. A failed read keeps the

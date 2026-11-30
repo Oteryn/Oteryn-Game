@@ -662,6 +662,7 @@ fn is_house_cell(
 /// Current House resume placement, including reconnectable residents. The caller
 /// invokes this outside its own lane/runtime locks before restoring control.
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn validate_house_resume(
         &self,
         actor: ExactActorRef,

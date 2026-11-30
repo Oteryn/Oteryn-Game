@@ -167,6 +167,52 @@ fn busy_holder_background_grant_progress_postgres() -> TestResult {
 }
 
 #[test]
+fn expired_background_grant_yields_the_holder_to_the_fifo_head_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, "expired_background_grant", async |h| {
+        let root = &h.root;
+        let (granted, first_pass) = tokio::sync::oneshot::channel();
+        let (queued, ready) = tokio::sync::oneshot::channel();
+        let (complete, completed) = tokio::sync::oneshot::channel();
+        let background =
+            DurabilityRoot::with_background_holder(root.with_background_operation(async {
+                root.try_issue_semantic_pass()?
+                    .run(|_, _| Box::pin(async { Ok(()) }))
+                    .await?;
+                granted.send(()).map_err(|_| "grant")?;
+                ready.await?;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                assert!(root.is_ready(), "the previous pass returned the holder");
+                assert!(!root.background_holder_ready());
+                assert!(matches!(
+                    root.try_issue_semantic_pass(),
+                    Err(crate::durability::DurabilityError::RootUnavailable)
+                ));
+                complete.send(()).map_err(|_| "background refused")?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }));
+        let foreground = DurabilityRoot::with_holder_owner(async {
+            first_pass.await?;
+            let _demand = root.foreground_demand()?;
+            let _ticket = root.holder_waiter().ok_or("foreground ticket")?;
+            queued.send(()).map_err(|_| "foreground readiness")?;
+            completed.await?;
+            root.try_issue_semantic_pass()?
+                .run(|_, _| Box::pin(async { Ok(()) }))
+                .await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        });
+        tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::try_join!(background, foreground)
+        })
+        .await??;
+        Ok(())
+    })
+}
+
+#[test]
 fn busy_holder_timeout_names_raw_checkout_owner_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());

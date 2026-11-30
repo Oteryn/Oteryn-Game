@@ -488,7 +488,7 @@ impl State {
         Ok(())
     }
 
-    async fn spatial<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    pub(super) async fn spatial<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         &mut self,
         stream: &mut S,
         authority: &A,
@@ -497,30 +497,30 @@ impl State {
         moved_to: Option<WorldSpatialObservation>,
     ) -> Result<(), ServeEnd> {
         if let Some(view) = self.visibility.as_mut() {
-            let mut entities = match crate::gameplay_transport::entity_names::observe_result(
-                authority,
-                self.actor,
-                admitted.continuity.selected_capabilities,
-            )
-            .await
-            {
-                Ok(entities) => entities,
-                Err(super::AdmissionRefusal::Unavailable) if moved_to.is_some() => {
-                    let without_names = admitted
-                        .continuity
-                        .selected_capabilities
-                        .without_projection(
-                        oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
-                    );
-                    let mut channel = authority
-                        .observe_projected_entities(self.actor, without_names)
-                        .await
-                        .map_err(|_| ServeEnd::Disconnected)?;
+            let selected = admitted.continuity.selected_capabilities;
+            let mut entities = if moved_to.is_some() {
+                // Publish the committed position with known names. The next
+                // visibility refresh can enrich any newly visible actors.
+                let names =
+                    oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
+                let mut channel = authority
+                    .observe_projected_entities(self.actor, selected.without_projection(names))
+                    .await
+                    .map_err(|_| ServeEnd::Disconnected)?;
+                if selected.contains(names) {
                     view.defer_unnamed_actors(&mut channel);
-                    channel
                 }
-                Err(super::AdmissionRefusal::Unavailable) => return Ok(()),
-                Err(_) => return Err(ServeEnd::Disconnected),
+                channel
+            } else {
+                match crate::gameplay_transport::entity_names::observe_result(
+                    authority, self.actor, selected,
+                )
+                .await
+                {
+                    Ok(entities) => entities,
+                    Err(super::AdmissionRefusal::Unavailable) => return Ok(()),
+                    Err(_) => return Err(ServeEnd::Disconnected),
+                }
             };
             if let Some(observation) = moved_to {
                 let own = entities

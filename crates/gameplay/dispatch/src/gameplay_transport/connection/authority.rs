@@ -1350,6 +1350,14 @@ pub trait FreshAdmissionAuthority {
         async { QuestLogObservation::Unavailable }
     }
 
+    /// Chat and NPC dialogue share a speaker entry required for the join.
+    fn prepare_chat(
+        &self,
+        _session: GameSessionId,
+    ) -> impl Future<Output = Result<(), AdmissionRefusal>> {
+        async { Ok(()) }
+    }
+
     /// CHAT-WIRE-1: a session with capability 7 starts chatting. Returns the rooms it has open
     /// (CHAT-2B); the authority loads the speaker name and drops undelivered lines.
     fn chat_admit(

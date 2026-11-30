@@ -56,6 +56,7 @@ use std::sync::{Arc, Mutex};
 pub(super) struct PrepareTestBarrier {
     pub ready: tokio::sync::Notify,
     pub delay: bool,
+    pub pause_before_house_placement: bool,
     pub entered: tokio::sync::Notify,
     pub release: tokio::sync::Notify,
     pub readback: bool,
@@ -443,6 +444,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| Unavailable)?;
             }
             barrier.ready.notify_one();
+            if barrier.pause_before_house_placement {
+                barrier.release.notified().await;
+            }
         }
         // Activities also use Instance scopes. Only a native House resident
         // resumes through the named-House custody and ACL owner.
@@ -452,7 +456,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .house_actor_state(actor, session_id)
             .is_ok();
-        if house_resume && !self.validate_house_resume(actor, session_id).await {
+        if house_resume
+            && !retry
+                .retry_durability("resume_house_placement_before_prepare", || {
+                    self.read_house_resume(actor, session_id)
+                })
+                .await
+                .map_err(resume_read_refusal)?
+        {
             return Err(Rejected);
         }
         let (facts, source_revision) = {

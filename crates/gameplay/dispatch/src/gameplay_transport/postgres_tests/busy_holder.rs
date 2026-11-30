@@ -153,6 +153,107 @@ fn busy_cyclopedia_tracker_rejects_missing_or_replaced_item_fence_postgres() -> 
     })
 }
 
+#[test]
+fn tracker_join_waits_for_the_holder_after_validating_its_fence_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("tracker-join-held-read", || {
+        run(async |admin| {
+            use crate::gameplay_transport::cyclopedia_tracker::TRACKER_JOIN_READ_BARRIER;
+            use std::sync::Arc;
+            use tokio::sync::Notify;
+            let h =
+                Harness::create_with_admission_seed(admin, "tracker_join_held_read", true, false)
+                    .await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let deps = Dependencies::new()?;
+            let owner = deps.owner(&h, &authority);
+            let mut admitted = deps.admitted;
+            admitted.item_fence = crate::gameplay_transport::item_fence_of(
+                FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session(admitted.game_session_id)
+                    .await?,
+            );
+            {
+                let barrier = Arc::new((Notify::new(), Notify::new()));
+                let mut join = std::pin::pin!(
+                    TRACKER_JOIN_READ_BARRIER
+                        .scope(barrier.clone(), owner.cyclopedia_tracker_join(admitted),)
+                );
+                tokio::select! {
+                    () = barrier.0.notified() => {}
+                    result = join.as_mut() => return Err(format!("tracker join ended before fence check: {result:?}").into()),
+                }
+                let mut held = h.root.try_acquire_ready()?;
+                barrier.1.notify_one();
+                assert!(
+                    poll_pending(join.as_mut()).await,
+                    "tracker data is required in the join snapshot"
+                );
+                return_holder(&mut held).await;
+                assert!(join.await.map_err(|()| "valid tracker fence")?.is_some());
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
+#[test]
+fn chat_open_retries_a_busy_holder_before_admitting_the_speaker_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("chat-open-held-read", || {
+        run(async |admin| {
+            let h = Harness::create_with_admission_seed(admin, "chat_open_held_read", true, false)
+                .await?;
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let deps = Dependencies::new()?;
+            let owner = deps.owner(&h, &authority);
+            let session = deps.admitted.game_session_id;
+            let mut held = h.root.try_acquire_ready()?;
+            {
+                let mut opening = std::pin::pin!(owner.chat_open(session));
+                assert!(
+                    poll_pending(opening.as_mut()).await,
+                    "chat must wait for its speaker"
+                );
+                return_holder(&mut held).await;
+                opening.await;
+            }
+            assert!(owner.states.chat.speaker_name(session).is_some());
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await
+        })
+    })
+}
+
+async fn poll_pending(mut future: std::pin::Pin<&mut impl std::future::Future>) -> bool {
+    std::future::poll_fn(|cx| std::task::Poll::Ready(future.as_mut().poll(cx).is_pending())).await
+}
+
+async fn return_holder(held: &mut sqlx::pool::PoolConnection<sqlx::Postgres>) {
+    assert_eq!(
+        held.return_to_pool_observed_until(
+            std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE
+        )
+        .await,
+        sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle,
+    );
+}
+
 /// Every step refreshes the session's PvP locks from durable state first; a step that met a
 /// background pass on the holder was rejected (the node-boot use-wire `step_blocked` stage).
 #[test]

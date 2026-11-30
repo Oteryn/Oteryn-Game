@@ -426,6 +426,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::world_weather::shipped()
     }
 
+    async fn prepare_chat(&self, session: GameSessionId) -> Result<(), AdmissionRefusal> {
+        self.ensure_chat_open(session).await
+    }
+
     async fn chat_admit(
         &self,
         _actor: ExactActorRef,
