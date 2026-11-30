@@ -55,55 +55,80 @@ pub(super) fn amplification_ppm(boots_tier: u8) -> i64 {
 }
 
 impl ChannelAttackStates {
-    pub(in crate::gameplay_transport) fn tick_momentum(
+    /// Keep the attack cadence locally. Only a winning trial that can shorten a
+    /// live cooldown needs the spell writer lane.
+    pub(in crate::gameplay_transport) fn prepare_momentum(
         &mut self,
         runtime: &ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        states: &ChannelSpellStates,
         (actor, session): (ExactActorRef, GameSessionId),
         now: SemanticTimeMicros,
         outside_protection_zone: bool,
         roll: impl FnOnce(u64) -> Option<i64>,
-    ) {
+    ) -> Option<u64> {
         let in_fight = self.in_fight_until(actor, session, now).is_some()
             || super::super::pvp_live::logout_blocked(states, actor, session, now);
         if !outside_protection_zone || !in_fight || states.is_dead(actor) {
             if let Some(index) = self.index(actor, session) {
                 self.entries[index].momentum_tick_us = None;
             }
-            return;
+            return None;
         }
         if runtime.owner_fence().is_err()
             || !runtime
                 .player_control_facts(actor, session)
                 .is_ok_and(|facts| facts.control_loss.is_none())
+            || !states.spell_idle(runtime, actor, session)
         {
-            return;
+            return None;
         }
-        if !states.spell_idle(runtime, actor, session) {
-            return;
-        }
-        let Some(state) = states.get_mut(runtime, actor, session) else {
-            return;
-        };
+        let state = states.get(runtime, actor, session)?;
         let (chance, _) =
             momentum_ppm(&state.equipped_offence(), state.wheel_effects_at(now.get()));
         if chance <= 0 {
-            return;
+            return None;
         }
-        let Some(entry) = self.entry(runtime, actor, session) else {
-            return;
-        };
+        let entry = self.entry(runtime, actor, session)?;
         let last = entry.momentum_tick_us.get_or_insert(now.get());
         let elapsed = now.get().saturating_sub(*last);
         if elapsed < INTERVAL_US {
-            return;
+            return None;
         }
         // Keep the actor's cadence through delayed polls and consume only the latest due trial.
-        *last = now.get() - elapsed % INTERVAL_US;
-        if !roll(*last).is_some_and(|value| value * 10 < chance) {
-            return;
+        let trial = now.get() - elapsed % INTERVAL_US;
+        let can_shorten = state
+            .cooldowns
+            .spells
+            .values()
+            .any(|deadline| *deadline > now)
+            || state
+                .cooldowns
+                .groups
+                .iter()
+                .any(|(key, deadline)| *deadline > now && SECONDARY_GROUPS.contains(key));
+        if roll(trial).is_some_and(|value| value * 10 < chance) && can_shorten {
+            return Some(trial);
         }
+        *last = trial;
+        None
+    }
 
+    /// Consume a trial freshly prepared under the same runtime and state guards.
+    pub(in crate::gameplay_transport) fn commit_momentum(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        (actor, session): (ExactActorRef, GameSessionId),
+        now: SemanticTimeMicros,
+        trial: u64,
+    ) {
+        let Some(entry) = self.entry(runtime, actor, session) else {
+            return;
+        };
+        let Some(state) = states.get_mut(runtime, actor, session) else {
+            return;
+        };
+        entry.momentum_tick_us = Some(trial);
         let before = state.cooldowns.clone();
         for deadline in state.cooldowns.spells.values_mut() {
             shorten(deadline, now);

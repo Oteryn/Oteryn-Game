@@ -19,8 +19,13 @@ fn stalagmite_empty_tile_six_north_is_too_far() -> TestResult {
 }
 
 #[test]
-fn offensive_rune_use_dispatch_hits_the_top_visible_actor() -> TestResult {
+fn offensive_rune_use_dispatch_hits_the_bottom_visible_actor() -> TestResult {
     scenario(3179, OffensiveTarget::Stack)
+}
+
+#[test]
+fn offensive_rune_use_dispatch_skips_native_invisibility_on_the_tile() -> TestResult {
+    scenario(3179, OffensiveTarget::NativeHiddenStack)
 }
 
 #[test]

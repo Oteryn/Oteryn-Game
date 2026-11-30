@@ -90,6 +90,7 @@ pub(super) enum OffensiveTarget {
     VerticalEmpty,
     Stack,
     HiddenStack,
+    NativeHiddenStack,
     Bare,
 }
 
@@ -162,6 +163,48 @@ async fn send_use(
         }
         return Ok(());
     }
+}
+
+fn hide_native_creature(
+    runtime: &mut crate::foundation::ChannelRuntimeV1,
+    actor: crate::foundation::ExactActorRef,
+    now: oteryn_simulation_determinism::SemanticTimeMicros,
+) -> TestResult {
+    use crate::foundation::{
+        ActorConditionTransition, ApplicationFacts, ConditionDefinition, ConditionSource,
+        ConditionSourceKind, ConditionValues,
+    };
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+
+    let definition = ConditionDefinition::new(
+        "fixture.rune_target_invisible",
+        1,
+        ConditionValues::Invisible { duration_ms: 120_000 },
+    ).ok_or("native invisibility definition")?;
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    let plan = runtime.prepare_actor_condition(
+        actor,
+        None,
+        ActorConditionTransition::Apply {
+            definition: &definition,
+            source: ConditionSource { actor, session: None, kind: ConditionSourceKind::SelfUse },
+            immunities: &[],
+            facts: ApplicationFacts {
+                now: now.get(),
+                base_speed: 100,
+                mana_shield_capacity: 0,
+                target_reentry_protected: false,
+                source_reentry_protected: false,
+                target_is_player: false,
+                decision_root: &root,
+                occurrence: DecisionOccurrenceId::from_bytes(actor.placement_identity()),
+            },
+        },
+        now,
+    ).map_err(debug)?;
+    assert!(runtime.commit_actor_condition(&plan, now).map_err(debug)?);
+    assert!(runtime.actor_conditions(actor, None).map_err(debug)?.invisible_at(now.get()));
+    Ok(())
 }
 
 async fn move_rune_actor(
@@ -381,6 +424,18 @@ async fn client_cast(
                         }
                         hit.use_with = None;
                         hit.use_with_position = Some(move_rune_actor(owner, opponent, VICTIM).await?);
+                    }
+                    OffensiveTarget::NativeHiddenStack => {
+                        let adjacent = MovementLocalPosition { x: VICTIM.x - 1, ..VICTIM };
+                        let tile = move_rune_actor(owner, opponent, VICTIM).await?;
+                        move_rune_actor(owner, opponent, adjacent).await?;
+                        hit.use_with = None;
+                        hit.use_with_position = Some(tile);
+                        send_use(
+                            client, command_id, &hit, Expected::Result(UseDisposition::NoTarget),
+                        ).await?;
+                        command_id += 1;
+                        move_rune_actor(owner, opponent, VICTIM).await?;
                     }
                     OffensiveTarget::Bare => {
                         let bare = UseIntent { use_with: None, ..intent.clone() };
@@ -728,7 +783,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         (start.x, start.y, start.floor),
     );
     let stack_at = match case {
-        Case::OffensiveRune(_, OffensiveTarget::Stack | OffensiveTarget::HiddenStack) => {
+        Case::OffensiveRune(_, OffensiveTarget::Stack | OffensiveTarget::HiddenStack | OffensiveTarget::NativeHiddenStack) => {
             Some(VICTIM)
         }
         Case::OffensiveRune(_, OffensiveTarget::Bare) => Some(CASTER),
@@ -817,6 +872,9 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             )
             .map_err(debug)?;
         let rat = runtime.visible_entities().creatures[0].actor;
+        if matches!(case, Case::OffensiveRune(_, OffensiveTarget::NativeHiddenStack)) {
+            hide_native_creature(&mut runtime, rat, owner.owner_now())?;
+        }
         let before = runtime.read_actor_position(rat).map_err(debug)?;
         runtime
             .borrow_movement_position()
@@ -1016,11 +1074,11 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         if matches!(case, Case::OffensiveRune(..)) {
             let harm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid AND damage>0")
                 .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
-            let hit_stack = matches!(
+            let hit_rat = matches!(
                 case,
-                Case::OffensiveRune(_, OffensiveTarget::Stack | OffensiveTarget::HiddenStack)
+                Case::OffensiveRune(_, OffensiveTarget::HiddenStack)
             );
-            assert_eq!(harm, i64::from(!hit_stack), "only the selected actor takes damage");
+            assert_eq!(harm, i64::from(!hit_rat), "only the bottom visible actor takes damage");
             if let Some((rat, initial)) = stacked_rat {
                 let remaining = owner
                     .runtime
@@ -1028,7 +1086,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                     .await
                     .live_creature_health(rat)
                     .unwrap_or(0);
-                assert_eq!(remaining < initial, hit_stack, "only tile use hits the stacked rat");
+                assert_eq!(remaining < initial, hit_rat, "damage to the stacked rat follows tile visibility and order");
             }
         }
         drop(owner);

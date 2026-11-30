@@ -115,43 +115,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         advance_momentum: bool,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
-        // Momentum writes spell cooldowns under the same lane as their other writers.
-        let permit = if advance_momentum {
-            self.spell_lane_permit().await
-        } else {
-            None
-        };
-        let now = self.owner_now();
-        // ATTACK-1b lock order: runtime, spell states, attack.
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
-        attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
-        attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
-        let mut state = attack.combat_state(actor, game_session_id, now);
-        state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
-        if let Some(_permit) = permit {
-            let outside_protection_zone = state.in_fight
-                && actor_spell::qualified_protection_zone(
-                    &mut runtime,
-                    self.movement_cells(),
-                    actor,
-                ) == Some(false);
-            attack.tick_momentum(
-                &runtime,
-                &mut states,
-                (actor, game_session_id),
-                now,
-                outside_protection_zone,
-                |tick| {
-                    let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
-                        runtime.content_pin().server_artifact_digest(),
-                    );
-                    super::super::attack::momentum::seeded_roll(&root, actor, tick)
-                },
-            );
+        let mut permit = None;
+        let mut advance_momentum = advance_momentum;
+        loop {
+            {
+                // ATTACK-1b lock order: runtime, spell states, attack.
+                let mut runtime = self.runtime.lock().await;
+                let mut states = self.states.spell_states.lock().await;
+                let mut attack = self.states.attack.lock().await;
+                let now = self.owner_now();
+                attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
+                attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
+                let mut state = attack.combat_state(actor, game_session_id, now);
+                state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
+                if !advance_momentum {
+                    return Some(state);
+                }
+                let outside_protection_zone = state.in_fight
+                    && actor_spell::qualified_protection_zone(
+                        &mut runtime,
+                        self.movement_cells(),
+                        actor,
+                    ) == Some(false);
+                let who = (actor, game_session_id);
+                let Some(trial) = attack.prepare_momentum(
+                    &runtime,
+                    &states,
+                    who,
+                    now,
+                    outside_protection_zone,
+                    |tick| {
+                        let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+                            runtime.content_pin().server_artifact_digest(),
+                        );
+                        super::super::attack::momentum::seeded_roll(&root, actor, tick)
+                    },
+                ) else {
+                    return Some(state);
+                };
+                if permit.is_some() {
+                    attack.commit_momentum(&runtime, &mut states, who, now, trial);
+                    return Some(state);
+                }
+            }
+            // A winning trial may have gone stale while the writer was busy.
+            // Recheck session, gear, fight status and cooldowns under the owner.
+            permit = self.spell_lane_permit().await;
+            advance_momentum = permit.is_some();
         }
-        Some(state)
     }
 
     pub(in crate::gameplay_transport) async fn tick_actor_combat(
