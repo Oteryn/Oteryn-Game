@@ -8,6 +8,10 @@ fn t114_soulseal_real_dispatch_spends_once_and_admits_solo() -> TestResult {
     run(Mode::Spend)
 }
 #[test]
+fn t114_soulseal_level_one_trusted_gm_can_quote_and_enter() -> TestResult {
+    run(Mode::LowLevelGm)
+}
+#[test]
 fn t114_soulseal_refused_capacity_preserves_seals() -> TestResult {
     run(Mode::Capacity)
 }

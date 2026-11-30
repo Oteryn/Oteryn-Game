@@ -942,10 +942,10 @@
             "dependencies": "tools/content-schema/spell-authoring/spell-dependencies.schema.json",
             "manifest": "tools/content-schema/monster-authoring/monster-import-readiness.schema.json"
           },
-          "sha256": "a6b91765b754a0cd47c11776c53548a58652956cf4269efd6ee4ac9600639069",
+          "sha256": "4d1876a8fe6e62ebaa43bbe908e33141d466ec28af7e93f3bde34df92dbd6191",
           "source_selection": {
             "path": "content/abilities/definitions/player-spell-selection.json",
-            "sha256": "769d2dd215ac1560d922e81bc60fbed576b06cf09f024251daa22d35de9bbc69"
+            "sha256": "6e4211b7af3aa8d76619d60984ad763916d1a7c1c16507a14c4253e2ba69574a"
           }
         },
         {
@@ -1060,7 +1060,7 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/formulas/items"
           },
-          "sha256": "61bd387e99b11b91159bbeb642214d94c382c0a90bd4951d6a816d5dc2303ca4"
+          "sha256": "7fdeba03c59777fa0afc943ca34ca9b999b86dd153e9491741985b707bd804d8"
         }
       ],
       "Item": [
