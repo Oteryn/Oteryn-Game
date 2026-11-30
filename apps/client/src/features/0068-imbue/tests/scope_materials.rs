@@ -182,13 +182,20 @@ fn p21_live_shrine_selection_replays_exact_query() -> Result<(), Error> {
         .ok_or("P21 Sword absent from captured inventory")?;
     assert_eq!((entry.handle, entry.count.get()), (item, 1));
     assert!(sword.next().is_none());
-    let (link, mut commands, _outbox) = play_channel();
+    let picker = std::fs::read(std::path::Path::new(&root).join("p21-picker.bin"))?;
+    use oteryn_client_runtime::world_interaction::{Action, imbuing_picker_reply};
+    assert_eq!(field("success_selected")?, "true");
+    let reply =
+        imbuing_picker_reply(&picker, true).ok_or("captured shrine reply is not a picker")?;
+    let (link, mut commands, outbox) = play_channel();
     {
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
         mailbox.imbue.selected = true;
+        mailbox.imbue.success_selected = true;
         mailbox.depot.items.inventory = inventory;
     }
-    link.open_imbue();
+    assert!(!link.imbue_panel().open);
+    outbox.world_context_reply(Action::Use, Ok(reply))?;
     let panel = link.imbue_panel();
     assert!(panel.open && panel.item.is_none() && panel.window.is_none());
     assert!(matches!(

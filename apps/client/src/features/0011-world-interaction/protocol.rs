@@ -29,17 +29,35 @@ impl Outbox {
         // are taken to the wire frame, inside the runtime send.
         let raw_wire = lock(&self.0).wire_frame() == crate::play::wire_frame::WireFrame::Raw;
         let result = session.world_context(command, raw_wire).await;
+        self.world_context_reply(command.action, result)
+    }
+
+    pub(in crate::play) fn world_context_reply(
+        &self,
+        action: oteryn_client_runtime::world_interaction::Action,
+        result: Result<
+            oteryn_client_runtime::world_interaction::Reply,
+            oteryn_session::SessionError,
+        >,
+    ) -> Result<(), oteryn_session::SessionError> {
+        #[cfg(not(bevy_shell))]
+        let _ = action;
         let mut mailbox = lock(&self.0);
         mailbox.world_context.pending = false;
         mailbox.use_with_pending = false;
         // The ordinary use owns the result; refresh advisory multiaction data afterwards.
         mailbox.bar_actions.item_cooldowns.clear();
         match result {
-            Ok(text) => {
+            Ok(oteryn_client_runtime::world_interaction::Reply::ImbuingPicker) => {
+                mailbox.imbue.invalidate_item_scope();
+                mailbox.imbue.open = true;
+                Ok(())
+            }
+            Ok(oteryn_client_runtime::world_interaction::Reply::Feedback(text)) => {
                 #[cfg(bevy_shell)]
                 crate::play::feature_local_text_messages::view::record_look(
                     &mut mailbox,
-                    command.action,
+                    action,
                     &text,
                 );
                 mailbox
@@ -72,7 +90,7 @@ macro_rules! session_trait {
                 _command: &oteryn_client_runtime::world_interaction::Command,
                 _raw_wire: bool,
             ) -> impl std::future::Future<
-                Output = Result<String, oteryn_session::SessionError>,
+                Output = Result<oteryn_client_runtime::world_interaction::Reply, oteryn_session::SessionError>,
             > + Send {
                 async {
                     Err(oteryn_session::SessionError::CapabilityNotSelected { capability: 28 })

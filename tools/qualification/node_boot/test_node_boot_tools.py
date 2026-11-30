@@ -740,10 +740,12 @@ class CloudRunSummaryTests(unittest.TestCase):
             "session=01934f10-7c00-7000-8000-000000000020\nwindow_sequence=3\nrefused_sequence=4\n"
             f"window_sha256={digest}\npicker_sequence=2\npicker_sha256={digest}\nrefused_sha256={digest}\n"
         )
-        captured = (
+        full_pass = "SEAM_EVIDENCE e2e_all scenario=P21.full status=PASS seconds=1\n"
+        capture_marker = (
             "SEAM_EVIDENCE e2e_capture scenario=P21.client status=CAPTURED evidence="
             + expected.replace("\n", ";") + "\n"
         )
+        captured = full_pass + capture_marker
         failed = "SEAM_EVIDENCE e2e_all scenario=P21.client status=FAIL evidence=row-error\n"
         command = helper + textwrap.dedent(r'''
             cargo() {
@@ -765,6 +767,7 @@ class CloudRunSummaryTests(unittest.TestCase):
         for node_log, status, complete, replay, passed in [
             (captured, "0", True, "pass", True),
             ("", "0", True, "pass", False),
+            (capture_marker, "0", True, "pass", False),
             (captured * 2, "0", True, "pass", False),
             (captured + failed, "0", True, "pass", False),
             (captured, "1", True, "pass", False),

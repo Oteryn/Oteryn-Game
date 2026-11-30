@@ -797,7 +797,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, groups: &verdict::Grou
         additional_rows(clients).await;
     }
     if groups.runs("f7cont") {
-        continuation_rows(clients).await;
+        continuation_row(clients, "S08", PVP_ACTIONS).await;
     }
     if groups.runs("f7forge") {
         forge_row(clients).await;
@@ -1562,7 +1562,6 @@ impl JourneyRow {
             "S08" => Some(("knight-and-sorcerer-builds,pvp-eligible-levels", "combat and protection")),
             "S13a" | "S13b" => Some(("level-32-premium-caster,clean-peer", "party spell gates and cost")),
             "W20b" => Some(("sorcerer-level-26,premium", "light casts, relog and expiry")),
-            "P21" => Some(("protective-charms,strike-capable-target-if-missing,fee-gold-if-needed", "Basic Strike application and persistence")),
             _ => None,
         };
         if let Some((prerequisites, reason)) = seeded {
@@ -3588,76 +3587,82 @@ const IMBUE_ACTIONS: &[&str] = &[
     "final-logout",
 ];
 
-async fn continuation_rows(clients: &SeamClients<'_>) {
-    for (id, actions) in [("S08", PVP_ACTIONS), ("P21", IMBUE_ACTIONS)] {
-        let mut row = JourneyRow::new(id, actions);
-        let watch = row.actions.watch();
-        let mut connections = [None, None];
-        let mut pvp_connections = [None, None];
-        let result = async {
-            let world = qualification_world(clients)?;
-            if id == "S08" {
-                pvp_journey(
-                    &mut row,
-                    &mut connections,
-                    &mut pvp_connections,
-                    clients,
-                    world,
-                )
-                .await
+pub(super) async fn p21_full(clients: &SeamClients<'_>) {
+    continuation_row(clients, "P21", IMBUE_ACTIONS).await;
+}
+
+async fn continuation_row(
+    clients: &SeamClients<'_>,
+    id: &'static str,
+    actions: &'static [&'static str],
+) {
+    let mut row = JourneyRow::new(id, actions);
+    let watch = row.actions.watch();
+    let mut connections = [None, None];
+    let mut pvp_connections = [None, None];
+    let result = async {
+        let world = qualification_world(clients)?;
+        if id == "S08" {
+            pvp_journey(
+                &mut row,
+                &mut connections,
+                &mut pvp_connections,
+                clients,
+                world,
+            )
+            .await
+        } else {
+            imbuement_journey(&mut row, &mut connections[0], clients, world).await
+        }
+    };
+    let mut completed = false;
+    let mut result = watch
+        .bound(
+            Duration::from_secs(1_800),
+            format!("{id}: journey deadline; required observations incomplete"),
+            async {
+                let result = result.await;
+                completed = true;
+                result
+            },
+        )
+        .await;
+    if !completed || observer_cancelled(&result) {
+        connections = [None, None];
+        pvp_connections = [None, None];
+    }
+    let admitted = connections.iter().flatten().count();
+    let mut released = 0;
+    for connection in connections.iter_mut().rev().flatten() {
+        let cleanup = async {
+            connection.session_mut().attack_target(None).await?;
+            if id == "P21" {
+                p21_logout(connection, &required("NODE_BOOT_DATABASE_URL")?).await
             } else {
-                imbuement_journey(&mut row, &mut connections[0], clients, world).await
+                release_when_unlocked(connection, Duration::from_secs(920)).await
             }
         };
-        let mut completed = false;
-        let mut result = watch
-            .bound(
-                Duration::from_secs(1_800),
-                format!("{id}: journey deadline; required observations incomplete"),
-                async {
-                    let result = result.await;
-                    completed = true;
-                    result
-                },
-            )
-            .await;
-        if !completed || observer_cancelled(&result) {
-            connections = [None, None];
-            pvp_connections = [None, None];
+        match tokio::time::timeout(Duration::from_secs(940), cleanup).await {
+            Ok(Ok(())) => released += 1,
+            other => result = Err(format!("{id}: cleanup={other:?};journey={result:?}").into()),
         }
-        let admitted = connections.iter().flatten().count();
-        let mut released = 0;
-        for connection in connections.iter_mut().rev().flatten() {
-            let cleanup = async {
-                connection.session_mut().attack_target(None).await?;
-                if id == "P21" {
-                    p21_logout(connection, &required("NODE_BOOT_DATABASE_URL")?).await
-                } else {
-                    release_when_unlocked(connection, Duration::from_secs(920)).await
-                }
-            };
-            match tokio::time::timeout(Duration::from_secs(940), cleanup).await {
-                Ok(Ok(())) => released += 1,
-                other => result = Err(format!("{id}: cleanup={other:?};journey={result:?}").into()),
-            }
-        }
-        let raw_admitted = pvp_connections.iter().flatten().count();
-        let [first, second] = &mut pvp_connections;
-        let (first, second) = join(cleanup_pvp(first.as_mut()), cleanup_pvp(second.as_mut())).await;
-        let mut raw_released = 0;
-        for cleanup in [first, second] {
-            match cleanup {
-                Ok(count) => raw_released += count,
-                Err(error) => {
-                    result = Err(format!("PvP raw cleanup:{error};journey={result:?}").into())
-                }
-            }
-        }
-        if admitted + raw_admitted > 0 && admitted == released && raw_admitted == raw_released {
-            row.pass("final-logout");
-        }
-        row.finish(&result);
     }
+    let raw_admitted = pvp_connections.iter().flatten().count();
+    let [first, second] = &mut pvp_connections;
+    let (first, second) = join(cleanup_pvp(first.as_mut()), cleanup_pvp(second.as_mut())).await;
+    let mut raw_released = 0;
+    for cleanup in [first, second] {
+        match cleanup {
+            Ok(count) => raw_released += count,
+            Err(error) => {
+                result = Err(format!("PvP raw cleanup:{error};journey={result:?}").into())
+            }
+        }
+    }
+    if admitted + raw_admitted > 0 && admitted == released && raw_admitted == raw_released {
+        row.pass("final-logout");
+    }
+    row.finish(&result);
 }
 
 async fn character_tab(

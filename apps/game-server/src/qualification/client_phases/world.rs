@@ -2348,6 +2348,11 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(177) {
+                verdict::indexed("P21.full", async {
+                    full_e2ef7::p21_full(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
                 verdict::indexed("P21.client", async {
                     client_row_p21::run_packet(clients).await;
                     release_row_characters(clients).await

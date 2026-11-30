@@ -133,6 +133,7 @@ replay_imbuement_capture() {
     return 1
   fi
   if [[ "$status" == 0 ]] &&
+    [[ $(grep -c '^SEAM_EVIDENCE e2e_all scenario=P21\.full status=PASS ' "$log") == 1 ]] &&
     p21_capture_matches "$log" "$capture_dir" &&
     E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked -p oteryn-client-ui --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
     grep -Fqx "test $test ... ok" "$replay_log" &&
