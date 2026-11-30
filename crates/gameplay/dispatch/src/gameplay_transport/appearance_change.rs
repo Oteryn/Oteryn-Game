@@ -317,31 +317,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => {}
             Err(_) => return None,
         }
-        {
-            let runtime = self.runtime.lock().await;
-            if !current_runtime(&runtime, actor, command.game_session_id, &fence, &content) {
-                self.states
-                    .appearance_commands
-                    .settle(command.game_session_id, command.command_id);
-                return Some(wire::ChangeResult::Rejected);
+        use crate::durability::DurabilityError::{CommitOutcomeUnknown, CommitTransactionTimeout};
+        let mut can_recover_commit = true;
+        let outcome = loop {
+            {
+                let runtime = self.runtime.lock().await;
+                if !current_runtime(&runtime, actor, command.game_session_id, &fence, &content) {
+                    if !can_recover_commit {
+                        return None;
+                    }
+                    self.states
+                        .appearance_commands
+                        .settle(command.game_session_id, command.command_id);
+                    return Some(wire::ChangeResult::Rejected);
+                }
             }
-        }
-        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let outcome = slot
-            .commit_appearance(
-                self.root,
-                self.character,
-                self.holder,
-                fence,
-                request,
-                AppearanceValidationContext {
-                    sex,
-                    content: content.clone(),
-                    content_revision: content.content_revision().to_owned(),
-                },
-            )
-            .await;
-        drop(slot);
+            let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+            let outcome = slot
+                .commit_appearance(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    AppearanceValidationContext {
+                        sex,
+                        content: content.clone(),
+                        content_revision: content.content_revision().to_owned(),
+                    },
+                )
+                .await;
+            drop(slot);
+            if can_recover_commit
+                && matches!(
+                    outcome,
+                    Err(AppearanceWriteError::Unavailable(
+                        CommitOutcomeUnknown | CommitTransactionTimeout
+                    ))
+                )
+            {
+                // The writer checks the exact occurrence receipt before applying the original
+                // fence, so a retired holder's commit can be replayed without a second write.
+                can_recover_commit = false;
+                self.root.await_ready().await.ok()?;
+            } else {
+                break outcome;
+            }
+        };
         let result = match outcome {
             Ok(
                 AppearanceChangeOutcome::Committed(receipt)
@@ -473,7 +495,7 @@ macro_rules! composed_methods {
             command: connection::UseCommand,
             change: oteryn_protocol_oteryn::appearance::Change,
         ) -> Option<oteryn_protocol_oteryn::appearance::ChangeResult> {
-            self.change_appearance(actor, command, change).await
+            Box::pin(self.change_appearance(actor, command, change)).await
         }
     };
 }

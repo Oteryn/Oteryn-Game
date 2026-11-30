@@ -856,37 +856,42 @@ pub(super) async fn exercise(
     assert_eq!(mint_clock.0, occurred);
     assert!(mint_clock.1 - occurred >= 10_000);
     let corpse = seal(owner, admitted, spatial_corpse).await?;
-    // Delay only after an admitted read suspends on I/O. Readiness can race
-    // with another owner taking the holder after the seal.
+    // Hold the admitted read at the transaction-start barrier so the clock test
+    // does not depend on whether the driver completes on its first poll.
     {
         use crate::durability::DurabilityError;
-        use std::future::{Future, poll_fn};
-        use std::task::Poll;
+        use crate::gameplay_transport::{AdmissionRetryBudget, connection::AdmissionRefusal};
 
         let permit = owner.spell_lane_permit().await.ok_or("corpse lane")?;
         let fence = admitted.item_fence.ok_or("corpse fence")?;
-        let query = || owner.root.koshei_corpse_deadline(&permit, fence, corpse);
-        let mut attempts = 0;
+        let retry = AdmissionRetryBudget::for_command(owner.root);
         let delayed = loop {
-            attempts += 1;
-            owner.root.await_ready().await?;
-            let mut read = Box::pin(query());
-            let first = poll_fn(|cx| Poll::Ready(read.as_mut().poll(cx))).await;
-            if let Poll::Ready(result) = first {
-                if matches!(result, Err(DurabilityError::RootUnavailable)) && attempts < 50 {
-                    continue;
+            let (started, entered) = tokio::sync::oneshot::channel();
+            let (resume, paused) = tokio::sync::oneshot::channel();
+            let mut read = std::pin::pin!(owner.root.koshei_corpse_deadline_with_begin_barrier(
+                &permit, fence, corpse, started, paused,
+            ));
+            tokio::select! {
+                biased;
+                result = &mut read => {
+                    if matches!(result, Err(DurabilityError::RootUnavailable))
+                        && retry.retries_unavailable(AdmissionRefusal::Unavailable).await
+                    {
+                        continue;
+                    }
+                    return Err(format!("corpse deadline completed before its start barrier: {result:?}").into());
                 }
-                return Err(format!(
-                    "corpse deadline ready on first poll (attempt {attempts}): {result:?}"
-                ).into());
+                started = entered => started?,
             }
-            assert!(first.is_pending());
-            break read;
+            // Deliberately introduce time before BEGIN. The existing 150 ms
+            // comparison below still catches a deadline sampled before the wait.
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            resume.send(()).map_err(|()| "corpse deadline barrier closed")?;
+            break read.await.map_err(debug)?.ok_or("delayed expiry")?;
         };
-        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-        let delayed = delayed.await.map_err(debug)?.ok_or("delayed expiry")?;
         owner.root.await_ready().await?;
-        let again = query().await.map_err(debug)?.ok_or("current expiry")?;
+        let again = owner.root.koshei_corpse_deadline(&permit, fence, corpse)
+            .await.map_err(debug)?.ok_or("current expiry")?;
         assert!(delayed + std::time::Duration::from_millis(150) >= again,
             "time before the freshness statement shortened the USE deadline");
     }

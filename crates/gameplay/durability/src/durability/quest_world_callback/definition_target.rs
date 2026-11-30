@@ -124,6 +124,40 @@ impl crate::durability::DurabilityRoot {
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         item: [u8; 16],
     ) -> Result<Option<tokio::time::Instant>, DurabilityError> {
+        self.read_koshei_corpse_deadline(permit, fence, item, std::future::ready(Ok(())))
+            .await
+    }
+
+    /// Test barrier at the start of the transaction, before the freshness clock is sampled.
+    #[cfg(feature = "test-support")]
+    pub async fn koshei_corpse_deadline_with_begin_barrier(
+        &self,
+        permit: &SpellLanePermit,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        item: [u8; 16],
+        entered: tokio::sync::oneshot::Sender<()>,
+        resume: tokio::sync::oneshot::Receiver<()>,
+    ) -> Result<Option<tokio::time::Instant>, DurabilityError> {
+        self.read_koshei_corpse_deadline(permit, fence, item, async move {
+            entered
+                .send(())
+                .map_err(|()| DurabilityError::InvalidStoredState)?;
+            resume
+                .await
+                .map_err(|_| DurabilityError::InvalidStoredState)
+        })
+        .await
+    }
+
+    async fn read_koshei_corpse_deadline(
+        &self,
+        permit: &SpellLanePermit,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        item: [u8; 16],
+        before_transaction: impl std::future::Future<Output = Result<(), DurabilityError>>
+        + Send
+        + 'static,
+    ) -> Result<Option<tokio::time::Instant>, DurabilityError> {
         let crate::foundation::RuntimeScopeRefV1::Channel {
             world_id,
             channel_id,
@@ -135,8 +169,11 @@ impl crate::durability::DurabilityRoot {
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx =
-                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let mut tx = async {
+                        before_transaction.await?;
+                        super::super::db::begin_semantic_transaction(holder, deadline).await
+                    }
+                    .await?;
                     // Pair the local lower bound with the freshness statement, after BEGIN
                     // and its timeout setup. Response and commit time still consume lifetime.
                     let observed = tokio::time::Instant::now();
