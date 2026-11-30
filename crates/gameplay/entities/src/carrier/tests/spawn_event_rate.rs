@@ -181,3 +181,22 @@ fn rapid_respawn_excludes_a_world_change_boss_on_a_home_point() {
         Some(now + SPAWN_DELAY)
     );
 }
+
+#[test]
+fn seasonal_reward_scales_the_home_spawn_deadline() {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let _clock = test_clock::set(Schedule::default(), 1_893_456_000);
+    for multiplier in [1, 2] {
+        let mut runtime = runtime(8);
+        runtime.install_seasonal_rewards(multiplier, 1);
+        assert_eq!(runtime.realize_spawn_definitions(vec![den_definition()]), Ok(2));
+        let rat = den_creature(&runtime).expect("live rat");
+        kill_creature(&mut runtime, rat);
+        runtime.drive_spawn_respawns(0, reference_view).expect("observe");
+        let point = runtime.spawn_point_creatures()[0].0;
+        assert_eq!(
+            runtime.pending_respawn(point).map(|pending| pending.due_micros),
+            Some(SPAWN_DELAY / u64::from(multiplier))
+        );
+    }
+}

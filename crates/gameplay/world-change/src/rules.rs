@@ -32,6 +32,12 @@ pub enum Schedule {
         months: Vec<u8>,
         days: Vec<u8>,
     },
+    SeasonalReward {
+        months: Vec<u8>,
+        days: Vec<u8>,
+        respawn_multiplier: u8,
+        regeneration_multiplier: u8,
+    },
     Rotation {
         period_epochs: u16,
         active_epoch: u16,
@@ -108,7 +114,17 @@ impl Definition {
             Schedule::AtReset { chance_permille } if *chance_permille > 1000 => {
                 Err(RuleError::Schedule)
             }
-            Schedule::Calendar { months, days }
+            Schedule::SeasonalReward {
+                respawn_multiplier,
+                regeneration_multiplier,
+                ..
+            } if self.counter.is_some()
+                || !(1..=4).contains(respawn_multiplier)
+                || !(1..=4).contains(regeneration_multiplier) =>
+            {
+                Err(RuleError::Schedule)
+            }
+            Schedule::Calendar { months, days } | Schedule::SeasonalReward { months, days, .. }
                 if (months.is_empty() && days.is_empty())
                     || months.len() > 12
                     || days.len() > 31
@@ -161,7 +177,7 @@ impl Definition {
                 (u128::from(daily::draw_for_epoch(world, epoch, &purpose)) * 1000) >> 64
                     < u128::from(*chance_permille)
             }
-            Schedule::Calendar { months, days } => {
+            Schedule::Calendar { months, days } | Schedule::SeasonalReward { months, days, .. } => {
                 (months.is_empty() || months.contains(&month))
                     && (days.is_empty() || days.contains(&day))
             }
@@ -173,7 +189,49 @@ impl Definition {
     }
 }
 
+/// Whole-number rate factors for one committed World/reset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SeasonalRewards {
+    pub respawn_multiplier: u8,
+    pub regeneration_multiplier: u8,
+}
+
+impl Default for SeasonalRewards {
+    fn default() -> Self {
+        Self {
+            respawn_multiplier: 1,
+            regeneration_multiplier: 1,
+        }
+    }
+}
+
 impl Catalogue {
+    /// Overlapping seasonal rewards use the strongest factor for each rate.
+    pub fn seasonal_rewards(
+        &self,
+        world: &[u8; 16],
+        epoch: u64,
+        month: u8,
+        day: u8,
+        native: &DailyWorldChanges,
+    ) -> SeasonalRewards {
+        let mut rewards = SeasonalRewards::default();
+        for definition in self.definitions() {
+            if let Schedule::SeasonalReward {
+                respawn_multiplier,
+                regeneration_multiplier,
+                ..
+            } = definition.schedule
+                && definition.selected(world, epoch, month, day, native)
+            {
+                rewards.respawn_multiplier = rewards.respawn_multiplier.max(respawn_multiplier);
+                rewards.regeneration_multiplier =
+                    rewards.regeneration_multiplier.max(regeneration_multiplier);
+            }
+        }
+        rewards
+    }
+
     pub fn from_definitions(changes: Vec<Definition>) -> Result<Self, RuleError> {
         let bytes = serde_json::to_vec(&Document { schema: 1, changes })
             .map_err(|_| RuleError::Encoding)?;
@@ -237,6 +295,66 @@ impl Catalogue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn winterlight_reward_week_uses_the_committed_reset_date() -> Result<(), String> {
+        let catalogue = Catalogue::embedded().map_err(|error| format!("{error:?}"))?;
+        let rule = catalogue
+            .definitions()
+            .iter()
+            .find(|definition| definition.key == "winterlight_solstice")
+            .ok_or("missing Winterlight runtime binding")?;
+        let world = [1; 16];
+        for (month, day, active) in [
+            (12, 22, false),
+            (1, 9, false),
+            (1, 10, true),
+            (1, 16, true),
+            (1, 17, false),
+        ] {
+            let native = daily::roll_calendar(&world, 1, month, day);
+            assert_eq!(rule.selected(&world, 1, month, day, &native), active);
+            let expected = if active { 2 } else { 1 };
+            assert_eq!(
+                catalogue.seasonal_rewards(&world, 1, month, day, &native),
+                SeasonalRewards {
+                    respawn_multiplier: expected,
+                    regeneration_multiplier: expected
+                }
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn seasonal_reward_rejects_unbounded_rates_and_counters() {
+        let mut definition = Definition {
+            key: "seasonal_reward".into(),
+            schedule: Schedule::SeasonalReward {
+                months: vec![1],
+                days: vec![],
+                respawn_multiplier: 5,
+                regeneration_multiplier: 0,
+            },
+            counter: None,
+            sources: vec!["test".into()],
+        };
+        assert_eq!(definition.validate(), Err(RuleError::Schedule));
+        definition.schedule = Schedule::SeasonalReward {
+            months: vec![1],
+            days: vec![],
+            respawn_multiplier: 2,
+            regeneration_multiplier: 2,
+        };
+        assert_eq!(definition.validate(), Ok(()));
+        definition.counter = Some(Counter {
+            creature: "oteryn:creature.rat".into(),
+            kills: 1,
+            initial_active: false,
+            active_on_goal: true,
+        });
+        assert_eq!(definition.validate(), Err(RuleError::Schedule));
+    }
 
     #[test]
     fn catalogue_order_does_not_change_persisted_identity() -> Result<(), String> {
