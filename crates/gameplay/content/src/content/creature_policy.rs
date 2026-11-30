@@ -329,6 +329,10 @@ fn rapid_respawn_source_exclusion(key: &str) -> bool {
             | "oteryn:creature.sun_marked_goanna"
             | "oteryn:creature.symbol_of_hatred"
             | "oteryn:creature.the_corruptor"
+            | "oteryn:creature.wild_fire_magic"
+            | "oteryn:creature.wild_fury_magic"
+            | "oteryn:creature.wild_nature_magic"
+            | "oteryn:creature.wild_water_magic"
     )
 }
 

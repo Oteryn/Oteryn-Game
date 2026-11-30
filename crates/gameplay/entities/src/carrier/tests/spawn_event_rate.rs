@@ -420,6 +420,10 @@ fn rapid_respawn_keeps_source_boss_and_special_home_deadlines()
         ("salamander_trainer", "32000-33999"),
         ("spider_queen", "42000-43999"),
         ("sun_marked_goanna", "08000-09999"),
+        ("wild_fire_magic", "44000-45999"),
+        ("wild_fury_magic", "44000-45999"),
+        ("wild_nature_magic", "44000-45999"),
+        ("wild_water_magic", "44000-45999"),
     ] {
         let key = format!("oteryn:creature.{name}");
         let spawns: serde_json::Value = serde_json::from_reader(std::fs::File::open(
