@@ -141,7 +141,7 @@ class QuestRewards(unittest.TestCase):
         for row in nx5['outfits']:
             self.assertEqual(outfits[row['key']],row)
         packet=json.loads(self.outputs['tools/content-schema/native-gameplay/item-cosmetic-actions-native.json'])
-        self.assertEqual(len(packet['grants']),210)
+        self.assertEqual(len(packet['grants']),212)
         for grant in packet['grants']:
             mapping=mappings[grant['key']]
             self.assertEqual(mapping['compatible_provenance'],[packet['provenance']])
@@ -160,7 +160,7 @@ class QuestRewards(unittest.TestCase):
         capture=(q.ROOT/'tools/content-schema/native-gameplay/item-cosmetic-actions.json').read_bytes()
         self.assertEqual(admission['source_packet_sha256'],q.sha(capture))
         original=json.loads(capture)
-        additions = [21897, 40578, 44753, 44754, 48424, 48514, 48515]
+        additions = [21897, 37397, 40578, 44753, 44754, 48424, 48514, 48515, 50063]
         self.assertEqual([r['item_id'] for r in packet['rules']],
                          sorted([r['item_id'] for r in original['rules']] + additions))
         self.assertEqual(sum(r['item_id']==21897 for r in packet['rules']),1)
@@ -200,7 +200,7 @@ class QuestRewards(unittest.TestCase):
         native = json.loads(self.outputs["content/cosmetics/taming-native.json"])
         self.assertEqual(len(original), 51)
         self.assertEqual(len(native), 51)
-        others = lambda rows: [r for r in rows if r["item_key"] != "oteryn:item.tibia.i21897"]
+        others = lambda rows: [r for r in rows if r["item_key"] not in {"oteryn:item.tibia.i21897", "oteryn:item.tibia.i37397"}]
         self.assertEqual(others(native), others(original))
         expected = copy.deepcopy(
             next(r for r in original if r["item_key"] == "oteryn:item.tibia.i21897")
@@ -1023,6 +1023,33 @@ class QuestRewards(unittest.TestCase):
             )
         )
 
+    def test_prisoner_key_and_payment_have_one_published_owner(self):
+        npc = "oteryn:npc.a_prisoner"
+        quest = "oteryn:quest.mad_mage_room_quest"
+        state = "oteryn:quest-progress/l6/mad-mage/prisoner"
+        paths = (
+            "content/quests/npc-callbacks/l6-stories.json",
+            "content/quests/npc-callbacks/numbered-keys.json",
+        )
+        rows = []
+        for path in paths:
+            raw = self.outputs.get(path) or (q.ROOT / path).read_bytes()
+            rows.extend(json.loads(raw)["callbacks"])
+        exchanges = [row for row in rows if row.get("npc") == npc and row["quest"] == quest]
+        self.assertEqual(
+            [(row["topic"], row["key"]) for row in exchanges],
+            [
+                (2, "oteryn:quest-reward/l6-mad-mage-prisoner-apples"),
+                (5, "oteryn:quest-reward/l6-mad-mage-prisoner-key"),
+            ],
+        )
+        payment, key = exchanges
+        self.assertEqual(payment["counter"]["track"], state + "/payments")
+        self.assertEqual(key["storage"][0]["track"], state)
+        self.assertEqual(key["give"]["key_number"], 3666)
+        shared_offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])
+        self.assertFalse(any(row.get("npc") == npc for row in shared_offers["offers"]))
+
     def test_original_six_and_eight_l1_source_compositions_exist(self):
         merged = self.callbacks["callbacks"] + self.outfit_completions
         full_outfit = [c for c in merged if c["key"].endswith("-full-outfit")]
@@ -1033,6 +1060,13 @@ class QuestRewards(unittest.TestCase):
         )
         callbacks = [c for c in merged if c not in full_outfit]
         callbacks += self.l13_callbacks["callbacks"] + battle_mage["callbacks"]
+        numbered_keys = json.loads(
+            (q.ROOT / "tools/content-schema/quest-authoring/cwdoor-npc-keys.json").read_bytes()
+        )["callbacks"]
+        self.assertEqual(
+            json.loads(self.outputs["content/quests/npc-callbacks/numbered-keys.json"])["callbacks"],
+            numbered_keys,
+        )
         self.assertEqual(
             {
                 c["key"].split("/")[-1]

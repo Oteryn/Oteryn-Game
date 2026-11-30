@@ -466,13 +466,14 @@ fn lower(
             && !spell.self_target
             && spell.target_or_direction
         {
-            let position = runtime
+            let facing = runtime
                 .read_actor_position(owned.binding().actor)
-                .map_err(|_| SpellCastDisposition::Rejected)?;
-            Some(plan_position(caster_front(
-                world.caster.position,
-                position.facing(),
-            )?))
+                .map_err(|_| SpellCastDisposition::Rejected)?
+                .facing()
+                .map(direction)
+                .ok_or(SpellCastDisposition::TargetRequired)?;
+            let (dx, dy) = delta(facing);
+            Some(plan_position(offset(world.caster.position, dx, dy)?))
         } else {
             None
         };

@@ -1310,7 +1310,7 @@ async fn prepare_source_self_from_owners(
             && p.spell()["execution"]["native_behavior"]["parameters"]["caster_effect"]
                 == "magic_green"
         {
-            append(crate::spell::spell_presentations::SOURCE_MAGIC_GREEN_CUE);
+            append("appearance:effect/magic_green");
         }
         if let Some(effect) = p.spell()["execution"]["native_behavior"]["parameters"]
             ["presentation"]["effect_asset_binding"]
@@ -1521,7 +1521,7 @@ async fn prepare_source_self_from_owners(
             && p.spell()["execution"]["native_behavior"]["parameters"]["caster_effect"]
                 == "magic_green"
         {
-            selected_cues.insert(crate::spell::spell_presentations::SOURCE_MAGIC_GREEN_CUE);
+            selected_cues.insert("appearance:effect/magic_green");
         }
         if let Some(effect) = p.spell()["execution"]["native_behavior"]["parameters"]
             ["presentation"]["effect_asset_binding"]
@@ -2571,7 +2571,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             parameter_output,
         ) {
             Ok(Some(replayed)) => {
-                self.record_spell_kills(&mut runtime, &states, std::iter::once(&replayed))
+                self.record_spell_combat(&mut runtime, &mut states, std::iter::once(&replayed))
                     .await;
                 return NativeCastDispatch::Outcome(super::SpellCastOutcome {
                     disposition: parameter_output
@@ -2717,7 +2717,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             parameter_output,
             native_health_observations,
         );
-        let rune_cast = rune.is_some();
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
             let (owner,access,writer,guards,parameter_output,native_health_observations)=ctx;
             let (permit,pending)=writer.parts();
@@ -2833,14 +2832,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         eprintln!("SEAM_EVIDENCE native_combat_prepare spell={} command={command_id} result={disposition:?} ordinary={} direct_companion={}",spell.key,ordinary_combat::applicable(spell),native_companion_item_cast::direct_applicable(spell));
                         if let (Some(rune),Some(legacy))=(rune.as_ref(),legacy.as_ref()) {
                             let refused=rune_item_cast::use_refusal(&mut tx,&authority,runtime,states,room,objects,spell,actor,rune,legacy,disposition,now).await;
-                            let feedback = match disposition {
-                                SpellCastDisposition::LevelTooLow => Some("You do not have enough level."),
-                                SpellCastDisposition::MagicLevelTooLow => Some("You do not have enough magic level."),
-                                _ => None,
-                            };
-                            if let Some(text) = feedback {
-                                owner.states.chat.push_party_spell_feedback(session, text);
-                            }
                             return Ok(NativeCastDispatch::RuneRefused(refused));
                         }
                         return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{disposition,vitals:super::observe_vitals(runtime,states,actor,session)}))
@@ -3139,6 +3130,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             attack.record_committed_shared_experience_batch(&runtime,content,
                 attempt.prepared.batch(),&batch,attempt.prepared.party.as_ref());
             if let Some(at) = attempt.prepared.batch().now_us && batch.applied {
+                if spell.aggressive {
+                    attack.record_in_fight(&runtime, actor, session, at);
+                }
                 for effect in &batch.effects {
                     if effect.health.is_some_and(|h| h.committed_health_loss().is_some())
                         && let Ok(snapshot) = runtime.companion_snapshot_including_dead(effect.target)
@@ -3152,7 +3146,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             // §1.4: the committed batch's kills, under the same runtime turn, after installation.
-            owner.record_spell_kills_locked(&attack,&states,&mut runtime,std::iter::once(&batch));
+            owner.record_spell_combat_locked(&attack,&mut states,&mut runtime,std::iter::once(&batch));
             drop(attack);
             let disposition=private_result.as_ref().map_or(SpellCastDisposition::Cast,|r|r.disposition);
             **parameter_output=private_result;
@@ -3176,14 +3170,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let _ = self.drain_native_quest_hits().await;
         match result {
             Ok(result) => result,
-            Err(error) => {
-                if rune_cast {
-                    super::super::operator_event(&format!(
-                        "event=native_rune_cast_pending command_id={command_id} error={error:?}"
-                    ));
-                }
-                NativeCastDispatch::Pending
-            }
+            Err(_) => NativeCastDispatch::Pending,
         }
     }
 }

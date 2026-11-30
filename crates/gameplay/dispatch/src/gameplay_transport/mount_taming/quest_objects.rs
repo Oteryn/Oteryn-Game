@@ -15,8 +15,9 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 .item_on_target
                 .as_ref()
                 .is_some_and(|tool| tool.selected_instance)
-                && ((callback.requires_world_admission
-                    && callback.quest == "oteryn:quest.the_explorer_society_quest")
+                && (callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
+                    || (callback.requires_world_admission
+                        && callback.quest == "oteryn:quest.the_explorer_society_quest")
                     || matches!(
                         callback.key.as_str(),
                         "oteryn:quest-callback/druid-ceiron-waterskin"
@@ -61,6 +62,11 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/authored-shattered-isles-s4"
                             | "oteryn:quest-callback/authored-threatened-dreams/book-table-1"
                             | "oteryn:quest-callback/authored-threatened-dreams/book-table-2"
+                            | "oteryn:quest-callback/authored-threatened-dreams/feyrist-earth"
+                            | "oteryn:quest-callback/authored-threatened-dreams/feyrist-energy"
+                            | "oteryn:quest-callback/authored-threatened-dreams/feyrist-fire"
+                            | "oteryn:quest-callback/authored-threatened-dreams/feyrist-ice"
+                            | "oteryn:quest-callback/authored-threatened-dreams/weeping-stone"
                             | "oteryn:quest-callback/explorer-society/collect-bells"
                             | "oteryn:quest-callback/explorer-society/cut-ice"
                             | "oteryn:quest-callback/to-blind-the-enemy/mirror"

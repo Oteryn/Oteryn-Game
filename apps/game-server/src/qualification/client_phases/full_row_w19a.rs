@@ -120,7 +120,7 @@ fn bag_handle(
                 .find(|entry| entry.item_definition_ref == reference)
         })
         .map(|entry| entry.handle)
-        .ok_or_else(|| "step 3: red Christmas bundle has no server-issued handle".into())
+        .ok_or_else(|| "step 3: purchased red Christmas bundle has no server-issued handle".into())
 }
 
 async fn use_intent(
@@ -158,15 +158,17 @@ fn is_messenger_in_talk_range(
             <= npc::TALK_RANGE_TILES
 }
 
-const MESSENGER: &str = "oteryn:npc.messenger_of_santa";
 async fn quote(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
 ) -> TestResult<(npc::NpcTradeIntent, u32)> {
     use oteryn_dev_client::client_runtime::npc_shop as shop;
-    let seller = npcs.npcs.iter().find(|entry| entry.key == MESSENGER && !entry.placements.is_empty())
-        .ok_or("step 2: compiled world has no Messenger of Santa placement")?;
+    let seller = npcs
+        .npcs
+        .iter()
+        .find(|entry| entry.key == "oteryn:npc.messenger_of_santa" && !entry.placements.is_empty())
+        .ok_or("step 2: compiled world has no Messenger of Santa acquisition actor")?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         seller
             .placements

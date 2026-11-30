@@ -40,8 +40,101 @@ pub(super) struct State {
     // A failed offer does not advance the topic, but still owns its confirmation.
     pub(super) reward_request: Option<Context>,
     pending: Option<Pending>,
+    undelivered_replies: BTreeMap<u64, RetainedReply>,
     #[cfg(test)]
     interrupt_after_commit: Option<u64>,
+}
+
+struct RetainedReply {
+    lines: Vec<String>,
+    sent_at: Option<u64>,
+}
+
+impl NpcConversations {
+    pub(in crate::gameplay_transport) fn local_greeting_pending(
+        &self,
+        session: GameSessionId,
+        command: u64,
+    ) -> bool {
+        self.sessions.lock().is_ok_and(|sessions| {
+            sessions
+                .get(&session)
+                .and_then(|state| state.quest_dialogue.pending.as_ref())
+                .is_some_and(|pending| {
+                    pending.local_chat
+                        && matches!(
+                            pending.request.cause,
+                            QuestCause::Command(original) if original.command_id().get() == command
+                        )
+                })
+        })
+    }
+
+    pub(in crate::gameplay_transport) fn record_reply_sequence(
+        &self,
+        session: GameSessionId,
+        command: u64,
+        sequence: u64,
+    ) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(reply) = sessions
+                .get_mut(&session)
+                .and_then(|s| s.quest_dialogue.undelivered_replies.get_mut(&command))
+        {
+            reply.sent_at = Some(sequence);
+        }
+    }
+
+    pub(in crate::gameplay_transport) fn acknowledge_replies(
+        &self,
+        session: GameSessionId,
+        applied: u64,
+        resuming: bool,
+    ) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(state) = sessions.get_mut(&session)
+        {
+            state.quest_dialogue.undelivered_replies.retain(|_, reply| {
+                if reply.sent_at.is_some_and(|sequence| sequence <= applied) {
+                    return false;
+                }
+                if resuming {
+                    reply.sent_at = None;
+                }
+                true
+            });
+        }
+    }
+
+    pub(in crate::gameplay_transport) fn recovered_quest_lines(
+        &self,
+        session: GameSessionId,
+    ) -> Option<(u64, Vec<String>)> {
+        self.sessions.lock().ok().and_then(|sessions| {
+            sessions
+                .get(&session)
+                .and_then(|s| {
+                    s.quest_dialogue
+                        .undelivered_replies
+                        .iter()
+                        .find(|(_, reply)| reply.sent_at.is_none())
+                })
+                .map(|(&command, lines)| (command, lines.lines.clone()))
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn quest_lines_delivered(
+        &self,
+        session: GameSessionId,
+        command: u64,
+    ) {
+        if let Ok(mut sessions) = self.sessions.lock()
+            && let Some(state) = sessions.get_mut(&session)
+        {
+            state.quest_dialogue.undelivered_replies.remove(&command);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -118,20 +211,25 @@ impl State {
 }
 
 pub(super) struct Step {
+    pub(super) local_chat: bool,
+    pub(super) selected_fish: Option<[u8; 16]>,
     context: Context,
     topic: Topic,
     next_topic: Option<Topic>,
     transition: Option<String>,
     reply: Vec<String>,
     failure_reply: Vec<String>,
+    failure_topic: Option<u16>,
     refused: bool,
 }
 
 impl Step {
-    pub(super) fn with_failure_reply(mut self, lines: Vec<String>) -> Self {
+    pub(super) fn with_failure_reply(mut self, lines: Vec<String>, topic: Option<u16>) -> Self {
         self.failure_reply = lines;
+        self.failure_topic = topic;
         self
     }
+
     pub(super) fn with_refusal(mut self, refused: bool) -> Self {
         self.refused = refused;
         self
@@ -140,12 +238,14 @@ impl Step {
 
 #[derive(Clone)]
 struct Pending {
+    local_chat: bool,
     actor: ExactActorRef,
     character: CharacterId,
     request: QuestTransitionRequest,
     intent: NpcTalkIntent,
     context: Context,
     next_topic: Option<Topic>,
+    failure_topic: Option<u16>,
     reply: Vec<String>,
 }
 
@@ -182,12 +282,15 @@ pub(super) fn prepare(
     let tracks = copy.read_tracks(admission.quest_catalogue.as_deref()?)?;
     let choice = select(&context, &topic, fresh_conversation, &tracks)?;
     Some(Step {
+        local_chat: false,
+        selected_fish: None,
         context,
         topic,
         next_topic: choice.next_topic,
         transition: choice.transition,
         reply: choice.reply,
         failure_reply: Vec::new(),
+        failure_topic: None,
         refused: false,
     })
 }
@@ -258,6 +361,7 @@ enum Completion {
     Committed,
     Refused,
     ClearTopic,
+    RefusedAt(Topic),
 }
 
 fn finish(
@@ -270,9 +374,34 @@ fn finish(
         && let Some(pending) = state.quest_dialogue.pending.take()
     {
         let next_topic = match completion {
-            Completion::Committed => pending.next_topic,
+            Completion::Committed => {
+                if let QuestCause::Command(original) = pending.request.cause
+                    && !pending.reply.is_empty()
+                {
+                    if pending.local_chat {
+                        admission.states.chat.retain_local_greeting(
+                            session,
+                            original.command_id().get(),
+                            pending.reply,
+                        );
+                    } else {
+                        state.quest_dialogue.undelivered_replies.insert(
+                            original.command_id().get(),
+                            RetainedReply {
+                                lines: pending.reply,
+                                sent_at: None,
+                            },
+                        );
+                    }
+                }
+                pending.next_topic
+            }
             Completion::Refused => return,
             Completion::ClearTopic => Some(Topic::default()),
+            Completion::RefusedAt(topic) => {
+                state.quest_dialogue.reward_request = None;
+                Some(topic)
+            }
         };
         state
             .quest_dialogue
@@ -312,8 +441,11 @@ pub(super) async fn apply(
         return rendered;
     }
     let Some(transition) = step.transition else {
-        let runtime = admission.runtime.lock().await;
-        let states = admission.states.spell_states.lock().await;
+        let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+            &admission.runtime,
+            &admission.states.spell_states,
+        )
+        .await;
         if states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, command.game_session_id)
             || admission.states.npc_conversations.current_npc(
@@ -336,6 +468,9 @@ pub(super) async fn apply(
         if state.pending.is_some() || state.topic(&step.context) != step.topic {
             return rejected();
         }
+        if step.refused && step.failure_topic.is_some() {
+            state.reward_request = None;
+        }
         state.apply_topic(step.context, step.next_topic);
         if step.refused {
             rendered.disposition = NpcIntentDisposition::Rejected;
@@ -349,6 +484,21 @@ pub(super) async fn apply(
     ) else {
         return rejected();
     };
+    let reward_callback = oteryn_gameplay_quests::quest::reward_callbacks::load_for(catalogue)
+        .ok()
+        .and_then(|callbacks| callbacks.into_iter().find(|c| c.key == transition));
+    let changes_inventory = reward_callback.as_ref().is_some_and(|callback| {
+        !callback.take.is_empty() || callback.give.is_some() || callback.fee.is_some()
+    });
+    let trade_permit = if changes_inventory {
+        // The offer owner and this writer share the lane, including the commit.
+        let Some(permit) = admission.spell_lane_permit().await else {
+            return rejected();
+        };
+        Some(permit)
+    } else {
+        None
+    };
     let mut slot = admission
         .revision_sequencer
         .acquire(item_fence.character_id)
@@ -360,8 +510,11 @@ pub(super) async fn apply(
         return rejected();
     }
     let actor_conditions = {
-        let runtime = admission.runtime.lock().await;
-        let states = admission.states.spell_states.lock().await;
+        let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+            &admission.runtime,
+            &admission.states.spell_states,
+        )
+        .await;
         if states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, command.game_session_id)
             || (transition.starts_with("oteryn:quest-reward/")
@@ -402,6 +555,14 @@ pub(super) async fn apply(
                 )
             })
     };
+    if trade_permit.is_some()
+        && !admission
+            .states
+            .player_trades
+            .physical_service(command.game_session_id)
+    {
+        return rejected();
+    }
     let request = QuestTransitionRequest {
         transition_key: transition,
         cause: QuestCause::Command(CommandRef::new(command.game_session_id, id)),
@@ -421,22 +582,17 @@ pub(super) async fn apply(
             return rejected();
         }
         state.pending = Some(Pending {
+            local_chat: step.local_chat,
             actor,
             character: fence.character_id,
             request: request.clone(),
             intent: intent.clone(),
             context: step.context.clone(),
             next_topic: step.next_topic,
+            failure_topic: step.failure_topic,
             reply: step.reply.clone(),
         });
     }
-    let reward_callback = oteryn_gameplay_quests::quest::reward_callbacks::load_for(catalogue)
-        .ok()
-        .and_then(|callbacks| {
-            callbacks
-                .into_iter()
-                .find(|c| c.key == request.transition_key)
-        });
     let value_callback = reward_callback.is_some();
     let fee_payment = if reward_callback.as_ref().is_some_and(|c| c.fee.is_some()) {
         match super::endgame::prepare_reward_fee(admission, command, fence).await {
@@ -467,6 +623,7 @@ pub(super) async fn apply(
             request,
             std::sync::Arc::clone(catalogue),
             crate::durability::reward_claim_mint::QuestRewardAdmission {
+                selected_fish: step.selected_fish,
                 native,
                 weights: &weights,
                 fee_payment: fee_payment.as_ref(),
@@ -490,6 +647,7 @@ pub(super) async fn apply(
         .await
     };
     drop(slot);
+    drop(trade_permit);
     #[cfg(test)]
     if value_callback
         && !matches!(
@@ -510,7 +668,6 @@ pub(super) async fn apply(
                 state.quest_dialogue.interrupt_after_commit = None;
                 return unknown();
             }
-            finish(admission, command.game_session_id, Completion::Committed);
             admission
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
@@ -520,6 +677,19 @@ pub(super) async fn apply(
                 .refresh_level_up_vitals(actor, command.game_session_id)
                 .await;
             let runtime = admission.runtime.lock().await;
+            if admission
+                .states
+                .command_ingress
+                .retain_quest_dialogue(
+                    CommandRef::new(command.game_session_id, id),
+                    step.local_chat,
+                    NpcIntentDisposition::Ok,
+                )
+                .is_none()
+            {
+                return unknown();
+            }
+            finish(admission, command.game_session_id, Completion::Committed);
             if newly_committed && let Some(callback) = &reward_callback {
                 super::magic_effects::publish(
                     admission,
@@ -558,6 +728,10 @@ pub(super) async fn apply(
                     .starts_with("oteryn:quest-reward/vampire-hunter-rank-")
             }) {
                 Completion::ClearTopic
+            } else if matches!(other, Ok(QuestTransitionOutcome::Refused(_)))
+                && let Some(topic) = step.failure_topic
+            {
+                Completion::RefusedAt(Topic::from(topic))
             } else {
                 Completion::Refused
             };
@@ -587,6 +761,72 @@ pub(super) async fn apply(
             outcome.disposition = NpcIntentDisposition::Rejected;
             outcome
         }
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Recover the exact disconnected talk command before its stream reopens.
+    pub(in crate::gameplay_transport) async fn prepare_quest_dialogue_resume(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        let pending = match self.states.npc_conversations.sessions.lock() {
+            Ok(sessions) => sessions
+                .get(&session)
+                .and_then(|state| state.quest_dialogue.pending.clone()),
+            Err(_) => return false,
+        };
+        let Some(pending) = pending else {
+            return true;
+        };
+        let QuestCause::Command(original) = pending.request.cause else {
+            return false;
+        };
+        if original.game_session_id() != session
+            || !self.states.command_ingress.reconcilable(original)
+        {
+            return false;
+        }
+        let Some(_input) = self.states.input_gate.enter().await else {
+            return false;
+        };
+        let Ok(receipt) = self
+            .root
+            .reconcile_character_quest_transition(
+                self.character,
+                pending.character,
+                pending.request,
+            )
+            .await
+        else {
+            return false;
+        };
+        let disposition = if receipt.is_some() {
+            self.refresh_quest_session(session, false).await;
+            self.refresh_level_up_vitals(pending.actor, session).await;
+            NpcIntentDisposition::Ok
+        } else {
+            NpcIntentDisposition::Rejected
+        };
+        if self
+            .states
+            .command_ingress
+            .retain_quest_dialogue(original, pending.local_chat, disposition)
+            .is_none()
+        {
+            return false;
+        }
+        // Clearing the NPC request and retaining its command result have no
+        // suspension point between them.
+        let completion = if receipt.is_some() {
+            Completion::Committed
+        } else {
+            pending.failure_topic.map_or(Completion::Refused, |topic| {
+                Completion::RefusedAt(Topic::from(topic))
+            })
+        };
+        finish(self, session, completion);
+        true
     }
 }
 
@@ -627,9 +867,10 @@ pub(in crate::gameplay_transport) async fn resume(
             let completion = if receipt.is_some() {
                 Completion::Committed
             } else {
-                Completion::Refused
+                pending.failure_topic.map_or(Completion::Refused, |topic| {
+                    Completion::RefusedAt(Topic::from(topic))
+                })
             };
-            finish(admission, command.game_session_id, completion);
             if receipt.is_some() {
                 admission
                     .refresh_quest_session(command.game_session_id, false)
@@ -646,6 +887,22 @@ pub(in crate::gameplay_transport) async fn resume(
                 );
                 rendered.inventory_changed = value_callback;
                 let runtime = admission.runtime.lock().await;
+                if admission
+                    .states
+                    .command_ingress
+                    .retain_quest_dialogue(
+                        CommandRef::new(command.game_session_id, id),
+                        pending.local_chat,
+                        NpcIntentDisposition::Ok,
+                    )
+                    .is_none()
+                {
+                    return Some(NpcTalkOutcome {
+                        unknown: true,
+                        ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+                    });
+                }
+                finish(admission, command.game_session_id, completion);
                 Some(publish_committed_reply(
                     admission.states.npc_conversations.current_npc(
                         &admission.states.chat,
@@ -658,6 +915,7 @@ pub(in crate::gameplay_transport) async fn resume(
                     rendered,
                 ))
             } else {
+                finish(admission, command.game_session_id, completion);
                 Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
             }
         }
