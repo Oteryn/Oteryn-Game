@@ -528,6 +528,7 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
 }
 
 pub(super) const EXPERT_CONTEXT_RETRY: i16 = 22;
+pub(super) const HOLDERWAIT_CONTEXT_AND_ATTACK: i16 = 23;
 
 pub(super) fn scenario(mode: i16) -> TestResult {
     scenario_with_presentation(mode, None)
@@ -799,7 +800,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 19 | 22) || splash.is_some() {
+        if matches!(mode, 15 | 19 | HOLDERWAIT_CONTEXT_AND_ATTACK) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -843,7 +844,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let serving = async {
             let serving = Box::pin(serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS));
-            if mode == 22 {
+            if mode == HOLDERWAIT_CONTEXT_AND_ATTACK {
                 crate::gameplay_transport::connection::COMMAND_CHECKOUT_GATE
                     .scope(serving_gate, serving).await
             } else {
@@ -870,7 +871,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 client.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
-            if mode == 22 {
+            if mode == HOLDERWAIT_CONTEXT_AND_ATTACK {
                 use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode, COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT, encode_expert_fight_modes};
                 let modes = ExpertFightModes {
                     modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
@@ -1235,7 +1236,7 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
         let (_, result) =
             tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
         result?;
-        if mode == 22 {
+        if mode == HOLDERWAIT_CONTEXT_AND_ATTACK {
             drop(owner);
             drop(authority);
             drop(seal);
