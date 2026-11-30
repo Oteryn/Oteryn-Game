@@ -2599,6 +2599,24 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             None => {
+                // Recheck live conditions only for fresh runes, after resolving retained work.
+                if rune.is_some()
+                    && states.get(&runtime, actor, session).is_some_and(|state| {
+                        super::cast_condition_gate(
+                            &runtime,
+                            actor,
+                            session,
+                            state,
+                            spell,
+                            self.owner_now(),
+                        )
+                        .is_some()
+                    })
+                {
+                    return NativeCastDispatch::RuneRefused(
+                        oteryn_protocol_oteryn::world_object::UseDisposition::RequirementNotMet,
+                    );
+                }
                 if legacy.as_ref().is_some_and(|l| {
                     l.fence
                         != CurrentCharacterItemFence {

@@ -16,9 +16,6 @@ use oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarge
 use oteryn_gameplay_foundation::foundation::condition::TickFacts;
 use oteryn_protocol_oteryn::actor_spell::ActorVitals;
 
-#[path = "spell_periodic/momentum.rs"]
-mod momentum;
-
 fn standing_element(
     read: &StandingTileRead,
     source: &NativeGameplayState,
@@ -388,7 +385,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let cake_deadline = self.cake_regeneration_deadline();
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.try_lock().ok()?;
-        let attack = self.states.attack.try_lock().ok()?;
         if states.has_pending_spell_commit(actor, session) {
             return None;
         }
@@ -398,15 +394,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .get_mut(&runtime, actor, session)?
             .expire_owner_premium(now.get())
             .ok()?;
-        let _ = states.tick_momentum(
-            &mut runtime,
-            self.movement_cells(),
-            &attack,
-            self.spells,
-            (actor, session),
-            now,
-        );
-        drop(attack);
         if let Some(deadline) = cake_deadline
             && runtime.owner_fence().is_ok()
             && runtime

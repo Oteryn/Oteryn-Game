@@ -297,6 +297,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let snow_origin = self.bundle_map().is_some_and(|map| {
             origin.is_some_and(|at| special_movement::snow_at(map, at.position()))
         });
+        #[cfg(test)]
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            let commit_time = self.states.test_step_commit_time.swap(0, Relaxed);
+            if commit_time != 0 {
+                self.states.test_owner_time.store(commit_time, Relaxed);
+            }
+        }
         let outcome = if self.bundle_map().is_some()
             && !native_blood_listener
             && !(field_step_room
@@ -335,6 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 equipped_speed_delta,
                 None,
                 None,
+                &|| self.owner_now().get(),
             )
         } else {
             self.step_with_field_ingress(
