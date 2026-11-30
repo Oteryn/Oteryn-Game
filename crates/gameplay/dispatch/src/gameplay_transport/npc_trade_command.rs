@@ -539,8 +539,10 @@ pub(super) async fn trade(
             )
             .await
     } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
+        // The spell lane keeps the pending checkpoint stable across the buy and retries.
         let weights = super::item_ref_admission::NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator);
+            .for_pickup(admission, session)
+            .await;
         retry_trade_holder(
             &budget,
             async || {

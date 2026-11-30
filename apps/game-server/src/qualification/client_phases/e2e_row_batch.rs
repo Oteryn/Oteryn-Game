@@ -50,14 +50,32 @@ async fn run_dedicated_row(
     run: impl AsyncFnOnce(&SeamClients<'_>),
 ) -> TestResult {
     let accounts = [required(account_variable)?];
-    let characters = [full_row_g01::fixture_character(clients, &accounts[0]).await?];
+    run_dedicated_fixture(
+        clients,
+        &accounts,
+        full_row_g01::fixture_character(clients, &accounts[0]),
+        run,
+        release_row_characters,
+    )
+    .await
+}
+
+async fn run_dedicated_fixture(
+    clients: &SeamClients<'_>,
+    accounts: &[String; 1],
+    lookup: impl std::future::Future<Output = TestResult<[u8; 16]>>,
+    run: impl AsyncFnOnce(&SeamClients<'_>),
+    release: impl AsyncFnOnce(&SeamClients<'_>) -> TestResult,
+) -> TestResult {
+    // The reporter has its own journey budget, which starts after this read.
+    let characters = [verdict::indexed_timeout(Duration::from_secs(10), lookup).await??];
     let fixture = SeamClients {
-        accounts: &accounts,
+        accounts,
         characters: &characters,
         ..*clients
     };
     run(&fixture).await;
-    release_row_characters(&fixture).await
+    release(&fixture).await
 }
 
 #[cfg(test)]
@@ -77,16 +95,114 @@ mod e2e_row_batch_tests {
             let caller = format!(r#"run_dedicated_row(clients,"{account}",{reporter})"#);
             assert!(compact.contains(&caller), "{reporter} bypasses scoped cleanup");
         }
-        let source = include_str!("e2e_row_batch.rs");
-        let body = source.split_once("async fn run_dedicated_row(").ok_or("row owner missing")?.1;
-        let run = body.find("run(&fixture).await").ok_or("dedicated journey missing")?;
-        let cleanup = body.find("release_row_characters(&fixture).await").ok_or("dedicated release missing")?;
-        assert!(run < cleanup);
+        let (production, _) = include_str!("e2e_row_batch.rs")
+            .split_once("#[cfg(test)]")
+            .ok_or("dedicated row test boundary missing")?;
+        let production = production.split_whitespace().collect::<String>();
+        assert!(production.contains("run,release_row_characters,"));
         let source = include_str!("client_row_w19a.rs");
         let outcome = source.find("LogoutResult::Accepted").ok_or("logout result discarded")?;
         let capture = source.find(r#"capture("w19a-before.bin","#).ok_or("capture missing")?;
         assert!(outcome < capture);
         Ok(())
+    }
+
+    fn with_dedicated_fixture(
+        exercise: impl AsyncFnOnce(&SeamClients<'_>) -> TestResult,
+    ) -> TestResult {
+        let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+        let certificate = generated.cert.der().clone();
+        let address: SocketAddr = "127.0.0.1:1".parse()?;
+        let descriptor = ProducerDescriptor::new(
+            "qualification.test".into(),
+            (address.ip().to_string(), address.port()),
+            "localhost".into(),
+            "localhost".into(),
+            vec![certificate.clone()],
+            vec![certificate.clone()],
+            PrivatePkcs8KeyDer::from(generated.signing_key.serialize_der()).into(),
+        )?;
+        let recovery = ("recovery".to_owned(), SigningKey::from_bytes(&[1; 32]));
+        let clients = SeamClients {
+            address,
+            certificate: &certificate,
+            signing: &recovery.1,
+            key_id: "qualification",
+            accounts: &["shared".to_owned()],
+            characters: &[[1; 16]],
+            world: [2; 16],
+            channel: [3; 16],
+            scope_generation: 1,
+            descriptor: &descriptor,
+            url: "",
+            runtime: None,
+            recovery: &recovery,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(exercise(&clients))
+    }
+
+    #[test]
+    fn dedicated_fixture_lookup_expires_before_running_the_row() -> TestResult {
+        with_dedicated_fixture(async |clients| {
+            let accounts = ["dedicated".to_owned()];
+            let stage = std::cell::Cell::new(0);
+            // A bounded test sentinel makes a missing production timeout fail promptly.
+            let started = tokio::time::Instant::now();
+            let stalled = run_dedicated_fixture(
+                clients,
+                &accounts,
+                std::future::pending(),
+                async |_| stage.set(1),
+                async |_| {
+                    stage.set(2);
+                    Ok(())
+                },
+            );
+            let result = tokio::time::timeout(Duration::from_secs(11), stalled).await?;
+            let error = result.err().ok_or("stalled fixture lookup passed")?;
+            assert!(error.is::<tokio::time::error::Elapsed>());
+            assert_eq!(started.elapsed(), Duration::from_secs(10));
+            assert_eq!(stage.get(), 0);
+
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn dedicated_fixture_release_uses_the_reporters_fixture_and_propagates_failure() -> TestResult {
+        with_dedicated_fixture(async |clients| {
+            let accounts = ["dedicated".to_owned()];
+            let stage = std::cell::Cell::new(0);
+            let result = run_dedicated_fixture(
+                clients,
+                &accounts,
+                std::future::ready(Ok([4; 16])),
+                async |fixture| {
+                    assert_eq!(fixture.accounts, accounts.as_slice());
+                    assert_eq!(fixture.characters, &[[4; 16]]);
+                    assert_eq!(fixture.world, clients.world);
+                    stage.set(1);
+                },
+                async |fixture| {
+                    assert_eq!(stage.replace(2), 1);
+                    assert_eq!(fixture.accounts, accounts.as_slice());
+                    assert_eq!(fixture.characters, &[[4; 16]]);
+                    assert_eq!(fixture.world, clients.world);
+                    Err("fixture release failed".into())
+                },
+            )
+            .await;
+            assert_eq!(stage.get(), 2);
+            assert_eq!(
+                result.err().ok_or("release failure was swallowed")?.to_string(),
+                "fixture release failed"
+            );
+            Ok(())
+        })
     }
 
     #[test]

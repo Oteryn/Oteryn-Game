@@ -105,7 +105,9 @@ pub(crate) fn indexed(
 /// Called after legacy line normalization, before output. Buffer only this
 /// indexed row's verdict so late cleanup failures retain their typed origin.
 pub(crate) fn indexed_evidence(line: String) -> Option<String> {
-    if !line.starts_with("e2e_all ") && !(line.contains("_CHECK ") && line.contains(" PASS ")) {
+    let capture = line.strip_prefix("e2e_capture ");
+    let row = capture.or_else(|| line.strip_prefix("e2e_all "));
+    if row.is_none() && !(line.contains("_CHECK ") && line.contains(" PASS ")) {
         return Some(line);
     }
     let watch = Harness::global().active().clone();
@@ -115,11 +117,15 @@ pub(crate) fn indexed_evidence(line: String) -> Option<String> {
     if line.contains("_CHECK ") && line.contains(" PASS ") {
         watch.touch("row-check");
     }
-    if watch
-        .scenario
-        .is_some_and(|scenario| line.starts_with(&format!("e2e_all scenario={scenario} ")))
+    if let Some((scenario, row)) = watch.scenario.zip(row)
+        && row.starts_with(&format!("scenario={scenario} "))
     {
-        watch.state().pending.push(line);
+        // Keep captures provisional until the row and its cleanup both finish.
+        // The final evidence pass normalizes a successful CAPTURED verdict again.
+        watch.state().pending.push(match capture {
+            Some(fields) => format!("e2e_all {fields}"),
+            None => line,
+        });
         None
     } else {
         Some(line)
@@ -217,13 +223,19 @@ mod tests {
     #[test]
     fn nodeboot_fx2_failed_dedicated_release_overrides_client_capture() -> TestResult {
         runtime()?.block_on(async {
-            let harness = Box::leak(Box::new(Harness::new(true, None)));
+            let harness = Harness::global();
             let mut watch = Watch::new("W19a.client", harness);
             watch.scenario = Some("W19a.client");
-            watch
-                .state()
-                .pending
-                .push("e2e_all scenario=W19a.client status=CAPTURED evidence=inventory".to_owned());
+            let active = watch.enter();
+            let capture = crate::qualification::e2e_result_line(
+                "e2e_all scenario=W19a.client status=CAPTURED evidence=inventory",
+            );
+            assert_eq!(
+                indexed_evidence(capture),
+                None,
+                "capture escaped before release"
+            );
+            drop(active);
             let release = harness.fixture_failed(
                 test_fixture(1),
                 0,

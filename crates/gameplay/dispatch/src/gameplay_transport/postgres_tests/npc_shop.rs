@@ -67,6 +67,19 @@ fn npc_shop_postgres_packed_purchase_charges_and_places_nested_stacks() -> TestR
 }
 
 #[test]
+fn npc_shop_postgres_buy_excludes_suspended_featherweight() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-buy-suspended-featherweight", || {
+        for packed in [false, true] {
+            scenario_for(ShopScenario::SuspendedFeatherweight { packed })?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn npc_shop_postgres_sell_all_can_include_equipped_items() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     drop(admin);

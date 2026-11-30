@@ -235,6 +235,7 @@ pub(super) enum ShopScenario {
     Rashid,
     Bulk,
     WeightLimit,
+    SuspendedFeatherweight { packed: bool },
     MissingProfile,
     PackedBuy,
     EquippedSale,
@@ -245,7 +246,10 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
     let packed = matches!(case, ShopScenario::PackedBuy);
     let equipped = matches!(case, ShopScenario::EquippedSale);
     let bulk = matches!(case, ShopScenario::Bulk) || packed;
-    let weight_limit = matches!(case, ShopScenario::WeightLimit);
+    let weight_limit = matches!(
+        case,
+        ShopScenario::WeightLimit | ShopScenario::SuspendedFeatherweight { .. }
+    );
     run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "npc_shop_wire", true, false).await?;
@@ -621,20 +625,33 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        let mut supported = vec![
+            CAPABILITY_NPC_SERVICE_V1,
+            4,
+            6,
+            CAPABILITY_NPC_SHOP_V1,
+            oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1,
+            589,
+        ];
+        if matches!(case, ShopScenario::SuspendedFeatherweight { .. }) {
+            supported.push(
+                oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1,
+            );
+        }
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             // Capabilities 3 and 81 are offered by the bundle World only.
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[
-                CAPABILITY_NPC_SERVICE_V1,
-                4,
-                6,
-                CAPABILITY_NPC_SHOP_V1,
-                oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1,
-                589,
-            ],
+            &supported,
         )
         .ok_or("npc shop selection")?;
         if weight_limit {
+            let packed = matches!(case, ShopScenario::SuspendedFeatherweight { packed: true });
+            let quantity = if packed { 90 } else { 101 };
+            if matches!(case, ShopScenario::SuspendedFeatherweight { .. }) {
+                // A packed order adds the 18 oz shopping bag to the 0.70 oz per arrow.
+                let required = quantity * 70 + if packed { 1_800 } else { 0 };
+                suspend_featherweight(&h, &mut owner, admitted, deps.actor, required).await?;
+            }
             let before = footprint(&h).await?;
             let inventory = carried(&h).await?;
             let (_, inventory_delta) = bulk_exchange(
@@ -643,7 +660,7 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
                 npc,
                 1,
                 NpcTradeSide::Buy,
-                (101, false),
+                (quantity, packed),
                 NpcIntentDisposition::Rejected,
             )
             .await?;
@@ -678,7 +695,7 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
             drop(owner);
             drop(authority);
             drop(seal);
-            return Ok(());
+            return h.cleanup().await;
         }
         if bulk {
             let (window, bought) = bulk_exchange(
@@ -1017,6 +1034,50 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn suspend_featherweight(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+    required: u32,
+) -> TestResult {
+    let base = owner.observe_inventory_capacity(admitted).await.ok_or("base capacity")?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
+        .bind(id(70).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    let session = admitted.game_session_id;
+    let lane = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    assert!(owner.checkpoint_timed_equipment(actor, session, true).await);
+    drop(lane);
+    let active = owner.observe_inventory_capacity(admitted).await.ok_or("active capacity")?;
+    assert!(base.free < required && required <= active.free);
+    sqlx::raw_sql(
+        "CREATE FUNCTION npc_buy_checkpoint_failure() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN RAISE EXCEPTION 'checkpoint failure'; END $$;
+         CREATE CONSTRAINT TRIGGER npc_buy_checkpoint_failure AFTER INSERT ON game_item_imbuement_checkpoints
+         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION npc_buy_checkpoint_failure();",
+    )
+    .execute(&h.pool)
+    .await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    let lane = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    assert!(!owner.checkpoint_timed_equipment(actor, session, true).await);
+    drop(lane);
+    assert_eq!(
+        owner.observe_inventory_capacity(admitted).await,
+        Some(base),
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT remaining_ms FROM game_item_imbuements")
+            .fetch_one(&h.pool)
+            .await?,
+        72_000_000,
+    );
+    Ok(())
 }
 
 async fn bulk_exchange(

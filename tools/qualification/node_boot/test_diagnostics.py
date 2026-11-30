@@ -899,6 +899,39 @@ sleep() { :; }
                         self.assertIn("missing node event", result.stderr)
                         self.assertNotIn("node_seasonal_fixture=", result.stdout)
 
+    def test_kept_stack_character_lookup_bounds_client_and_database_waits(self):
+        script = r"""
+set -Eeuo pipefail
+WORLD_ID=world
+timeout() {
+    [[ "$1 $2 $3" == "--kill-after=2s 15s docker" ]] || return 93
+    shift 3
+    [[ "$1 $2" == "exec -i" ]] || return 94
+    local sql
+    sql="$(cat)"
+    [[ "$sql" == *"SET statement_timeout = '10s';"* &&
+       "$sql" == *'FROM game_character_roots'* ]] || return 95
+    if [[ "$PROBE_RESULT" == timeout ]]; then
+        return 124
+    fi
+    echo 1
+}
+psql_admin() { cat >/dev/null; echo 1; }
+PG_CONTAINER=postgres
+"""
+        script += function("kept_stack_has_character")
+        script += '\nPROBE_RESULT=$1 kept_stack_has_character shopper\n'
+        for outcome, expected in (("ready", 0), ("timeout", 124)):
+            with self.subTest(outcome=outcome):
+                result = subprocess.run(
+                    ["bash", "-c", script, "reuse", outcome],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=5,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
+
     def test_reused_world_checks_season_and_dedicated_rows_before_running_seam(self):
         dispatch = re.search(
             r"(?ms)^seam_stage_name=seam_stages\n.*?(?=^else\n)", TEXT
@@ -912,7 +945,8 @@ sleep() { :; }
                 '[[ -z "$2" ]] || kept_seasonal_fixture=$2',
                 "trap 'echo \"${result:-}\"' EXIT",
                 'stage() { echo "ran $1"; }',
-                'psql_admin() { cat >/dev/null; case "$3" in '
+                "PG_CONTAINER=postgres",
+                'timeout() { cat >/dev/null; case "${*: -3:1}" in '
                 'account=shopper) echo "$shopper_count" ;; '
                 'account=observer) echo "$observer_count" ;; '
                 '*) return 1 ;; esac; }',

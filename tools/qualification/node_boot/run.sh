@@ -1208,7 +1208,11 @@ w19a_rows() {
 
 kept_stack_has_character() {
   local count
-  count="$(psql_admin oteryn_node_boot -v account="$1" -v world="$WORLD_ID" <<'SQL'
+  # Bound the Docker/client call and the query still running inside the container.
+  count="$(timeout --kill-after=2s 15s docker exec -i "$PG_CONTAINER" \
+    psql -v ON_ERROR_STOP=1 -qAt -U oteryn_node_boot_admin -d oteryn_node_boot \
+    -v account="$1" -v world="$WORLD_ID" <<'SQL'
+SET statement_timeout = '10s';
 SELECT count(*) FROM (
     SELECT 1 FROM game_character_roots
      WHERE account_id = :'account'::uuid AND world_id = :'world'::uuid
