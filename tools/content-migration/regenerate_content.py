@@ -173,6 +173,7 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_rewards.py", "--check"],
@@ -1110,6 +1111,7 @@ def main() -> int:
             "--apply",
         ]
     )
+    run(["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py"])
     run(["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py"])
     run(
         [

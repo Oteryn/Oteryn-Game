@@ -1123,6 +1123,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let durable = callback.requires_durable_commit()
             && !callback.is_read_only()
             && !(close && callback.opening_only);
+        let recovering_ritual = callback.effects.shared_ritual.is_some()
+            && self
+                .states
+                .quest_callbacks
+                .records
+                .lock()
+                .is_ok_and(|pending| {
+                    pending.get(&session).is_some_and(|record| {
+                        record.cause == cause
+                            && record.callback == callback.key
+                            && record.context.is_some()
+                    })
+                });
+        let shared_ritual = if callback.effects.shared_ritual.is_some() {
+            match self.prepare_shared_ritual(
+                runtime,
+                actor,
+                map,
+                callback,
+                key,
+                expected_revision,
+                cause,
+            ) {
+                Ok(plan) => Some(plan),
+                Err(disposition) => {
+                    if disposition == UseDisposition::Occupied
+                        && let Some(message) = &callback.failure_message
+                    {
+                        self.states.chat.push_quest_feedback(session, message);
+                    }
+                    return disposition;
+                }
+            }
+        } else {
+            None
+        };
         let mut fresh_effects = !durable;
         let mut success_message = if !durable {
             callback.success_message.clone()
@@ -1466,6 +1502,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     QuestTransitionOutcome::Committed(ref committed)
                     | QuestTransitionOutcome::AlreadyCommitted(ref committed),
                 ) => {
+                    if let Some(plan) = shared_ritual {
+                        if fresh || recovering_ritual {
+                            self.publish_shared_ritual(states, plan);
+                        }
+                        self.apply_committed_quest_copy(session, fresh, committed);
+                        self.states.loop_ground.invalidate();
+                        self.schedule_quest_refresh(session);
+                        if (fresh || recovering_ritual)
+                            && let (Some(ritual), QuestCause::Use(command)) = (&callback.effects.shared_ritual, cause) {
+                            let seed = world_callbacks::SharedRitual::seed(
+                                actor.placement_identity(), command.game_session_id().as_bytes(), command.command_id().get(),
+                            );
+                            let message = if ritual.consumes(&seed) { &ritual.consumed_message } else { &ritual.retained_message };
+                            self.states.chat.publish_quest_speech(runtime, actor, session, message);
+                        }
+                        if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
+                            records.remove(&session);
+                        }
+                        return UseDisposition::Committed;
+                    }
                     fresh_effects = fresh;
                     if fresh {
                         success_message = callback.committed_message(&committed.changes).map(str::to_owned);

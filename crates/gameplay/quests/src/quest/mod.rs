@@ -483,6 +483,7 @@ impl QuestStateCatalogue {
                 && !transition.completes
                 && !dreamer_fire_bug::shared_transition(&transition)
                 && !dreamer_carrot::shared_transition(&transition)
+                && !world_callbacks::shared_ritual::registered_transition(&transition)
                 && !(((transition.key == "oteryn:quest-transition/worldchange/benevola/handover"
                     && transition.quest == "oteryn:quest/worldchange/benevola")
                     || transition.key.starts_with("oteryn:quest-reward/"))
@@ -925,7 +926,12 @@ fn definition_hash(
     }
     let owned: Vec<&QuestTransition> = transitions
         .values()
-        .filter(|transition| transition.quest == quest)
+        .filter(|transition| {
+            transition.quest == quest
+                // Receipt-only rituals have no effect on existing journal state.
+                && !(transition.effects.is_empty()
+                    && world_callbacks::shared_ritual::registered_transition(transition))
+        })
         .collect();
     out.extend_from_slice(&u32::try_from(owned.len()).unwrap_or(u32::MAX).to_be_bytes());
     for transition in owned {
