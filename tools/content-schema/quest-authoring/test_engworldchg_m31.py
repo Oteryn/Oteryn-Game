@@ -6,6 +6,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 PROFILE = ROOT / "content/quests/world-change-journals.json"
 KEYS = {
+    "down_the_drain",
     "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost",
     "horse_station", "insectoid_invasion", "jungle_camp", "kingsday", "lumberjack",
 }
@@ -58,13 +59,15 @@ class NativeWorldChangeJournals(unittest.TestCase):
                 for callback in program["world_callbacks"]:
                     self.assertEqual(callback.get("minimum_level", 0), None if callback["key"] in program.get("egress_callbacks", []) else recipe["requirements"]["min_level"])
                 self.assertEqual(program["repeat"], "once")
-                self.assertEqual(program["mode"], "personal_on_demand")
+                self.assertEqual(program["mode"], "reset_bound" if "reset_gate" in program else "personal_on_demand")
                 self.assertTrue(program["sources"])
                 self.assertTrue(all(s.startswith("https://") for s in program["sources"]))
                 self.assertTrue(program["world_callbacks"] or program["npc_callbacks"])
                 for callback in program["world_callbacks"] + program["npc_callbacks"]:
                     self.assertEqual(callback["quest"], program["quest"])
-                    self.assertFalse(callback.get("world_change"), "chosen on-demand stages cannot acquire calendar gates")
+                    if callback.get("world_change"):
+                        self.assertEqual(callback["world_change"], program["reset_gate"]["key"])
+                        self.assertNotIn(callback["key"], program.get("egress_callbacks", []))
                     self.assertTrue(callback["storage"], "native occurrence must have a fenced personal phase")
 
     def test_source_object_bindings_are_specific_native_scenes(self):

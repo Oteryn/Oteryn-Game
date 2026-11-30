@@ -443,6 +443,19 @@ pub(super) fn capture(
                 recipient.death.source = NativeDeathSource::PositionedParty {
                     source: Arc::clone(source),
                     position,
+                    reset_spawn: if oteryn_gameplay_quests::quest::world_change_journals::counter_reset_gate(
+                        &recipient.death.transition,
+                    ).is_some() {
+                        let Some((epoch, _)) = runtime.world_change_cycles() else {
+                            return false;
+                        };
+                        let Some(home) = runtime.creature_death_spawn_cell(entry.target) else {
+                            return false;
+                        };
+                        Some((*epoch, (home.x, home.y, home.floor)))
+                    } else {
+                        None
+                    },
                 };
                 true
             });

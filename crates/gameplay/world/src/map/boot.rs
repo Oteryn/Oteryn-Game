@@ -714,6 +714,41 @@ impl BundleWorld {
     ) -> Option<Vec<BundleSpawnFacts>> {
         let mut sources =
             table_activation_spawns_with_eligibility(&self.spawns, &profile, eligibility)?;
+        let gates = oteryn_gameplay_world_change::bindings::layer_spawn_gates().ok()?;
+        for gate in gates {
+            if self.base.active_layers().contains(&gate.layer) {
+                if gate.additional_homes.is_empty() {
+                    continue;
+                }
+                let template = sources
+                    .iter()
+                    .flat_map(|(points, _)| points)
+                    .find(|point| {
+                        point.creature == gate.creature && gate.homes.contains(&point.position)
+                    })?
+                    .clone();
+                for &position in &gate.additional_homes {
+                    if !sources
+                        .iter()
+                        .flat_map(|(points, _)| points)
+                        .any(|point| point.creature == gate.creature && point.position == position)
+                    {
+                        sources.push((
+                            vec![ActivationSpawnPoint {
+                                position,
+                                ..template.clone()
+                            }],
+                            BUNDLE_OCCUPANCY_RETRY_MS,
+                        ));
+                    }
+                }
+            } else {
+                for (points, _) in &mut sources {
+                    points.retain(|point| !gate.owns(&point.creature, &point.position));
+                }
+            }
+        }
+        sources.retain(|(points, _)| !points.is_empty());
         if !self.base.active_layers().is_empty() {
             // A layer may replace previously admitted ground. Recheck the composed map
             // before handing ordinary source points to the creature owner.

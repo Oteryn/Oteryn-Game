@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[3]
 OUTPUT = "content/quests/world-change-journals.json"
 I64_MAX = 2**63 - 1
 QUESTS = {
+    "down_the_drain": "oteryn:quest.authored.down_the_drain_mini_world_change",
     "fire_from_the_earth": "oteryn:quest.authored.fire_from_the_earth_mini_world_change",
     "fury_gates": "oteryn:quest.fury_gates_mini_world_change",
     "grimvale": "oteryn:quest.grimvale_mini_world_change",
@@ -150,13 +151,34 @@ def expected(root=ROOT):
                    "requires_premium": recipe["requirements"]["premium"],
                    "minimum_level": recipe["requirements"]["min_level"],
                    "journal": {"name": definition["display_name"], "objectives": [s["objective"] for s in stages]},
-                   "runtime_enabled": key in {"fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion"},
+                   "runtime_enabled": key in {"down_the_drain", "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion"},
                    "phase_track": track(key), "tracks": [], "world_callbacks": [],
                    "npc_callbacks": [], "counters": [], "stage_bindings": {},
                    "completion": {"callbacks": [], "counter_track": None, "counter_target": None},
                    "achievement": None, "taming": None, "sources": sources[key]}
         add_track(program, "phase", 7, minimum=-1)
         programs[key] = program
+
+    p = programs["down_the_drain"]
+    drain = json.loads((root / "content/encounters/world-changes/down-the-drain-source.json").read_text())
+    entry = position(*drain["entry"])
+    landing = position(*drain["cave_return"])
+    p["mode"] = "reset_bound"
+    p["reset_gate"] = {"key": p["key"]}
+    p["return_landing"] = position(*drain["surface_return"])
+    homes = drain["homes"] + drain["additional_homes"]
+    area = [min(h[0] for h in homes) - 3, max(h[0] for h in homes) + 3,
+            min(h[1] for h in homes) - 3, max(h[1] for h in homes) + 3, 8, 8]
+    _, active = kills(p, [drain["creature"]], drain["kill_target"], ["s2", "s3"], area, completes=True)
+    enter = world(p, "entry", entry, drain["ground"], (-1, 7), 1, ["s1"],
+                  writes=[state(active, 0, 1, 1)], teleport=landing)
+    enter["storage"][0]["at_least"] = True
+    enter["world_change"] = p["reset_gate"]["key"]
+    leave = world(p, "egress", landing, drain["ground"], (1, 7), 1, [], teleport=p["return_landing"])
+    leave["minimum_level"] = None
+    leave["storage"][0]["at_least"] = True
+    p["egress_callbacks"] = [leave["key"]]
+    p["achievement"] = "oteryn:achievement/down_the_drain"
 
     p = programs["fury_gates"]
     progress, active = kills(p, ["fury"], 10, ["s3"], [33257, 33342, 31784, 31867, 13, 15])

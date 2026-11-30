@@ -111,6 +111,8 @@ pub fn personal_event_profile(quest: &str) -> Option<PersonalEventProfile> {
             line: 1821,
         },
         "oteryn:quest.authored.devovorga_s_essence_mini_world_change" => unavailable(1963),
+        // Crystal has no personal NPC offer. The native reset-bound journal and
+        // sealed spawn deaths are admitted separately by the canonical writer.
         "oteryn:quest.authored.down_the_drain_mini_world_change" => unavailable(1884),
         "oteryn:quest.authored.fire_from_the_earth_mini_world_change" => unavailable(1885),
         "oteryn:quest.fury_gates_mini_world_change" => P::SharedWorldOnly {
