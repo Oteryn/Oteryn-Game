@@ -1,5 +1,5 @@
 //! MARKET-1: installed migration and real depot-admitted command route.
-use super::market_fixtures::{scenario, scenario_with_personal_expiries, snapshot};
+use super::market_fixtures::{scenario, scenario_with_personal_expiries, scenario_with_personal_expiry, snapshot};
 
 use super::fixture::{Harness, debug, id, run};
 use super::{TestResult, prepare_current_session};
@@ -105,6 +105,30 @@ fn market_postgres_expiry_clears_pending_match() -> TestResult {
 }
 
 #[test]
+fn market_offer_expires_after_thirty_days() -> TestResult {
+    personal_expiry(false, false)
+}
+
+#[test]
+fn market_offer_expiry_replays_once() -> TestResult {
+    personal_expiry(true, false)
+}
+
+#[test]
+fn market_history_materializes_all_three_due_offers_on_first_read() -> TestResult {
+    personal_expiry(true, true)
+}
+
+fn personal_expiry(replay: bool, three_offers: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || scenario_with_personal_expiry(replay, three_offers).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "personal market expiry scenario panicked")??;
+    Ok(())
+}
+
+#[test]
 fn market_postgres_personal_expiry_batch_reaches_history() -> TestResult {
     scenario_with_personal_expiries(false)
 }
@@ -115,16 +139,16 @@ fn market_postgres_personal_expiry_locked_book_still_shows_placement_cap() -> Te
 }
 
 #[test]
-fn market_offer_expires_after_thirty_days() -> TestResult {
-    personal_expiry(false)
+fn market_durability_offer_expires_after_thirty_days() -> TestResult {
+    durable_personal_expiry(false)
 }
 
 #[test]
-fn market_offer_expiry_replays_once() -> TestResult {
-    personal_expiry(true)
+fn market_durability_offer_expiry_replays_once() -> TestResult {
+    durable_personal_expiry(true)
 }
 
-fn personal_expiry(replay: bool) -> TestResult {
+fn durable_personal_expiry(replay: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || personal_expiry_scenario(replay).map_err(|error| error.to_string()))?

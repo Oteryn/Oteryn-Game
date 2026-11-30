@@ -2,6 +2,10 @@
 pub use oteryn_client_runtime::personal_map_marks::{PersonalMapMark, PersonalMapMarks};
 use oteryn_renderer::TileCoord;
 
+const CAPTION_CHARS: usize = 128;
+const CAPTION_COLUMNS: usize = 20;
+pub const CAPTION_MAX_LINES: usize = CAPTION_CHARS.div_ceil(CAPTION_COLUMNS) + 1;
+
 /// Visible true locations; an off-window mark is never clamped onto a false tile.
 pub fn project(
     marks: &PersonalMapMarks,
@@ -57,8 +61,11 @@ pub fn caption(
     else {
         return Vec::new();
     };
-    let chars: Vec<_> = mark.text.chars().take(128).collect();
-    let mut lines: Vec<String> = chars.chunks(20).map(|line| line.iter().collect()).collect();
+    let chars: Vec<_> = mark.text.chars().take(CAPTION_CHARS).collect();
+    let mut lines: Vec<String> = chars
+        .chunks(CAPTION_COLUMNS)
+        .map(|line| line.iter().collect())
+        .collect();
     lines.push(format!(
         "{}, {} / {}",
         mark.x,

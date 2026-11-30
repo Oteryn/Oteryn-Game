@@ -12,5 +12,6 @@ pub struct Panel {
 pub enum Intent {
     List,
     Return,
+    ReturnToLamp { hireling: [u8; 16] },
     Outfit { look_type: u16, colors: [u8; 4] },
 }

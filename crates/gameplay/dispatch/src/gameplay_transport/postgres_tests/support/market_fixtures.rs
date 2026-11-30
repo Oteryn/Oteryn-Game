@@ -150,6 +150,7 @@ pub(super) enum CatalogueExtension {
 enum MarketScenario {
     Standard { bounds: bool, population: bool },
     Catalogue(CatalogueExtension),
+    PersonalExpiry { replay: bool, three_offers: bool },
     PriceLookup,
     PersonalExpiries { locked: bool },
 }
@@ -160,6 +161,10 @@ pub(super) fn scenario(bounds: bool, population: bool) -> TestResult {
 
 pub(super) fn scenario_with_catalogue_extension(extension: CatalogueExtension) -> TestResult {
     run_scenario(MarketScenario::Catalogue(extension))
+}
+
+pub(super) fn scenario_with_personal_expiry(replay: bool, three_offers: bool) -> TestResult {
+    run_scenario(MarketScenario::PersonalExpiry { replay, three_offers })
 }
 
 pub(super) fn scenario_with_price_lookup() -> TestResult {
@@ -356,6 +361,23 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence);
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                owner.offered_capabilities(),
+                &[4, 6, 18, 37, 63],
+            )
+            .ok_or("selected Market capability")?;
+        assert!(admitted.continuity.selected_capabilities.contains(63));
+        if let MarketScenario::PersonalExpiry { replay, three_offers } = scenario {
+            personal_expiry(&harness, &owner, &mut admitted, replay, three_offers).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         // Retained native custody/balance prefixes are fixture setup only. Every
         // mutation under test below executes with all production guards enabled.
         let index = native.item_index().ok_or("item index")?;
@@ -437,16 +459,6 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             .bind(id(200).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).execute(&mut *seed).await?;
         seed.commit().await?;
 
-        let mut admitted = deps.admitted;
-        admitted.first_entry = FirstEntryOutcome::Positioned;
-        admitted.item_fence = Some(fence);
-        admitted.continuity.selected_capabilities =
-            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                owner.offered_capabilities(),
-                &[4, 6, 18, 37, 63],
-            )
-            .ok_or("selected Market capability")?;
-        assert!(admitted.continuity.selected_capabilities.contains(63));
         let sell = MarketRequest {
             action: 6,
             definition: reference,
@@ -1563,4 +1575,178 @@ fn uuid(text: &str) -> TestResult<[u8; 16]> {
 
 pub(super) async fn snapshot(h: &Harness) -> TestResult<String> {
     Ok(sqlx::query_scalar("SELECT jsonb_build_array((SELECT jsonb_agg(to_jsonb(b) ORDER BY account_id) FROM game_account_bank_balances b),(SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id) FROM game_item_instances i),(SELECT jsonb_agg(to_jsonb(o) ORDER BY offer_id) FROM game_market_offers o),(SELECT jsonb_agg(to_jsonb(l) ORDER BY item_instance_id) FROM game_item_character_inbox_locations l),(SELECT jsonb_agg(to_jsonb(l) ORDER BY item_instance_id) FROM game_item_market_escrow_locations l))::text").fetch_one(&h.pool).await?)
+}
+
+async fn personal_expiry(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    replay: bool,
+    three_offers: bool,
+) -> TestResult {
+    use crate::durability::market::LIFETIME_US;
+
+    let other = crate::durability::guild_chat_fixture::sid(90, 1);
+    crate::durability::guild_chat_fixture::historical_character(
+        &h.pool,
+        90,
+        crate::domain::CharacterId::from_bytes(other).map_err(debug)?,
+        crate::durability::guild_chat_fixture::sid(90, 2),
+        id(42),
+        "Buyer",
+    )
+    .await?;
+
+    // Retained escrow and an older expiry for another character in the same world.
+    let offer = id(190);
+    let item = id(200);
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query("INSERT INTO game_market_books VALUES (encode($1,'hex')::uuid,'oteryn:item.tibia.i3031')")
+        .bind(id(42).as_slice()).execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold,inbox_reservation)
+        SELECT encode(v.offer,'hex')::uuid,world_id,'oteryn:item.tibia.i3031','definition-r1',v.side,account_id,character_id,1,1,1,v.created,v.created+$5,1,v.gold,0,1
+        FROM game_character_roots JOIN (VALUES ($1::bytea,$2::bytea,2,1::bigint,0),($3,$4,1,0,1)) v(offer,owner,side,created,gold) ON character_id=encode(v.owner,'hex')::uuid")
+        .bind(offer.as_slice()).bind(id(41).as_slice()).bind(id(191).as_slice()).bind(other.as_slice())
+        .bind(LIFETIME_US).execute(&mut *seed).await?;
+    sqlx::query(
+        "INSERT INTO game_character_inbox_counters(character_id,market_reserved)
+        SELECT character_id,1 FROM game_market_offers
+        ON CONFLICT (character_id) DO UPDATE SET market_reserved=EXCLUDED.market_reserved",
+    )
+    .execute(&mut *seed)
+    .await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+        VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3031','definition-r1',1,1,encode($3,'hex')::uuid)")
+        .bind(item.as_slice()).bind(id(42).as_slice()).bind(id(201).as_slice()).execute(&mut *seed).await?;
+    sqlx::query("INSERT INTO game_item_market_escrow_locations VALUES (encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1)")
+        .bind(item.as_slice()).bind(id(42).as_slice()).bind(offer.as_slice()).execute(&mut *seed).await?;
+    let additional = [id(192), id(193)];
+    if three_offers {
+        for additional_offer in additional {
+            sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold,inbox_reservation)
+                SELECT encode($1,'hex')::uuid,world_id,definition_key,definition_revision,1,account_id,character_id,1,1,1,created_at_us,expires_at_us,1,1,0,1
+                FROM game_market_offers WHERE offer_id=encode($2,'hex')::uuid")
+                .bind(additional_offer.as_slice()).bind(offer.as_slice()).execute(&mut *seed).await?;
+        }
+        sqlx::query("UPDATE game_character_inbox_counters SET market_reserved=3 WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice()).execute(&mut *seed).await?;
+    }
+    seed.commit().await?;
+
+    if replay {
+        // The fixture root has one holder. Keep the runtime role on that connection
+        // while the separate admin pool is used for fixture setup and assertions.
+        let mut connection = h.root.try_acquire_ready()?;
+        sqlx::query("SET ROLE oteryn_game_runtime")
+            .execute(&mut *connection)
+            .await?;
+        let role: String = sqlx::query_scalar("SELECT current_user")
+            .fetch_one(&mut *connection)
+            .await?;
+        assert_eq!(role, "oteryn_game_runtime");
+        let returned = connection
+            .return_to_pool_observed_until(
+                std::time::Instant::now() + std::time::Duration::from_secs(5),
+            )
+            .await;
+        assert!(matches!(
+            returned,
+            sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle
+        ));
+    }
+
+    let request = MarketRequest {
+        action: if replay { 4 } else { 3 },
+        definition: 0,
+        offer: [0; 16],
+        amount: 0,
+        price: 0,
+        anonymous: false,
+        page: 0,
+    };
+    let first = if replay {
+        let reply = read_history(owner, admitted, request).await?;
+        let expected = [offer, additional[0], additional[1]];
+        let expected = &expected[..if three_offers { 3 } else { 1 }];
+        assert_eq!(reply.rows.len(), expected.len());
+        for offer in expected {
+            assert!(reply.rows.iter().any(|row|
+                row.offer == *offer && row.state == 2 && row.amount == 1));
+            let state: i16 = sqlx::query_scalar(
+                "SELECT state FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid",
+            )
+            .bind(offer.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(state, 4, "the History row must represent an expiry");
+        }
+        let other_state: i16 = sqlx::query_scalar(
+            "SELECT state FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(191).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(other_state, 1, "History must only settle the caller's offers");
+        Some(reply)
+    } else {
+        let fence = admitted.item_fence.ok_or("current item fence")?;
+        let read = || {
+            h.root.query_market(owner.character, &h.node, fence, request, String::new())
+        };
+        let mut blocker = h.pool.begin().await?;
+        sqlx::query("SELECT 1 FROM game_market_books FOR UPDATE")
+            .execute(&mut *blocker)
+            .await?;
+        let listed = read().await?;
+        blocker.rollback().await?;
+        assert_eq!(listed.len(), 1, "a busy book leaves the offer unsettled");
+        assert_eq!(listed[0].0.id.as_bytes(), &offer);
+        assert_eq!(listed[0].0.state, crate::durability::market::OfferState::Open);
+        assert!(
+            read().await?.is_empty(),
+            "the expired sell offer remained in My Offers"
+        );
+        None
+    };
+    let returned: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_item_character_inbox_locations
+        WHERE item_instance_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid)
+        AND NOT EXISTS (SELECT 1 FROM game_item_market_escrow_locations WHERE item_instance_id=encode($1,'hex')::uuid)")
+        .bind(item.as_slice()).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    assert!(
+        returned,
+        "the expired sell offer must return its escrow to the owner's Inbox"
+    );
+    if let Some(first) = first {
+        let settled = snapshot(h).await?;
+        let mut blocker = h.pool.begin().await?;
+        sqlx::query("SELECT 1 FROM game_market_books FOR UPDATE")
+            .execute(&mut *blocker)
+            .await?;
+        let again = read_history(owner, admitted, request).await?;
+        blocker.rollback().await?;
+        assert_eq!(again, first);
+        assert_eq!(snapshot(h).await?, settled);
+        let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_market_operations WHERE transaction_id=game_market_identity(encode($1,'hex')::uuid,'expire')")
+            .bind(offer.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(receipts, 1);
+        eprintln!("MARKET_HISTORY_RUNTIME_ASSERTIONS_COMPLETED due_offers={}", first.rows.len());
+    }
+    Ok(())
+}
+
+async fn read_history(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    request: MarketRequest,
+) -> TestResult<MarketReply> {
+    let command_id = admitted.continuity.next_command_id;
+    let replies = routed_market(owner, admitted, [(command_id, request)]).await?;
+    assert_eq!(replies.len(), 1);
+    let reply = decode_reply(&replies[0]).map_err(debug)?;
+    assert_eq!(reply.code, 1, "depot-admitted runtime-role History reply: {reply:?}");
+    assert_eq!(reply.action, request.action);
+    Ok(reply)
 }
