@@ -2,11 +2,9 @@ use super::*;
 use crate::content::bundle_spell_tiles::tile_pos;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::content::{LogicalCell, NativeEntryMovementCells};
-use crate::durability::item_loop_move::LoopMoveReceipt;
+use crate::durability::item_loop_move::{GroundMoveCommitCheck, LoopMoveReceipt};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::map::boot::BundleCollisionIndexExt;
-
-const MAX_TELEPORT_HOPS: usize = 16;
 
 pub(super) fn drop_position(
     base: &WorldBase,
@@ -23,13 +21,14 @@ pub(super) fn route(
     entry: WorldTilePosition,
 ) -> Result<Option<Vec<WorldTilePosition>>, LoopMoveResult> {
     let mut hops = Vec::new();
+    let mut visited = std::collections::HashSet::from([(entry.x, entry.y, entry.floor)]);
     let mut from = entry;
     loop {
         let Some(to) = landing(cells, from)? else {
             return Ok((!hops.is_empty()).then_some(hops));
         };
-        if hops.len() == MAX_TELEPORT_HOPS || to == entry || hops.contains(&to) {
-            // A cycle or a route that exceeds the hop budget leaves the drop at the entry.
+        if !visited.insert((to.x, to.y, to.floor)) {
+            // A cycle leaves the drop at the entry.
             // Some preserves teleport precedence over the entry's other consequences.
             return Ok(Some(Vec::new()));
         }
@@ -80,25 +79,171 @@ fn landing(
     }))
 }
 
-pub(super) async fn current(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    fence: CurrentCharacterItemFence,
-    origin: (i32, i32, i16),
-    entry: WorldTilePosition,
-    hops: &[WorldTilePosition],
-) -> bool {
-    let mut runtime = admission.runtime.lock().await;
-    runtime.owner_fence().is_ok()
-        && runtime.binding().runtime_scope() == fence.runtime_scope
-        && runtime.binding().scope_generation() == fence.scope_ownership_generation
-        && runtime
-            .player_control_facts(actor, fence.game_session_id)
-            .is_ok_and(|facts| facts.control_loss.is_none())
-        && super::super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)
-            .is_some_and(|at| (at.at.x, at.at.y, at.at.floor) == origin)
-        && route(admission.movement_cells(), entry)
-            .is_ok_and(|route| route.as_deref() == Some(hops))
+pub(super) async fn move_guards<'a>(
+    admission: &'a ComposedFreshAdmission<'_, '_, '_>,
+) -> (
+    tokio::sync::MutexGuard<'a, crate::foundation::ChannelRuntimeV1>,
+    tokio::sync::MutexGuard<'a, super::super::actor_spell::ChannelSpellStates>,
+) {
+    loop {
+        let runtime = admission.runtime.lock().await;
+        if let Ok(states) = admission.states.spell_states.try_lock() {
+            return (runtime, states);
+        }
+        drop(runtime);
+        drop(admission.states.spell_states.lock().await);
+    }
+}
+
+pub(super) struct GroundDropProof<'a> {
+    pub actor: ExactActorRef,
+    pub fence: CurrentCharacterItemFence,
+    pub origin: (i32, i32, i16),
+    pub entry: WorldTilePosition,
+    pub hops: Option<&'a [WorldTilePosition]>,
+    pub script: Option<SourceItemOrigin>,
+    pub rat_source: Option<((i32, i32, i16), &'a LoopGroundOverlay)>,
+    pub bundle: [u8; 32],
+    pub frame: [u8; 32],
+}
+
+impl GroundDropProof<'_> {
+    pub(super) fn current<'a>(
+        &'a self,
+        admission: &'a ComposedFreshAdmission<'_, '_, '_>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
+        Box::pin(async move {
+            let session = self.fence.game_session_id;
+            let (mut runtime, states) = move_guards(admission).await;
+            if runtime.owner_fence().is_err()
+                || runtime.binding().runtime_scope() != self.fence.runtime_scope
+                || runtime.binding().scope_generation() != self.fence.scope_ownership_generation
+                || runtime.content_pin().frame_binding_digest() != self.frame
+                || runtime.house_actor_state(self.actor, session).is_ok()
+                || !runtime
+                    .player_control_facts(self.actor, session)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+                || !states.spell_idle(&runtime, self.actor, session)
+                || native_for_move(
+                    &runtime,
+                    admission.active_generation,
+                    states.is_dead(self.actor),
+                    false,
+                )
+                .is_none()
+                || admission.states.player_trades.open(session)
+            {
+                return false;
+            }
+            let cells = admission.movement_cells();
+            let Some(at) = super::super::bundle_map_position(&mut runtime, cells, self.actor)
+            else {
+                return false;
+            };
+            let base = at.map.overlay.base();
+            if base.digest() != self.bundle || (at.at.x, at.at.y, at.at.floor) != self.origin {
+                return false;
+            }
+            if let Some(script) = self.script {
+                if script.drop_cell(base, self.entry).is_err() {
+                    return false;
+                }
+                let actor_tile = tile_pos(LogicalCell {
+                    x: at.at.x,
+                    y: at.at.y,
+                    z: -i32::from(at.at.floor),
+                });
+                let target_tile = tile_pos(LogicalCell {
+                    x: self.entry.x,
+                    y: self.entry.y,
+                    z: -i32::from(self.entry.floor),
+                });
+                let (Some(actor_tile), Some(target_tile)) = (actor_tile, target_tile) else {
+                    return false;
+                };
+                return match script {
+                    SourceItemOrigin::Door {
+                        tile,
+                        key,
+                        revision,
+                    } => {
+                        if at.map.facts.doors().revision(key) != revision
+                            || super::super::map_door::doorway_occupied(
+                                &runtime, self.actor, actor_tile, tile,
+                            )
+                        {
+                            return false;
+                        }
+                        let east = super::super::paced_movement::door_east_enterable(
+                            admission, &runtime, at.map, self.actor, actor_tile, tile,
+                        );
+                        if east {
+                            tile.x
+                                .checked_add(1)
+                                .is_some_and(|x| target_tile == TilePos { x, ..tile })
+                        } else {
+                            tile.y
+                                .checked_add(1)
+                                .is_some_and(|y| target_tile == TilePos { y, ..tile })
+                        }
+                    }
+                    SourceItemOrigin::Rope { tile, hole } => {
+                        let facts = at.map.facts.pinned();
+                        let map = super::super::world_map::MapViewSource {
+                            overlay: &at.map.overlay,
+                            facts: &facts,
+                            content_generation: at.content_generation,
+                            reset_epoch: admission.reset_epoch,
+                        };
+                        let target = LogicalCell {
+                            x: self.entry.x,
+                            y: self.entry.y,
+                            z: -i32::from(self.entry.floor),
+                        };
+                        let now = admission.owner_now();
+                        view::placement_of(hole).is_some_and(|(spot, _)| {
+                            crate::map::overlay::pickup::within_reach(actor_tile, spot)
+                                && super::super::item_craft::rope::is_hole(&map, hole)
+                        }) && cells.index().lookup(cells.scope(), target)
+                            == Ok(crate::content::CollisionClass::Walkable)
+                            && !at.map.facts.doors().blocks(target_tile)
+                            && at.map.facts.house_id(target_tile).is_none()
+                            && !crate::map::floor::is_teleport(cells, target)
+                            && runtime.scene_actor_census().is_ok_and(|actors| {
+                                !actors.into_iter().any(|entry| {
+                                    let pos = entry.position.position();
+                                    let session = match entry.kind {
+                                        oteryn_gameplay_entities::SceneActorKind::Player(
+                                            session,
+                                        ) => Some(session),
+                                        _ => None,
+                                    };
+                                    pos.x == i32::from(tile.x)
+                                        && pos.y == i32::from(tile.y)
+                                        && pos.floor == -i16::from(tile.floor)
+                                        && states.native_actor_invisible(
+                                            &runtime,
+                                            entry.actor,
+                                            session,
+                                            now,
+                                        ) != Some(true)
+                                })
+                            })
+                    }
+                };
+            }
+            let route = if let Some((from, scene)) = self.rat_source {
+                if !rat_throw_clear(scene, at.map, from, self.entry) {
+                    return false;
+                }
+                source_drop_cell(base, self.origin, self.entry)
+                    .and_then(|_| route(cells, self.entry))
+            } else {
+                drop_position(base, cells, self.origin, self.entry)
+            };
+            route.is_ok_and(|route| route.as_deref() == self.hops)
+        })
+    }
 }
 
 #[allow(
@@ -114,6 +259,7 @@ pub(super) async fn commit(
     request: LoopMoveRequest,
     slot: Option<u32>,
     hops: &[WorldTilePosition],
+    current: &GroundMoveCommitCheck<'_>,
 ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, crate::durability::DurabilityError> {
     let hops: Vec<_> = hops
         .iter()
@@ -131,6 +277,7 @@ pub(super) async fn commit(
             request,
             slot,
             &hops,
+            current,
         )
         .await
 }

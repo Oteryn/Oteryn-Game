@@ -191,6 +191,13 @@ pub struct LoopMoveReceipt {
     pub teleport_landing: Option<(i32, i32, i16)>,
 }
 
+/// Re-prove the runtime half of a Ground move after staging its SQL writes.
+pub type GroundMoveCommitCheck<'a> =
+    dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>>
+        + Send
+        + Sync
+        + 'a;
+
 /// Whether an unavailable map drop needs fenced MINT reconciliation.
 #[derive(Debug)]
 pub enum MapItemLoopDropError {
@@ -315,7 +322,12 @@ fn loop_error(error: LoopError) -> std::result::Result<LoopMoveRefusal, Durabili
         {
             Ok(LoopMoveRefusal::Rejected)
         }
-        LoopError::Database(_) => Err(DurabilityError::Unavailable),
+        LoopError::Database(error) => match DurabilityError::from(error) {
+            retry @ DurabilityError::Database(super::SqlxFailureClass::RetryableStatement) => {
+                Err(retry)
+            }
+            _ => Err(DurabilityError::Unavailable),
+        },
         LoopError::Durability(error) => Err(error),
     }
 }
@@ -2051,6 +2063,7 @@ impl DurabilityRoot {
             None,
             None,
             &[],
+            None,
         )
         .await
     }
@@ -2084,6 +2097,7 @@ impl DurabilityRoot {
             None,
             Some(slot),
             &[],
+            None,
         )
         .await
     }
@@ -2104,6 +2118,7 @@ impl DurabilityRoot {
         request: LoopMoveRequest,
         slot: Option<u32>,
         hops: &[Vec<u8>],
+        current: &GroundMoveCommitCheck<'_>,
     ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, MapItemLoopDropError> {
         if !matches!(request.destination, LoopDestination::Ground(_))
             || request.item != *candidate.item_instance_id()
@@ -2129,12 +2144,12 @@ impl DurabilityRoot {
         let node = node.clone();
         let fence = *fence;
         let mut commit_possible = false;
-        let mut context = ((permit, content, &*candidate, hops), &mut commit_possible);
+        let mut context = ((permit, content, &*candidate, hops, current), &mut commit_possible);
         let result = self.try_issue_semantic_pass().map_err(not_committed)?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let (inputs, commit_possible) = context;
-                    let (permit, content, candidate, hops) = *inputs;
+                    let (permit, content, candidate, hops, current) = *inputs;
                     let mut tx = super::db::begin_type2_transaction(holder, deadline).await?;
                     if let Err(error) = commit_reserved_map_item_mint(
                         &mut tx, permit, &record, &node, &fence, candidate,
@@ -2168,6 +2183,9 @@ impl DurabilityRoot {
                     .await;
                     match moved {
                         Ok(receipt) => {
+                            if !receipt.replayed && !current().await {
+                                return Ok(Ok(Err(LoopMoveRefusal::Stale)));
+                            }
                             // The pass can fail while COMMIT is in flight or while returning
                             // the holder after COMMIT. Only those errors need reconciliation.
                             **commit_possible = true;
@@ -2212,12 +2230,14 @@ impl DurabilityRoot {
         request: LoopMoveRequest,
         slot: Option<u32>,
         hops: &[Vec<u8>],
+        current: &GroundMoveCommitCheck<'_>,
     ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
         if !matches!(request.destination, LoopDestination::Ground(_)) {
             return Ok(Err(LoopMoveRefusal::Rejected));
         }
         self.commit_loop_with_depot(
             permit, recovery, node, fence, command, content, request, None, None, slot, hops,
+            Some(current),
         )
         .await
     }
@@ -2236,6 +2256,7 @@ impl DurabilityRoot {
         house: Option<house::HouseLoopContext>,
         slot: Option<u32>,
         hops: &[Vec<u8>],
+        current: Option<&GroundMoveCommitCheck<'_>>,
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
         if house.is_none() {
@@ -2246,11 +2267,11 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let fence = *fence;
-        let mut context = (permit, content, hops);
+        let mut context = (permit, content, hops, current);
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
-                    let (permit, content, hops) = *context;
+                    let (permit, content, hops, current) = *context;
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     let attempt: LoopResult<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>> =
                         async {
@@ -2323,6 +2344,9 @@ impl DurabilityRoot {
                         .await;
                     match attempt {
                         Ok(Ok(receipt)) => {
+                            if !receipt.replayed && let Some(current) = current && !current().await {
+                                return Ok(Err(LoopMoveRefusal::Stale));
+                            }
                             super::db::commit_semantic_transaction(tx, deadline).await?;
                             Ok(Ok(receipt))
                         }

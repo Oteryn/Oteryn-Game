@@ -52,6 +52,12 @@ enum Teleport {
     Cycle,
     LongCycleCarried,
     LongCycleAuthored,
+    LongChain,
+    RollbackGround,
+    RollbackPortal,
+    InterleavedCarried,
+    InterleavedAuthored,
+    InterleavedPlain,
     UnavailableGround,
     UnavailablePortal,
     StaleLanding,
@@ -91,6 +97,36 @@ fn item_teleport_long_cycle_keeps_carried_item_at_entry() -> TestResult {
 #[test]
 fn item_teleport_long_cycle_keeps_authored_item_at_entry() -> TestResult {
     scenario(false, false, 0, Some(Teleport::LongCycleAuthored))
+}
+
+#[test]
+fn item_teleport_long_chain_moves_carried_and_authored_items_to_the_end() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::LongChain))
+}
+
+#[test]
+fn item_teleport_commit_rollback_restores_authored_item_at_plain_destination() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::RollbackGround))
+}
+
+#[test]
+fn item_teleport_commit_rollback_restores_authored_item_at_portal_destination() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::RollbackPortal))
+}
+
+#[test]
+fn item_teleport_carried_drop_rechecks_the_actor_after_staging() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::InterleavedCarried))
+}
+
+#[test]
+fn item_teleport_authored_drop_rechecks_the_actor_after_staging() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::InterleavedAuthored))
+}
+
+#[test]
+fn item_teleport_plain_authored_drop_rechecks_the_actor_after_staging() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::InterleavedPlain))
 }
 
 #[test]
@@ -211,7 +247,14 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                 Some(Teleport::LongCycleCarried | Teleport::LongCycleAuthored) => (8..=24)
                     .map(|x| (x, Some(if x == 24 { 8 } else { x + 1 })))
                     .collect(),
-                Some(Teleport::UnavailableGround) => vec![(8, None)],
+                Some(Teleport::LongChain) => {
+                    (8..=25).map(|x| (x, (x < 25).then_some(x + 1))).collect()
+                }
+                Some(
+                    Teleport::UnavailableGround
+                    | Teleport::RollbackGround
+                    | Teleport::InterleavedPlain,
+                ) => vec![(8, None)],
                 _ => vec![(6, Some(11)), (8, Some(9)), (9, Some(10)), (10, last_hop)],
             };
             for (x, to) in portals {
@@ -535,11 +578,17 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                 (21, key),
             ] {
                 match teleport {
-                    Teleport::LongCycleCarried if source == key => continue,
+                    Teleport::LongCycleCarried | Teleport::InterleavedCarried if source == key => {
+                        continue;
+                    }
                     Teleport::FullEntry
                     | Teleport::LongCycleAuthored
                     | Teleport::UnavailableGround
                     | Teleport::UnavailablePortal
+                    | Teleport::RollbackGround
+                    | Teleport::RollbackPortal
+                    | Teleport::InterleavedAuthored
+                    | Teleport::InterleavedPlain
                         if source != key =>
                     {
                         continue;
@@ -568,15 +617,46 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                     .map_err(debug)
                 };
                 let mut payload = drop_payload(handle)?;
-                let retry = matches!(
+                if matches!(
+                    teleport,
+                    Teleport::InterleavedCarried
+                        | Teleport::InterleavedAuthored
+                        | Teleport::InterleavedPlain
+                ) {
+                    assert_eq!(
+                        lose_control_while_staging_drop(
+                            &harness, &owner, deps.actor, command, &payload, &mut items,
+                        )
+                        .await?,
+                        ItemMoveStep::Result(ItemMoveOutcome::Stale, vec![]),
+                    );
+                    let after = footprint(&harness.pool).await?;
+                    assert_eq!(after[0], before[0]);
+                    assert_eq!(after[3..], before[3..]);
+                    assert_eq!(items.resolve(handle), Some(source));
+                    break;
+                }
+                let rollback = matches!(
+                    teleport,
+                    Teleport::RollbackGround | Teleport::RollbackPortal
+                );
+                let busy = matches!(
                     teleport,
                     Teleport::UnavailableGround | Teleport::UnavailablePortal
                 );
+                let retry = busy || rollback;
                 if retry {
-                    refuse_ground_drop_checkout(
-                        &harness, &owner, deps.actor, command, &payload, &mut items,
-                    )
-                    .await?;
+                    if busy {
+                        refuse_ground_drop_checkout(
+                            &harness, &owner, deps.actor, command, &payload, &mut items,
+                        )
+                        .await?;
+                    } else {
+                        rollback_ground_drop_at_commit(
+                            &harness, &owner, deps.actor, command, &payload, &mut items,
+                        )
+                        .await?;
+                    }
                     let after = footprint(&harness.pool).await?;
                     assert_eq!(after[0], before[0]);
                     assert_eq!(after[1..3], [before[1] + 1, before[2] + 1]);
@@ -597,7 +677,7 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                     let refreshed_handle = refreshed_items
                         .table()
                         .handle(&key)
-                        .ok_or("authored source still hidden after checkout refusal")?;
+                        .ok_or("authored source still hidden after rollback")?;
                     payload = drop_payload(refreshed_handle)?;
                     items = refreshed_items;
                 }
@@ -663,8 +743,11 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                                     | Teleport::LongCycleCarried
                                     | Teleport::LongCycleAuthored
                                     | Teleport::UnavailableGround
+                                    | Teleport::RollbackGround
                             ) {
                                 8
+                            } else if teleport == Teleport::LongChain {
+                                25
                             } else {
                                 10
                             },
@@ -938,6 +1021,82 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
     })
 }
 
+async fn lose_control_while_staging_drop(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    payload: &[u8],
+    items: &mut SessionItemView,
+) -> TestResult<ItemMoveStep> {
+    super::maintain_ready(owner.root).await?;
+    super::ground_move_interleaving::while_receipt_staged(
+        &harness.pool,
+        item_move(owner, actor, command, payload, SELECTION, false, items),
+        async {
+            owner
+                .runtime
+                .lock()
+                .await
+                .record_control_loss(
+                    actor,
+                    command.game_session_id,
+                    oteryn_gameplay_entities::ControlLossMark {
+                        epoch: 1,
+                        grace_deadline: i64::MAX,
+                    },
+                )
+                .map_err(debug)?;
+            Ok(())
+        },
+    )
+    .await
+}
+
+async fn rollback_ground_drop_at_commit(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    payload: &[u8],
+    items: &mut SessionItemView,
+) -> TestResult {
+    use crate::durability::{DurabilityRoot, with_commit_transport_loss};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    super::maintain_ready(owner.root).await?;
+    let armed = Arc::new(AtomicBool::new(false));
+    let mut competitor = None;
+    let operation = DurabilityRoot::with_holder_owner(with_commit_transport_loss(
+        Arc::clone(&armed),
+        item_move(owner, actor, command, payload, SELECTION, false, items),
+    ));
+    let result =
+        super::ground_move_interleaving::while_receipt_staged(&harness.pool, operation, async {
+            // Reserve the next holder turn for a different caller so the
+            // disconnected command cannot reconcile inline.
+            competitor = Some(
+                owner
+                    .root
+                    .holder_waiter()
+                    .ok_or("competing holder waiter")?,
+            );
+            armed.store(true, Ordering::Release);
+            Ok(())
+        })
+        .await?;
+    assert_eq!(result, ItemMoveStep::Disconnect);
+    assert!(
+        !armed.load(Ordering::Acquire),
+        "the drop reached the COMMIT transport fault"
+    );
+    drop(competitor);
+    super::maintain_ready(owner.root).await
+}
+
 async fn refuse_ground_drop_checkout(
     harness: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -967,24 +1126,9 @@ async fn refuse_ground_drop_checkout(
         owner, actor, command, payload, SELECTION, false, items,
     ));
     tokio::pin!(operation);
-    let wait_for_charge = async {
-        loop {
-            let waiting: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM pg_locks
-                 WHERE locktype = 'advisory' AND objid = 8040 AND NOT granted
-                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))",
-            )
-            .fetch_one(&harness.pool)
-            .await?;
-            if waiting {
-                return Ok::<_, sqlx::Error>(());
-            }
-            tokio::task::yield_now().await;
-        }
-    };
     tokio::select! {
         result = &mut operation => return Err(format!("drop finished before the work charge: {result:?}").into()),
-        waiting = tokio::time::timeout(std::time::Duration::from_secs(2), wait_for_charge) => waiting??,
+        waiting = super::ground_move_interleaving::wait_for_drop_gate(&harness.pool, 8040) => waiting?,
     }
     assert!(matches!(
         owner.root.try_acquire_ready(),
@@ -995,7 +1139,7 @@ async fn refuse_ground_drop_checkout(
         .holder_waiter()
         .ok_or("competing holder waiter")?;
     gate.commit().await?;
-    assert_eq!(operation.await, ItemMoveStep::Disconnect);
+    assert_eq!(operation.await, ItemMoveStep::Retry);
     drop(waiter);
     super::maintain_ready(owner.root).await
 }

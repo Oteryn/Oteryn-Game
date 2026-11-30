@@ -13,7 +13,7 @@ fn m06q_placed_quest_door_use_wire_requires_durable_storage() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false, false, false, None, None).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(false, false, false, false, None, None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "M06Q wire panic")??;
     Ok(())
@@ -21,26 +21,31 @@ fn m06q_placed_quest_door_use_wire_requires_durable_storage() -> TestResult {
 
 #[test]
 fn m06_close_quest_door_step_out_wire() -> TestResult {
-    closing_case(false, false)
+    closing_case(false, false, false)
 }
 
 #[test]
 fn m06_close_quest_door_step_out_moves_item_wire() -> TestResult {
-    closing_case(true, false)
+    closing_case(true, false, false)
 }
 
 #[test]
 fn m06_close_quest_door_step_out_moves_authored_item_wire() -> TestResult {
-    closing_case(false, true)
+    closing_case(false, true, false)
 }
 
-fn closing_case(item: bool, authored: bool) -> TestResult {
+#[test]
+fn m06_close_quest_door_step_out_rechecks_doorway_before_item_commit() -> TestResult {
+    closing_case(false, true, true)
+}
+
+fn closing_case(item: bool, authored: bool, interleave: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(true, item, authored, None, None).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(true, item, authored, interleave, None, None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "M06-CLOSE wire panic")??;
     Ok(())
@@ -74,7 +79,7 @@ fn player_ground_case(case: PlayerGroundCase) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(false, false, false, Some(case), None).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(false, false, false, false, Some(case), None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "M06 player ground move panic")??;
     Ok(())
@@ -92,6 +97,7 @@ fn scenario(
     closing: bool,
     with_item: bool,
     authored: bool,
+    interleave: bool,
     player_case: Option<PlayerGroundCase>,
     level_door: Option<(&PlacedLevelDoor, u16)>,
 ) -> TestResult {
@@ -890,6 +896,28 @@ fn scenario(
                     .map_err(debug)?
                     .header;
             assert!(map.enterable(station_pos), "occupied door remains open");
+            if interleave {
+                let key = crate::map::boot::tests::door_key();
+                super::ground_move_interleaving::while_receipt_staged(
+                    &harness.pool,
+                    step_exchange(&owner, next, 3, StepDirection::West),
+                    async {
+                        let _runtime = owner.runtime.lock().await;
+                        assert!(matches!(
+                            map.facts().doors().toggle(key, 1, false, u32::MAX, true),
+                            Some(crate::map::door::DoorUse::Toggled { open: false, .. })
+                        ));
+                        Ok(())
+                    },
+                ).await??;
+                let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                    .fetch_one(&harness.pool).await?;
+                assert_eq!(moves, 0, "the step-out's item plan was invalidated by the door revision");
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
             let _next = step_exchange(&owner, next, 3, StepDirection::West).await?;
             if authored {
                 assert_eq!(
@@ -1146,7 +1174,7 @@ fn placed_level_doors(case: &str, source: PlacedLevelDoor, positions: [u16; 2]) 
         .stack_size(256 << 20)
         .spawn(move || {
             for x in positions {
-                scenario(false, false, false, None, Some((&source, x))).map_err(|e| e.to_string())?;
+                scenario(false, false, false, false, None, Some((&source, x))).map_err(|e| e.to_string())?;
             }
             Ok::<(), String>(())
         })?

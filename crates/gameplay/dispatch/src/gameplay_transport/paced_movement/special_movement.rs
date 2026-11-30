@@ -778,25 +778,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             {
                 return;
             }
-            let east = position.x.checked_add(1).map(|x| TilePos { x, ..position });
-            let east_enterable = east.is_some_and(|east| {
-                self.movement_cells()
-                    .index()
-                    .lookup(
-                        self.movement_cells().scope(),
-                        crate::content::LogicalCell {
-                            x: i32::from(east.x),
-                            y: i32::from(east.y),
-                            z: -i32::from(east.floor),
-                        },
-                    )
-                    .ok()
-                    == Some(crate::content::CollisionClass::Walkable)
-                    && !map.facts.doors().blocks(east)
-                    && !crate::gameplay_transport::map_door::doorway_occupied(
-                        &runtime, actor, at, east,
-                    )
-            });
+            let east_enterable = door_east_enterable(self, &runtime, map, actor, at, position);
             (
                 crate::gameplay_transport::item_ref_admission::pinned_index(
                     &runtime,
@@ -886,7 +868,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             let fence = if item_moves.is_empty() {
                 None
             } else {
-                let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+                let retry = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+                let Ok(Some(fence)) = self.current_quest_fence_within(&retry, session).await else {
                     return;
                 };
                 Some(fence.item_fence())
@@ -924,7 +907,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     command,
                     item,
-                    loop_move::SourceItemOrigin::Door(position),
+                    loop_move::SourceItemOrigin::Door {
+                        tile: position,
+                        key,
+                        revision,
+                    },
                     to,
                 )
                 .await;
@@ -961,6 +948,34 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             items.clear();
         }
     }
+}
+
+pub(in crate::gameplay_transport) fn door_east_enterable(
+    admission: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    map: &crate::map::boot::BundleMap,
+    actor: ExactActorRef,
+    at: TilePos,
+    position: TilePos,
+) -> bool {
+    let east = position.x.checked_add(1).map(|x| TilePos { x, ..position });
+    east.is_some_and(|east| {
+        admission
+            .movement_cells()
+            .index()
+            .lookup(
+                admission.movement_cells().scope(),
+                crate::content::LogicalCell {
+                    x: i32::from(east.x),
+                    y: i32::from(east.y),
+                    z: -i32::from(east.floor),
+                },
+            )
+            .ok()
+            == Some(crate::content::CollisionClass::Walkable)
+            && !map.facts.doors().blocks(east)
+            && !crate::gameplay_transport::map_door::doorway_occupied(runtime, actor, at, east)
+    })
 }
 
 #[cfg(test)]

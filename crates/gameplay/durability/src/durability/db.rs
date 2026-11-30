@@ -2270,6 +2270,7 @@ pub(super) async fn commit_semantic_read(
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     static STALL_COMMIT_RESPONSE: std::cell::Cell<bool>;
+    static LOSE_COMMIT_TRANSPORT: Arc<AtomicBool>;
 }
 
 /// Withhold a successful COMMIT response until the pass deadline cancels it.
@@ -2284,7 +2285,19 @@ pub async fn with_stalled_commit_response<F: Future>(operation: F) -> (F::Output
         .await
 }
 
+/// Inject a transport failure at the next armed COMMIT write boundary.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_commit_transport_loss<F: Future>(armed: Arc<AtomicBool>, operation: F) -> F::Output {
+    LOSE_COMMIT_TRANSPORT.scope(armed, operation).await
+}
+
 async fn commit_transaction(transaction: Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+    #[cfg(any(test, feature = "test-support"))]
+    if LOSE_COMMIT_TRANSPORT.try_with(|armed| armed.swap(false, Ordering::AcqRel)) == Ok(true) {
+        // Dropping the transaction rolls back its staged writes. The real
+        // COMMIT error path then classifies the loss and retires the holder.
+        return Err(sqlx::Error::Io(std::io::ErrorKind::ConnectionReset.into()));
+    }
     transaction.commit().await?;
     #[cfg(any(test, feature = "test-support"))]
     if STALL_COMMIT_RESPONSE.try_with(|reached| reached.set(true)).is_ok() {
