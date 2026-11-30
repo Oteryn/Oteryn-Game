@@ -42,6 +42,7 @@ pub(super) enum RopeUse {
     Climb,
     Pull,
     PullFromFullLanding,
+    PullInterrupted,
     PullCreature,
     PullCreatureFromSouth,
     PullPlayer,
@@ -61,7 +62,7 @@ impl RopeUse {
     }
 
     fn pulls(self) -> bool {
-        matches!(self, Self::Pull | Self::PullFromFullLanding | Self::PullCreature | Self::PullCreatureFromSouth | Self::PullPlayer | Self::PullGhost)
+        matches!(self, Self::Pull | Self::PullInterrupted | Self::PullFromFullLanding | Self::PullCreature | Self::PullCreatureFromSouth | Self::PullPlayer | Self::PullGhost)
     }
 
     fn ground_handle(self) -> bool {
@@ -527,7 +528,7 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                 assert_eq!(disposition, UseDisposition::Committed, "{tool}");
                 continue;
             }
-            let outcome = crate::gameplay_transport::item_craft::dispatch(
+            let operation = crate::gameplay_transport::item_craft::dispatch(
                 &owner,
                 actor,
                 UseCommand {
@@ -537,9 +538,30 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                 },
                 intent,
                 Some(&view),
-            )
-            .await
-            .ok_or("rope dispatch")?;
+            );
+            let outcome = if action == RopeUse::PullInterrupted {
+                super::ground_move_interleaving::while_receipt_staged(
+                    &h.pool,
+                    operation,
+                    async {
+                        owner.runtime.lock().await.record_control_loss(
+                            actor,
+                            session,
+                            oteryn_gameplay_entities::ControlLossMark { epoch: 1, grace_deadline: i64::MAX },
+                        ).map_err(debug)?;
+                        Ok(())
+                    },
+                ).await?
+            } else {
+                operation.await
+            }.ok_or("rope dispatch")?;
+            if action == RopeUse::PullInterrupted {
+                assert_eq!(outcome.disposition, UseDisposition::NotPossible);
+                let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                    .fetch_one(&h.pool).await?;
+                assert_eq!(moves, 1, "only the fixture's initial drop may commit");
+                break;
+            }
             assert_eq!(
                 outcome.disposition,
                 match action {
@@ -595,7 +617,7 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                 assert!(now < *until && *until <= now.checked_add(STAIRHOP_MICROS).map_err(debug)?);
             }
         }
-        if pull {
+        if pull && action != RopeUse::PullInterrupted {
             let (position, quantity): (Vec<u8>, i64) = sqlx::query_as(
                 "SELECT g.spatial_position, i.quantity FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid",
             ).bind(id(72).as_slice()).fetch_one(&h.pool).await?;

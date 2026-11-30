@@ -13,7 +13,7 @@ fn m06q_placed_quest_door_use_wire_requires_durable_storage() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false, false, false, None, None).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(false, false, false, false, false, None, None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "M06Q wire panic")??;
     Ok(())
@@ -21,26 +21,44 @@ fn m06q_placed_quest_door_use_wire_requires_durable_storage() -> TestResult {
 
 #[test]
 fn m06_close_quest_door_step_out_wire() -> TestResult {
-    closing_case(false, false)
+    closing_case(false, false, false, false)
 }
 
 #[test]
 fn m06_close_quest_door_step_out_moves_item_wire() -> TestResult {
-    closing_case(true, false)
+    closing_case(true, false, false, false)
 }
 
 #[test]
 fn m06_close_quest_door_step_out_moves_authored_item_wire() -> TestResult {
-    closing_case(false, true)
+    closing_case(false, true, false, false)
 }
 
-fn closing_case(item: bool, authored: bool) -> TestResult {
+#[test]
+fn m06_close_quest_door_step_out_rechecks_doorway_before_item_commit() -> TestResult {
+    closing_case(false, true, true, false)
+}
+
+#[test]
+fn m06_close_quest_door_step_out_moves_durable_item_during_trade() -> TestResult {
+    closing_case(true, false, false, true)
+}
+
+#[test]
+fn m06_close_quest_door_step_out_moves_authored_item_during_trade() -> TestResult {
+    closing_case(false, true, false, true)
+}
+
+fn closing_case(item: bool, authored: bool, interleave: bool, with_trade: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(true, item, authored, None, None).map_err(|e| e.to_string()))?
+        .spawn(move || {
+            scenario(true, item, authored, interleave, with_trade, None, None)
+                .map_err(|e| e.to_string())
+        })?
         .join()
         .map_err(|_| "M06-CLOSE wire panic")??;
     Ok(())
@@ -74,7 +92,7 @@ fn player_ground_case(case: PlayerGroundCase) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(false, false, false, Some(case), None).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(false, false, false, false, false, Some(case), None).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "M06 player ground move panic")??;
     Ok(())
@@ -92,6 +110,8 @@ fn scenario(
     closing: bool,
     with_item: bool,
     authored: bool,
+    interleave: bool,
+    with_trade: bool,
     player_case: Option<PlayerGroundCase>,
     level_door: Option<(&PlacedLevelDoor, u16)>,
 ) -> TestResult {
@@ -146,7 +166,7 @@ fn scenario(
                 .items
                 .truncate(1);
         }
-        if authored {
+        if authored && !with_trade {
             // Moving off this door lands on a teleport. Cleanup still belongs to the
             // departed doorway, even though the player is no longer in pickup reach.
             data.sectors
@@ -157,6 +177,8 @@ fn scenario(
                 .ok_or("teleport exit")?
                 .attrs
                 .teleport = Some((1, 0, (-7_i8).to_ne_bytes()[0]));
+        }
+        if authored {
             let coin = data
                 .sectors
                 .iter()
@@ -890,8 +912,59 @@ fn scenario(
                     .map_err(debug)?
                     .header;
             assert!(map.enterable(station_pos), "occupied door remains open");
-            let _next = step_exchange(&owner, next, 3, StepDirection::West).await?;
-            if authored {
+            if interleave {
+                let key = crate::map::boot::tests::door_key();
+                super::ground_move_interleaving::while_receipt_staged(
+                    &harness.pool,
+                    step_exchange(&owner, next, 3, StepDirection::West),
+                    async {
+                        let _runtime = owner.runtime.lock().await;
+                        assert!(matches!(
+                            map.facts().doors().toggle(key, 1, false, u32::MAX, true),
+                            Some(crate::map::door::DoorUse::Toggled { open: false, .. })
+                        ));
+                        Ok(())
+                    },
+                ).await??;
+                let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                    .fetch_one(&harness.pool).await?;
+                assert_eq!(moves, 0, "the step-out's item plan was invalidated by the door revision");
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
+            if with_trade {
+                // Seed the open phase directly so the fixture exercises the movement owner
+                // without a connection observer reconciling the fixture's mock partner.
+                owner
+                    .states
+                    .player_trades
+                    .seed_offered_for_test(
+                        owner.runtime.lock().await.binding(),
+                        next.game_session_id,
+                        crate::foundation::GameSessionId::decode(&id(84)).map_err(debug)?,
+                        id(72),
+                    )
+                    .ok_or("open trade before the step")?;
+                let (step, _) = owner
+                    .ordinary_paced_step(
+                        deps.actor,
+                        next.game_session_id,
+                        StepDirection::West,
+                        None,
+                        None,
+                    )
+                    .await;
+                assert_eq!(
+                    step.disposition,
+                    oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
+                );
+                assert!(owner.states.player_trades.open(next.game_session_id));
+            } else {
+                let _next = step_exchange(&owner, next, 3, StepDirection::West).await?;
+            }
+            if authored && !with_trade {
                 assert_eq!(
                     owner
                         .runtime
@@ -1146,7 +1219,7 @@ fn placed_level_doors(case: &str, source: PlacedLevelDoor, positions: [u16; 2]) 
         .stack_size(256 << 20)
         .spawn(move || {
             for x in positions {
-                scenario(false, false, false, None, Some((&source, x))).map_err(|e| e.to_string())?;
+                scenario(false, false, false, false, false, None, Some((&source, x))).map_err(|e| e.to_string())?;
             }
             Ok::<(), String>(())
         })?
