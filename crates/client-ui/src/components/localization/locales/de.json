@@ -605,5 +605,12 @@
  "Use market prices": "Marktpreise verwenden",
  "Use leader prices": "Preise des Anführers verwenden",
  "NPC mean buy prices": "Mittlere NSC-Ankaufspreise",
- "Reset party interval": "Gruppenintervall zurücksetzen"
+ "Reset party interval": "Gruppenintervall zurücksetzen",
+ "First go downstairs.": "Geh zuerst nach unten.",
+ "First go upstairs.": "Geh zuerst nach oben.",
+ "It is locked.": "Es ist abgeschlossen.",
+ "There is not enough room.": "Es ist nicht genug Platz.",
+ "This object is too heavy for you to carry.": "Dieser Gegenstand ist zu schwer für dich.",
+ "Too far away.": "Zu weit entfernt.",
+ "You cannot take this object.": "Du kannst diesen Gegenstand nicht nehmen."
 }

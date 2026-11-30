@@ -605,5 +605,12 @@
  "Use market prices": "Använd marknadspriser",
  "Use leader prices": "Använd ledarens priser",
  "NPC mean buy prices": "NPC:ers genomsnittliga inköpspriser",
- "Reset party interval": "Återställ gruppintervallet"
+ "Reset party interval": "Återställ gruppintervallet",
+ "First go downstairs.": "Gå ner först.",
+ "First go upstairs.": "Gå upp först.",
+ "It is locked.": "Det är låst.",
+ "There is not enough room.": "Det finns inte tillräckligt med plats.",
+ "This object is too heavy for you to carry.": "Föremålet är för tungt för dig att bära.",
+ "Too far away.": "För långt bort.",
+ "You cannot take this object.": "Du kan inte ta det här föremålet."
 }
