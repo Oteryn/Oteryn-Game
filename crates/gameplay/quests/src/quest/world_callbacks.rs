@@ -19,7 +19,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
 // The merged source cohorts and native callbacks share a separate boot bound.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1280;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1408;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS;
@@ -305,6 +305,9 @@ pub struct CraftIngredient {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ItemOnTarget {
+    /// Require the locked carried tool's exact fluid subtype. Zero denotes an empty vessel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_fluid_subtype: Option<u8>,
     pub item: String,
     /// Exact interchangeable source definitions, never wildcard identity matching.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -831,13 +834,29 @@ pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)>
             Some(("the_fire_feathered_serpent", Some(3)))
         }
         "oteryn:quest-callback/grimvale-full-moon-entry" => Some(("grimvale", None)),
+        "oteryn:quest-callback/roshamuul-cross-traverse" => Some(("roshamuul", Some(2))),
+        "oteryn:quest-callback/roshamuul-cross-wall"
+        | "oteryn:quest-callback/roshamuul-upper-passage" => Some(("roshamuul", Some(3))),
         "oteryn:quest-callback/mages-tower-entry" => Some(("the_mage_s_tower", None)),
+        "oteryn:quest-callback/worldchg-m31/poacher_caves/survey" => Some(("poacher_caves", None)),
+        "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game" => {
+            Some(("poacher_caves", Some(2)))
+        }
         "oteryn:quest-callback/deeplings-native-boss-28574"
         | "oteryn:quest-callback/deeplings-native-boss-28575"
         | "oteryn:quest-callback/deeplings-native-boss-28576"
         | "oteryn:quest-callback/deeplings-boss-28574"
         | "oteryn:quest-callback/deeplings-boss-28575"
         | "oteryn:quest-callback/deeplings-boss-28576" => Some(("deeplings", Some(3))),
+        _ => None,
+    }
+}
+
+/// Only these admitted map USE receipts contribute to the cooperative campaign.
+pub fn cooperative_contribution(key: &str) -> Option<(&'static str, u8)> {
+    match key {
+        "oteryn:quest-callback/roshamuul-handover-mortar" => Some(("roshamuul", 0)),
+        "oteryn:quest-callback/roshamuul-resonance-chamber" => Some(("roshamuul", 1)),
         _ => None,
     }
 }
@@ -1059,6 +1078,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/qready1-crafts.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/roshamuul.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/feaster-phase-routes.json"
     ))?);
     let (coffin_variants, quest_contacts): (Vec<_>, Vec<_>) = parse(include_str!(
@@ -1103,6 +1125,8 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ];
     native_callbacks.extend(super::elvenbane::callbacks());
     native_callbacks.extend(super::last_creep_native::callbacks()?);
+    native_callbacks.extend_from_slice(super::lightbearer::callbacks()?);
+    native_callbacks.extend(super::nimmersatt::callbacks()?);
     native_callbacks.extend(super::fire_feathered_native::callbacks());
     native_callbacks.extend(super::goblin_merchant::callbacks()?);
     native_callbacks.extend(super::shared_world_progress::callbacks());
@@ -1631,7 +1655,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || callback.storage.iter().any(|storage| storage.preserve || storage.increment || storage.at_least)))
             || (callback.completes
                 && (!callback.has_state() || callback.is_read_only()
-                    || (callback.operation_count() == 0 && callback.storage.iter().all(|s| {
+                    || (callback.operation_count() == 0 && !super::lightbearer::annual_reward(callback) && callback.storage.iter().all(|s| {
                         s.preserve || s.read_only || (s.minimum..=s.maximum).contains(&s.set)
                     }))))
             || callback.activation.as_ref().is_some_and(|a| {
@@ -1852,6 +1876,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                                 .and_then(|key| key.split_once('/'))
                                 .is_some_and(|(program, _)| program == gate)
                         }))
+                        || super::nimmersatt::admitted_source(callback, source)
                         || phase::authored_source(callback, source)
                         || (source == "oteryn:authored:bewitched/s4"
                             && callback.quest == "oteryn:quest.authored.bewitched"
@@ -1892,6 +1917,12 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                             && !super::dreamer_carrot::shared_input(callback)
                     }
                     || (item.selected_instance && !callback.requires_world_admission)
+                    || (item.source_fluid_subtype.is_some()
+                        && (!item.selected_instance || item.count != 1
+                            || item.on_step
+                            || (item.source_fluid_subtype != Some(0) && item.replacement.is_some())
+                            || !item.alternatives.is_empty()
+                            || callback.passages.iter().any(|p| p.replacement_passable == Some(false))))
                     || item.count == 0
                     || item.count > 100
                     || item.ingredients.len() > 15
@@ -3483,7 +3514,28 @@ mod tests {
                 || c.key.ends_with("travelling-trader-delivery")
         }) {
             for storage in &callback.storage {
-                if callback.key.starts_with("oteryn:quest-callback/authored-") {
+                if let Some(face) = callback
+                    .key
+                    .strip_prefix("oteryn:quest-callback/authored-q115-face-")
+                {
+                    assert_eq!(
+                        storage.track,
+                        format!("oteryn:quest-progress/roshamuul/dream-warden/face-{face}")
+                    );
+                    assert!(callback.sources.iter().any(|source| {
+                        source == "oteryn-authored:q115-dream-warden/roshamuul-milestones"
+                    }));
+                    assert!(lowered.source_track(&storage.track).is_none());
+                } else if callback.key.starts_with("oteryn:quest-callback/roshamuul-") {
+                    assert!(
+                        storage
+                            .track
+                            .starts_with("oteryn:quest-progress/roshamuul/")
+                    );
+                    assert!(callback.sources.iter().any(|source| {
+                        source.starts_with("crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/")
+                    }));
+                } else if callback.key.starts_with("oteryn:quest-callback/authored-") {
                     assert!(storage.track.starts_with("oteryn:quest-progress/chosen/"));
                     assert!(
                         callback
@@ -4365,6 +4417,99 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn roshamuul_journey_registers_physical_participants_and_world_gates() -> Result<(), String> {
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let registry = load_for(catalogue)?;
+    for track in [
+        "bone",
+        "chalk",
+        "chalk-cave",
+        "complete",
+        "deliveries",
+        "gravel",
+        "plateau-mark",
+        "resonance",
+        "traverse",
+        "wall",
+    ] {
+        let progress = catalogue
+            .track(&format!("oteryn:quest-progress/roshamuul/{track}"))
+            .ok_or_else(|| format!("missing Roshamuul track {track}"))?;
+        assert_eq!(progress.initial, 0);
+    }
+    let roshamuul = |name| {
+        registry
+            .iter()
+            .find(|c| c.key == format!("oteryn:quest-callback/roshamuul-{name}"))
+            .ok_or_else(|| format!("missing Roshamuul callback {name}"))
+    };
+    let gravel = roshamuul("gather-gravel-1")?;
+    let bucket = gravel.item_on_target.as_ref().ok_or("bucket")?;
+    assert!(bucket.selected_instance);
+    assert_eq!(bucket.source_fluid_subtype, Some(0));
+    let mortar = roshamuul("handover-mortar")?;
+    assert_eq!(
+        cooperative_contribution(&mortar.key),
+        Some(("roshamuul", 0))
+    );
+    assert_eq!(
+        mortar
+            .item_on_target
+            .as_ref()
+            .and_then(|input| input.replacement.as_deref()),
+        Some("oteryn:item.tibia.i2873")
+    );
+    let upper = roshamuul("upper-passage")?;
+    assert_eq!(
+        world_change_requirement(&upper.key),
+        Some(("roshamuul", Some(3)))
+    );
+    assert!(primary_transition(upper)?.completes);
+    Ok(())
+}
+
+#[cfg(test)]
+mod dream_warden_tests {
+    #[test]
+    fn q115_world_witnesses_bind_to_the_shared_quest_owner() -> Result<(), String> {
+        let rows = super::load()?;
+        let ours = rows
+            .iter()
+            .filter(|row| row.key.starts_with("oteryn:quest-callback/authored-q115-"))
+            .collect::<Vec<_>>();
+        assert_eq!(ours.len(), 12);
+        assert!(
+            ours.iter()
+                .all(|row| row.quest == "oteryn:quest.roshamuul_quest")
+        );
+        assert_eq!(
+            ours.iter()
+                .filter(|row| row.key.contains("/authored-q115-trace-")
+                    && row
+                        .item_reward()
+                        .as_ref()
+                        .is_some_and(|reward| reward.item == "oteryn:item.tibia.i20047"))
+                .count(),
+            3
+        );
+        assert_eq!(
+            ours.iter()
+                .filter(|row| row.key.contains("/authored-q115-face-")
+                    && row
+                        .item_on_target
+                        .as_ref()
+                        .is_some_and(|rule| !rule.reusable))
+                .count(),
+            3
+        );
+        Ok(())
+    }
 }
 
 #[cfg(test)]

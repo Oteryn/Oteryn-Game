@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 pub struct QuestActorConditionProof {
     fence: CurrentCharacterGameplayFence,
     cause: QuestCause,
+    npc_source: Option<(String, u64)>,
     item_disguise: Option<(String, String)>,
     callback: String,
     generation: [u8; 32],
@@ -62,6 +63,7 @@ impl QuestActorConditionProof {
         Some(Self {
             fence,
             cause: QuestCause::Command(command),
+            npc_source: None,
             item_disguise: None,
             callback: callback.into(),
             generation: native.source_digest(),
@@ -117,6 +119,48 @@ impl QuestActorConditionProof {
             ));
         }
         Some(proof)
+    }
+
+    /// Seal an exact nearby dialogue actor and the live World occurrence.
+    pub fn with_npc_source(
+        mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        target: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+        key: &str,
+        companion: Option<&str>,
+    ) -> Option<Self> {
+        let at = runtime.read_actor_position(actor).ok()?.position();
+        let visible = runtime.visible_entities();
+        let nearby = |npc: &&crate::foundation::carrier::VisibleRuntimeActor| {
+            npc.position.floor == at.floor
+                && npc.position.x.abs_diff(at.x) <= 1
+                && npc.position.y.abs_diff(at.y) <= 1
+        };
+        visible.npcs.iter().filter(nearby).find(|npc| {
+            npc.actor.placement_identity() == target.identity
+                && npc.generation == target.generation
+                && runtime.npc_key(npc.actor) == Some(key)
+        })?;
+        if let Some(companion) = companion
+            && !visible.npcs.iter().filter(nearby)
+                .any(|npc| runtime.npc_key(npc.actor) == Some(companion))
+        {
+            return None;
+        }
+        self.npc_source = Some((key.into(), runtime.world_change_cycles()?.0));
+        Some(self)
+    }
+
+    pub(super) fn npc_epoch(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+        request: &QuestTransitionRequest,
+        generation: [u8; 32],
+        key: &str,
+    ) -> Option<u64> {
+        let (npc, epoch) = self.npc_source.as_ref()?;
+        (npc == key && self.permits(fence, request, generation, &[])).then_some(*epoch)
     }
 
     pub(crate) fn permits_world(

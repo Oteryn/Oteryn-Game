@@ -88,7 +88,7 @@ impl OrientalTraderTown {
 }
 
 /// The draws a day takes, in this order, each its own purpose.
-pub const DRAW_PURPOSES: [&str; 9] = [
+pub const DRAW_PURPOSES: [&str; 13] = [
     "thawing",
     "their-masters-voice",
     "oriental-trader",
@@ -98,6 +98,10 @@ pub const DRAW_PURPOSES: [&str; 9] = [
     "fury-gates-active",
     "fury-gates-town",
     "nightmare-isles",
+    "spirit-grounds-gate",
+    "spirit-grounds-population",
+    "noodles",
+    "noodles-location",
 ];
 
 // Crystal `fury_gates.lua:5-16` and `nightmare_isles.lua:5-9` source order.
@@ -152,6 +156,7 @@ pub struct DailyCandidates {
     pub voice_percent: u8,
     pub trader_percent: u8,
     pub stampede_permille: u16,
+    pub noodles_permille: u16,
     pub fire_earth_permille: u16,
     pub down_the_drain_permille: u16,
 }
@@ -170,6 +175,8 @@ pub struct DailyWorldChanges {
     pub fury_exit: DailyLayer,
     #[serde(default = "default_nightmare", deserialize_with = "deserialize_layer")]
     pub nightmare_isles: DailyLayer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spirit_grounds: Option<crate::rotating_passage::Selection>,
     pub thawing: bool,
     pub their_masters_voice: bool,
     pub oriental_trader: Option<OrientalTraderTown>,
@@ -180,10 +187,24 @@ pub struct DailyWorldChanges {
     /// Old immutable decisions stay inactive until their next server save.
     #[serde(default)]
     pub stampede: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noodles_anchor: Option<u8>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dog_lady: bool,
+    #[serde(skip)]
+    pub noodles_state: Option<crate::escort::EscortState>,
+    #[serde(default)]
+    pub lake_state: crate::contribution::LakeState,
     #[serde(default)]
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    /// Committed reset selection. Zero is the legacy inactive decision.
+    #[serde(default, skip_serializing_if = "thornfire_inactive")]
+    pub thornfire_stage: u8,
+    /// Admitted by a server save. Legacy immutable decisions omit this field.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub poacher_caves: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swamp_fever: Option<crate::owner::ContributionPhase>,
     /// Absent on days committed before the variant was introduced.
@@ -191,20 +212,36 @@ pub struct DailyWorldChanges {
     pub down_the_drain: Option<bool>,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
-    pub counter_stages: [u8; 8],
+    pub counter_stages: [u8; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
-    pub counter_generations: [u64; 8],
+    pub counter_generations: [u64; crate::counter::COUNTER_COUNT],
     /// Live personal-quest occurrence IDs for qualified counter lifecycles; zero is unbound.
     /// This projection never changes the immutable daily draw.
     #[serde(skip)]
-    pub counter_quest_occurrences: [u64; 8],
+    pub counter_quest_occurrences: [u64; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
-    pub counter_progress: [[u64; 3]; 8],
+    pub counter_progress: [[u64; 3]; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
+    pub lightbearer_active: bool,
+    pub lightbearer_reward_until_ms: i64,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+const fn thornfire_inactive(stage: &u8) -> bool {
+    *stage == 0
 }
 
 impl DailyWorldChanges {
+    pub fn counter_enabled(&self, kind: crate::counter::CounterKind) -> bool {
+        self.world_counters
+            && (kind != crate::counter::CounterKind::PoacherCaves || self.poacher_caves)
+            && (kind != crate::counter::CounterKind::Thornfire || self.thornfire_stage != 0)
+    }
+
     /// Rolls the day after the reset `reset_epoch`, on the UTC calendar `month` and `day`.
     /// `draw(purpose)` returns the uniform 64-bit draw of that purpose for this epoch.
     pub fn roll(reset_epoch: u64, month: u8, day: u8, draw: impl FnMut(&str) -> u64) -> Self {
@@ -217,6 +254,7 @@ impl DailyWorldChanges {
                 voice_percent: THEIR_MASTERS_VOICE_PERCENT,
                 trader_percent: ORIENTAL_TRADER_PERCENT,
                 stampede_permille: 125,
+                noodles_permille: crate::escort::NOODLES_PERMILLE,
                 fire_earth_permille: 199,
                 down_the_drain_permille: 307,
             },
@@ -241,6 +279,10 @@ impl DailyWorldChanges {
             fury,
             fury_town,
             nightmare,
+            spirit_gate,
+            spirit_population,
+            noodles,
+            noodles_location,
         ] = DRAW_PURPOSES;
         let thawing = percent_roll(draw(thawing), u64::from(candidates.thawing_percent));
         let their_masters_voice = percent_roll(draw(voice), u64::from(candidates.voice_percent));
@@ -259,19 +301,49 @@ impl DailyWorldChanges {
         let fury_exit = FURY_LAYERS[choice(draw(fury_town), 10) as usize];
         let fury_gates = fury_active.then_some(fury_exit);
         let nightmare_isles = NIGHTMARE_LAYERS[choice(draw(nightmare), 3) as usize];
+        let spirit_grounds = (reset_epoch != 0)
+            .then(|| crate::rotating_passage::passage(crate::rotating_passage::SPIRIT_GROUNDS))
+            .flatten()
+            .and_then(|recipe| recipe.select(draw(spirit_gate), draw(spirit_population)));
         let down_the_drain = (u128::from(draw("down-the-drain")) * 1000) >> 64
             < u128::from(candidates.down_the_drain_permille);
         Self {
+            spirit_grounds,
             down_the_drain: Some(down_the_drain),
             stampede,
+            noodles_anchor: crate::escort::pick_anchor(
+                draw(noodles),
+                draw(noodles_location),
+                candidates.noodles_permille,
+            ),
+            dog_lady: false,
+            noodles_state: None,
             fire_from_the_earth,
             world_counters: true,
+            lake_state: Default::default(),
+            thornfire_stage: 0,
             swamp_fever: None,
-            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1],
-            counter_generations: [1; 8],
-            counter_quest_occurrences: [0; 8],
-            counter_progress: [[0; 3]; 8],
+            poacher_caves: true,
+            counter_stages: [
+                1,
+                3,
+                u8::from(fire_from_the_earth),
+                1,
+                1,
+                1,
+                1,
+                1,
+                0,
+                1,
+                0,
+                1,
+            ],
+            counter_generations: [1; crate::counter::COUNTER_COUNT],
+            counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
+            counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
             shared_used_sources_mask: 0,
+            lightbearer_active: false,
+            lightbearer_reward_until_ms: 0,
             reset_epoch,
             fury_gates,
             fury_exit,
@@ -284,11 +356,24 @@ impl DailyWorldChanges {
         }
     }
 
+    /// Unbound legacy saves omit the new cohort until their first committed reset.
+    pub fn counter_cycles(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
+        use crate::counter::CounterKind;
+        CounterKind::ALL
+            .into_iter()
+            .filter(|kind| *kind != CounterKind::Thornfire || self.thornfire_stage != 0)
+            .map(|kind| (kind.key(), self.counter_generations[kind.index()]))
+    }
+
     /// Compiled entrance layers selected for this epoch, never paths loaded by the runtime.
     pub fn layers(&self) -> Vec<&'static str> {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(
+                self.spirit_grounds_binding()
+                    .map(|(_, gate, _)| gate.layer.as_str()),
+            )
             .chain(self.down_the_drain.map(|active| {
                 if active {
                     super::bindings::DRAINED_LAYER
@@ -297,6 +382,18 @@ impl DailyWorldChanges {
                 }
             }))
             .collect()
+    }
+
+    pub fn spirit_grounds_binding(
+        &self,
+    ) -> Option<(
+        &'static crate::rotating_passage::Passage,
+        &'static crate::rotating_passage::Gate,
+        &'static str,
+    )> {
+        let passage = crate::rotating_passage::passage(crate::rotating_passage::SPIRIT_GROUNDS)?;
+        let (gate, creature) = passage.resolve(self.spirit_grounds?)?;
+        Some((passage, gate, creature))
     }
 
     /// Return choice stays available when the entrance is inactive (W10's343permille).
@@ -404,7 +501,7 @@ mod tests {
 
     #[test]
     fn w05b_the_day_takes_each_roll_from_its_own_draw() {
-        let roll = |draws: [u64; 9], month, day| {
+        let roll = |draws: [u64; DRAW_PURPOSES.len()], month, day| {
             DailyWorldChanges::roll(9, month, day, |purpose| {
                 let index = DRAW_PURPOSES.iter().position(|p| *p == purpose);
                 index
@@ -413,7 +510,25 @@ mod tests {
                     .unwrap_or(u64::MAX)
             })
         };
-        let all = roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0], 6, 13);
+        let all = roll(
+            [
+                0,
+                0,
+                0,
+                at(2, 3),
+                0,
+                u64::MAX,
+                0,
+                0,
+                0,
+                u64::MAX,
+                u64::MAX,
+                0,
+                0,
+            ],
+            6,
+            13,
+        );
         assert_eq!(
             all,
             DailyWorldChanges {
@@ -421,24 +536,36 @@ mod tests {
                 fury_gates: Some("fury_gates/abdendriel"),
                 fury_exit: "fury_gates/abdendriel",
                 nightmare_isles: "nightmare_isle/ankrahmun-north",
+                spirit_grounds: crate::rotating_passage::passage(
+                    crate::rotating_passage::SPIRIT_GROUNDS
+                )
+                .and_then(|recipe| recipe.select(u64::MAX, u64::MAX)),
                 thawing: true,
                 their_masters_voice: true,
                 oriental_trader: Some(OrientalTraderTown::LibertyBay),
                 grimvale_full_moon: true,
                 flower_month: true,
                 stampede: true,
+                noodles_anchor: Some(0),
+                dog_lady: false,
+                noodles_state: None,
                 fire_from_the_earth: false,
                 down_the_drain: Some(false),
                 world_counters: true,
+                lake_state: Default::default(),
+                thornfire_stage: 0,
                 swamp_fever: None,
-                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1],
-                counter_generations: [1; 8],
-                counter_quest_occurrences: [0; 8],
-                counter_progress: [[0; 3]; 8],
+                poacher_caves: true,
+                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1],
+                counter_generations: [1; crate::counter::COUNTER_COUNT],
+                counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
+                counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
                 shared_used_sources_mask: 0,
+                lightbearer_active: false,
+                lightbearer_reward_until_ms: 0,
             }
         );
-        let none = roll([u64::MAX; 9], 5, 12);
+        let none = roll([u64::MAX; DRAW_PURPOSES.len()], 5, 12);
         assert_eq!(none.fury_gates, None);
         assert_eq!(none.exit_layers(), ["fury_gates/venore"]);
         assert_eq!(
@@ -452,7 +579,28 @@ mod tests {
             (false, false, None, false, false)
         );
         // The same epoch and draws roll the same day again.
-        assert_eq!(roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0], 6, 13), all);
+        assert_eq!(
+            roll(
+                [
+                    0,
+                    0,
+                    0,
+                    at(2, 3),
+                    0,
+                    u64::MAX,
+                    0,
+                    0,
+                    0,
+                    u64::MAX,
+                    u64::MAX,
+                    0,
+                    0
+                ],
+                6,
+                13
+            ),
+            all
+        );
     }
 
     #[test]

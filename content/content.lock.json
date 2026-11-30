@@ -23,7 +23,7 @@
     "Document": 1609,
     "Effect": 5959,
     "Encounter": 108,
-    "Encounter.Raid": 240,
+    "Encounter.Raid": 242,
     "Formula": 6295,
     "Item": 34130,
     "Loot": 1303,
@@ -39,7 +39,7 @@
     "Service.Trade": 325,
     "Service.Travel": 57,
     "StarterKit": 1,
-    "item_conversion": 130
+    "item_conversion": 134
   },
   "item_authoring_counts": {
     "authoring": 1153,
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 8319,
+          "record_count": 8350,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "24759ab9074ca90bda05fce718141b817555f39802f155567a398343e265165d"
+          "sha256": "176e8a17e5aa99abc8e4f44cb2d283d025462036579852ef867cb5264ff48e63"
         },
         {
           "creates_canonical_identities": false,

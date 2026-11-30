@@ -26,6 +26,7 @@ pub(super) struct RaidScheduler<'a, 'f, 's> {
     pub character: &'a ReconciledCharacterAuthority<'f, 's>,
     pub node: &'a NodeIncarnationProof,
     pub runtime: &'a Mutex<ChannelRuntimeV1>,
+    pub npc_talk: Option<&'a crate::gameplay_transport::NpcTalkBook>,
     pub map: Option<&'a crate::map::boot::BundleMap>,
     pub movement_cells: &'a crate::content::NativeEntryMovementCells,
     pub world: WorldId,
@@ -123,6 +124,7 @@ fn candidates(
                 global_margin_ms: 0,
                 lua: None,
                 calendar_window: None,
+                defeat_gate: raid.defeat_gate.clone(),
             };
             match &raid.schedule {
                 CatalogueSchedule::LegacyXml { margin_ms, .. } => {
@@ -460,6 +462,7 @@ mod tests {
             character: &authority,
             node: &h.node,
             runtime: &runtime,
+            npc_talk: None,
             map: None,
             movement_cells: &old_cells,
             world,

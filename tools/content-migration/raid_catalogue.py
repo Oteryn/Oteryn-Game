@@ -498,7 +498,6 @@ def reconcile_global(record: dict, observed: dict) -> None:
         "raid:carlin.trolls": "global_counts_conflict:about_20_22_7_vs_donor_75_3_25",
         "raid:venore.hunters": "global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only",
         "raid:darashia.thepalecount": "global_access_end_rule_unbound:15_minute_room_exit_and_access_gate",
-        "raid:roshamuul.gaz_haragoth": "global_schedule_state_unbound:before_first_defeat_server_save_then_rare_prison_raid",
     }
     if record["key"] in conflicts:
         record["inactive_reasons"].append(conflicts[record["key"]])
@@ -878,6 +877,37 @@ def build_records(
             reconcile_global(record, wiki[identity])
         if key in GLOBAL_RAID_HOLDS:
             record["inactive_reasons"].append(GLOBAL_RAID_HOLDS[key])
+        if key == "raid:roshamuul.gaz_haragoth":
+            # The donors agree on the prison wave, its messages and its odds.
+            # Global identifies Dreamcatcher Hill as the pre-defeat location.
+            # Keep the observed Global timeline on the evidence record.
+            record["inactive_reasons"].remove(
+                "global_broadcast_sequence_conflict:oteryn:raid.roshamuul_raids.gaz_haragoth"
+            )
+            opening = copy.deepcopy(record)
+            opening["key"] += "_opening"
+            opening["name"] += " (Dreamcatcher Hill)"
+            opening["defeat_gate"] = {"phase": "before_first_defeat"}
+            source = "https://www.tibiawiki.com.br/index.php?oldid=420666"
+            opening["compatibility_decision"] = (
+                "Spawn at Dreamcatcher Hill once after each reset until the first defeat. " + source
+            )
+            first_variant = opening["variants"][0]
+            first_variant["announcements"] = []
+            first_wave = first_variant["waves"][0]
+            first_wave["delay_ms"] = 0
+            hill = {"x": 33630, "y": 32371, "floor": 5}
+            entry = first_wave["entries"][0]
+            entry["area"] = {"from": hill, "to": hill}
+            entry["area_anchor"] = area_anchor(entry["area"])
+            qualify(opening, creatures, placements)
+            records.append(opening)
+            record["defeat_gate"] = {
+                "phase": "after_first_defeat", "opening_raid": opening["key"]
+            }
+            record["compatibility_decision"] = (
+                "Crystal prison tile, announcements, 86400 second mean and 720 minute margin."
+            )
         qualify(record, creatures, placements)
         records.append(record)
     for key, observed in sorted(wiki.items()):

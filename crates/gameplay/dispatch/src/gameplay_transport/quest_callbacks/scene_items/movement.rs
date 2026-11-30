@@ -166,7 +166,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .ok()?
                 .into_iter()
-                .filter_map(|(from, to, item)| Some((item.key?, tile(from), tile(to))))
+                .filter_map(|(from, to, item)| Some((item.key?, tile(from), tile(to), None)))
                 .collect()
             }
             GroundScene::Solve { groups } => {
@@ -206,7 +206,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .into_iter()
                     .zip(destinations)
                     .filter(|(from, to)| from != to)
-                    .map(|(from, to)| (board[&from].1, tile(from), tile(to)))
+                    .map(|(from, to)| (board[&from].1, tile(from), tile(to), None))
                     .collect()
             }
         };
@@ -222,6 +222,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         std::sync::Arc::clone(self.quest_catalogue.as_ref()?),
                         permit,
                         context.clone(),
+                        Some(native_state),
                     )
                     .await,
                 Ok(true)
@@ -242,6 +243,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence.item_fence(),
                     &context,
                     items,
+                    false,
                 )
                 .await
                 .ok()?;
@@ -328,6 +330,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             original_use: None,
             command: last.command,
             request: last.request.clone(),
+            opening: None,
         };
         let Ok(Some(mut attempt)) = self
             .states

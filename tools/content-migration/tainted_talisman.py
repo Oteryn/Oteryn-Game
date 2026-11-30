@@ -13,7 +13,7 @@ import quest_reward_item_semantics as reward
 IDS = {22008: ('antler talisman', 240, False)}
 
 
-def apply_admissions(definitions, root):
+def apply_admissions(definitions, root, items=IDS):
     import sys
     sys.path.insert(0, str(root / 'tools/content-schema/native-gameplay'))
     import build_source_item_profiles as source
@@ -28,10 +28,10 @@ def apply_admissions(definitions, root):
     found = set()
     for definition in definitions:
         key = definition['identity']['key']
-        if key not in {f'oteryn:item.tibia.i{i}' for i in IDS}:
+        if key not in {f'oteryn:item.tibia.i{i}' for i in items}:
             continue
         item = int(key.rsplit('.i', 1)[1])
-        name, weight, stackable = IDS[item]
+        name, weight, stackable = items[item]
         flags = objects[item]['flags']
         if (xml[item].get('name') != name or objects[item]['name'] != name
                 or source.attrs(xml[item]).get('weight') != str(weight)
@@ -46,18 +46,18 @@ def apply_admissions(definitions, root):
         definition['materializable'] = True
         definition['stack_class'] = 'StackCapable' if stackable else 'NonStackable'
         found.add(item)
-    if found != set(IDS):
+    if found != set(items):
         raise ValueError('M22_ITEM_COHORT')
 
 
-def admit(root, generated, profile_path, manifest_path, order, canonical):
+def admit(root, generated, profile_path, manifest_path, order, canonical, *, items=IDS):
     document = json.loads(generated[profile_path])
     existing = {r['production_definition']['production_key']: r for r in document['records']}
     bindings = json.loads((root / 'imports/crystalserver/bindings/items.json').read_bytes())['bindings']
     definitions = [r['definition'] for p in sorted((root / 'content/items/definitions').glob('items-*.json'))
                    for r in json.loads(p.read_bytes())['records']
-                   if r['definition']['identity']['key'] in {f'oteryn:item.tibia.i{i}' for i in IDS}]
-    apply_admissions(definitions, root)
+                   if r['definition']['identity']['key'] in {f'oteryn:item.tibia.i{i}' for i in items}]
+    apply_admissions(definitions, root, items)
     for definition in definitions:
         identity = definition['identity']
         if identity['key'] in existing:

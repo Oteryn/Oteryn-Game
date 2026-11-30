@@ -63,7 +63,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => None,
             };
             if let Some(result) = self
-                .use_carried_quest_item(actor, command, &intent, source, corpse)
+                .use_carried_quest_item(actor, command, &intent, source, corpse, false)
                 .await?
             {
                 return Ok(Some(result));
@@ -173,15 +173,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.equipment.iter().map(|item| (item, true)))
             .find_map(|(item, equipped)| {
                 let (required, _, roll) =
-                    required_tools.iter().copied().find(|(required, fluid, rolled)| {
-                        (!equipped || *rolled)
-                            && fluid.is_none_or(|subtype| source == Some(item.item_instance_id)
-                                && inventory.fluids.get(&item.item_instance_id) == Some(&subtype))
-                            && quest_objects::is_required_tool(
-                                required,
-                                &item.definition.production_key,
-                            )
-                    })?;
+                    required_tools
+                        .iter()
+                        .copied()
+                        .find(|(required, fluid, rolled)| {
+                            (!equipped || *rolled)
+                                && fluid.is_none_or(|subtype| {
+                                    source == Some(item.item_instance_id)
+                                        && inventory.fluids.get(&item.item_instance_id)
+                                            == Some(&subtype)
+                                })
+                                && quest_objects::is_required_tool(
+                                    required,
+                                    &item.definition.production_key,
+                                )
+                        })?;
                 quest_objects::matches_source(
                     &intent.target,
                     source,

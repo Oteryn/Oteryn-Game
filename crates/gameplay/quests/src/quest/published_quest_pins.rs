@@ -944,8 +944,10 @@ fn is_content_train_successor(
 fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionHash>) -> bool {
     active == Some(current)
         || (quest == "oteryn:quest.tibia_tales"
-            && ((current != TIBIA_TALES_WITH_PHYSICAL_JOURNEYS && active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE))
-                || (current != TIBIA_TALES_WITH_ARITO_ENTRANCE && active == Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS))
+            && ((current != TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
+                && active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE))
+                || (current != TIBIA_TALES_WITH_ARITO_ENTRANCE
+                    && active == Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS))
                 || active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                 || (current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL
                     && active == Some(TIBIA_TALES_TRAIN_SUCCESSOR))))
@@ -1066,13 +1068,18 @@ mod tests {
                     .is_some(),
                 matches!(
                     successor,
-                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_ARITO_ENTRANCE | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
+                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL
+                        | TIBIA_TALES_WITH_ARITO_ENTRANCE
+                        | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
                 )
             );
             assert_eq!(
                 npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                     .is_some(),
-                matches!(successor, TIBIA_TALES_WITH_ARITO_ENTRANCE | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+                matches!(
+                    successor,
+                    TIBIA_TALES_WITH_ARITO_ENTRANCE | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
+                )
             );
         }
         Ok(())

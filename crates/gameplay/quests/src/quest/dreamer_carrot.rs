@@ -31,6 +31,7 @@ pub(crate) fn callback() -> Callback {
     callback.requires_premium = true;
     callback.return_on_failure = true;
     callback.item_on_target = Some(ItemOnTarget {
+        source_fluid_subtype: None,
         on_step: false,
         item: ITEM.into(),
         alternatives: vec![],

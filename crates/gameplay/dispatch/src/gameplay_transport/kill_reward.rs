@@ -2306,8 +2306,13 @@ pub fn record_creature_kill(
         runtime.world_change_cycles().and_then(|(epoch, cycles)| {
             let mut credits = world_change_credits(&creature, facts.corpse);
             let cohort = runtime.world_spawn_cohort(target);
-            use crate::durability::world_event::changes::counters::{CounterKind, Credit};
+            use crate::durability::world_event::changes::counters::{
+                self, COUNTER_COUNT, CounterKind, Credit,
+            };
             if let Some((key, _, home)) = cohort {
+                credits.extend(counters::bindings().ok().and_then(|bindings| {
+                    bindings.cohort_credit(key, &creature, (home.x, home.y, home.floor))
+                }));
                 if let Some(wave) = key
                     .strip_prefix("their_masters_voice.wave.")
                     .and_then(|wave| wave.parse::<u8>().ok())
@@ -2321,6 +2326,10 @@ pub fn record_creature_kill(
                         CounterKind::TheirMastersVoice,
                         Credit::VoiceServant { wave, ordinal },
                     ));
+                } else if let Some(ordinal) =
+                    oteryn_gameplay_world_change::phase::home_credit(key, &creature)
+                {
+                    credits.push((CounterKind::Thornfire, Credit::Kill(ordinal)));
                 } else if key == "their_masters_voice.mage" {
                     credits.push((CounterKind::TheirMastersVoice, Credit::VoiceMage));
                 }
@@ -2328,13 +2337,19 @@ pub fn record_creature_kill(
             if credits.is_empty() {
                 return None;
             }
-            let mut generations = [0; 8];
+            let mut generations = [0; COUNTER_COUNT];
             for kind in crate::durability::world_event::changes::counters::CounterKind::ALL {
-                generations[kind.index()] = *cycles.get(kind.key())?;
+                generations[kind.index()] = match cycles.get(kind.key()) {
+                    Some(generation) => *generation,
+                    None if kind == CounterKind::Thornfire => 0,
+                    None => return None,
+                };
             }
             if let Some((key, generation, _)) = cohort {
                 let kind = if key.starts_with("their_masters_voice.") {
                     Some(CounterKind::TheirMastersVoice)
+                } else if key.starts_with("thornfire.home.") {
+                    Some(CounterKind::Thornfire)
                 } else {
                     CounterKind::from_key(key)
                 };
@@ -4589,6 +4604,24 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     })
                     .cloned()
             });
+            use crate::durability::world_event::vintage;
+            if row.corpse_item.is_some()
+                && vintage::berry_drop_creature(&entry.creature)
+                && admission
+                    .root
+                    .vintage_berry_season(admission.world_id, admission.reset_epoch)
+                    .await
+                    .unwrap_or(false)
+                && let Some(item) = admission.reward_table().admitted_source_item(12252)
+            {
+                loot_table.entries.push(crate::combat::LootTableEntry {
+                    item: item.clone(),
+                    min_count: 1,
+                    max_count: 1,
+                    probability_ppm: Some(vintage::BERRY_DROP_PPM),
+                    details: Default::default(),
+                });
+            }
             apply_hunting_stamina_to_loot(&mut loot_table, live_stamina);
             if loot_table.entries.is_empty()
                 && let Some(bag) = &robbery_bag

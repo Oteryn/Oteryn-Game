@@ -108,7 +108,10 @@ impl CharacterRequirements {
                 });
         }
         (self.premium || self.promoted || !self.blessings.is_empty() || self.outfit_addon.is_some())
-            && self.outfit_addon.as_ref().is_none_or(OutfitAddonRequirement::valid)
+            && self
+                .outfit_addon
+                .as_ref()
+                .is_none_or(OutfitAddonRequirement::valid)
             && self.blessings.len() <= 8
             && self.blessings.iter().all(|key| {
                 key.len() <= 128

@@ -95,7 +95,10 @@ impl Callback {
     /// A fenced scene uses the durable callback receipt and reserves native geometry
     /// before the character transaction starts.
     pub fn has_fenced_scene(&self) -> bool {
-        self.effects.scene.as_ref().is_some_and(|scene| !scene.toggle_by_presence)
+        self.effects
+            .scene
+            .as_ref()
+            .is_some_and(|scene| !scene.toggle_by_presence)
             && self.trigger == Trigger::Use
             && self.lever.is_none()
             && self.requires_world_admission
@@ -124,7 +127,8 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
                 == edits.len()
             && edits.iter().all(|edit| {
                 (-15..=0).contains(&edit.position.floor)
-                    && (fenced || callback.selector.position.is_none()
+                    && (fenced
+                        || callback.selector.position.is_none()
                         || !callback.selector.matches_position(edit.position))
                     && edit.destination.is_none_or(|destination| {
                         edit.create.is_some()
@@ -225,7 +229,9 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             )
     } else {
         callback.lever.is_some()
-            || (fenced && scene.close.is_empty() && scene.open.iter().all(|edit| !edit.allow_missing))
+            || (fenced
+                && scene.close.is_empty()
+                && scene.open.iter().all(|edit| !edit.allow_missing))
     };
     let movement_scene = !scene.toggle_by_presence
         && callback.actor_kind == ActorKind::Player
@@ -269,7 +275,8 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
                 .all(|position| pads.contains(position)));
     ((callback.trigger == Trigger::Use && valid_control) || movement_scene)
         && pads_valid
-        && (!scene.ground_conversion || (ground_conversion && callback.trigger == Trigger::Use && callback.lever.is_some()))
+        && (!scene.ground_conversion
+            || (ground_conversion && callback.trigger == Trigger::Use && callback.lever.is_some()))
         && scene.ground_move.as_ref().is_none_or(|movement| {
             callback.trigger == Trigger::Use
                 && callback.lever.is_some()
@@ -288,11 +295,11 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
                 && !scene.remove_self
         })
         && (!scene.portable_output
-        || (offering_scene
-            && matches!(callback.offerings.as_slice(), [offering] if offering.count == 1)
-            && callback.selector.native.is_some()
-            && scene.relocations.is_empty()
-            && scene.evacuate_open.is_empty()))
+            || (offering_scene
+                && matches!(callback.offerings.as_slice(), [offering] if offering.count == 1)
+                && callback.selector.native.is_some()
+                && scene.relocations.is_empty()
+                && scene.evacuate_open.is_empty()))
         && callback.passages.is_empty()
         && (fenced || callback.teleport.is_none())
         && (callback.offerings.is_empty() || offering_scene || ground_conversion)

@@ -47,7 +47,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && intent.use_with_map_item.is_none()
             && intent.use_with_position.is_none()
             && let Some(outcome) = self
-                .use_shared_callback_handle(actor, command, source, None)
+                .use_shared_callback_handle(actor, command, source, None, None)
                 .await
         {
             return Ok(Some(outcome));

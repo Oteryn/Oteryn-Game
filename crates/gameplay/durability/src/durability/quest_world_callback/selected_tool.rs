@@ -88,8 +88,7 @@ impl QuestWorldContext {
             || decoded.use_with_position.is_some()
             || match decoded.use_with_map_item {
                 None => !direct,
-                Some(MapUseTarget::Object(_)) => direct,
-                Some(MapUseTarget::Item(_)) => true,
+                Some(MapUseTarget::Object(_) | MapUseTarget::Item(_)) => direct,
             }
         {
             return None;

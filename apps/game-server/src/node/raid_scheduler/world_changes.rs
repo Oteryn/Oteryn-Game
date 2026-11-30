@@ -11,21 +11,23 @@ use oteryn_gameplay_entities::carrier::WorldSpawnProjection;
 use oteryn_gameplay_world_change::counter::{PERSONAL_PHASE_GATES, PersonalPhaseGate};
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 
+mod escort;
+
 pub(in crate::node) fn project(
     runtime: &mut ChannelRuntimeV1,
     day: &DailyWorldChanges,
 ) -> Result<(), crate::foundation::CarrierError> {
+    runtime.install_world_event_leech(day.lightbearer_reward_until_ms)?;
     if !day.world_counters {
         return Ok(());
     }
     let bindings = counters::bindings()
         .map_err(|_| crate::foundation::CarrierError::InvalidSpawnDefinition)?;
     let mut profiles = std::collections::BTreeMap::new();
-    for rule in bindings
-        .spawn_rules
-        .iter()
-        .filter(|rule| oteryn_gameplay_world_change::owner::counter_admitted(rule.kind))
-    {
+    for rule in bindings.spawn_rules.iter().filter(|rule| {
+        day.counter_enabled(rule.kind)
+            && oteryn_gameplay_world_change::owner::counter_admitted(rule.kind)
+    }) {
         for key in rule.stages.iter().flatten() {
             let policy = runtime.companion_policy(key)?;
             profiles.insert(
@@ -35,7 +37,8 @@ pub(in crate::node) fn project(
         }
     }
     use oteryn_gameplay_world::terrain_tools;
-    use oteryn_gameplay_world_change::counter::CounterKind;
+    use oteryn_gameplay_world_change::{counter::CounterKind, phase};
+    let thornfire = CounterKind::Thornfire.index();
     let voice = CounterKind::TheirMastersVoice.index();
     let draw = |ordinal: u8| {
         let mut hash = Sha256::new();
@@ -94,14 +97,22 @@ pub(in crate::node) fn project(
             });
         }
 
-        let rule = bindings.spawn_rules.iter().find(|rule| {
-            let [x0, x1, y0, y1, z0, z1] = rule.area;
-            rule.creature == base
-                && (x0..=x1).contains(&at.x)
-                && (y0..=y1).contains(&at.y)
-                && (z0..=z1).contains(&i32::from(at.floor))
-        })?;
-        if !oteryn_gameplay_world_change::owner::counter_admitted(rule.kind) {
+        if base == phase::OVERSEER
+            && let Some((key, _)) = cohort
+            && let Some(bit) = phase::home_credit(key, base).and_then(phase::home_bit)
+            && day.counter_progress[thornfire][0] & bit != 0
+        {
+            return Some(WorldSpawnProjection {
+                change_key: key.to_owned(),
+                generation: day.counter_generations[thornfire],
+                creature: None,
+            });
+        }
+
+        let rule = bindings.spawn_rule(base, (at.x, at.y, at.floor))?;
+        if !day.counter_enabled(rule.kind)
+            || !oteryn_gameplay_world_change::owner::counter_admitted(rule.kind)
+        {
             return None;
         }
         let target = rule
@@ -121,9 +132,8 @@ pub(in crate::node) fn project(
     })?;
     runtime.install_world_change_cycles(
         day.reset_epoch,
-        counters::CounterKind::ALL
-            .into_iter()
-            .map(|kind| (kind.key().to_owned(), day.counter_generations[kind.index()]))
+        day.counter_cycles()
+            .map(|(key, generation)| (key.to_owned(), generation))
             .collect(),
     )?;
     Ok(())
@@ -207,11 +217,13 @@ pub(super) async fn observe(
     generation: ScopeOwnershipGeneration,
 ) {
     let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
-    // Database fences surround the projection. No DB await holds the runtime mutex.
+    // Database fences are acquired before the brief synchronous runtime projection.
+    // A busy Channel retries on the next supervision tick; no DB await holds its mutex.
     let mut context = (
         scheduler.runtime,
         scheduler.map,
         generation,
+        scheduler.npc_talk,
         scheduler.movement_cells,
     );
     let result = scheduler
@@ -257,13 +269,31 @@ pub(super) async fn observe(
                             && day.counter_stages[gate.kind.index()] == gate.stage
                             && oteryn_gameplay_world_change::owner::counter_admitted(gate.kind)
                         {
-                            eject(&mut runtime, gate, qualified, context.3, map)?;
+                            eject(&mut runtime, gate, qualified, context.4, map)?;
                         }
                     }
                 }
                 project(&mut runtime, day).map_err(|_| DurabilityError::Unavailable)?;
                 if let Some(map) = context.1 {
                     project_map(map, day)?;
+                    if let Some(book) = context.3 {
+                        escort::project(
+                            &mut runtime,
+                            day,
+                            |key| book.display_name(key).is_some(),
+                            |position| {
+                                context.4.index().lookup(
+                                    context.4.scope(),
+                                    crate::content::LogicalCell {
+                                        x: position.x,
+                                        y: position.y,
+                                        z: i32::from(position.floor),
+                                    },
+                                ) == Ok(crate::content::CollisionClass::Walkable)
+                            },
+                        )
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    }
                 }
                 Ok(())
             },
@@ -281,22 +311,11 @@ pub(in crate::node) fn project_map_parts(
 ) -> Result<(), crate::durability::DurabilityError> {
     use crate::map::view::MapFacts;
     use oteryn_gameplay_quests::quest::{
-        deepling_boss_access, fire_feathered_native as serpent, shared_world_progress as shared,
+        deepling_boss_access, fire_feathered_native as serpent, lightbearer,
+        shared_world_progress as shared,
     };
     use oteryn_gameplay_world_change::{counter::CounterKind as K, owner::counter_admitted};
     let refused = || crate::durability::DurabilityError::InvalidStoredState;
-    if !day.world_counters {
-        return Ok(());
-    }
-    // World decisions cover every Channel, including regional bundles. Only
-    // project physical sources on tiles this Channel actually loaded; a loaded
-    // source still has to satisfy its exact appearance/revision checks.
-    if counter_admitted(K::MagesTower)
-        && base.tile(33143, 31527, -2).is_some()
-        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
-    {
-        return Err(refused());
-    }
     let install = |position: oteryn_gameplay_quests::quest::world_callbacks::Position,
                    appearance: u16,
                    active: bool| {
@@ -324,6 +343,48 @@ pub(in crate::node) fn project_map_parts(
         }
         Ok(())
     };
+    for callback in lightbearer::callbacks().map_err(|_| refused())? {
+        let active = match lightbearer::action(&callback.key) {
+            Some(lightbearer::Action::Basin(_)) => day.lightbearer_active,
+            Some(lightbearer::Action::Visit) => {
+                day.lightbearer_active || day.lightbearer_reward_until_ms > 0
+            }
+            _ => continue,
+        };
+        install(
+            callback.selector.position.ok_or_else(refused)?,
+            callback.selector.appearance.ok_or_else(refused)?,
+            active,
+        )?;
+    }
+    if !day.world_counters {
+        return Ok(());
+    }
+    // World decisions cover every Channel, including regional bundles. Only
+    // project physical sources on tiles this Channel actually loaded; a loaded
+    // source still has to satisfy its exact appearance/revision checks.
+    if counter_admitted(K::MagesTower)
+        && base.tile(33143, 31527, -2).is_some()
+        && !facts.project_mage_tower_entry(base, day.counter_stages[K::MagesTower.index()] == 4)
+    {
+        return Err(refused());
+    }
+    if counter_admitted(K::Nimmersatt) {
+        use oteryn_gameplay_quests::quest::nimmersatt;
+        let stage = day.counter_stages[K::Nimmersatt.index()];
+        for callback in nimmersatt::callbacks().map_err(|_| refused())? {
+            let active = match callback.key.as_str() {
+                nimmersatt::SNOW | nimmersatt::WALL => stage == 1,
+                nimmersatt::CLAIM => stage == 2,
+                _ => continue,
+            };
+            install(
+                callback.selector.position.ok_or_else(refused)?,
+                callback.selector.appearance.ok_or_else(refused)?,
+                active,
+            )?;
+        }
+    }
     for callback in shared::callbacks() {
         let hive = callback.quest == shared::HIVE_QUEST;
         let kind = if hive { K::HiveBorn } else { K::Deeplings };

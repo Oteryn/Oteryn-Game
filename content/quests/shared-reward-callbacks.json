@@ -1355,7 +1355,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c0132bb1534a9fc2fc50fc21c30560d1bbf3b0551f1594f7a4eb9091445d957d"
       ],
       "fee": {
         "gold": 500000000,
@@ -1391,7 +1391,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c0132bb1534a9fc2fc50fc21c30560d1bbf3b0551f1594f7a4eb9091445d957d"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -1426,7 +1426,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c0132bb1534a9fc2fc50fc21c30560d1bbf3b0551f1594f7a4eb9091445d957d"
       ],
       "fee": {
         "gold": 250000000,
@@ -1465,7 +1465,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c0132bb1534a9fc2fc50fc21c30560d1bbf3b0551f1594f7a4eb9091445d957d"
       ],
       "requires_addons": [
         {
@@ -1500,7 +1500,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c0132bb1534a9fc2fc50fc21c30560d1bbf3b0551f1594f7a4eb9091445d957d"
       ],
       "completes": true,
       "requires_addons": [
@@ -1539,7 +1539,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c0132bb1534a9fc2fc50fc21c30560d1bbf3b0551f1594f7a4eb9091445d957d"
       ],
       "fee": {
         "gold": 250000000,
@@ -1579,7 +1579,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c0132bb1534a9fc2fc50fc21c30560d1bbf3b0551f1594f7a4eb9091445d957d"
       ],
       "completes": true,
       "requires_addons": [
@@ -7919,6 +7919,13 @@
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/eruaran.lua:sha256:6da2bd991078e0b7ac9cf96f855f4e931800e5609ba82280ea19bd749ae49936"
       ],
       "requires_premium": true,
+      "addon_only": true,
+      "requires_outfits": [
+        "oteryn:outfit.dream_warden"
+      ],
+      "failure_reply": [
+        "Earn your base outfit first, then bring me the requested item."
+      ],
       "achievement_progress": [
         {
           "key": "oteryn:achievement/dream_warden",
@@ -7962,6 +7969,13 @@
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/eruaran.lua:sha256:6da2bd991078e0b7ac9cf96f855f4e931800e5609ba82280ea19bd749ae49936"
       ],
       "requires_premium": true,
+      "addon_only": true,
+      "requires_outfits": [
+        "oteryn:outfit.dream_warden"
+      ],
+      "failure_reply": [
+        "Earn your base outfit first, then bring me the requested item."
+      ],
       "achievement_progress": [
         {
           "key": "oteryn:achievement/dream_warden",

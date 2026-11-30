@@ -2,6 +2,7 @@
 use super::*;
 mod movement;
 use crate::content::ReferenceItemField;
+use crate::domain::item_definition::TypedDefinitionRef;
 use crate::durability::item_loop_move::{
     LoopDestination, LoopGround, LoopMoveRequest, SourceSceneItemMove, SourceSceneReceipt,
 };
@@ -377,7 +378,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         key: u64,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         context: &QuestWorldContext,
-        items: Vec<(ItemKey, TilePos, TilePos, Option<crate::durability::item_transfer::ItemDefinitionRef>)>,
+        items: Vec<(ItemKey, TilePos, TilePos, Option<TypedDefinitionRef>)>,
         close: bool,
     ) -> Result<PreparedSceneItems, UseDisposition> {
         let refusal = UseDisposition::Rejected;

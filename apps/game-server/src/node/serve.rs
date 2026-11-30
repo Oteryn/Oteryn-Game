@@ -3560,6 +3560,7 @@ const SPAWN_ACTIVATION_WINDOW_MICROS: u64 = 50_000;
 pub(crate) async fn realize_bundle_spawns(
     runtime: &mut ChannelRuntimeV1,
     world: &crate::map::boot::BundleWorld,
+    thornfire_stage: u8,
     signalled: &CancellationToken,
 ) -> Result<Option<(usize, u64)>, BootError> {
     let refuse = || BootError::Readiness("creature spawn realization");
@@ -3602,6 +3603,22 @@ pub(crate) async fn realize_bundle_spawns(
             5_000,
         ));
     }
+    if thornfire_stage != 0 {
+        use oteryn_gameplay_world_change::phase;
+        let data = phase::membership().ok_or_else(refuse)?;
+        let position = |(x, y, z): phase::Position| (i32::from(x), i32::from(y), i16::from(z));
+        for (points, _) in &mut sources {
+            points.retain(|point| {
+                ![phase::RESTORED, phase::BURNING]
+                    .into_iter()
+                    .flat_map(|stage| data.homes(stage))
+                    .any(|(at, creature, _)| {
+                        point.position == position(*at) && &point.creature == creature
+                    })
+            });
+        }
+        sources.retain(|(points, _)| !points.is_empty());
+    }
     let mut voice_sources = Vec::new();
     if runtime.world_change_cycles().is_some()
         && oteryn_gameplay_world_change::owner::counter_admitted(
@@ -3638,8 +3655,74 @@ pub(crate) async fn realize_bundle_spawns(
             }
         }
     }
+    let mut thornfire_sources = Vec::new();
+    if thornfire_stage != 0 {
+        use oteryn_gameplay_world_change::phase;
+        let data = phase::membership().ok_or_else(refuse)?;
+        let position = |(x, y, z): phase::Position| (i32::from(x), i32::from(y), i16::from(z));
+        let mut occupied: std::collections::BTreeSet<_> = sources
+            .iter()
+            .flat_map(|(points, _)| points.iter().map(|point| point.position))
+            .collect();
+        for (ordinal, &((x, y, z), ref creature, respawn)) in
+            data.homes(thornfire_stage).iter().enumerate()
+        {
+            // Anchor to the original cell if available, then the nearest walkable
+            // retained tile on the same floor. The cohort keeps the original home.
+            let anchor = (0..=8_u16).find_map(|radius| {
+                (x.saturating_sub(radius)..=x.saturating_add(radius)).find_map(|ax| {
+                    (y.saturating_sub(radius)..=y.saturating_add(radius)).find_map(|ay| {
+                        let at = position((ax, ay, z));
+                        let tile = crate::map::overlay::TilePos {
+                            x: ax,
+                            y: ay,
+                            floor: -z,
+                        };
+                        (ax.abs_diff(x).max(ay.abs_diff(y)) == radius
+                            && world.enterable(tile)
+                            && world
+                                .base()
+                                .tile(ax, ay, -z)
+                                .is_some_and(|tile| !tile.protection_zone())
+                            && !occupied.contains(&at))
+                        .then_some(at)
+                    })
+                })
+            });
+            let Some(anchor) = anchor else {
+                continue;
+            };
+            let policy = runtime.companion_policy(creature).map_err(|_| refuse())?;
+            occupied.insert(anchor);
+            if thornfire_stage == phase::RESTORED {
+                thornfire_sources.push((
+                    u16::try_from(sources.len()).map_err(|_| refuse())?,
+                    format!("thornfire.home.{ordinal}"),
+                ));
+            }
+            sources.push((
+                vec![ActivationSpawnPoint::from((
+                    anchor,
+                    respawn,
+                    creature.clone(),
+                    u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
+                    policy.blocked_by_nearby_players,
+                ))],
+                5_000,
+            ));
+        }
+    }
     let realized = realize_activation_paced(runtime, sources, signalled).await?;
     if realized.is_some() {
+        if let Some((_, cycles)) = runtime.world_change_cycles()
+            && let Some(&generation) = cycles.get("thornfire")
+        {
+            for (source, cohort) in thornfire_sources {
+                runtime
+                    .bind_world_spawn_source(source, &cohort, generation)
+                    .map_err(|_| refuse())?;
+            }
+        }
         for (source, cohort) in voice_sources {
             runtime
                 .bind_world_spawn_source(source, cohort, 1)

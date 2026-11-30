@@ -31,12 +31,12 @@ impl NpcConversations {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct Position {
+pub(in crate::gameplay_transport) struct Position {
     pub x: i32,
     pub y: i32,
     pub floor: i16,
 }
-pub(super) struct LiveNpc {
+pub(in crate::gameplay_transport) struct LiveNpc {
     pub actor: ExactActorRef,
     pub position: Position,
     pub key: String,
@@ -81,7 +81,7 @@ pub(super) fn npc_in_talk_range(
 }
 
 /// A House observer sees only its scoped native NPC slots. Channel keys cannot opt into House.
-pub(super) fn live_npc(
+pub(in crate::gameplay_transport) fn live_npc(
     runtime: &ChannelRuntimeV1,
     observer: ExactActorRef,
     session: GameSessionId,

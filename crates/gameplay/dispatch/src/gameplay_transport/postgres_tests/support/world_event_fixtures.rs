@@ -55,6 +55,9 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
                     "CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2026-10-12 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$"
                 };
                 sqlx::query(clock_sql).execute(&h.pool).await?;
+            } else if matches!(clock, Some("The Lightbearer" | "Fafnar")) {
+                sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-11-11 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
+                    .execute(&h.pool).await?;
             } else if clock == Some("Christmas") {
                 sqlx::query("CREATE FUNCTION seasonal_fixture_clock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.activated_at=TIMESTAMPTZ '2025-12-12 06:00 Europe/Berlin'; NEW.reset_month=to_char((NEW.activated_at AT TIME ZONE 'Europe/Berlin')-interval '6 hours','YYYY-MM'); RETURN NEW; END $$")
                     .execute(&h.pool).await?;
@@ -94,6 +97,30 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
             )
             .await?;
         event_fixture::reset_epochs(&h, &authority, room, world, channel, epochs).await?;
+        if matches!(seasonal, Some("The Lightbearer" | "Fafnar")) {
+            use oteryn_gameplay_quests::quest::lightbearer::{BASINS, EVENT};
+            let (start, end, deadlines): (i64, i64, Vec<i64>) = sqlx::query_as(
+                "SELECT starts_at_ms, ends_at_ms, deadlines_ms FROM game_world_timed_objects
+                 WHERE world_id=encode($1,'hex')::uuid AND event_key=$2",
+            ).bind(world.as_bytes().as_slice()).bind(EVENT).fetch_one(&h.pool).await?;
+            assert_eq!((end-start, deadlines.len()), (96*3_600_000, BASINS));
+            assert!(deadlines.iter().all(|&deadline| deadline - start == 3*3_600_000));
+            // Shift the persisted event into the live database clock without sleeping.
+            sqlx::query("WITH shift AS (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint-$3-60_000 AS delta)
+                 UPDATE game_world_timed_objects SET starts_at_ms=starts_at_ms+delta,
+                 ends_at_ms=ends_at_ms+delta, rewards_until_ms=rewards_until_ms+delta,
+                 deadlines_ms=ARRAY(SELECT deadline+delta FROM unnest(deadlines_ms) AS d(deadline))
+                 FROM shift WHERE world_id=encode($1,'hex')::uuid AND event_key=$2")
+                .bind(world.as_bytes().as_slice()).bind(EVENT).bind(start).execute(&h.pool).await?;
+            if seasonal == Some("Fafnar") {
+                // All deadlines cover the end. Keep the successful interval open.
+                sqlx::query("UPDATE game_world_timed_objects
+                     SET ends_at_ms=starts_at_ms+30_000,
+                         deadlines_ms=array_fill(starts_at_ms+30_000,ARRAY[cardinality(deadlines_ms)])
+                     WHERE world_id=encode($1,'hex')::uuid AND event_key=$2")
+                    .bind(world.as_bytes().as_slice()).bind(EVENT).execute(&h.pool).await?;
+            }
+        }
         // The reset decision owns the calendar across every Channel and restart.
         let calendar = h.root.world_change_calendar(world, epochs).await?;
         assert_eq!(h.root.world_change_calendar(world, epochs).await?, calendar);
@@ -290,6 +317,32 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
             [(CommandStatus::DuplicateReplay, stored)]
         );
         assert_eq!(receipt_count(&h).await?, 2);
+
+        if seasonal == Some("The Lightbearer") {
+            sqlx::query("UPDATE game_world_timed_objects SET deadlines_ms[1]=starts_at_ms
+                        WHERE world_id=encode($1,'hex')::uuid AND event_key=$2")
+                .bind(world.as_bytes().as_slice())
+                .bind(oteryn_gameplay_quests::quest::lightbearer::EVENT)
+                .execute(&h.pool).await?;
+            let failed = exchange(&restarted, &mut admitted, &[(4, &[])]).await?;
+            assert_eq!(failed[0].0, CommandStatus::Accepted);
+            assert!(!wire::decode_world_event_state(&failed[0].1).map_err(debug)?
+                .announcement.contains("The Lightbearer"));
+            return Ok(());
+        }
+
+        if seasonal == Some("Fafnar") {
+            sqlx::query("UPDATE game_world_timed_objects SET rewards_until_ms=ends_at_ms+1
+                        WHERE world_id=encode($1,'hex')::uuid AND event_key=$2")
+                .bind(world.as_bytes().as_slice())
+                .bind(oteryn_gameplay_quests::quest::lightbearer::EVENT)
+                .execute(&h.pool).await?;
+            let closed = exchange(&restarted, &mut admitted, &[(4, &[])]).await?;
+            assert_eq!(closed[0].0, CommandStatus::Accepted);
+            assert!(!wire::decode_world_event_state(&closed[0].1).map_err(debug)?
+                .announcement.contains("Fafnar"));
+            return Ok(());
+        }
 
         // Independently stale connection/lease/scope, wrong identity and missing fence.
         // Start at CommandId 1 so generic outstanding-Bank reconciliation does

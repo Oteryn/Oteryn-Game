@@ -31,11 +31,15 @@ pub(super) fn bind_layers(
     if changes.reset_epoch == 0 {
         return Ok(checked);
     }
-    checked.compose_epoch_admitted_layers(
-        changes.reset_epoch,
-        &changes.layers(),
-        &changes.exit_layers(),
-    )
+    let mut layers = changes.layers();
+    if changes.spirit_grounds.is_none()
+        && let Some(passage) = oteryn_gameplay_world_change::rotating_passage::passage(
+            oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS,
+        )
+    {
+        layers.push(&passage.closed_layer);
+    }
+    checked.compose_epoch_admitted_layers(changes.reset_epoch, &layers, &changes.exit_layers())
 }
 
 /// The physical draws bind World and committed epoch, never Channel or process lifetime.
@@ -47,9 +51,21 @@ fn map_changes(world: WorldId, changes: &DailyWorldChanges) -> crate::map::daily
     crate::map::daily::DailyMap {
         seed: hash.finalize().into(),
         fungus: changes.their_masters_voice,
+        thornfire_stage: changes.thornfire_stage,
         grimvale_full_moon: changes.grimvale_full_moon,
         items: changes.items().collect(),
+        lake_state: Some(changes.lake_state),
         trader: changes.oriental_trader.map(|town| town.layer()),
+        rotating_spawns: changes
+            .spirit_grounds_binding()
+            .map(
+                |(passage, gate, creature)| crate::map::daily::RotatingSpawns {
+                    layer: &gate.layer,
+                    creature,
+                    homes: &passage.homes,
+                    respawn_ms: passage.respawn_ms,
+                },
+            ),
     }
 }
 
@@ -91,6 +107,10 @@ fn shared_npcs(
 
 /// Keep Maeryn's qualified downstairs contact on ordinary days.
 pub(super) fn retain_bundle_npc(changes: &DailyWorldChanges, npc: &mut NpcPlacements) -> bool {
+    use oteryn_gameplay_world_change::escort::{DOG_LADY, NOODLES_NPC};
+    if npc.key == DOG_LADY || (npc.key == NOODLES_NPC && changes.noodles_anchor.is_some()) {
+        return false;
+    }
     if npc.key == MAERYN {
         if changes.reset_epoch != 0 && changes.grimvale_full_moon {
             return false;
@@ -824,6 +844,7 @@ pub(crate) mod tests {
             .block_on(super::super::realize_bundle_spawns(
                 &mut runtime,
                 &map,
+                0,
                 &oteryn_foundation::CancellationToken::new(),
             ))
             .expect("activation");
