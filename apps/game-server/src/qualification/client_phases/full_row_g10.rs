@@ -531,7 +531,7 @@ async fn journey(clients: &SeamClients<'_>, replay_passed: &mut bool) -> TestRes
     request_fixture_control(
         uuid_text(setup_session.as_bytes()),
         "--profile",
-        "g10-title".into(),
+        "g10-title".to_owned(),
     )
     .await?;
     harness_support::asserted_logout(&mut setup, clients.url).await?;
