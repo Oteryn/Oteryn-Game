@@ -1090,7 +1090,6 @@ async fn prepare_build(
                 | CHALLENGE_ACCOUNT
                 | LIGHT_ACCOUNT
                 | PARTY_CASTER_ACCOUNT,
-                PARTY_CASTER_ACCOUNT | "01934f10-7c00-7000-8000-000000000004",
             ) => {
                 if !config
                     .premium_activation
@@ -1245,8 +1244,12 @@ async fn prepare_items(
     item_ids: &[(u32, u32)],
     named: Option<(u32, u32)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(feature = "qualification-spawn")]
+    use crate::domain::item_definition::ItemStackClass;
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
+    #[cfg(feature = "qualification-spawn")]
+    use crate::durability::reward_claim_mint::RewardClaimMintContent;
     use crate::durability::reward_claim_mint::RewardClaimMintRequest;
     use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 
