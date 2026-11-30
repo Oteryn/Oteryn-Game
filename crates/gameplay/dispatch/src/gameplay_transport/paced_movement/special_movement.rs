@@ -359,6 +359,28 @@ pub(in crate::gameplay_transport) fn snow_at(
     })
 }
 
+fn has_swimming_ground(entries: &[(u64, EntryFacts)]) -> bool {
+    entries
+        .iter()
+        .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id))
+}
+
+pub(super) fn swimming_at(map: &BundleMap, position: MovementLocalPosition) -> bool {
+    tile_entries(map, position).is_some_and(|tile| has_swimming_ground(&tile.entries))
+}
+
+pub(in crate::gameplay_transport) fn ghost_swimming_blocked(
+    runtime: &ChannelRuntimeV1,
+    map: &BundleMap,
+    actor: ExactActorRef,
+    destination: MovementLocalPosition,
+) -> bool {
+    runtime
+        .actor_staff_visibility(actor)
+        .is_ok_and(|(ghost, _, _)| ghost)
+        && swimming_at(map, destination)
+}
+
 pub(in crate::gameplay_transport) fn swimming_selection() -> AppearanceSelection<String> {
     AppearanceSelection {
         outfit_key: "environment.swimming".to_owned(),
@@ -426,11 +448,9 @@ impl ChannelSpellStates {
             return false;
         }
         let origin_entries = origin.and_then(|at| tile_entries(map, at));
-        let from_swimming = origin_entries.as_ref().is_some_and(|tile| {
-            tile.entries
-                .iter()
-                .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id))
-        });
+        let from_swimming = origin_entries
+            .as_ref()
+            .is_some_and(|tile| has_swimming_ground(&tile.entries));
         let Some(TileEntries {
             protection_zone,
             entries: ids,
@@ -477,9 +497,7 @@ impl ChannelSpellStates {
                 changed |= transform(map, *key, transformed);
             }
         }
-        let to_swimming = ids
-            .iter()
-            .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id));
+        let to_swimming = has_swimming_ground(&ids);
         let mut next = current.clone();
         // Crystal movements_crate.lua's final source cell removes CONDITION_OUTFIT
         // unconditionally, revealing the selected base without changing other families.

@@ -568,3 +568,35 @@ fn mark_buttons_refuse_a_quest_reply_that_has_not_been_drawn() -> Result {
     assert!(panel.pinned.is_empty() && panel.hidden.is_empty());
     Ok(())
 }
+
+#[test]
+fn journal_cleanup_button_names_tracked_missions() -> Result {
+    for (mission_tracking, label) in [
+        (true, "Remove completed tracked missions"),
+        (false, "Remove completed tracked quests"),
+    ] {
+        let (host, _commands, outbox) = host()?;
+        let mut quests = quest_state();
+        quests.mission_tracking = mission_tracking;
+        outbox.bevy_journal_quest_state(quests);
+        host.play.as_ref().ok_or("play")?.link.quest_set_open(true);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<InputFocus>()
+            .add_message::<bevy::input::keyboard::KeyboardInput>()
+            .insert_non_send(host)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        app.update();
+        let world = app.world_mut();
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0 == label)
+        );
+    }
+    Ok(())
+}
