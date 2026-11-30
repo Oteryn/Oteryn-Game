@@ -43,7 +43,7 @@ impl Outbox {
         }
     }
 
-    pub(in crate::play) fn analyser_catalogue_result(
+    pub(crate) fn analyser_catalogue_result(
         &self,
         result: &oteryn_session::GatedCommandResult,
     ) {

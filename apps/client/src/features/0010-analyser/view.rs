@@ -10,13 +10,14 @@ impl PlayLink {
     }
     #[cfg(bevy_shell)]
     pub(crate) fn take_tracked_drop_alert(&self) -> Option<String> {
+        const ALERTS_PER_BATCH: usize = 4;
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.analyser.pending_drop_alerts.is_empty() {
+        let (drops, additional) = mailbox.analyser.pending_drop_alerts.take_batch(ALERTS_PER_BATCH);
+        if drops.is_empty() && additional == 0 {
             return None;
         }
-        let drops = std::mem::take(&mut mailbox.analyser.pending_drop_alerts);
         let races = &mailbox.properties.charm_progression.selector.races;
-        let lines: Vec<_> = drops
+        let mut lines: Vec<_> = drops
             .iter()
             .map(|drop| {
                 let item = mailbox.analyser.item_info.get(&drop.item).map_or_else(
@@ -35,6 +36,9 @@ impl PlayLink {
                 lfmt!("Tracked drop: {item} from {creature}", item = item, creature = creature)
             })
             .collect();
+        if additional != 0 {
+            lines.push(lfmt!("Additional tracked drops: {count}", count = additional));
+        }
         Some(lines.join("\n"))
     }
     #[cfg(bevy_shell)]
@@ -44,10 +48,38 @@ impl PlayLink {
             .loot_prices
             .clone()
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn analyser_catalogue_progress(&self) -> Option<(usize, u32)> {
+        oteryn_client_ui::analyser::protocol::catalogue_progress(&lock(&self.mailbox).analyser)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn open_analyser_panel(&self) -> Option<oteryn_client_ui::analyser::Panel> {
+        let mailbox = lock(&self.mailbox);
+        (mailbox.analyser.selected && mailbox.analyser.open).then(|| mailbox.analyser.clone())
+    }
+
     pub fn analyser_panel(&self) -> oteryn_client_ui::analyser::Panel {
         lock(&self.mailbox).analyser.clone()
     }
 }
+#[cfg(bevy_shell)]
+impl AsRef<std::sync::atomic::AtomicU64> for crate::play::feature_local_game_notifications::state::Owned {
+    fn as_ref(&self) -> &std::sync::atomic::AtomicU64 {
+        &self.screen_dismissals
+    }
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::PlayView {
+    pub(crate) fn bind_tracked_drop_dismissals(&self, link: &PlayLink) {
+        // Share the chord's counter so arrivals between input and HUD projection get the new epoch.
+        use std::sync::{Arc, atomic::AtomicU64};
+        let source: Arc<dyn AsRef<AtomicU64> + Send + Sync> = self.game_notifications.0.clone();
+        lock(&link.mailbox).analyser.pending_drop_alerts.bind_dismissals(Arc::downgrade(&source));
+    }
+}
+
 fn panel_text(
     mailbox: &crate::play::mailbox::Mailbox,
     tool: oteryn_client_ui::analyser::Tool,

@@ -15,57 +15,40 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
         return;
     }
     let mut receipt = panel.loot_receipt_sequence;
+    let mut tracked_entries = tracking::TrackedEntries::new();
     for fact in facts {
         if let AnalyserFact::KillLoot {
             corpse_items, race, ..
         } = fact
         {
             receipt = receipt.saturating_add(1);
-            let threshold = panel.auto_track_value;
-            let unresolved: Vec<_> = corpse_items
-                .iter()
-                .map(|item| item.item_type.get())
-                .filter(|&item| tracking::check_value(panel, item, threshold))
-                .collect();
-            let mut tracked = corpse_items
-                .iter()
-                .map(|item| item.item_type.get())
-                .filter(|id| panel.loot_tracked.contains(id))
-                .peekable();
-            let counted = tracked.peek().is_some();
-            if counted {
-                panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
-                for item in tracked {
-                    tracking::queue_alert(&mut panel.pending_drop_alerts, item, *race);
-                }
-            }
-            if !unresolved.is_empty() {
-                tracking::queue_pending(
-                    panel,
-                    tracking::PendingDropGroup {
-                        receipt,
-                        received_at: now,
-                        race: *race,
-                        items: unresolved,
-                        threshold,
-                        counted,
-                    },
-                );
-            }
+            tracking::receive(panel, receipt, *race, corpse_items, &mut tracked_entries);
         }
+    }
+    // Eviction can unblock an earlier receipt whose history was already recorded.
+    if tracked_entries
+        .first()
+        .is_some_and(|&(id, _)| id <= panel.loot_receipt_sequence)
+    {
+        tracking::update_deadlines(panel, &tracked_entries);
     }
     // Stamp every report with the same receipt IDs before advancing the sequence.
     let mut reports = std::mem::take(&mut panel.reports);
     for report in reports.values_mut() {
         report.swap(panel);
-        apply_facts(panel, facts, now);
+        apply_facts(panel, facts, now, &tracked_entries);
         report.swap(panel);
     }
     panel.reports = reports;
-    apply_facts(panel, facts, now);
+    apply_facts(panel, facts, now, &tracked_entries);
     panel.loot_receipt_sequence = receipt;
 }
-fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
+fn apply_facts(
+    panel: &mut Panel,
+    facts: &[AnalyserFact],
+    now: Duration,
+    tracked_entries: &tracking::TrackedEntries,
+) {
     let seconds = now.as_secs();
     let mut receipt = panel.loot_receipt_sequence;
     for fact in facts {
@@ -104,6 +87,7 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
                         now,
                         *race,
                         receipt,
+                        tracked_entries.contains(&(receipt, item.item_type.get())),
                     );
                     if let Some(row) = super::state::items::record_item(
                         &mut panel.loot,
@@ -183,6 +167,7 @@ pub fn reset(panel: &mut Panel) {
     let remaining = panel
         .goal_xp
         .map(|goal| goal.saturating_sub(panel.gained_xp));
+    panel.pending_drop_alerts.clear();
     *panel = Panel {
         tool: panel.tool,
         open_tools: panel.open_tools.clone(),
@@ -208,6 +193,7 @@ pub fn reset(panel: &mut Panel) {
         impact_high: panel.impact_high,
         high_revision: panel.high_revision,
         tracked_loot_receipts: panel.tracked_loot_receipts,
+        pending_drop_alerts: std::mem::take(&mut panel.pending_drop_alerts),
         export_path: std::mem::take(&mut panel.export_path),
         loot_sources: std::mem::take(&mut panel.loot_sources),
         loot_prices: std::mem::take(&mut panel.loot_prices),
@@ -226,6 +212,7 @@ pub fn reset(panel: &mut Panel) {
 
 /// A replaced server snapshot cannot establish that old item references still name the same definitions.
 pub fn recover(panel: &mut Panel) {
+    panel.pending_drop_alerts.clear();
     *panel = Panel {
         tool: panel.tool,
         open_tools: panel.open_tools.clone(),
@@ -235,6 +222,7 @@ pub fn recover(panel: &mut Panel) {
         impact_high: panel.impact_high,
         high_revision: panel.high_revision,
         tracked_loot_receipts: panel.tracked_loot_receipts,
+        pending_drop_alerts: std::mem::take(&mut panel.pending_drop_alerts),
         display: std::mem::take(&mut panel.display),
         feedback: Some(tr!(
             "Server state replaced; a fresh measurement interval and item settings were started"
@@ -254,14 +242,46 @@ pub fn catalogue_request(
         return None;
     }
     let remaining = super::state::items::MAX_ITEM_DETAILS.saturating_sub(panel.item_info.len());
+    let mut ids = Vec::new();
     if remaining == 0 {
-        panel.feedback = Some(tr!(
-            "Item identity cache is full; unresolved values remain excluded"
-        ));
+        ids.extend(
+            panel
+                .pending_drop_groups
+                .missing_head_items(panel)
+                .take(MAX_ITEMS),
+        );
+    } else {
+        for id in catalogue_candidates(panel) {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+            if ids.len() == MAX_ITEMS.min(remaining) {
+                break;
+            }
+        }
+    }
+    if ids.is_empty() {
+        panel.feedback = if remaining == 0 {
+            Some(tr!(
+                "Item identity cache is full; unresolved values remain excluded"
+            ))
+        } else {
+            Some(tr!("Item identities are current"))
+        };
         return None;
     }
-    let mut ids = Vec::new();
-    for id in panel
+    ids.sort_unstable();
+    let payload = encode_request(&ids).ok()?;
+    panel.catalogue_pending = ids;
+    Some(oteryn_client_runtime::raw_feature::FeatureCommand {
+        capability: 10,
+        kind: COMMAND_TYPE_ANALYSER_ITEM_QUERY,
+        payload,
+    })
+}
+
+fn observed_items(panel: &Panel) -> impl Iterator<Item = u32> + '_ {
+    panel
         .loot
         .keys()
         .chain(panel.supply.keys())
@@ -272,26 +292,30 @@ pub fn catalogue_request(
                 .values()
                 .flat_map(|report| report.loot.keys().chain(report.supply.keys())),
         )
-    {
-        if !panel.item_info.contains_key(id) && !ids.contains(id) {
-            ids.push(*id);
-        }
-        if ids.len() == MAX_ITEMS.min(remaining) {
-            break;
-        }
-    }
-    if ids.is_empty() {
-        panel.feedback = Some(tr!("Item identities are current"));
+        .copied()
+        .filter(|item| !panel.item_info.contains_key(item))
+}
+
+fn catalogue_candidates(panel: &Panel) -> impl Iterator<Item = u32> + '_ {
+    panel
+        .pending_drop_groups
+        .missing_head_items(panel)
+        .chain(observed_items(panel))
+}
+
+/// Cheap progress marker for the automatic resolver. A closed panel only needs its FIFO head.
+pub fn catalogue_progress(panel: &Panel) -> Option<(usize, u32)> {
+    if !panel.selected {
         return None;
     }
-    let payload = encode_request(&ids).ok()?;
-    panel.catalogue_pending = ids;
-    Some(oteryn_client_runtime::raw_feature::FeatureCommand {
-        capability: 10,
-        kind: COMMAND_TYPE_ANALYSER_ITEM_QUERY,
-        payload,
-    })
+    let next = if panel.open && panel.item_info.len() < super::state::items::MAX_ITEM_DETAILS {
+        catalogue_candidates(panel).next()
+    } else {
+        panel.pending_drop_groups.missing_head_items(panel).next()
+    }?;
+    Some((panel.item_info.len(), next))
 }
+
 pub fn catalogue_result(
     panel: &mut Panel,
     result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
@@ -305,17 +329,20 @@ pub fn catalogue_result(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) && let Ok(rows) = decode_reply(&result.payload)
-        && rows.iter().map(|row| row.item_type).eq(requested)
+        && rows
+            .iter()
+            .map(|row| row.item_type)
+            .eq(requested.iter().copied())
     {
-        let mut fallback = Vec::new();
+        let remaining = super::state::items::MAX_ITEM_DETAILS.saturating_sub(panel.item_info.len());
         for row in rows {
-            let item = row.item_type;
-            panel.item_info.insert(item, row);
-            if let Some(Some(threshold)) = panel.pending_drop_values.remove(&item) {
-                fallback.push((item, threshold));
-            }
+            panel.item_info.insert(row.item_type, row);
         }
-        tracking::resolve_pending(panel, fallback);
+        // A full cache can still resolve the FIFO head with confirmed metadata from this page.
+        tracking::resolve_pending(panel);
+        for id in requested.into_iter().skip(remaining) {
+            panel.item_info.remove(&id);
+        }
         panel.feedback = Some(tr!(
             "Item identities received; resolve again if more items remain"
         ));
@@ -407,8 +434,8 @@ pub fn start_hunt(panel: &mut Panel) {
         .get(super::Tool::Xp.key())
         .map_or(panel.gained_xp, |report| report.gained_xp);
     panel.goal_xp = panel.goal_xp.map(|goal| goal.saturating_sub(gained));
-    panel.pending_drop_values.clear();
     panel.pending_drop_groups.clear();
+    panel.pending_drop_values.clear();
     panel
         .loot_tracked
         .retain(|item| !panel.auto_tracked.contains(item));

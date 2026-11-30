@@ -16,7 +16,7 @@ pub struct Report {
     pub input_sources: std::collections::BTreeMap<(u8, u32), u64>,
     pub impact_types: std::collections::BTreeMap<u32, u64>,
     pub loot: std::collections::BTreeMap<u32, ItemStats>,
-    pub loot_drops: std::collections::VecDeque<super::super::tracking::Drop>,
+    pub loot_drops: std::sync::Arc<std::collections::VecDeque<super::super::tracking::Drop>>,
     pub omitted_drops: u64,
     pub supply: std::collections::BTreeMap<u32, ItemStats>,
     pub omitted_supplies: u64,
