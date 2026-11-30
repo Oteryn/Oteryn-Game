@@ -589,6 +589,42 @@ async fn periodic_boundary_readback(
     Ok(())
 }
 
+async fn busy_second_checkpoint_blocks_movement(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::loop_training::EXERCISE_COMMIT_BARRIER;
+    use oteryn_protocol_oteryn::target_move::COMMAND_TYPE_TARGET_MOVE_INTENT;
+
+    let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let mut stopping = Box::pin(tokio::time::timeout(
+        Duration::from_secs(10),
+        EXERCISE_COMMIT_BARRIER.scope(
+            Arc::clone(&barrier),
+            owner.training_activity(admitted, COMMAND_TYPE_TARGET_MOVE_INTENT),
+        ),
+    ));
+    tokio::select! {
+        () = async {
+            barrier.0.notified().await;
+            barrier.1.notify_one();
+            barrier.0.notified().await;
+        } => {}
+        result = stopping.as_mut() => {
+            return Err(format!("movement gate ended before the second checkpoint: {result:?}").into());
+        }
+    }
+    // The first checkpoint has committed. Hold the slot across only the second write.
+    let held = owner.root.try_issue_semantic_pass()?;
+    barrier.1.notify_one();
+    assert!(
+        !stopping.await?,
+        "movement must wait for the deferred second checkpoint"
+    );
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    Ok(())
+}
+
 fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
     run(async |configured_admin| {
         let _neutral = test_clock::set(Schedule::parse(r#"{"events":[]}"#).map_err(debug)?, 0);
@@ -842,6 +878,48 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         )
         .await
         .map_err(|e| format!("node-boot vocation preparation: {e:?}"))?;
+        let level_boundary = if matches!(case, ExerciseCase::LevelBoundary) {
+            use crate::durability::character_build::{
+                BuildCause, BuildChangeRequest, BuildFormula, BuildOccurrence, DurableBuildState,
+            };
+            let before = h
+                .root
+                .read_character_build_state(&authority, fence.character_id)
+                .await
+                .map_err(debug)?;
+            let mut skills = before.skills();
+            let sword_level = skills[2].0;
+            let next_level = sword_level + 1;
+            let required = formula
+                .required(before.vocation(), 3, next_level)
+                .ok_or("next sword level")?;
+            let tries = required
+                .checked_sub(10)
+                .ok_or("sword level requires at least ten tries")?;
+            skills[2] = (sword_level, tries);
+            let after = DurableBuildState::new(before.vocation(), before.magic(), skills)
+                .map_err(debug)?;
+            slot.commit_build(
+                &h.root,
+                &authority,
+                &h.node,
+                gameplay,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(id(79)).map_err(debug)?,
+                    cause: BuildCause::Training,
+                    before,
+                    after,
+                    pruned_stance: None,
+                },
+                &formula,
+                None,
+            )
+            .await
+            .map_err(|e| format!("sword level boundary preparation: {e:?}"))?;
+            Some(next_level)
+        } else {
+            None
+        };
         drop(slot);
         sqlx::query("UPDATE game_character_build_state SET stamina_minutes=2339 WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
@@ -855,28 +933,6 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             stamina, 2339,
             "first training marker preserves legacy stamina"
         );
-        let level_boundary = if matches!(case, ExerciseCase::LevelBoundary) {
-            use crate::durability::character_build::BuildFormula;
-            let build = h
-                .root
-                .read_character_build_state(&authority, fence.character_id)
-                .await
-                .map_err(debug)?;
-            let next_level = build.skills()[2].0 + 1;
-            let required = formula.required("knight", 3, next_level).ok_or("next sword level")?;
-            let tries = required.checked_sub(10).ok_or("sword level requires at least ten tries")?;
-            let mut tx = h.pool.begin().await?;
-            sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
-            sqlx::query("UPDATE game_character_build_state SET sword_tries=$1 WHERE character_id=encode($2,'hex')::uuid")
-                .bind(i64::try_from(tries)?)
-                .bind(fence.character_id.as_bytes().as_slice())
-                .execute(&mut *tx)
-                .await?;
-            tx.commit().await?;
-            Some(next_level)
-        } else {
-            None
-        };
         if terminal_readback {
             // Give this negative readback case a real native training build, so
             // an illicit rebase would observably change the live state.
@@ -1041,6 +1097,9 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             let edge = boundary.ok_or("event boundary")?;
             let _clock = test_clock::set(schedule.clone(), edge + 1);
             owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
+            if level_boundary.is_some() {
+                busy_second_checkpoint_blocks_movement(&owner, admitted).await?;
+            }
             let stopped = crate::gameplay_transport::loop_training::wire::dispatch(
                 &owner,
                 admitted,

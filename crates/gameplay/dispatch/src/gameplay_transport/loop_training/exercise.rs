@@ -40,6 +40,8 @@ enum Checkpoint {
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static EXERCISE_COMMIT_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static EXERCISE_READBACK_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
@@ -178,11 +180,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let running = self
                 .advance_exercise_batch(run, stop, now, unix_now, &mut ticks_left)
                 .await?;
-            if !running || !(run.rate_boundary || stop && run.more_ticks_due(now, ticks_left)) {
-                return Some(running);
+            if !running {
+                return Some(false);
             }
             if run.pending.is_some() {
                 return (!stop).then_some(true);
+            }
+            if !(run.rate_boundary || stop && run.more_ticks_due(now, ticks_left)) {
+                return Some(true);
             }
             run.rate_boundary = false;
         }
@@ -339,6 +344,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let checkpoint_due = now.checked_add(60_000_000)?;
+        #[cfg(test)]
+        if let Ok(barrier) = EXERCISE_COMMIT_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let result = self
             .root
             .commit_exercise_training(
