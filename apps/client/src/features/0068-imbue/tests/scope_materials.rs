@@ -183,10 +183,10 @@ fn p21_live_shrine_selection_replays_exact_query() -> Result<(), Error> {
     assert_eq!((entry.handle, entry.count.get()), (item, 1));
     assert!(sword.next().is_none());
     let picker = std::fs::read(std::path::Path::new(&root).join("p21-picker.bin"))?;
-    use oteryn_client_runtime::world_interaction::{Action, imbuing_picker_reply};
+    use oteryn_client_runtime::world_interaction::{Action, decode_imbuing_reply};
     assert_eq!(field("success_selected")?, "true");
     let reply =
-        imbuing_picker_reply(&picker, true).ok_or("captured shrine reply is not a picker")?;
+        decode_imbuing_reply(CommandStatus::Accepted, &picker, true).ok_or("captured shrine reply is not a picker")?;
     let (link, mut commands, outbox) = play_channel();
     {
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
@@ -197,7 +197,7 @@ fn p21_live_shrine_selection_replays_exact_query() -> Result<(), Error> {
     assert!(!link.imbue_panel().open);
     outbox.world_context_reply(Action::Use, Ok(reply))?;
     let panel = link.imbue_panel();
-    assert!(panel.open && panel.item.is_none() && panel.window.is_none());
+    assert!(panel.open && panel.item.is_none() && panel.window.as_ref().is_some_and(|window| window.slot_count == 0));
     assert!(matches!(
         commands.try_recv(),
         Err(tokio::sync::mpsc::error::TryRecvError::Empty)

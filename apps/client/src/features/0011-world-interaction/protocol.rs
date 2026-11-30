@@ -1,5 +1,5 @@
 use crate::play::{Outbox, Stepper, mailbox::lock};
-use oteryn_client_runtime::world_interaction::Command;
+use oteryn_client_runtime::world_interaction::{Command, Response};
 impl Outbox {
     pub(in crate::play) fn targeting_initialize(&self, enabled: bool) {
         lock(&self.0).world_context.use_with = enabled;
@@ -18,6 +18,7 @@ impl Outbox {
         lock(&self.0).use_with_pending = matches!(
             command.action,
             oteryn_client_runtime::world_interaction::Action::UseOn(_)
+                | oteryn_client_runtime::world_interaction::Action::UseDefinitionOn(_)
         );
         if !matches!(
             command.action,
@@ -28,17 +29,14 @@ impl Outbox {
         // Selections stay native (map tiles); only creature checks and the position target
         // are taken to the wire frame, inside the runtime send.
         let raw_wire = lock(&self.0).wire_frame() == crate::play::wire_frame::WireFrame::Raw;
-        let result = session.world_context(command, raw_wire).await;
+        let result = session.world_context_response(command, raw_wire).await;
         self.world_context_reply(command.action, result)
     }
 
     pub(in crate::play) fn world_context_reply(
         &self,
         action: oteryn_client_runtime::world_interaction::Action,
-        result: Result<
-            oteryn_client_runtime::world_interaction::Reply,
-            oteryn_session::SessionError,
-        >,
+        result: Result<Response, oteryn_session::SessionError>,
     ) -> Result<(), oteryn_session::SessionError> {
         #[cfg(not(bevy_shell))]
         let _ = action;
@@ -48,12 +46,7 @@ impl Outbox {
         // The ordinary use owns the result; refresh advisory multiaction data afterwards.
         mailbox.bar_actions.item_cooldowns.clear();
         match result {
-            Ok(oteryn_client_runtime::world_interaction::Reply::ImbuingPicker) => {
-                mailbox.imbue.invalidate_item_scope();
-                mailbox.imbue.open = true;
-                Ok(())
-            }
-            Ok(oteryn_client_runtime::world_interaction::Reply::Feedback(text)) => {
+            Ok(Response::Feedback(text)) => {
                 #[cfg(bevy_shell)]
                 crate::play::feature_local_text_messages::view::record_look(
                     &mut mailbox,
@@ -65,6 +58,42 @@ impl Outbox {
                     .set_feedback(text, std::time::Instant::now());
                 Ok(())
             }
+            Ok(Response::PotionUtterance(utterance)) => {
+                oteryn_client_ui::potion_utterance::apply_utterance(
+                    &mut mailbox.world_context,
+                    utterance,
+                    std::time::Instant::now(),
+                );
+                #[cfg(bevy_shell)]
+                publish_use_feedback(&mut mailbox);
+                Ok(())
+            }
+            Ok(Response::RewardGranted(_)) => {
+                mailbox
+                    .world_context
+                    .set_feedback("You found a reward.".into(), std::time::Instant::now());
+                #[cfg(bevy_shell)]
+                publish_use_feedback(&mut mailbox);
+                Ok(())
+            }
+            Ok(Response::Imbuement(response)) => {
+                if mailbox.imbue.selected
+                    && !mailbox.imbue_shutdown
+                    && !mailbox.world_input_blocked()
+                {
+                    let panel = &mut mailbox.imbue;
+                    let pending = panel.pending;
+                    panel.item = None;
+                    panel.refresh_required = false;
+                    panel.open = true;
+                    oteryn_client_ui::imbue::apply_result(panel, &response);
+                    // A separately queued item command still owns its pending flag.
+                    panel.pending = pending;
+                    mailbox.world_context.feedback = None;
+                    mailbox.world_context.feedback_at = None;
+                }
+                Ok(())
+            }
             Err(error) => {
                 mailbox
                     .world_context
@@ -72,6 +101,15 @@ impl Outbox {
                 Err(error)
             }
         }
+    }
+}
+
+#[cfg(bevy_shell)]
+fn publish_use_feedback(mailbox: &mut crate::play::mailbox::Mailbox) {
+    use crate::play::feature_local_text_messages::view::NoticeKind;
+    mailbox.world_context.feedback_at = None;
+    if let Some(text) = mailbox.world_context.feedback.take() {
+        mailbox.window_notice(NoticeKind::System, text);
     }
 }
 
@@ -90,11 +128,21 @@ macro_rules! session_trait {
                 _command: &oteryn_client_runtime::world_interaction::Command,
                 _raw_wire: bool,
             ) -> impl std::future::Future<
-                Output = Result<oteryn_client_runtime::world_interaction::Reply, oteryn_session::SessionError>,
+                Output = Result<String, oteryn_session::SessionError>,
             > + Send {
                 async {
                     Err(oteryn_session::SessionError::CapabilityNotSelected { capability: 28 })
                 }
+            }
+            fn world_context_response(
+                &mut self,
+                command: &oteryn_client_runtime::world_interaction::Command,
+                raw_wire: bool,
+            ) -> impl std::future::Future<
+                Output = Result<oteryn_client_runtime::world_interaction::Response, oteryn_session::SessionError>,
+            > + Send {
+                let result = self.world_context(command, raw_wire);
+                async { result.await.map(oteryn_client_runtime::world_interaction::Response::Feedback) }
             }
         }
     };
@@ -126,3 +174,11 @@ impl Outbox {
         self.world_context_initialize(true, false);
     }
 }
+
+#[cfg(test)]
+#[path = "tests/shrine_handoff_tests.rs"]
+mod shrine_handoff_tests;
+
+#[cfg(test)]
+#[path = "../0148-wheel-allocation/tests/client_gap_receipts.rs"]
+pub(crate) mod use_receipts;

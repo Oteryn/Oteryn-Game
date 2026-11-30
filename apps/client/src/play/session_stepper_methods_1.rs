@@ -309,8 +309,8 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         &mut self,
         command: &oteryn_client_runtime::world_interaction::Command,
         raw_wire: bool,
-    ) -> Result<oteryn_client_runtime::world_interaction::Reply, SessionError> {
-        oteryn_client_runtime::world_interaction::send_framed_reply(self, command, raw_wire).await
+    ) -> Result<String, SessionError> {
+        oteryn_client_runtime::world_interaction::send_framed(self, command, raw_wire).await
     }
     fn feature_selected(&self, capability: u32) -> bool {
         self.is_selected(capability)
@@ -359,6 +359,13 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         &mut self,
         request: &oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
     ) -> Result<oteryn_client_runtime::server_mechanic::ServerMechanicResponse, SessionError> {
+        use oteryn_client_runtime::world_interaction::world_object as wire;
+        if request.capability == wire::CAPABILITY_ITEM_USE_V1
+            && request.command_type == wire::COMMAND_TYPE_USE_INTENT
+            && self.is_selected(wire::CAPABILITY_ITEM_USE_V1)
+        {
+            return self.world_context_use(&request.payload).await;
+        }
         self.gated_command(request.capability, request.command_type, &request.payload)
             .await
     }

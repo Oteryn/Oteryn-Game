@@ -87,7 +87,8 @@
     {"code": 1115, "name": "ADMISSION_CAPACITY_EXCEEDED", "category": "CAPACITY_EXCEEDED", "default_disposition": "TRANSPORT_FATAL", "progression": "RETRYABLE", "public_class": "TEMPORARILY_UNAVAILABLE"},
     {"code": 1116, "name": "ADMISSION_CAPABILITY_REQUIRED", "category": "UNSUPPORTED_REVISION", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "CLIENT_UPDATE_REQUIRED"},
     {"code": 1117, "name": "RECONNECT_CAPABILITY_REQUIRED", "category": "UNSUPPORTED_REVISION", "default_disposition": "OPERATION_TERMINAL", "progression": "TERMINAL", "public_class": "CLIENT_UPDATE_REQUIRED"},
-    {"code": 1118, "name": "RECOVERY_CAPABILITY_REQUIRED", "category": "UNSUPPORTED_REVISION", "default_disposition": "OPERATION_TERMINAL", "progression": "TERMINAL", "public_class": "CLIENT_UPDATE_REQUIRED"}
+    {"code": 1118, "name": "RECOVERY_CAPABILITY_REQUIRED", "category": "UNSUPPORTED_REVISION", "default_disposition": "OPERATION_TERMINAL", "progression": "TERMINAL", "public_class": "CLIENT_UPDATE_REQUIRED"},
+    {"code": 1119, "name": "ADMISSION_ROOT_UNAVAILABLE", "category": "DEPENDENCY_UNAVAILABLE", "default_disposition": "TRANSPORT_FATAL", "progression": "RETRYABLE", "public_class": "TEMPORARILY_UNAVAILABLE"}
   ],
   "allocation_ranges": {
     "message_type": {"invalid": 0, "foundation_reserved": [1, 255], "future_extension": [256, 2147483647]},

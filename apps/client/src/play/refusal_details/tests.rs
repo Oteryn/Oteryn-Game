@@ -46,9 +46,9 @@ impl Stepper for Peer {
         })
     }
 
-    async fn world_context(&mut self, command: &Command, _: bool) -> Result<oteryn_client_runtime::world_interaction::Reply, SessionError> {
+    async fn world_context(&mut self, command: &Command, _: bool) -> Result<String, SessionError> {
         assert_eq!(command.action, Action::Use);
-        self.uses.pop_front().map(Into::into).ok_or(SessionError::SessionUnusable)
+        self.uses.pop_front().ok_or(SessionError::SessionUnusable)
     }
 
     async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
@@ -151,4 +151,11 @@ fn clhud_step_and_use_driver_present_every_detail_and_clear_success() -> Result<
         })?
         .join()
         .map_err(|_| "refusal detail driver thread failed")?
+}
+
+#[test]
+fn cgap_0066_refusal_detail() -> Result<(), Box<dyn std::error::Error>> {
+    clhud_step_and_use_driver_present_every_detail_and_clear_success()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0066-refusal-detail", "supported", &[])
 }

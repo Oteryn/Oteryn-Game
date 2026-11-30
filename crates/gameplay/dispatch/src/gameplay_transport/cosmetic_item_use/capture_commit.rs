@@ -21,11 +21,6 @@ impl<'a> CaptureCommitGuard<'a> {
         }
     }
 
-    pub(in crate::gameplay_transport) fn runtime(&self) -> &ChannelRuntimeV1 {
-        self.runtime
-    }
-
-    /// Interior state only: the proof's immutable runtime borrow stays in force.
     pub(in crate::gameplay_transport) fn arm(&self) {
         self.uncertain.set(self.capture);
     }

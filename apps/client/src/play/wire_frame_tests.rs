@@ -220,12 +220,13 @@ impl Stepper for Recorder {
         &mut self,
         command: &WorldCommand,
         raw_wire: bool,
-    ) -> Result<oteryn_client_runtime::world_interaction::Reply, SessionError> {
+    ) -> Result<String, SessionError> {
         self.contexts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((command.clone(), raw_wire));
-        Ok(String::new().into())
+        tokio::task::yield_now().await;
+        Ok(String::new())
     }
 }
 
@@ -309,6 +310,41 @@ fn a_world_context_command_keeps_its_native_selection_and_carries_the_raw_frame(
         let _ = outbox.world_context_run(&mut session, &command).await;
     })?;
     assert_eq!(*contexts.lock().map_err(|_| "contexts")?, [(command, true)]);
+    Ok(())
+}
+
+#[test]
+fn definition_use_keeps_second_click_pending_until_reply() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (link, mut commands, outbox) = play_channel();
+    let view = crate::play::tests::view()?;
+    let mut session = Recorder {
+        battle_state: None,
+        walks: Arc::default(),
+        combats: Arc::default(),
+        contexts: Arc::default(),
+    };
+    let command = WorldCommand {
+        target: Target::Position(at(101, 200, -7)),
+        action: Action::UseDefinitionOn(NonZeroU32::MIN),
+        selection: None,
+    };
+    crate::play::mailbox::lock(&link.mailbox)
+        .world_context
+        .pending = true;
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    runtime.block_on(async {
+        let mut reply = std::pin::pin!(outbox.world_context_run(&mut session, &command));
+        tokio::select! {
+            biased;
+            _ = &mut reply => panic!("test peer should yield before replying"),
+            () = std::future::ready(()) => {}
+        }
+        assert!(view.use_with_click(oteryn_renderer::TileCoord::new(101, 200), &link));
+        assert!(commands.try_recv().is_err());
+        reply.await
+    })??;
+    assert!(!crate::play::mailbox::lock(&link.mailbox).use_with_pending);
     Ok(())
 }
 
@@ -597,4 +633,25 @@ impl crate::play::Outbox {
             })?;
         Ok(thread.join().map_err(|_| "combat session panicked")??)
     }
+}
+
+#[test]
+fn cgap_0004_item_view_move() -> Result<(), Box<dyn std::error::Error>> {
+    a_ground_drop_on_an_ordinary_bundle_keeps_the_native_map_floor()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0004-item-view-move", "supported", &[9])
+}
+
+#[test]
+fn cgap_0011_world_interaction() -> Result<(), Box<dyn std::error::Error>> {
+    a_world_context_command_keeps_its_native_selection_and_carries_the_raw_frame()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0011-world-interaction", "supported", &[31])
+}
+
+#[test]
+fn cgap_0028_item_look() -> Result<(), Box<dyn std::error::Error>> {
+    picked_ground_item_look_reaches_dispatch_with_its_native_tile_and_raw_frame()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0028-item-look", "supported", &[30])
 }

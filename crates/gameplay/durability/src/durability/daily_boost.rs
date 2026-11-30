@@ -27,7 +27,7 @@ impl DurabilityRoot {
         pools: (Vec<String>, Vec<String>),
     ) -> Result<DailyBoostSelection, DurabilityError> {
         let mut context = (authority, node, permit);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
+        self.issue_command_semantic_pass().await?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let (authority, node, permit) = context;
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             super::spell_item_transaction::assert_spell_item_scope_in_transaction(

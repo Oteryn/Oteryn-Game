@@ -1,14 +1,18 @@
 //! Context actions use the existing session commands and codecs.
+use crate::imbue::{ImbueResponse, imbuement};
 use item_look::{ItemLookIntent, ItemLookSelection, ItemLookTarget};
 pub use oteryn_session::EntityRef;
 pub use oteryn_session::world_context::{item_look, world_object};
-use oteryn_session::{ItemHandle, Session, SessionError, SessionStream};
+use oteryn_session::{
+    CommandStatus, GatedCommandResult, ItemHandle, Session, SessionError, SessionStream,
+};
 use world_object::WorldObjectTarget;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Position(oteryn_session::ActorPosition),
     Item(ItemHandle),
+    Definition(std::num::NonZeroU32),
     Creature(oteryn_session::EntityRef),
     Object(WorldObjectTarget),
 }
@@ -17,6 +21,7 @@ pub enum Action {
     UseWith,
     UseRune,
     UseOn(ItemHandle),
+    UseDefinitionOn(std::num::NonZeroU32),
     Look,
     Use,
     Open,
@@ -35,9 +40,17 @@ pub struct Command {
     pub selection: Option<Selection>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Response {
+    Feedback(String),
+    Imbuement(ImbueResponse),
+    PotionUtterance(world_object::PotionUtterance),
+    RewardGranted([u8; 16]),
+}
+
 pub fn look_payload(target: &Target) -> Result<Vec<u8>, SessionError> {
     let target = match target {
-        Target::Position(_) => return Err(SessionError::SessionUnusable),
+        Target::Position(_) | Target::Definition(_) => return Err(SessionError::SessionUnusable),
         Target::Item(handle) => ItemLookTarget::Item(*handle),
         Target::Creature(entity) => ItemLookTarget::Creature(*entity),
         Target::Object(object) => ItemLookTarget::WorldObject(object.clone()),
@@ -87,104 +100,86 @@ pub async fn send<S: SessionStream>(
     send_framed(session, command, false).await
 }
 
-/// `command` is selected on the native map. With `raw_wire` the session's domain-1 frame
-/// negates floors: spatial entities are compared there and a position target is encoded
-/// there, while map tiles stay native.
 pub async fn send_framed<S: SessionStream>(
     session: &mut Session<S>,
     command: &Command,
     raw_wire: bool,
 ) -> Result<String, SessionError> {
-    Ok(match send_framed_reply(session, command, raw_wire).await? {
-        Reply::Feedback(text) => text,
-        Reply::ImbuingPicker => "Choose an item to imbue".into(),
-    })
+    Ok(
+        match send_framed_response(session, command, raw_wire).await? {
+            Response::Feedback(text) => text,
+            Response::Imbuement(_) => "Imbuement shrine opened".into(),
+            Response::PotionUtterance(utterance) => utterance.text().into(),
+            Response::RewardGranted(_) => "You found a reward.".into(),
+        },
+    )
 }
 
-pub enum Reply {
-    Feedback(String),
-    ImbuingPicker,
-}
-
-impl From<String> for Reply {
-    fn from(text: String) -> Self {
-        Self::Feedback(text)
-    }
-}
-
-impl From<&str> for Reply {
-    fn from(text: &str) -> Self {
-        Self::Feedback(text.into())
-    }
-}
-
-pub fn imbuing_picker_reply(payload: &[u8], success_selected: bool) -> Option<Reply> {
-    use oteryn_session::imbuement as wire;
-    let reply = if success_selected {
-        let (reply, success) = wire::decode_imbuement_reply_with_success(payload).ok()?;
-        if !success.is_empty() {
-            return None;
-        }
-        reply
-    } else {
-        wire::decode_imbuement_reply(payload).ok()?
-    };
-    let window = reply.window?;
-    (reply.result == wire::ImbuementResult::Ok
-        && window.slot_count == 0
-        && window.clear_gold == 15_000
-        && window.applied.is_empty()
-        && window.offers.is_empty())
-    .then_some(Reply::ImbuingPicker)
-}
-
-pub async fn send_framed_reply<S: SessionStream>(
+/// Send a context action and retain any view data returned with its response.
+/// With `raw_wire`, the session's domain-1 frame negates floors: spatial entities
+/// and position targets use that frame, while map tiles stay native.
+pub async fn send_framed_response<S: SessionStream>(
     session: &mut Session<S>,
     command: &Command,
     raw_wire: bool,
-) -> Result<Reply, SessionError> {
+) -> Result<Response, SessionError> {
     // The session task continues receiving while the native popup owns the UI loop.
     // Drain already-readable pushes before consulting the session's current stores.
     session
         .service_liveness(std::time::Duration::from_millis(1))
         .await?;
     if !state::current(session, command, raw_wire) {
-        return Ok("Target changed".into());
+        return Ok(Response::Feedback("Target changed".into()));
     }
     let label = match command.action {
-        Action::UseWith | Action::UseRune | Action::UseOn(_) => "Use with",
+        Action::UseWith | Action::UseRune | Action::UseOn(_) | Action::UseDefinitionOn(_) => {
+            "Use with"
+        }
         Action::Look => "Look",
         Action::Use => "Use",
         Action::Open => "Open",
         Action::BedInteract | Action::Bed(_) => "Bed",
     };
     let result = match (&command.target, command.action) {
-        (_, Action::UseOn(source)) => {
+        (_, Action::UseOn(_) | Action::UseDefinitionOn(_)) => {
             if !session.is_selected(15)
                 || matches!(command.target, Target::Position(_)) && !session.is_selected(22)
                 || matches!(command.target, Target::Item(_) | Target::Object(_))
                     && !session.is_selected(11)
             {
-                return Ok("Use with unavailable".into());
+                return Ok(Response::Feedback("Use with unavailable".into()));
             }
             let target = match command.target {
                 Target::Position(position) if raw_wire => Target::Position(wire_floor(position)),
                 ref other => other.clone(),
             };
-            let Ok(payload) = use_with_payload(source, &target) else {
-                return Ok("Use with: invalid target".into());
+            let source = match command.action {
+                Action::UseOn(handle) => world_object::UseTarget::Item(handle),
+                Action::UseDefinitionOn(definition) => {
+                    world_object::UseTarget::ItemByDefinition(definition)
+                }
+                _ => return Ok(Response::Feedback("Use with unavailable".into())),
+            };
+            let Ok(payload) = crate::item_use::shortcut_payload(source, Some(&target)) else {
+                return Ok(Response::Feedback("Use with: invalid target".into()));
             };
             session.world_context_use(&payload).await?
         }
         (_, Action::Look) => {
             let Ok(payload) = look_payload(&command.target) else {
-                return Ok("Look unavailable".into());
+                return Ok(Response::Feedback("Look unavailable".into()));
             };
             session.gated_command(28, 30, &payload).await?
         }
+        (Target::Definition(definition), Action::Use) if session.is_selected(15) => {
+            let source = world_object::UseTarget::ItemByDefinition(*definition);
+            session
+                .world_context_use(&crate::item_use::shortcut_payload(source, None)?)
+                .await?
+        }
         (Target::Item(handle), Action::Use | Action::Open | Action::BedInteract) => {
             if !session.is_selected(4) {
-                return Ok(format!("{label} unavailable").into());
+                return Ok(Response::Feedback(format!("{label} unavailable")));
             }
             session
                 .world_context_use(&world_object::encode_use_item_intent(*handle))
@@ -192,54 +187,89 @@ pub async fn send_framed_reply<S: SessionStream>(
         }
         (Target::Object(object), Action::Use | Action::Open | Action::BedInteract) => {
             let Ok(payload) = world_object::encode_use_intent(object) else {
-                return Ok(format!("{label} unavailable").into());
+                return Ok(Response::Feedback(format!("{label} unavailable")));
             };
             session.world_context_use(&payload).await?
         }
         (Target::Item(handle), Action::Bed(skill @ 1..=6)) => {
             let Ok(payload) = bed_payload(*handle, skill) else {
-                return Ok("Bed unavailable".into());
+                return Ok(Response::Feedback("Bed unavailable".into()));
             };
             session.gated_command(11, 31, &payload).await?
         }
-        _ => return Ok(format!("{label} unavailable").into()),
+        _ => return Ok(Response::Feedback(format!("{label} unavailable"))),
     };
+    // The exchange discards delayed replays for earlier command IDs. Present only
+    // optional fields on this command's own accepted USE result.
+    if !matches!(command.action, Action::Look | Action::Bed(_))
+        && result.status == CommandStatus::Accepted
+        && let Ok(receipt) = session.decode_use_receipt(&result.payload)
+    {
+        if let Some(utterance) = receipt.utterance {
+            return Ok(Response::PotionUtterance(utterance));
+        }
+        if let Some(reward) = receipt.reward {
+            return Ok(Response::RewardGranted(reward));
+        }
+    }
+    Ok(decode_response(
+        command,
+        label,
+        &result,
+        session.selected_capabilities(),
+    ))
+}
+
+pub fn decode_imbuing_reply(
+    status: CommandStatus,
+    payload: &[u8],
+    success_selected: bool,
+) -> Option<Response> {
+    if status != CommandStatus::Accepted && status != CommandStatus::DuplicateReplay {
+        return None;
+    }
+    let (reply, success) = if success_selected {
+        imbuement::decode_imbuement_reply_with_success(payload)
+    } else {
+        imbuement::decode_imbuement_reply(payload).map(|reply| (reply, Vec::new()))
+    }
+    .ok()?;
+    reply.window.as_ref()?;
+    Some(Response::Imbuement(ImbueResponse {
+        status,
+        reply: Some(reply),
+        success,
+    }))
+}
+
+fn decode_response(
+    command: &Command,
+    label: &str,
+    result: &GatedCommandResult,
+    selected_capabilities: &[u32],
+) -> Response {
     if command.action != Action::Look
         && matches!(
             result.status,
-            oteryn_session::CommandStatus::Accepted
-                | oteryn_session::CommandStatus::Rejected
-                | oteryn_session::CommandStatus::DuplicateReplay
+            CommandStatus::Accepted | CommandStatus::Rejected | CommandStatus::DuplicateReplay
         )
-        && let Some(message) = refusal_message(&result.payload, session.is_selected(66))
+        && let Some(message) = refusal_message(&result.payload, selected_capabilities.contains(&66))
     {
-        return Ok(message.into());
+        return Response::Feedback(message.into());
     }
     if !matches!(
         result.status,
-        oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        return Ok(format!("{label} refused").into());
-    }
-    if command.action == Action::Use
-        && matches!(command.target, Target::Object(_))
-        && session.is_selected(oteryn_session::imbuement::CAPABILITY_IMBUE_V1)
-        && let Some(picker) = imbuing_picker_reply(
-            &result.payload,
-            session.is_selected(
-                oteryn_session::imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1,
-            ),
-        )
-    {
-        return Ok(picker);
+        return Response::Feedback(format!("{label} refused"));
     }
     if command.action == Action::Look {
-        return Ok(
+        return Response::Feedback(
             match item_look::decode_item_look_result_for(
                 &result.payload,
                 ItemLookSelection { extended: true },
             ) {
-                Ok(item_look::ItemLookResult::Text(text)) => text.into(),
+                Ok(item_look::ItemLookResult::Text(text)) => text,
                 Ok(item_look::ItemLookResult::Refused(_)) => "Look refused".into(),
                 Err(_) => "Look: unknown result".into(),
             },
@@ -247,7 +277,22 @@ pub async fn send_framed_reply<S: SessionStream>(
     }
     use world_object::UseDisposition;
     let Ok((disposition, _)) = world_object::decode_use_result_with_gate(&result.payload) else {
-        return Ok(format!("{label}: unknown result").into());
+        if matches!(command.target, Target::Object(_))
+            && matches!(
+                command.action,
+                Action::Use | Action::Open | Action::BedInteract
+            )
+            && selected_capabilities.contains(&imbuement::CAPABILITY_IMBUE_V1)
+        {
+            if let Some(response) = decode_imbuing_reply(
+                result.status,
+                &result.payload,
+                selected_capabilities.contains(&imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1),
+            ) {
+                return response;
+            }
+        }
+        return Response::Feedback(format!("{label}: unknown result"));
     };
     let text = match disposition {
         UseDisposition::Committed => "completed",
@@ -271,9 +316,10 @@ pub async fn send_framed_reply<S: SessionStream>(
         UseDisposition::NoRoom => "no room",
         UseDisposition::NotPossible => "not possible",
         UseDisposition::Occupied => "occupied",
+        UseDisposition::TemporarilyUnavailable => "temporarily unavailable, try again",
         UseDisposition::Rejected => "refused",
     };
-    Ok(format!("{label}: {text}").into())
+    Response::Feedback(format!("{label}: {text}"))
 }
 
 #[cfg(test)]
@@ -283,6 +329,10 @@ mod e2e_i03;
 #[cfg(test)]
 #[path = "tests/e2e_s07.rs"]
 mod e2e_s07;
+
+#[cfg(test)]
+#[path = "tests/shrine_use_tests.rs"]
+mod shrine_use_tests;
 
 #[cfg(test)]
 mod tests {
@@ -322,7 +372,8 @@ mod tests {
             assert_eq!(
                 decoded.target,
                 match target {
-                    Target::Position(_) => return Err(SessionError::SessionUnusable),
+                    Target::Position(_) | Target::Definition(_) =>
+                        return Err(SessionError::SessionUnusable),
                     Target::Item(handle) => ItemLookTarget::Item(handle),
                     Target::Creature(entity) => ItemLookTarget::Creature(entity),
                     Target::Object(object) => ItemLookTarget::WorldObject(object),

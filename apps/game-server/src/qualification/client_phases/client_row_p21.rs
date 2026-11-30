@@ -225,7 +225,7 @@ pub(super) async fn require_shrine_picker(
     for direction in path {
         let at = tile(client.world_spatial().actor_position)?;
         let landing = destination(world, at, direction).ok_or("P21 route landing missing")?;
-        harness_support::route_step(client, direction, landing).await?;
+        harness_support::route_step_expected(client, direction, landing).await?;
     }
     let &(floor, x, y, key, palette) = adjacent(tile(client.world_spatial().actor_position)?)
         .ok_or("P21 did not reach the authored imbuing shrine")?;

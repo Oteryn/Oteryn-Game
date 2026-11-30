@@ -106,6 +106,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let removed = {
             let mut runtime = self.runtime.lock().await;
+            if self.has_pending_paid_quest_callback(session) {
+                return GraceExpiryResult::Unknown;
+            }
             if runtime.house_actor_state(actor, session).is_ok() {
                 runtime.remove_terminal_house_session(session, actor)
             } else {
@@ -132,7 +135,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         current.current_character_lease().character_id().as_bytes(),
                     )
                 {
-                    self.vip_presence_publish_target(target, false).await;
+                    self.vip_presence_publish_target(target, None).await;
                 }
                 self.states.forget_session(session);
                 if AdmissionRetryBudget::for_command(self.root)
