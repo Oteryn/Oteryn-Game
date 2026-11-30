@@ -2169,6 +2169,7 @@ pub fn record_creature_kill(
             observed_at.map_or_else(|| now_ms.saturating_mul(1_000), |at| at.get()),
         );
     }
+    super::grizzly_kills::note_guardian_death(sink.queue, runtime, target);
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");
         return;
