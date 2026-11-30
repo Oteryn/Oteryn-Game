@@ -3079,7 +3079,6 @@ pub(super) fn record_reflection_kills(
     sink: KillSink<'_>,
     deaths: Vec<(ExactActorRef, CapturedRewardPrincipal, u64)>,
 ) {
-    let mut frames = std::collections::BTreeMap::<_, QuestNoticeRecipients>::new();
     for (target, lethal, at) in deaths {
         record_creature_kill_in_frame(
             runtime,
@@ -3088,7 +3087,9 @@ pub(super) fn record_reflection_kills(
             lethal,
             at / 1_000,
             Some(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(at)),
-            Arc::clone(frames.entry(at).or_default()),
+            // Each reflected death settles in its own turn, even when the
+            // originating attacks share the same clock sample.
+            Arc::default(),
         );
     }
 }

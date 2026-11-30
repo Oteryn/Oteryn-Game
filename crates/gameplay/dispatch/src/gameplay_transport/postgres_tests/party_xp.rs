@@ -5,6 +5,16 @@ use super::party_xp_fixtures::{Case, run};
 use crate::bestiary_postgres_harness::TestResult;
 
 #[test]
+fn grizzly_party_two_attackers_in_one_drain_publish_one_quest_notice() -> TestResult {
+    run(Case::SharedQuestNotice)
+}
+
+#[test]
+fn grizzly_reflected_deaths_at_one_timestamp_publish_two_quest_notices() -> TestResult {
+    run(Case::ReflectedQuestNotices)
+}
+
+#[test]
 fn party_xp_real_dispatch_equal_split() -> TestResult {
     run(Case::Shared)
 }

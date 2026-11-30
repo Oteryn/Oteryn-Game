@@ -83,6 +83,8 @@ pub(super) enum Case {
     ForgeDuplexRetry,
     DoubleExperience,
     EventModifiers,
+    SharedQuestNotice,
+    ReflectedQuestNotices,
 }
 
 impl Case {
@@ -193,6 +195,7 @@ async fn scenario(
     let forge_boosted_exhausted = matches!(
         case, Case::ForgeBoostedExhausted | Case::ForgeBoostedExhaustedDoubleLoot
     );
+    let quest_notices = matches!(case, Case::SharedQuestNotice | Case::ReflectedQuestNotices);
     let event_modifiers = matches!(case, Case::EventModifiers);
     let double_experience = matches!(case, Case::DoubleExperience);
     let event_rate = match case {
@@ -323,6 +326,8 @@ async fn scenario(
         }
         let key = if matches!(case, Case::EngencHits) {
             "oteryn:creature.party_skeleton"
+        } else if quest_notices {
+            "oteryn:creature.crocodile"
         } else if cake_case {
             "oteryn:creature.cave_rat"
         } else if matches!(task_board_case, Case::TaskBoardOrdered) {
@@ -331,6 +336,7 @@ async fn scenario(
             key
         };
         if y == 12
+            && !quest_notices
             && !matches!(
                 case,
                 Case::Concurrent | Case::OneHit | Case::Eqmod2 | Case::CharmSecondary
@@ -544,7 +550,7 @@ async fn scenario(
                 item_fence: None,
             })
             .await;
-        let (facts, build) = initialize_build(
+        let (mut facts, build) = initialize_build(
             &owner,
             session,
             // PZ settlement needs two nonzero damage XP shares. A knight beside a
@@ -557,6 +563,9 @@ async fn scenario(
             90 + index as u8,
         )
         .await?;
+        if quest_notices {
+            facts.level = 150;
+        }
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         assert!(
@@ -572,6 +581,17 @@ async fn scenario(
     }
     for (actor, session) in &players {
         assert!(owner.refresh_source_party_presence(*actor, *session).await);
+    }
+    if quest_notices {
+        let leader = first.current_character_lease().character_id();
+        return Box::pin(qualify_quest_notices(
+            &mut owner,
+            h,
+            &players,
+            leader,
+            matches!(case, Case::ReflectedQuestNotices),
+        ))
+        .await;
     }
     if matches!(
         task_board_case,
@@ -1794,3 +1814,181 @@ mod task_board;
 
 #[path = "party_xp/t94.rs"]
 mod t94;
+
+async fn qualify_quest_notices(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    players: &[(
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    )],
+    leader: crate::foundation::CharacterId,
+    reflected: bool,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use oteryn_gameplay_quests::quest::{
+        grizzly_adams as grizzly, loader::load_embedded_quest_state,
+    };
+    use oteryn_protocol_oteryn::{
+        attack::AttackIntentDisposition,
+        quest_log::CAPABILITY_QUEST_LOG_V1,
+        world_spatial_entities::EntityRef,
+        zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage},
+    };
+
+    let task = 1;
+    let counter = grizzly::KILL_COUNTER_BASE + task;
+    let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
+    let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+    owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+    owner.quest_log_content = Some(
+        crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
+            .ok_or("journal")?,
+    );
+    // Arrange only the predecessor task. Both credits must commit through the
+    // ordinary settlement owner, including the credit from the party member.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    for (storage, value) in [
+        (grizzly::JOIN_STORAGE, 1),
+        (grizzly::QUEST_LOG_STORAGE, 0),
+        (grizzly::QUEST_STORAGE_BASE + task, 1),
+        (grizzly::KILLS_STORAGE_BASE + task, 0),
+        (counter, 0),
+    ] {
+        sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(leader.as_bytes().as_slice()).bind(grizzly::storage_track(storage))
+            .bind(grizzly::QUEST).bind(i64::from(value)).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    let [(actor, session), _] = players else {
+        return Err("two-party-member fixture".into());
+    };
+    let mut admitted = AdmittedSession {
+        game_session_id: *session,
+        world_id: owner.world_id,
+        channel_id: owner.channel_id,
+        runtime_actor: Some(*actor),
+        first_entry: FirstEntryOutcome::Positioned,
+        controller: None,
+        continuity: SessionContinuity::FRESH,
+        item_fence: None,
+    };
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        crate::gameplay_transport::connection::FreshAdmissionAuthority::offered_capabilities(owner),
+        &[CAPABILITY_QUEST_LOG_V1, CAPABILITY_ZONES_NOLOGOUT_V1],
+    )
+    .ok_or("quest notice capabilities")?;
+    owner.admit_quest_session(&admitted).await;
+    assert!(
+        crate::gameplay_transport::connection::FreshAdmissionAuthority::server_messages_joined(
+            owner, admitted
+        )
+    );
+
+    let targets = {
+        let mut runtime = owner.runtime.lock().await;
+        let targets = runtime.visible_entities().creatures;
+        assert_eq!(targets.len(), 2);
+        for target in &targets {
+            runtime
+                .set_test_creature_health(target.actor, 1)
+                .map_err(debug)?;
+        }
+        targets
+    };
+    let now = owner.owner_now();
+    if reflected {
+        use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+        let mut runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.try_lock().map_err(debug)?;
+        states
+            .get_mut(&runtime, *actor, *session)
+            .ok_or("reflecting player")?
+            .install_equipped_offence(EquippedOffence {
+                reflect_percent: 10_000,
+                ..Default::default()
+            });
+        for target in &targets {
+            assert!(states.reflect_equipment(
+                &mut runtime,
+                target.actor,
+                *actor,
+                *session,
+                Some("physical"),
+                100,
+                b"separate-monster-attack",
+                crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now.get()),
+            ));
+        }
+    } else {
+        for ((actor, session), target) in players.iter().copied().zip(&targets) {
+            let runtime = owner.runtime.lock().await;
+            let damage = {
+                let states = owner.states.spell_states.try_lock().map_err(debug)?;
+                let state = states
+                    .get(&runtime, actor, session)
+                    .ok_or("party attacker")?;
+                fixture_fist_damage(&runtime, (actor, session), state, target.actor, now)?
+            };
+            let command = (30..1000)
+                .find(|&command| {
+                    damage(command)
+                        .is_some_and(|(blocked, unblocked)| blocked >= 1 && unblocked >= 1)
+                })
+                .ok_or("deterministic lethal swing")?;
+            assert_eq!(
+                owner.states.attack.try_lock().map_err(debug)?.set_target(
+                    &runtime,
+                    owner.rooms().gate_auto_attack(),
+                    actor,
+                    session,
+                    now,
+                    Some(EntityRef {
+                        identity: target.actor.placement_identity(),
+                        generation: target.generation
+                    }),
+                    command,
+                ),
+                AttackIntentDisposition::Ok
+            );
+            drop(runtime);
+            owner.refresh_attack_weapon_at(actor, session, now).await;
+        }
+    }
+    owner.drain_auto_attacks_at(now).await;
+    {
+        let runtime = owner.runtime.lock().await;
+        for target in targets {
+            assert_eq!(
+                runtime
+                    .companion_snapshot_including_dead(target.actor)
+                    .map_err(debug)?
+                    .health,
+                0
+            );
+        }
+    }
+    super::grizzly_npc_fixtures::questpc8_campaign::drain_lethal(owner, &admitted).await?;
+    let count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
+        .bind(leader.as_bytes().as_slice()).bind(grizzly::storage_track(counter)).fetch_one(&h.pool).await?;
+    assert_eq!(count, 2);
+    let notices: Vec<_> = std::iter::from_fn(|| {
+        crate::gameplay_transport::connection::FreshAdmissionAuthority::take_server_notice(
+            owner, admitted,
+        )
+    })
+    .map(|notice| notice.message)
+    .collect();
+    assert_eq!(
+        notices,
+        vec![
+            ServerMessage::Advance("Your questlog has been updated.".into());
+            if reflected { 2 } else { 1 }
+        ]
+    );
+    eprintln!("POSTGRES_CASE_COMPLETED shared_quest_notices reflected={reflected}");
+    Ok(())
+}

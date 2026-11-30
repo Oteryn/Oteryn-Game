@@ -3,7 +3,7 @@ use super::npc_travel::{FrozenTravel, TravelCapture, TravelHoldSlot};
 use super::*;
 use crate::content::newhaven_travel::NewhavenRoute;
 use crate::durability::character_last_position::FinalLastPosition;
-use crate::durability::npc_travel::{PendingArrival, TravelOccurrence};
+use crate::durability::npc_travel::{PendingArrival, TravelOccurrence, TravelRefusal};
 use oteryn_gameplay_npc::travel_prompt::{TravelConfirmation, TravelPrompt};
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -18,13 +18,18 @@ pub(super) enum Departure {
     Paid(Box<crate::durability::npc_travel::PaidTravelRequest>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TravelOutcome {
+    Completed,
+    Refused(TravelRefusal),
+}
+
 pub(super) struct Invocation {
     pub(super) actor: ExactActorRef,
     pub(super) npc: EntityRef,
     pub(super) capture: TravelCapture,
     pub(super) frozen: FrozenTravel,
     pub(super) route: Departure,
-    pub(super) refusal: Option<crate::durability::npc_travel::TravelRefusal>,
     pub(super) slot: TravelHoldSlot,
     pub(super) committed: bool,
     pub(super) placed: Option<FinalLastPosition>,
@@ -124,7 +129,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let known = self.reconcile_newhaven_travel(actor, session).await;
             return npc_command::NpcTalkOutcome {
                 unknown: known.is_none(),
-                inventory_changed: paid && known == Some(true),
+                inventory_changed: paid && known == Some(TravelOutcome::Completed),
                 ..npc_command::NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
             };
         }
@@ -373,7 +378,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     capture,
                     frozen,
                     route: Departure::Tutorial(route),
-                    refusal: None,
                     slot,
                     committed: false,
                     placed: None,
@@ -382,7 +386,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let known = self.reconcile_newhaven_travel(actor, session).await;
         match known {
-            Some(true) => {
+            Some(TravelOutcome::Completed) => {
                 let mut reply = NpcConversations::bank_reply(&intent, if anna {
                     "Very well, I'll take you to Targuna then. The locals there could use a helping hand!"
                 } else { "Safe travels." }.into());
@@ -391,7 +395,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 reply
             }
-            Some(false) => {
+            Some(TravelOutcome::Refused(_)) => {
                 NpcConversations::bank_reply(&intent, "You cannot take this passage yet.".into())
             }
             None => npc_command::NpcTalkOutcome {

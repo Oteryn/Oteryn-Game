@@ -105,7 +105,7 @@ pub(super) fn start(
     )
     .ok()?;
     let mut holds = admission.states.newhaven_travel.holds.lock().ok()?;
-    if holds.contains_key(&session) {
+    if holds.get(&session).is_some_and(|held| held.slot.is_held()) {
         return None;
     }
     holds.insert(
@@ -116,7 +116,6 @@ pub(super) fn start(
             capture,
             frozen,
             route: Departure::Quest(Box::new(proof)),
-            refusal: None,
             slot,
             committed: false,
             placed: None,

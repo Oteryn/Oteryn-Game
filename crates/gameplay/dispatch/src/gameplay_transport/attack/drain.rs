@@ -379,6 +379,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             reflections,
         );
+        let quest_notices = std::sync::OnceLock::new();
         for entry in entries.iter_mut() {
             if pending_pvp.iter().any(|hit| hit.actor == entry.actor) {
                 continue;
@@ -639,7 +640,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             };
             let attack_root = &root;
-            let quest_notices = std::sync::OnceLock::new();
             for (index, target) in targets.into_iter().enumerate() {
                 let extension = target != primary;
                 let charm_target = AutoAttackTarget::classify(extension, has_area);

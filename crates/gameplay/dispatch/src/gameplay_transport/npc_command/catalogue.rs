@@ -934,27 +934,25 @@ pub(in crate::gameplay_transport) async fn resume(
         .lock()
         .ok()?
         .get(&command.game_session_id)
-        .is_some_and(|h| matches!(h.route, super::super::newhaven_travel::Departure::Quest(_)));
+        .is_some_and(|held| {
+            held.slot.is_held()
+                && held.frozen.command == original
+                && matches!(
+                    held.route,
+                    super::super::newhaven_travel::Departure::Quest(_)
+                )
+        });
     if quest_hold {
         if lost_actor.is_some() {
             // Control-loss reconciliation owns any outstanding placement.
             return Some(super::held_quest_npc());
         }
-        match admission
+        if admission
             .reconcile_newhaven_travel(next.actor, command.game_session_id)
             .await
+            .is_none()
         {
-            None => {
-                return Some(NpcTalkOutcome {
-                    unknown: true,
-                    ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-                });
-            }
-            Some(false) => admission
-                .states
-                .newhaven_travel
-                .forget(command.game_session_id),
-            Some(true) => {}
+            return Some(super::held_quest_npc());
         }
     }
     let moves_items = (request.npc == "oteryn:npc.pemaret"

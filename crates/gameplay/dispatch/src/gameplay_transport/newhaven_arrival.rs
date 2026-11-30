@@ -1,8 +1,10 @@
 //! Reconcile the confirmed travel commit, place once, then consume its obligation.
+use super::newhaven_travel::TravelOutcome;
 use super::npc_travel::{FeeOutcome, TravelCapture, TravelStep};
 use super::*;
 use crate::durability::character_progression::CharacterProgressionError;
-use crate::durability::npc_travel::{ConsumeReplay, PaidTravelCommit};
+use crate::durability::npc_travel::{ConsumeReplay, PaidTravelCommit, TravelRefusal};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -86,20 +88,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-    ) -> Option<bool> {
+    ) -> Option<TravelOutcome> {
         let retry = AdmissionRetryBudget::for_command(self.root);
         let fence = self
             .current_quest_fence_within(&retry, session)
             .await
             .ok()??;
         let (frozen, capture, route, committed, mut placed) = {
-            let holds = self.states.newhaven_travel.holds.lock().ok()?;
+            let mut holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get(&session)?;
             if held.actor != actor || held.capture.session != fence.item_fence() {
                 return None;
             }
             if !held.slot.is_held() {
-                return Some(false);
+                holds.remove(&session);
+                return Some(TravelOutcome::Refused(TravelRefusal::UnavailableRoute));
             }
             (
                 held.frozen.clone(),
@@ -110,14 +113,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let paid = matches!(&route, newhaven_travel::Departure::Paid(_));
-        let finish_ingress = |disposition| {
+        let finish_ingress = || {
             let ingress = &self.states.command_ingress;
             if paid && ingress.reconcilable(frozen.command) {
-                ingress.complete_npc(frozen.command, disposition)?;
+                // Paid refusals are accepted NPC conversations on the live path.
+                ingress.complete_npc(frozen.command, NpcIntentDisposition::Ok)?;
             }
             Some(())
         };
-        use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
         let postman_tour = matches!(
             &route,
             newhaven_travel::Departure::Paid(request) if request.route.postman_tour_passage().is_some()
@@ -215,20 +218,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             match result {
                 Err(CharacterProgressionError::Unavailable(_)) => return None,
-                Ok(Err(refusal)) => {
-                    held.refusal = Some(refusal);
-                    held.slot
-                        .fee_outcome(frozen.arrival.occurrence, FeeOutcome::Aborted)
-                        .ok()?;
-                    finish_ingress(NpcIntentDisposition::Rejected)?;
-                    return Some(false);
-                }
-                Err(_) => {
-                    held.slot
-                        .fee_outcome(frozen.arrival.occurrence, FeeOutcome::Aborted)
-                        .ok()?;
-                    finish_ingress(NpcIntentDisposition::Rejected)?;
-                    return Some(false);
+                refusal @ (Ok(Err(_)) | Err(_)) => {
+                    let cause = refusal
+                        .ok()
+                        .and_then(Result::err)
+                        .unwrap_or(TravelRefusal::UnavailableRoute);
+                    finish_ingress()?;
+                    holds.remove(&session);
+                    return Some(TravelOutcome::Refused(cause));
                 }
                 Ok(Ok(commit)) => {
                     if commit.arrival.is_some() {
@@ -237,14 +234,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .ok()?;
                         held.committed = true;
                     } else {
-                        finish_ingress(NpcIntentDisposition::Ok)?;
+                        finish_ingress()?;
                         holds.remove(&session);
                     }
                     if let Some(receipt) = commit.quest_progress {
                         self.recover_quest_progress_notice(session, &receipt);
                     }
                     if commit.arrival.is_none() {
-                        return Some(true);
+                        return Some(TravelOutcome::Completed);
                     }
                 }
             }
@@ -413,12 +410,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             held.slot
                 .consume_outcome(frozen.arrival.occurrence, ConsumeReplay::Complete)
                 .ok()?;
-            finish_ingress(NpcIntentDisposition::Ok)?;
+            finish_ingress()?;
             holds.remove(&session);
         }
         if postman_tour {
             self.refresh_quest_session(session, false).await;
         }
-        Some(true)
+        Some(TravelOutcome::Completed)
     }
 }
