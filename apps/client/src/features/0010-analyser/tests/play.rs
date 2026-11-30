@@ -639,3 +639,30 @@ fn loot_rate_expires_confirmed_receipts_at_one_hour_and_resets_independently()
     assert!(link.analyser_text().contains("Loot: 4 items / 185 gold"));
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_drop_tracker_names(&self) {
+        use oteryn_client_runtime::{
+            analyser::ItemInfo, charm_progression::catalogue::Card,
+        };
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        mailbox.analyser.item_info.insert(
+            1,
+            ItemInfo {
+                item_type: 1,
+                name: "Crystal coin".into(),
+                coin_worth: 10000,
+            },
+        );
+        mailbox.properties.charm_progression.selector.races.push(Card {
+            race: 1,
+            name: "Cave rat".into(),
+            outfit_look_type: 128,
+            object_look_type: None,
+            category: "Mammals".into(),
+            detail: String::new(),
+            echo_warden_completed: None,
+        });
+    }
+}

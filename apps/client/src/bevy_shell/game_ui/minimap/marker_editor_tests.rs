@@ -448,7 +448,7 @@ fn marker_editor_offers_icon_choice() -> TestResult {
     );
     assert_eq!(
         view.atlas_flags([x, y, x, y], floor),
-        vec![(x, y, 0, "Mark".into())]
+        vec![(x, y, crate::play::feature_local_minimap::input::AtlasFlagIcon::Local(12), "Mark".into())]
     );
     open_marker_editor(&mut app)?;
     let skull = icon(&mut app, "Skull")?;

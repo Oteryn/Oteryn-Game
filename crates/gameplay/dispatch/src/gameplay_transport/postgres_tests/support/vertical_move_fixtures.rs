@@ -45,6 +45,7 @@ pub(super) enum RopeUse {
     PullCreature,
     PullCreatureFromSouth,
     PullPlayer,
+    PullGhost,
     CoveredObject,
     CoveredHandle,
     GroundHandle,
@@ -60,7 +61,7 @@ impl RopeUse {
     }
 
     fn pulls(self) -> bool {
-        matches!(self, Self::Pull | Self::PullFromFullLanding | Self::PullCreature | Self::PullCreatureFromSouth | Self::PullPlayer)
+        matches!(self, Self::Pull | Self::PullFromFullLanding | Self::PullCreature | Self::PullCreatureFromSouth | Self::PullPlayer | Self::PullGhost)
     }
 
     fn ground_handle(self) -> bool {
@@ -114,7 +115,9 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
         use crate::map::spell_tiles::tests::vertical_movement;
         let channel = crate::foundation::ChannelId::decode(&id(43)).expect("fixture channel");
         match tool {
-            Some((_, _, action)) if action.pulls() => vertical_movement::world_with_rope_hole(world, channel),
+            Some((_, _, action)) if action.pulls() => {
+                vertical_movement::world_with_rope_hole(world, channel, action == RopeUse::PullGhost)
+            }
             Some((_, appearance, action)) => {
                 let bundle = vertical_movement::world_with_rope_spot(
                     world, channel, appearance, action.is_distant(), action.covered(), action.ground_handle(),
@@ -378,12 +381,13 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
         } else {
             None
         };
-        let peer = if action == RopeUse::PullPlayer {
+        let peer_origin = at(11, 10, 8);
+        let peer = if matches!(action, RopeUse::PullPlayer | RopeUse::PullGhost) {
             let session = crate::foundation::GameSessionId::decode(&id(73)).map_err(debug)?;
             let mut runtime = deps.runtime.lock().await;
             let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
             let peer = runtime.commit_fresh_session(reservation).map_err(debug)?;
-            runtime.initialize_pinned_test_position(peer, at(11, 10, 8)).map_err(debug)?;
+            runtime.initialize_pinned_test_position(peer, peer_origin).map_err(debug)?;
             owner.states.spell_states.lock().await.initialize(
                 &runtime,
                 peer,
@@ -392,6 +396,9 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                 (0, 0),
                 owner.owner_now(),
             ).ok_or("pulled player")?;
+            if action == RopeUse::PullGhost {
+                runtime.set_staff_visibility(peer, session, true, false).map_err(debug)?;
+            }
             Some((peer, session))
         } else {
             None
@@ -535,7 +542,11 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
             .ok_or("rope dispatch")?;
             assert_eq!(
                 outcome.disposition,
-                if distant { UseDisposition::TooFar } else { UseDisposition::Committed },
+                match action {
+                    RopeUse::PullGhost => UseDisposition::NotPossible,
+                    _ if distant => UseDisposition::TooFar,
+                    _ => UseDisposition::Committed,
+                },
                 "{tool}"
             );
         }
@@ -566,20 +577,31 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
         if let Some((peer, session)) = peer {
             use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
             let runtime = deps.runtime.lock().await;
-            assert_eq!(runtime.read_actor_position(peer).map_err(debug)?.position(), at(11, 11, 7));
             let states = owner.states.spell_states.lock().await;
-            let state = states.get(&runtime, peer, session).ok_or("moved player state")?;
-            let until = state.cooldowns.groups.get(STAIRHOP_COOLDOWN_KEY).ok_or("missing stair-hop cooldown")?;
-            let now = owner.owner_now();
-            assert!(now < *until && *until <= now.checked_add(STAIRHOP_MICROS).map_err(debug)?);
+            let state = states.get(&runtime, peer, session).ok_or("rope target player state")?;
+            let expected = if action == RopeUse::PullGhost {
+                peer_origin
+            } else {
+                at(11, 11, 7)
+            };
+            assert_eq!(runtime.read_actor_position(peer).map_err(debug)?.position(), expected);
+            if action == RopeUse::PullGhost {
+                assert!(bundle.facts().movement_effects_since(0).is_empty());
+                assert!(state.owned_conditions().outfit_at(owner.owner_now().get()).is_none());
+                assert!(!state.cooldowns.groups.contains_key(STAIRHOP_COOLDOWN_KEY));
+            } else {
+                let until = state.cooldowns.groups.get(STAIRHOP_COOLDOWN_KEY).ok_or("missing stair-hop cooldown")?;
+                let now = owner.owner_now();
+                assert!(now < *until && *until <= now.checked_add(STAIRHOP_MICROS).map_err(debug)?);
+            }
         }
         if pull {
             let (position, quantity): (Vec<u8>, i64) = sqlx::query_as(
                 "SELECT g.spatial_position, i.quantity FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid",
             ).bind(id(72).as_slice()).fetch_one(&h.pool).await?;
             let cell = crate::durability::spell_items_abi::decode_ground_cell(&position).map_err(debug)?;
-            let actor_pulled = creature.is_some() || peer.is_some();
-            let expected = if actor_pulled {
+            let has_actor_target = creature.is_some() || peer.is_some();
+            let expected = if has_actor_target {
                 (11, 10, -8)
             } else if action == RopeUse::PullFromFullLanding {
                 (10, 10, -7)
@@ -590,7 +612,7 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
             assert_eq!(quantity, 7, "{tool}");
             let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
                 .fetch_one(&h.pool).await?;
-            assert_eq!(moves, filled + if actor_pulled { 1 } else { 2 });
+            assert_eq!(moves, filled + if has_actor_target { 1 } else { 2 });
         }
         let schedules: Vec<(String, i64)> = sqlx::query_as(
             "SELECT definition_production_key, duration_millis FROM game_spell_item_temporal_schedules WHERE target_production_key=$1",
