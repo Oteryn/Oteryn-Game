@@ -42,6 +42,21 @@ def build(root,inputs,pin):
     objectives=[]
     for i,b in enumerate(bosses):
         center=b['center'];objectives.append({'key':'oteryn:quest-death/questpc7-heart-'+b['name'],'quest':QUEST,'creature':'oteryn:creature.'+b['name'],'stage':PASSAGES,'stage_value':i,'counter':counter(i),'required':1,'minimum':pos((center[0]-8,center[1]-8,center[2])),'maximum':pos((center[0]+8,center[1]+8,center[2])),'guardian':{'position':pos(center),'respawn_ms':60000},'sources':sources(center)})
+    rupture = next(row for row in objectives if row['creature'] == 'oteryn:creature.rupture')
+    def spawn(creature, x, y):
+        return {'creature': 'oteryn:creature.' + creature, 'position': pos((x, y, -14))}
+    rupture['guardian']['linked_waves'] = {
+        'thresholds': [80, 60, 40, 25, 10],
+        'companions': [spawn('spark_of_destruction', x, y)
+                       for x, y in [(32331, 31254), (32338, 31254), (32330, 31250), (32338, 31250)]],
+        'gate': spawn('damage_resonance', 32332, 31250),
+        'heal': [5000, 10000],
+    }
+    source_root = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/'
+    rupture['sources'].extend([
+        source_root + 'creaturescripts_rupture_resonance.lua:1-40:sha256:1b56eafa677fc7a5503214bbe5cb99e5a342b496c6f555efd225bfc8ab32b1ae',
+        source_root + 'creaturescripts_rupture_heal.lua:3-13:sha256:93a333558e110b20234d961a18f351b38ca9d15a24bf57a8c0d6ba9785b3dbe5',
+    ])
     source='data-global/npc/yana.lua'
     reward={'key':'oteryn:quest-reward/questpc7-heart-yana','quest':QUEST,'npc':'oteryn:npc.yana','keywords':['worth'],'topic':0,'next_topic':0,'storage':[state(TRACK,2,2,3),state(PASSAGES,6,6,6,True)],'take':[],'give':{'item':'oteryn:item.tibia.i22721','count':5,'contents':[]},'outfit':None,'achievement':'oteryn:achievement/ender_of_the_end','completes':True,'reply':['You disrupted the Heart of Destruction and defeated the World Devourer. You have proven your worth. You receive five Gold Tokens and learn Powerful Strike, Void and Vampirism.'],'requirements':{'min_level':150,'premium':True,'completed_quests':[]},'sources':[canonical,f'crystal:{pin}:{source}:185-187:sha256:'+hashlib.sha256(inputs[source]).hexdigest()]}
     return worlds,objectives,[reward]

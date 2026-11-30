@@ -1046,12 +1046,69 @@
           "y": 31250,
           "floor": -14
         },
-        "respawn_ms": 60000
+        "respawn_ms": 60000,
+        "linked_waves": {
+          "thresholds": [
+            80,
+            60,
+            40,
+            25,
+            10
+          ],
+          "companions": [
+            {
+              "creature": "oteryn:creature.spark_of_destruction",
+              "position": {
+                "x": 32331,
+                "y": 31254,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.spark_of_destruction",
+              "position": {
+                "x": 32338,
+                "y": 31254,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.spark_of_destruction",
+              "position": {
+                "x": 32330,
+                "y": 31250,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.spark_of_destruction",
+              "position": {
+                "x": 32338,
+                "y": 31250,
+                "floor": -14
+              }
+            }
+          ],
+          "gate": {
+            "creature": "oteryn:creature.damage_resonance",
+            "position": {
+              "x": 32332,
+              "y": 31250,
+              "floor": -14
+            }
+          },
+          "heal": [
+            5000,
+            10000
+          ]
+        }
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
         "content/world/placements/region-z14-x126-y122.b3:1:sha256:3df7f463fc58299f2b4cd53aba79344414f4d72e6e2d0c56a0f5d4631718e494",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/creaturescripts_rupture_resonance.lua:1-40:sha256:1b56eafa677fc7a5503214bbe5cb99e5a342b496c6f555efd225bfc8ab32b1ae",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/creaturescripts_rupture_heal.lua:3-13:sha256:93a333558e110b20234d961a18f351b38ca9d15a24bf57a8c0d6ba9785b3dbe5"
       ]
     },
     {

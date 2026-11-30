@@ -33,6 +33,24 @@ pub struct GuardianSpawn {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub additional_positions: Vec<Position>,
     pub respawn_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_waves: Option<LinkedWaves>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WaveSpawn {
+    pub creature: String,
+    pub position: Position,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LinkedWaves {
+    pub thresholds: Vec<u8>,
+    pub companions: Vec<WaveSpawn>,
+    pub gate: WaveSpawn,
+    pub heal: (u32, u32),
 }
 
 impl GuardianSpawn {
@@ -45,6 +63,22 @@ impl GuardianSpawn {
             && (60_000..=3_600_000).contains(&self.respawn_ms)
             && self.positions().collect::<BTreeSet<_>>().len()
                 == 1 + self.additional_positions.len()
+            && self.linked_waves.as_ref().is_none_or(|waves| {
+                waves
+                    .companions
+                    .iter()
+                    .chain(std::iter::once(&waves.gate))
+                    .all(|spawn| {
+                        spawn.creature.starts_with("oteryn:creature.")
+                            && super::valid_quest_key(&spawn.creature)
+                            && objective.matches(
+                                &objective.creature,
+                                i32::from(spawn.position.x),
+                                i32::from(spawn.position.y),
+                                -i16::from(spawn.position.floor),
+                            )
+                    })
+            })
             && self.positions().all(|position| {
                 objective.matches(
                     &objective.creature,
