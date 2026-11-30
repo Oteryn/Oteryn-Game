@@ -5,6 +5,9 @@ mod buffered_step_recovery;
 #[path = "tests/capability_tests.rs"]
 mod capability_tests;
 
+#[path = "tests/forge_world_open.rs"]
+mod forge_world_open;
+
 #[path = "tests/guard_deferral.rs"]
 mod guard_deferral;
 

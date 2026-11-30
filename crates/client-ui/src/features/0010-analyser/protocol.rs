@@ -307,12 +307,15 @@ pub fn catalogue_result(
     ) && let Ok(rows) = decode_reply(&result.payload)
         && rows.iter().map(|row| row.item_type).eq(requested)
     {
+        let mut fallback = Vec::new();
         for row in rows {
             let item = row.item_type;
             panel.item_info.insert(item, row);
-            tracking::resolve_item_value(panel, item);
+            if let Some(Some(threshold)) = panel.pending_drop_values.remove(&item) {
+                fallback.push((item, threshold));
+            }
         }
-        tracking::resolve_pending(panel);
+        tracking::resolve_pending(panel, fallback);
         panel.feedback = Some(tr!(
             "Item identities received; resolve again if more items remain"
         ));

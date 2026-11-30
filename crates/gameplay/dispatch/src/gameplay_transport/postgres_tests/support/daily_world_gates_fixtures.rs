@@ -358,7 +358,7 @@ pub(super) fn scenario_at_level(
         if let Some(level) = premium_promoted_level {
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), session);
-            super::atelier_fixtures::fixture::eligible(&h.pool).await?;
+            super::atelier_fixtures::fixture::eligible_at_level(&h.pool, i64::from(level)).await?;
             let purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
             let fence = owner
                 .current_quest_fence(session)
@@ -393,7 +393,7 @@ pub(super) fn scenario_at_level(
                 )
                 .await
                 .map_err(debug)?;
-            let crate::gameplay_transport::CastFactsLoad::Ready { mut facts, .. } =
+            let crate::gameplay_transport::CastFactsLoad::Ready { facts, .. } =
                 crate::gameplay_transport::load_character_cast_facts(
                     &h.root,
                     &authority,
@@ -403,7 +403,7 @@ pub(super) fn scenario_at_level(
             else {
                 return Err("SQL cast facts".into());
             };
-            facts.level = level;
+            assert_eq!(facts.level, level, "level loaded from PostgreSQL");
             {
                 let runtime = deps.runtime.lock().await;
                 let mut states = owner.states.spell_states.lock().await;

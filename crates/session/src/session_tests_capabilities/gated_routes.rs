@@ -189,6 +189,11 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (614, &[6390], &[]),
         // B03: Container Pages uses the gated seek command.
         (606, &[6375], &[]),
+        (
+            forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
+            &[forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN],
+            &[],
+        ),
     ];
     let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();
     let derived: std::collections::BTreeSet<_> = gated_routes().collect();
