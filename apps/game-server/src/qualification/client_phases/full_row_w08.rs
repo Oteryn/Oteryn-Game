@@ -90,14 +90,14 @@ fn evidence_token(value: &str) -> String {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut row = Row::new();
     let result = verdict::indexed_timeout(
-        Duration::from_secs(90),
+        Duration::from_secs(660),
         verdict::observe(journey(&mut row, clients)),
     )
     .await;
     match result {
         Ok(Ok(())) => {}
         Ok(Err(error)) => row.fail("journey", error),
-        Err(_) => row.fail("journey", "timeout-after-90s"),
+        Err(_) => row.fail("journey", "timeout-after-660s"),
     }
     row.finish();
 }
@@ -160,7 +160,9 @@ async fn stage(clients: &SeamClients<'_>) -> TestResult {
         return Err("W08 staging requires one saved offline world position".into());
     }
     db.close().await?;
-    evidence("FIXTURE_PLACEMENT row=W08 placement=(32375,31158,-8) source=authored-soulpit-slot-zero");
+    evidence(
+        "FIXTURE_PLACEMENT row=W08 placement=(32375,31158,-8) source=authored-soulpit-slot-zero",
+    );
     Ok(())
 }
 
@@ -181,7 +183,9 @@ fn inventory_contents(
     client: &DevClientSession,
 ) -> TestResult<oteryn_protocol_oteryn::item_view::CharacterInventory> {
     let mut inventory = client.inventory().ok_or("W08 inventory missing")?.clone();
-    for item in inventory.main_backpack.iter_mut()
+    for item in inventory
+        .main_backpack
+        .iter_mut()
         .chain(inventory.entries.iter_mut())
         .chain(inventory.equipment.iter_mut().map(|entry| &mut entry.item))
     {
@@ -287,14 +291,21 @@ async fn enter_soulpit(
     placement.extend_from_slice(&key.to_be_bytes());
 
     let inventory = client.inventory().ok_or("W08 admitted without inventory")?;
-    let mut matching = inventory.entries.iter().filter(|entry| entry.item_definition_ref == core);
-    let item = matching.next().ok_or("W08 has no issued Soul Core handle")?;
+    let mut matching = inventory
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == core);
+    let item = matching
+        .next()
+        .ok_or("W08 has no issued Soul Core handle")?;
     if item.count.get() != 1 || matching.next().is_some() {
         return Err("W08 expected one Soul Core in one stack".into());
     }
     let handle = item.handle;
     let mut expected_inventory = inventory_contents(client)?;
-    expected_inventory.entries.retain(|entry| entry.item_definition_ref != core);
+    expected_inventory
+        .entries
+        .retain(|entry| entry.item_definition_ref != core);
     let payload = world_object::encode_item_use_intent(&UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
@@ -363,6 +374,169 @@ async fn enter_soulpit(
     Ok(())
 }
 
+async fn enable_chase(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::attack::{
+        AttackIntentDisposition, ChaseMode, FightMode, FightModes,
+    };
+    let reply = client
+        .session_mut()
+        .set_fight_modes(&FightModes {
+            fight_mode: FightMode::Offensive,
+            chase: ChaseMode::Chase,
+            secure: true,
+        })
+        .await?;
+    if reply.status != CommandStatus::Accepted || reply.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("W08 fight mode refused: {reply:?}").into());
+    }
+    Ok(())
+}
+
+async fn attack_exact(
+    client: &mut DevClientSession,
+    target: &oteryn_dev_client::EntityRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+    let reply = client.session_mut().attack_target(Some(target)).await?;
+    evidence(&format!("W08_ATTACK target={target:?} reply={reply:?}"));
+    if reply.status != CommandStatus::Accepted || reply.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("W08 exact attack refused: {reply:?}").into());
+    }
+    Ok(())
+}
+
+async fn fight_soulpit(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityKind;
+    let session = client.join_snapshot().game_session_id;
+    enable_chase(client).await?;
+    let mut attacked = BTreeSet::new();
+    let mut current = None;
+    // Bound observation by the Global encounter's ten-minute limit.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
+    loop {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("W08 Soulpit did not return the surviving fighter".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
+        if client.join_snapshot().game_session_id != session {
+            if attacked.is_empty() {
+                return Err("W08 Soulpit returned before any attack".into());
+            }
+            evidence(&format!("W08_ARENA_ATTACKED distinct={}", attacked.len()));
+            return Ok(());
+        }
+        let creatures = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|view| view.iter())
+            .filter(|entity| entity.kind == EntityKind::Creature);
+        if current.as_ref().is_some_and(|target| {
+            client
+                .world_entities()
+                .is_some_and(|view| view.get(target).is_some())
+        }) {
+            continue;
+        }
+        let target = creatures
+            .filter(|entity| {
+                entity
+                    .display_name
+                    .is_some_and(|name| name.as_str() == Ok("Minotaur"))
+                    && !attacked.contains(&(entity.entity.identity, entity.entity.generation))
+            })
+            .min_by_key(|entity| (entity.entity.identity, entity.entity.generation))
+            .map(|entity| entity.entity);
+        if let Some(target) = target {
+            attack_exact(client, &target).await?;
+            attacked.insert((target.identity, target.generation));
+            current = Some(target);
+        }
+    }
+}
+
+async fn experience(client: &mut DevClientSession) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::cyclopedia_character as stats;
+    let tab = stats::CharacterTab::GeneralStats as u8;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            stats::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            stats::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+            &[tab, 0, 0, 50],
+        )
+        .await?;
+    if reply.status != CommandStatus::Accepted || reply.payload.first() != Some(&tab) {
+        return Err(format!("W08 GeneralStats refused: {reply:?}").into());
+    }
+    Ok(u64::from_le_bytes(
+        reply
+            .payload
+            .get(1..9)
+            .ok_or("W08 XP missing")?
+            .try_into()?,
+    ))
+}
+
+async fn verify_species_xp(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<u64> {
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityKind;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let spawn = request_spawn(session, MINOTAUR.to_owned()).await?;
+    let target = parse_spawned_entity(&spawn)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=W08 species={MINOTAUR} target={target:?}"
+    ));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if client
+            .world_entities()
+            .and_then(|view| view.get(&target))
+            .is_some_and(|entity| {
+                entity.kind == EntityKind::Creature
+                    && entity
+                        .display_name
+                        .is_some_and(|name| name.as_str() == Ok("Minotaur"))
+            })
+        {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("W08 exact Minotaur never became visible".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
+    }
+    let before = experience(client).await?;
+    enable_chase(client).await?;
+    attack_exact(client, &target).await?;
+    let death = committed_hunt_death(
+        client,
+        clients,
+        Some(clients.characters[0]),
+        MINOTAUR,
+        target,
+        tokio::time::Instant::now() + Duration::from_secs(30),
+    )
+    .await?;
+    // TibiaWiki Minotaur gives 50 base XP. One mastery adds 2%.
+    const EXPECTED_XP: u64 = 51;
+    let after = experience(client).await?;
+    if death.shared
+        || death.awards != BTreeMap::from([(clients.characters[0], EXPECTED_XP)])
+        || after.checked_sub(before) != Some(EXPECTED_XP)
+    {
+        return Err(format!(
+            "W08 exact kill award differs: receipt={:?}, XP={before}->{after}",
+            death.awards
+        )
+        .into());
+    }
+    Ok(EXPECTED_XP)
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W08_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
@@ -420,6 +594,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     );
 
     let instance_session = client.join_snapshot().game_session_id;
+    if page(&mut client).await? != before {
+        return Err("W08 mastery was awarded before combat".into());
+    }
+    fight_soulpit(&mut client).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let receipts: Vec<String> = sqlx::query_scalar(
         "SELECT r.species_key
@@ -437,7 +615,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     .await?;
     db.close().await?;
     if receipts.as_slice() != [MINOTAUR] {
-        return Err(format!("W08 missing exact terminal reward for {instance_session:?}: {receipts:?}").into());
+        return Err(format!(
+            "W08 missing exact terminal reward for {instance_session:?}: {receipts:?}"
+        )
+        .into());
     }
     let completed = page(&mut client).await?;
     if completed.total != 1 || completed.keys.as_slice() != [MINOTAUR] {
@@ -492,14 +673,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         (&durable.total, &durable.keys),
     );
 
-    let xp_query = wire::AnimusPage { offset: 0, limit: 1 }
-        .encode()
-        .ok_or("W08 XP query did not encode")?;
-    let xp = fresh.session_mut().gated_command(
-        wire::CAPABILITY_ANIMUS_MASTERY_XP_V1,
-        wire::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY,
-        &xp_query,
-    ).await?;
+    let xp_query = wire::AnimusPage {
+        offset: 0,
+        limit: 1,
+    }
+    .encode()
+    .ok_or("W08 XP query did not encode")?;
+    let xp = fresh
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+            wire::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY,
+            &xp_query,
+        )
+        .await?;
     // Global Animus Mastery gives a 2% bonus for one mastered species.
     if xp.status != CommandStatus::Accepted
         || wire::decode_xp_page(&xp.payload) != Some((200, durable.clone()))
@@ -508,16 +695,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("advertised-xp-multiplier", 200);
 
-    // Reaching this branch proves durable completion. The native client currently
-    // exposes no species identity on visible actors, so selecting and proving the
-    // matching kill without guessing would be false evidence.
-    row.fail(
-        "species-xp-multiplier",
-        format!(
-            "durable-species={:?};missing-native-visible-actor-species-key-needed-to-select-matching-combat-target",
-            durable.keys.first()
-        ),
-    );
+    let awarded = verify_species_xp(&mut fresh, clients).await?;
+    row.pass("species-xp-multiplier", awarded);
     Ok(())
 }
 
