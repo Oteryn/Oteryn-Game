@@ -510,10 +510,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(Advance::Stopped);
         }
 
-        // PostgreSQL readback can wait on admission locks. Take the runtime
-        // guards only for the live authority check and publication.
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        // The training owner, spell lane and Character revision slot still
+        // serialize this receipt. Requalify the live actor after durable I/O.
+        let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
         let session = run.fence.game_session_id;
         if runtime.owner_fence().is_err()
             || runtime.player_control_facts(run.actor, session).is_err()
