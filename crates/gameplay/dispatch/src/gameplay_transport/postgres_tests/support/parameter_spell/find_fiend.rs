@@ -180,9 +180,30 @@ pub(super) async fn exercise(
         signing.bootstrap(h).await?;
         let fence = current_fence(owner, session).await?.item_fence();
         if case == 118 {
-            commit_staff_mute(owner, session, fence, &signing).await?;
+            let issued = commit_staff_mute(owner.root, owner.character, owner.holder, fence, &signing).await?;
+            let ends_at = owner
+                .root
+                .staff_mute_for_session(owner.character, owner.holder, fence)
+                .await?
+                .ok_or("durable staff sanction")?;
+            assert!(ends_at > issued);
+            assert!(owner.staff_muted(session).await);
         }
         Some((signing, fence))
+    } else {
+        None
+    };
+    let staff_writer = if let (true, Some((signing, _))) = (mute_after_timeout, &staff) {
+        let root = h.independent_root()?;
+        root.await_ready().await?;
+        root.configure_staff(Some(signing.config.clone())).await.map_err(debug)?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        Some((root, seal))
+    } else {
+        None
+    };
+    let staff_authority = if let Some((root, seal)) = &staff_writer {
+        Some(root.open_character_authority(seal).await.map_err(debug)?)
     } else {
         None
     };
@@ -228,10 +249,12 @@ pub(super) async fn exercise(
         let observe = async {
             let observed: TestResult = async {
                 wait_until_blocked(h, blocker, blocked_query).await?;
-                if let Some((signing, fence)) = &staff {
-                    // The signed writer queues behind the cast's admission lock.
+                if let (Some((signing, fence)), Some((root, _)), Some(authority)) =
+                    (&staff, &staff_writer, &staff_authority)
+                {
+                    // The independent signed writer queues behind the cast's admission lock.
                     // The result relation stays locked until the mute has committed.
-                    commit_staff_mute(owner, session, *fence, signing).await?;
+                    commit_staff_mute(root, authority, &h.node, *fence, signing).await?;
                 } else if case == 123 {
                     // Keep the result relation locked through the first pass's timeout.
                     wait_for_blocked_state(h, blocker, blocked_query, false).await?;
@@ -492,13 +515,15 @@ fn install_runtime_mute(
 }
 
 async fn commit_staff_mute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    session: GameSessionId,
+    root: &crate::durability::DurabilityRoot,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    holder: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     signing: &super::super::staff_fixtures::Signing,
-) -> TestResult {
+) -> TestResult<u64> {
     use crate::durability::staff::rules::Action;
     use super::super::staff_fixtures::{canonical, hex};
+    use crate::durability::{DurabilityError, SqlxFailureClass};
     use oteryn_protocol_oteryn::staff;
 
     fn clock() -> Option<(u64, u64)> {
@@ -518,23 +543,20 @@ async fn commit_staff_mute(
         },
     );
     let envelope = signing.sign(&canonical(&mute)?, false)?;
-    let retry = crate::gameplay_transport::AdmissionRetryBudget::for_root(&session, owner.root);
+    let retry = crate::gameplay_transport::AdmissionRetryBudget::for_root(&fence.game_session_id, root);
     let result = retry
         .retry_command_guard(async || {
-            owner.root
-                .submit_staff(owner.character, owner.holder, fence, envelope.clone(), false, clock)
+            root.submit_staff(authority, holder, fence, envelope.clone(), false, clock)
                 .await
+                .map_err(|error| match error {
+                    DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                        DurabilityError::RootUnavailable
+                    }
+                    error => error,
+                })
         })
         .await?
         .ok_or("committed staff mute")?;
     assert_eq!(staff::decode_result(&result)?.disposition, 1);
-    let ends_at = retry
-        .retry_command_guard(async || {
-            owner.root.staff_mute_for_session(owner.character, owner.holder, fence).await
-        })
-        .await?
-        .ok_or("durable staff sanction")?;
-    assert!(ends_at > now);
-    assert!(owner.staff_muted(session).await);
-    Ok(())
+    Ok(now)
 }
