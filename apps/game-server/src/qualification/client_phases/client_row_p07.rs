@@ -58,7 +58,7 @@ async fn eligible_client(clients: &SeamClients<'_>) -> TestResult<DevClientSessi
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let start = tile(client.world_spatial().actor_position)?;
     evidence("P07 FIXTURE profile=c11-knight level=625 vocation=knight");
-    request_fixture_control(session, "--profile", "c11-knight".into()).await?;
+    request_fixture_control(session, "--profile", Some("c11-knight".to_owned())).await?;
     evidence("P07 FIXTURE item=3043 quantity=1 purpose=promotion_fee");
     character_prep::grant_item(&client, 3043, 1).await?;
     evidence("P07 FIXTURE premium=true");
