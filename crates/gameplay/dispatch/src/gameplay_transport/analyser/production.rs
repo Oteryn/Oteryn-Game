@@ -89,10 +89,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let principal = &entry.facts.principal;
         let generation = self.states.analyser.loot_generation(principal);
-        let receipts = self.analyser_receipts(entry.target).await;
+        let messages = &self.states.server_messages;
+        let notice_generation = messages.loot_generation(principal.session);
+        let kills = self.states.attack.lock().await.kills().clone();
         let runtime = self.runtime.lock().await;
-        if !runtime.retains_corpse_projection(entry.target)
+        if !owns_kill_loot(&runtime, principal)
+            || !runtime.retains_corpse_projection(entry.target)
             || self.states.analyser.loot_generation(principal) != generation
+            || messages.loot_generation(principal.session) != notice_generation
         {
             return Vec::new();
         }
@@ -102,6 +106,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return Vec::new();
         };
+        let receipts = kills.analyser_receipts(&runtime, entry.target);
         self.states.analyser.publish_kill_loot(
             &runtime,
             &receipts,
@@ -117,6 +122,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         entry: &crate::gameplay_transport::kill_reward::PendingKillSettlement,
         items: &[(AnalyserItemCount, String)],
+        source_generation: Option<u64>,
     ) {
         if items.is_empty() {
             return;
@@ -134,6 +140,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(generations) = self.states.server_messages.loot_generations() else {
                 return;
             };
+            if generations.get(&principal.session).copied() != source_generation {
+                return;
+            }
             (runtime.binding().world_id(), observed, generations)
         };
         let read_roster = || self.root.read_party_loot_roster(world, principal.character);
@@ -143,6 +152,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(
                 crate::durability::spell_item_transaction::SpellItemError::Durability(
                     crate::durability::DurabilityError::RootUnavailable
+                        | crate::durability::DurabilityError::Unavailable
                 )
             )
         ) {
@@ -167,7 +177,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .cached_world_party(principal.actor, principal.session)
             .ok()
             .flatten()
-            .filter(|current| current.observed_database_micros > party.observed_database_micros)
+            .filter(|current| {
+                if current.party_id == party.party_id {
+                    party_snapshot_order(current) > party_snapshot_order(&party)
+                } else {
+                    current.observed_database_micros > party.observed_database_micros
+                }
+            })
             .unwrap_or(&party);
         let creature = runtime.companion_snapshot_including_dead(entry.target).ok();
         let name = creature.as_ref().map_or(entry.creature.as_str(), |view| {
@@ -205,6 +221,29 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
     let Ok(census) = runtime.positioned_actor_census() else {
         return;
     };
+    // A peer can have published the party's new mode or roster while this read was in flight.
+    let party = census
+        .iter()
+        .filter_map(|&(actor, _, session)| {
+            let session = session?;
+            let lease = runtime.bound_attacker_lease(actor, session).ok()?;
+            let current = runtime.cached_world_party(actor, session).ok().flatten()?;
+            (current.world == party.world
+                && current.party_id == party.party_id
+                && &current.character == lease.character_id().as_bytes()
+                && party_snapshot_order(current) > party_snapshot_order(party)
+                && current.is_well_formed())
+            .then_some(current)
+        })
+        .max_by_key(|current| party_snapshot_order(current))
+        .unwrap_or(party);
+    if !party
+        .members
+        .iter()
+        .any(|member| &member.character == principal.character.as_bytes())
+    {
+        return;
+    }
     let peers: Vec<_> = census
         .into_iter()
         .filter_map(|(actor, _, session)| {
@@ -262,6 +301,7 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
             text.push_str("...");
         }
         notices.push(PartyLootNotice {
+            dropped_tracker_fragments: 0,
             text,
             tracker: party.shared_xp_enabled.then(|| PartyLootTracker {
                 race: race(creature),
@@ -355,6 +395,10 @@ impl AnalyserStreams {
         }
         items
     }
+}
+
+fn party_snapshot_order(party: &PartySnapshot) -> (Option<u64>, i64) {
+    (party.revision, party.observed_database_micros)
 }
 
 fn owns_kill_loot(runtime: &ChannelRuntimeV1, principal: &CapturedRewardPrincipal) -> bool {

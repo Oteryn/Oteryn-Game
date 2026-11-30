@@ -154,6 +154,11 @@ impl ServerMessageHub {
         self.changed.notify_waiters();
         true
     }
+    pub(super) fn loot_generation(&self, session: GameSessionId) -> Option<u64> {
+        let state = self.state.lock().ok()?;
+        Some(state.recipients.get(&session)?.connection_generation)
+    }
+
     pub(super) fn loot_generations(&self) -> Option<HashMap<GameSessionId, u64>> {
         let state = self.state.lock().ok()?;
         Some(
@@ -194,12 +199,17 @@ impl ServerMessageHub {
             }
             if recipient.party_loot {
                 for notice in notices {
-                    if recipient.loot_queue.len() == MAX_ANNOUNCEMENTS {
-                        recipient.loot_queue.pop_front();
-                    }
                     let mut notice = notice.clone();
                     if session == source.0 {
                         notice.tracker = None;
+                    }
+                    if recipient.loot_queue.len() == MAX_ANNOUNCEMENTS
+                        && let Some(QueuedLoot {
+                            message: ServerMessage::PartyLoot(evicted),
+                            ..
+                        }) = recipient.loot_queue.pop_front()
+                    {
+                        notice.carry_evicted_tracker_loss(&evicted);
                     }
                     recipient.loot_queue.push_back(QueuedLoot {
                         message: ServerMessage::PartyLoot(notice),

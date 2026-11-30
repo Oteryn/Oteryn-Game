@@ -130,10 +130,14 @@ pub(in crate::play) fn reduce(
             }
             SessionEvent::ServerMessage(delta) => {
                 if let oteryn_session::ServerMessage::PartyLoot(loot) = &delta.value
-                    && let Some(tracker) = &loot.tracker
+                    && (loot.tracker.is_some() || loot.dropped_tracker_fragments != 0)
                 {
+                    let (race, items) = loot
+                        .tracker
+                        .as_ref()
+                        .map_or((None, &[][..]), |tracker| (tracker.race, tracker.items.as_slice()));
                     oteryn_client_ui::analyser::protocol::party_loot_tracker(
-                        &mut mailbox.analyser, tracker.race, &tracker.items,
+                        &mut mailbox.analyser, race, items, loot.dropped_tracker_fragments,
                     );
                 }
             }

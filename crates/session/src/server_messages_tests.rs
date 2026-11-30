@@ -185,6 +185,7 @@ fn party_loot_notice_is_negotiated_independently_of_the_analyser() -> Result<(),
             peer.await??;
             assert!(!session.is_selected(10));
             let notice = PartyLootNotice {
+                dropped_tracker_fragments: 0,
                 text: "Loot of Rat: 1 × gold coin".into(),
                 tracker: None,
             };
@@ -213,7 +214,7 @@ fn party_loot_notice_is_negotiated_independently_of_the_analyser() -> Result<(),
 #[test]
 fn party_loot_backlog_cannot_interrupt_a_command_or_lose_announcements() -> Result<(), BoxError> {
     use oteryn_protocol_oteryn::zones_nologout::{
-        CAPABILITY_PARTY_LOOT_NOTICE_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, PartyLootNotice,
+        CAPABILITY_PARTY_LOOT_NOTICE_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, PartyLootNotice, PartyLootTracker,
         encode_party_loot_notice, encode_server_message,
     };
     block_on(async {
@@ -224,8 +225,15 @@ fn party_loot_backlog_cannot_interrupt_a_command_or_lose_announcements() -> Resu
                 (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)), &[(57, 0, 1, vec![8, 1])]).await?;
             read_frame(&mut server).await?;
             let payload = encode_party_loot_notice(&PartyLootNotice {
+                dropped_tracker_fragments: 0,
                 text: "Loot of Rat: 1 × gold coin".into(),
-                tracker: None,
+                tracker: Some(PartyLootTracker {
+                    race: None,
+                    items: vec![oteryn_protocol_oteryn::analyser::AnalyserItemCount {
+                        item_type: std::num::NonZeroU32::MIN,
+                        count: std::num::NonZeroU16::MIN,
+                    }],
+                }),
             }).map_err(|error| format!("{error:?}"))?;
             let warning = encode_server_message(&ServerMessage::Warning("A raid approaches.".into()))
                 .map_err(|error| format!("{error:?}"))?;
@@ -252,6 +260,21 @@ fn party_loot_backlog_cannot_interrupt_a_command_or_lose_announcements() -> Resu
         assert!(matches!(events.last(), Some(SessionEvent::ServerMessage(delta))
             if matches!(delta.value, ServerMessage::Warning(_)) && delta.new_revision > 1));
         assert!(events.len() < MAX_QUEUED_EVENTS);
+        let notices = events.iter().filter_map(|event| match event {
+            SessionEvent::ServerMessage(delta) => match &delta.value {
+                ServerMessage::PartyLoot(notice) => Some(notice),
+                _ => None,
+            },
+            _ => None,
+        });
+        let (confirmed, lost) = notices.fold((0, 0), |(confirmed, lost), notice| {
+            (
+                confirmed + u64::from(notice.tracker.is_some()),
+                lost + notice.dropped_tracker_fragments,
+            )
+        });
+        assert_eq!(confirmed, 32);
+        assert_eq!(confirmed + lost, u64::try_from(MAX_QUEUED_EVENTS)? + 1);
         Ok(())
     })?
 }

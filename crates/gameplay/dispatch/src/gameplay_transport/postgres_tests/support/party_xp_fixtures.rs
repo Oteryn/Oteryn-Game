@@ -87,6 +87,7 @@ pub(super) enum Case {
     PartyLootShared,
     PartyLootLock,
     PartyLootReconnect,
+    PartyLootModeChanged,
     PartyLootReceiptWait,
 }
 
@@ -95,7 +96,7 @@ impl Case {
         matches!(
             self,
             Self::PartyLoot | Self::PartyLootShared | Self::PartyLootLock
-                | Self::PartyLootReconnect | Self::PartyLootReceiptWait
+                | Self::PartyLootReconnect | Self::PartyLootModeChanged | Self::PartyLootReceiptWait
         )
     }
     fn forge(self) -> bool {
@@ -705,7 +706,8 @@ async fn scenario(
     if matches!(case, Case::Offence) {
         return super::equipped_offence_fixtures::qualify(&mut owner, h, &players).await;
     }
-    let shared_xp = !case.party_loot() || matches!(case, Case::PartyLootShared);
+    let shared_xp = !case.party_loot()
+        || matches!(case, Case::PartyLootShared | Case::PartyLootModeChanged);
     owner
         .states
         .chat
@@ -1640,7 +1642,7 @@ async fn scenario(
             .await?;
         h.root.maintain_ready_once().await?;
     }
-    if matches!(case, Case::PartyLootReconnect | Case::PartyLootReceiptWait) {
+    if matches!(case, Case::PartyLootReconnect | Case::PartyLootModeChanged | Case::PartyLootReceiptWait) {
         let entry = task_board::capture_pending(&owner, &players).await?;
         if matches!(case, Case::PartyLootReceiptWait) {
             use crate::combat::LootDefinitionRef;
@@ -1667,24 +1669,41 @@ async fn scenario(
                 owner.states.analyser.snapshot(principal.actor, principal.session, 1, None),
                 Some(false),
             );
-            for fence_actor in [false, true] {
+            use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+            let mut source = loot_peer.ok_or("loot peer")?;
+            source.game_session_id = principal.session;
+            source.runtime_actor = Some(principal.actor);
+            assert!(owner.server_messages_joined(source));
+            enum Change {
+                NoticeGeneration,
+                AnalyserGeneration,
+                ActorFence,
+            }
+            for change in [Change::NoticeGeneration, Change::AnalyserGeneration, Change::ActorFence] {
                 let attack = owner.states.attack.lock().await;
                 let mut publication = std::pin::pin!(owner.analyser_loot(&entry, &loot));
                 assert_pending(publication.as_mut()).await;
                 {
                     let mut runtime = owner.runtime.try_lock().map_err(|_| "receipt wait retained the runtime lock")?;
-                    if fence_actor {
-                        let transition = runtime.mint_transition_fence().map_err(debug)?;
-                        runtime.fence_player_writes(
-                            principal.actor,
-                            principal.session,
-                            ChannelRuntimeV1::transition_fence(transition),
-                        ).map_err(debug)?;
-                    } else {
-                        assert_eq!(
-                            owner.states.analyser.snapshot(principal.actor, principal.session, 2, None),
-                            Some(false),
-                        );
+                    match change {
+                        Change::NoticeGeneration => {
+                            source.continuity.connection_generation += 1;
+                            assert!(owner.server_messages_joined(source));
+                        }
+                        Change::AnalyserGeneration => {
+                            assert_eq!(
+                                owner.states.analyser.snapshot(principal.actor, principal.session, 2, None),
+                                Some(false),
+                            );
+                        }
+                        Change::ActorFence => {
+                            let transition = runtime.mint_transition_fence().map_err(debug)?;
+                            runtime.fence_player_writes(
+                                principal.actor,
+                                principal.session,
+                                ChannelRuntimeV1::transition_fence(transition),
+                            ).map_err(debug)?;
+                        }
                     }
                 }
                 drop(attack);
@@ -1696,6 +1715,10 @@ async fn scenario(
             use std::num::{NonZeroU16, NonZeroU32};
 
             let mut peer = loot_peer.ok_or("loot peer")?;
+            if matches!(case, Case::PartyLootModeChanged) {
+                let (actor, session) = players[1];
+                assert!(owner.refresh_source_party_presence(actor, session).await);
+            }
             let mut writer = h.pool.begin().await?;
             // Stall the actual roster statement, without locking a runtime or a spell lane.
             sqlx::query("LOCK TABLE game_party_members IN ACCESS EXCLUSIVE MODE")
@@ -1706,17 +1729,38 @@ async fn scenario(
                 item_type: NonZeroU32::MIN,
                 count: NonZeroU16::MIN,
             }, "gold coin".into())];
-            let mut publication = std::pin::pin!(owner.party_loot_notice(&entry, &items));
+            let mut publication = std::pin::pin!(owner.party_loot_notice(&entry, &items, None));
             assert_pending(publication.as_mut()).await;
             {
-                let _runtime = owner.runtime.try_lock().map_err(|_| "roster read retained the runtime lock")?;
-                peer.continuity.connection_generation += 1;
-                assert!(owner.server_messages_joined(peer));
+                let mut runtime = owner.runtime.try_lock().map_err(|_| "roster read retained the runtime lock")?;
+                if matches!(case, Case::PartyLootModeChanged) {
+                    let (actor, session) = players[1];
+                    let mut current = runtime.cached_world_party(actor, session).map_err(debug)?
+                        .ok_or("peer party projection")?.clone();
+                    assert!(current.shared_xp_enabled);
+                    current.shared_xp_enabled = false;
+                    current.revision = current.revision.map(|revision| revision + 1);
+                    runtime.project_world_party(actor, session, current).map_err(debug)?;
+                } else {
+                    peer.continuity.connection_generation += 1;
+                    assert!(owner.server_messages_joined(peer));
+                }
             }
             writer.rollback().await?;
             publication.await;
+            if matches!(case, Case::PartyLootModeChanged) {
+                use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+                let Some(notice) = owner.take_server_notice(peer) else {
+                    return Err("mode change should preserve the chat notice".into());
+                };
+                assert!(matches!(
+                    &notice.message,
+                    ServerMessage::PartyLoot(loot) if loot.tracker.is_none()
+                ), "stale shared XP mode credited the tracker: {notice:?}");
+                return Ok(());
+            }
             assert!(owner.take_server_notice(peer).is_none(), "previous generation's roster reached the successor");
-            owner.party_loot_notice(&entry, &items).await;
+            owner.party_loot_notice(&entry, &items, None).await;
             assert!(owner.take_server_notice(peer).is_some(), "the current generation should receive loot");
         }
         return Ok(());
@@ -1783,7 +1827,9 @@ async fn scenario(
         assert!(notice.text.starts_with("Loot of Rat:"), "{notice:?}");
         assert_eq!(notice.tracker.is_some(), matches!(case, Case::PartyLootShared));
         if let Some(tracker) = &notice.tracker {
-            oteryn_client_ui::analyser::protocol::party_loot_tracker(&mut panel, tracker.race, &tracker.items);
+            oteryn_client_ui::analyser::protocol::party_loot_tracker(
+                &mut panel, tracker.race, &tracker.items, notice.dropped_tracker_fragments,
+            );
             let tracker_panel = &panel.reports[oteryn_client_ui::analyser::Tool::LootTracker.key()];
             assert_eq!(tracker_panel.loot_drops.len(), 1);
             assert_eq!((panel.gold, panel.loot_items), (0, 0), "shared tracker");

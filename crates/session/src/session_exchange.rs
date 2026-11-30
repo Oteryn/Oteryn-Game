@@ -373,9 +373,11 @@ impl<S: SessionStream> Session<S> {
             .count()
     }
 
-    pub(super) fn queue_event(&mut self, event: SessionEvent) -> Result<(), SessionError> {
+    pub(super) fn queue_event(&mut self, mut event: SessionEvent) -> Result<(), SessionError> {
         const MAX_QUEUED_LOOT_NOTICES: usize = 32;
-        if server_messages::is_party_loot(&event) {
+        if let SessionEvent::ServerMessage(delta) = &mut event
+            && let ServerMessage::PartyLoot(notice) = &mut delta.value
+        {
             let mut loot = self
                 .events
                 .iter()
@@ -383,8 +385,10 @@ impl<S: SessionStream> Session<S> {
                 .filter(|(_, event)| server_messages::is_party_loot(event));
             if let Some((oldest, _)) = loot.next()
                 && loot.nth(MAX_QUEUED_LOOT_NOTICES - 2).is_some()
+                && let SessionEvent::ServerMessage(evicted) = self.events.remove(oldest)
+                && let ServerMessage::PartyLoot(evicted) = evicted.value
             {
-                self.events.remove(oldest);
+                notice.carry_evicted_tracker_loss(&evicted);
             }
         } else if self.events.len() >= MAX_QUEUED_EVENTS
             && self.non_loot_event_count() >= MAX_QUEUED_EVENTS

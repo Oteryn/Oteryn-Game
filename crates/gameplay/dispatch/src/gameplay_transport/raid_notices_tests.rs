@@ -352,6 +352,7 @@ fn party_loot_backlog_cannot_block_staff_raid_or_personal_notices() -> TestResul
     assert!(hub.join(peer, 1));
 
     let loot = PartyLootNotice {
+        dropped_tracker_fragments: 0,
         text: "Loot of Rat: 1 × gold coin".into(),
         tracker: None,
     };
@@ -395,5 +396,57 @@ fn party_loot_backlog_cannot_block_staff_raid_or_personal_notices() -> TestResul
     );
     assert_eq!(hub.take(peer, 1), Some(warning()));
     assert_eq!(hub.take(busy, 1), Some(ServerMessage::PartyLoot(loot)));
+    Ok(())
+}
+
+#[test]
+fn party_loot_backlog_reports_evicted_tracker_fragments() -> TestResult {
+    use oteryn_protocol_oteryn::{
+        analyser::AnalyserItemCount,
+        zones_nologout::{PartyLootTracker, decode_party_loot_notice, encode_party_loot_notice},
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let hub = ServerMessageHub::default();
+    let (source, peer) = (session(1)?, session(2)?);
+    assert!(hub.join_selected(source, 1, true, true, true));
+    assert!(hub.join_selected(peer, 1, true, true, true));
+    let mut loot = PartyLootNotice {
+        text: "Loot of Rat: 1 × gold coin".into(),
+        tracker: Some(PartyLootTracker {
+            race: None,
+            items: vec![AnalyserItemCount {
+                item_type: NonZeroU32::MIN,
+                count: NonZeroU16::MIN,
+            }],
+        }),
+        dropped_tracker_fragments: 0,
+    };
+    for index in 0..3 * MAX_ANNOUNCEMENTS {
+        if index == 2 * MAX_ANNOUNCEMENTS {
+            loot.tracker = None;
+        }
+        hub.send_party_loot(
+            (source, Some(1)),
+            &[(source, 1), (peer, 1)],
+            "",
+            std::slice::from_ref(&loot),
+        );
+    }
+
+    for _ in 0..MAX_ANNOUNCEMENTS {
+        assert_eq!(
+            hub.take(source, 1),
+            Some(ServerMessage::PartyLoot(loot.clone()))
+        );
+        let Some(ServerMessage::PartyLoot(notice)) = hub.take(peer, 1) else {
+            return Err("missing surviving party loot notice".into());
+        };
+        let payload = encode_party_loot_notice(&notice).map_err(|error| format!("{error:?}"))?;
+        let decoded = decode_party_loot_notice(&payload).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(decoded.tracker, None);
+        assert_eq!(decoded.dropped_tracker_fragments, 2);
+    }
+    assert!(hub.take(peer, 1).is_none());
     Ok(())
 }

@@ -48,6 +48,7 @@ pub fn party_loot_tracker(
     panel: &mut Panel,
     race: Option<std::num::NonZeroU32>,
     items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
+    dropped_tracker_fragments: u64,
 ) {
     if !panel.selected {
         return;
@@ -62,9 +63,11 @@ pub fn party_loot_tracker(
             loot_drops: panel.loot_drops.clone(),
             omitted_drops: panel.omitted_drops,
             omitted_items: panel.omitted_items,
+            dropped: panel.dropped,
             ..Default::default()
         });
     report.swap(panel);
+    panel.dropped = panel.dropped.saturating_add(dropped_tracker_fragments);
     for item in items {
         let id = item.item_type.get();
         let count = u64::from(item.count.get());

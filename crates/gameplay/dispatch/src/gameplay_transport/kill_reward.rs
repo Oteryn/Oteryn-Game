@@ -4596,6 +4596,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             )
             .await
         };
+        let loot_source_generation = admission
+            .states
+            .server_messages
+            .loot_generation(entry.facts.principal.session);
         let mut party_loot = Vec::new();
         if let Ok(outcome) = &outcome {
             party_loot = admission
@@ -4683,7 +4687,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         drop(slot);
         drop(other_slots);
         drop(permit);
-        admission.party_loot_notice(&entry, &party_loot).await;
+        admission
+            .party_loot_notice(&entry, &party_loot, loot_source_generation)
+            .await;
         // Never complete the bounty while this death's Bestiary/loot receipt is unresolved.
         // Crystal creature.cpp:536-590 credits every contributor and enabled shared-XP party.
         if report.verdict == SettleVerdict::Final
@@ -5272,6 +5278,7 @@ mod party_loot_tests {
                 assert_eq!(
                     messages.take(session, 1),
                     Some(ServerMessage::PartyLoot(PartyLootNotice {
+                        dropped_tracker_fragments: 0,
                         text: format!("Loot of {creature}: 1 × {key}"),
                         tracker: None,
                     }))

@@ -22,6 +22,11 @@ fn committed_party_loot_rechecks_recipient_generation_after_the_roster_read() ->
 }
 
 #[test]
+fn committed_party_loot_rechecks_shared_xp_mode_after_the_roster_read() -> super::TestResult {
+    run(Case::PartyLootModeChanged)
+}
+
+#[test]
 fn committed_party_loot_does_not_hold_runtime_while_waiting_for_attack_receipts() -> super::TestResult {
     run(Case::PartyLootReceiptWait)
 }

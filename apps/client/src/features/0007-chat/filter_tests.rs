@@ -229,6 +229,7 @@ fn party_loot_routes_to_loot_or_server_log_without_personal_credit() {
             base_revision: revision - 1,
             new_revision: revision,
             value: ServerMessage::PartyLoot(PartyLootNotice {
+                dropped_tracker_fragments: 0,
                 text: text.into(),
                 tracker,
             }),
@@ -294,6 +295,7 @@ fn party_loot_overflow_preserves_announcements_and_system_sound() {
         receive(
             revision,
             ServerMessage::PartyLoot(PartyLootNotice {
+                dropped_tracker_fragments: 0,
                 text: "Loot of Rat: 1 × gold coin".into(),
                 tracker: None,
             }),
@@ -329,6 +331,7 @@ fn full_party_loot_notice_is_visible_in_both_chat_destinations()
         "1 × exceptionally long item name, ".repeat(36)
     );
     let payload = encode_party_loot_notice(&PartyLootNotice {
+        dropped_tracker_fragments: 0,
         text: text.clone(),
         tracker: None,
     })
@@ -345,6 +348,73 @@ fn full_party_loot_notice_is_visible_in_both_chat_destinations()
         assert!(panel_text(&link.chat_panel()).contains(&text));
     }
     Ok(())
+}
+
+#[test]
+fn first_shared_party_loot_preserves_incomplete_feed_warning() {
+    use oteryn_client_ui::analyser::{Tool, protocol::AnalyserFact};
+    use oteryn_protocol_oteryn::zones_nologout::{PartyLootNotice, PartyLootTracker};
+    use oteryn_session::analyser_transport::AnalyserItemCount;
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let (link, _commands, outbox) = play_channel();
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.analyser.selected = true;
+        mailbox.analyser.open = true;
+        mailbox.analyser.tool = Tool::LootTracker;
+    }
+    outbox.push(vec![SessionEvent::AnalyserFacts(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: vec![AnalyserFact::Dropped(NonZeroU32::MIN)],
+    })]);
+    assert!(link.analyser_text().contains("Session feed incomplete: 1 fact(s) dropped"));
+
+    outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 0,
+        new_revision: 1,
+        value: ServerMessage::PartyLoot(PartyLootNotice {
+            dropped_tracker_fragments: 0,
+            text: "Loot of Rat: 1 × gold coin".into(),
+            tracker: Some(PartyLootTracker {
+                race: None,
+                items: vec![AnalyserItemCount {
+                    item_type: NonZeroU32::MIN,
+                    count: NonZeroU16::MIN,
+                }],
+            }),
+        }),
+    })]);
+    assert!(link.analyser_text().contains("Session feed incomplete: 1 fact(s) dropped"));
+}
+
+#[test]
+fn party_loot_queue_loss_is_visible_only_in_the_tracker() {
+    use oteryn_client_ui::analyser::Tool;
+    use oteryn_protocol_oteryn::zones_nologout::PartyLootNotice;
+
+    let (link, _commands, outbox) = play_channel();
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.analyser.selected = true;
+        mailbox.analyser.open = true;
+        mailbox.analyser.tool = Tool::LootTracker;
+    }
+    outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: ServerMessage::PartyLoot(PartyLootNotice {
+            text: "Loot of Rat: 1 × gold coin".into(),
+            tracker: None,
+            dropped_tracker_fragments: 2,
+        }),
+    })]);
+    assert!(link.analyser_text().contains("Session feed incomplete: 2 fact(s) dropped"));
+    assert_eq!(link.analyser_panel().dropped, 0);
 }
 
 #[test]
@@ -373,6 +443,7 @@ fn party_loot_shared_xp_updates_tracker_count_chart_and_selection() {
         base_revision: 0,
         new_revision: 1,
         value: ServerMessage::PartyLoot(PartyLootNotice {
+            dropped_tracker_fragments: 0,
             text: "Loot of Rat: 1 × item".into(),
             tracker: Some(PartyLootTracker {
                 race: None,
