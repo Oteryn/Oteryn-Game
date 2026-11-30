@@ -23,6 +23,30 @@ fn m06q_quest_door_resolves_the_named_durable_quest_track() {
     assert!(copy.meets_door_storage(10089));
 }
 
+#[test]
+fn jimmy_door_requires_the_earned_top_of_the_city_stage_and_pursuit() {
+    use oteryn_gameplay_quests::quest::top_of_the_city::{
+        JIMMY_DOOR_ACTION as ACTION, PURSUIT, PURSUIT_COMPLETE, STAGE,
+    };
+
+    let mut copy = QuestStateCopy::default();
+    copy.tracks.insert(format!("oteryn:quest-progress/storage/{ACTION}"), 1);
+    assert!(!copy.meets_door_storage(ACTION));
+    copy.tracks.insert(STAGE.into(), 0);
+    assert!(!copy.meets_door_storage(ACTION));
+    copy.tracks.insert(STAGE.into(), 1);
+    assert!(!copy.meets_door_storage(ACTION), "accepting the quest is insufficient");
+    copy.tracks.insert(PURSUIT.into(), PURSUIT_COMPLETE + 1);
+    assert!(!copy.meets_door_storage(ACTION), "the player lost the trail");
+    copy.tracks.insert(PURSUIT.into(), PURSUIT_COMPLETE);
+    assert!(copy.meets_door_storage(ACTION), "the player followed the trail");
+    copy.tracks.remove(PURSUIT);
+    for stage in 2..=5 {
+        copy.tracks.insert(STAGE.into(), stage);
+        assert!(copy.meets_door_storage(ACTION), "existing stage {stage}");
+    }
+}
+
 fn id(tag: u8) -> [u8; 16] {
     [tag, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag]
 }
@@ -126,6 +150,7 @@ fn the_copy_applies_receipts_and_settles_obligations() {
     };
     assert_eq!(copy.pending_obligations().count(), 1);
     let committed = CommittedQuestTransition {
+        hoard_reward: None,
         character_id: CharacterId::from_bytes(id(1)).expect("character"),
         cause: QuestCause::ClaimObligation(claim),
         transition_key: "oteryn:t/1".into(),
@@ -172,6 +197,7 @@ fn the_copy_applies_receipts_and_settles_obligations() {
 fn monk_copy_derives_count_once_and_reserves_projection_capacity_atomically() {
     use oteryn_gameplay_quests::quest::monk_shrines::{COUNT_TRACK, FLAG_PREFIX};
     let committed = CommittedQuestTransition {
+        hoard_reward: None,
         character_id: CharacterId::from_bytes(id(1)).expect("character"),
         cause: QuestCause::Use(command(5, 1)),
         transition_key: "oteryn:quest-callback/monk-guidance".into(),
@@ -219,6 +245,7 @@ fn declared_initials_guide_callbacks_without_opening_unearned_storage_doors() {
     assert!(!copy.meets_door_storage(4500), "virtual progress is not earned storage");
     assert!(copy.project_declared_initials(&catalogue));
     let committed = CommittedQuestTransition {
+        hoard_reward: None,
         character_id: CharacterId::from_bytes(id(1)).expect("character"),
         cause: QuestCause::Command(command(5, 1)),
         transition_key: "oteryn:t/initials".into(), quest_key: "oteryn:quest/initials".into(),
@@ -324,6 +351,7 @@ fn qm55_first_save_restart_receipt_requires_scoped_journal_reload() {
     let quest = "oteryn:quest.qm55_first_restart";
     let mut copy = QuestStateCopy::default();
     let mut receipt = CommittedQuestTransition {
+        hoard_reward: None,
         character_id: CharacterId::from_bytes(id(1)).expect("character"),
         cause: QuestCause::Command(command(2, 1)),
         transition_key:

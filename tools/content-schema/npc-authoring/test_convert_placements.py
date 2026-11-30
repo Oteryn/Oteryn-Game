@@ -56,6 +56,17 @@ class ConvertPlacementsTest(unittest.TestCase):
             for source in row["provenance"]:
                 self.assertEqual(source["origin"], "crystal")
                 self.assertEqual(source["revision"], "201189f871d23597b82caf88fd611454a2ddefb8")
+    def test_token_exchange_npcs_have_their_crystal_source_placements(self):
+        expected = {
+            "oteryn:npc.gnomally": {"x": 32795, "y": 31746, "floor": 10},
+            "oteryn:npc.ruprecht": {"x": 31953, "y": 31718, "floor": 7},
+            "oteryn:npc.storkus": {"x": 32589, "y": 31962, "floor": 7},
+        }
+        actual = [row["declaration"] for row in self.records
+                  if row["declaration"]["npc"] in expected]
+        self.assertEqual(len(actual), len(expected))
+        self.assertEqual({row["npc"]: row["cell"] for row in actual}, expected)
+        self.assertTrue(all(row["direction"] == "north" for row in actual))
 
     def test_l1_reward_npcs_use_only_the_global_source_cells(self):
         expected = {
@@ -124,9 +135,29 @@ class ConvertPlacementsTest(unittest.TestCase):
                          "201189f871d23597b82caf88fd611454a2ddefb8")
 
     def test_gustavo_is_placed_at_the_newhaven_guard_post(self):
-        rows = [r['declaration']['cell'] for r in self.records
-                if r['declaration']['npc'] == 'oteryn:npc.gustavo_the_guard']
-        self.assertEqual(rows, [{'x': 32560, 'y': 32488, 'floor': 7}])
+        rows = [
+            r["declaration"]["cell"]
+            for r in self.records
+            if r["declaration"]["npc"] == "oteryn:npc.gustavo_the_guard"
+        ]
+        self.assertEqual(rows, [{"x": 32560, "y": 32488, "floor": 7}])
+    def test_quest_contacts_use_their_donor_cells(self):
+        expected = {
+            "oteryn:npc.curos": {"x": 33174, "y": 31394, "floor": 7},
+            "oteryn:npc.eshaya": {"x": 33913, "y": 31497, "floor": 6},
+            "oteryn:npc.rotem_valos": {"x": 32209, "y": 32297, "floor": 7},
+        }
+        placements = [
+            row["declaration"]
+            for row in self.records
+            if row["declaration"]["npc"] in expected
+        ]
+        self.assertEqual(len(placements), len(expected))
+        self.assertEqual({row["npc"]: row["cell"] for row in placements}, expected)
+        for row in placements:
+            self.assertTrue(
+                any(source["origin"] == "crystal" for source in row["provenance"])
+            )
 
     def test_jack_springer_uses_the_pinned_isle_of_the_kings_cell(self):
         rows = [r['declaration'] for r in self.records
@@ -145,6 +176,39 @@ class ConvertPlacementsTest(unittest.TestCase):
         route, = [row for row in json.loads(routes.read_text())
                   if row["key"] == "oteryn:service.travel.captain_max_calassa/liberty_bay"]
         self.assertEqual((route["x"], route["y"], route["floor"]), (32298, 32896, 6))
+    def test_gnome_daily_contacts_use_the_pinned_crystal_cells(self):
+        expected = {
+            'a_dragon_lord': ((32273, 32629, 14), 3237),
+            'a_drillworm': ((32232, 32684, 13), 3132),
+            'a_lost_basher': ((32171, 32630, 14), 3240),
+            'a_lost_thrower': ((32306, 32546, 14), 3231),
+            'a_vulcongra': ((32132, 32562, 13), 3120),
+            'commander_stone': ((32805, 31798, 10), 2841),
+            'gnomargery': ((32245, 32600, 14), 3234),
+            'gnombold': ((32242, 32598, 11), 2955),
+            'gnomeral': ((32963, 31875, 9), 2669),
+            'gnomilly': ((32242, 32599, 9), 2744),
+            'gnomus': ((33753, 32165, 14), 3204),
+            'klom_stonecutter': ((33773, 32200, 14), 3207),
+        }
+        expected = {f'oteryn:npc.{key}': cell for key, cell in expected.items()}
+        rows = [r['declaration'] for r in self.records if r['declaration']['npc'] in expected]
+        self.assertEqual(len(rows), len(expected))
+        for row in rows:
+            cell, line = expected[row['npc']]
+            self.assertEqual(tuple(row['cell'][part] for part in ('x', 'y', 'floor')), cell)
+            self.assertEqual(row.get('block_solid_contact', False), row['npc'] in {
+                'oteryn:npc.gnomargery', 'oteryn:npc.gnombold', 'oteryn:npc.gnomilly',
+            })
+            branch, regional, mainland = row['provenance']
+            source_path = 'data-global/world/world-npc.xml'
+            self.assertEqual(branch['source_row'], source_path)
+            self.assertEqual(branch['arbitration'][0]['rule'], 'EXPLICIT_PINNED_NATIVE_PLACEMENTS')
+            self.assertEqual(regional['source_row'], f'{source_path}:{line}')
+            self.assertEqual(mainland['source_row'], f'{source_path}:{line}')
+            for source in row['provenance']:
+                self.assertEqual(source['origin'], 'crystal')
+                self.assertEqual(source['revision'], '201189f871d23597b82caf88fd611454a2ddefb8')
 
     def test_m38_swan_keeps_the_exact_stationary_source_anchor(self):
         actual = [r['declaration'] for r in self.records
@@ -222,6 +286,25 @@ class ConvertPlacementsTest(unittest.TestCase):
             self.assertEqual(actual[key]['cell'], cell)
             self.assertTrue(any(p['origin'] == 'crystal' for p in actual[key]['provenance']))
 
+    def test_travora_captains_keep_their_source_cells(self):
+        expected = {
+            "oteryn:npc.captain_breezelda": (32341, 31109, 6),
+            "oteryn:npc.captain_greyhound": (32387, 31822, 6),
+            "oteryn:npc.captain_seahorse": (33175, 31763, 6),
+            "oteryn:npc.captain_sinbeard": (33091, 32883, 6),
+            "oteryn:npc.sharon": (32056, 32368, 6),
+            "oteryn:npc.captain_tiberius": (32057, 32368, 6),
+            "oteryn:npc.karith": (32818, 31278, 5),
+            "oteryn:npc.petros": (33290, 32481, 6),
+        }
+        rows = [r["declaration"] for r in self.records if r["declaration"]["npc"] in expected]
+        self.assertEqual(len(rows), len(expected))
+        self.assertEqual(
+            {r["npc"]: tuple(r["cell"][axis] for axis in ("x", "y", "floor")) for r in rows},
+            expected,
+        )
+        self.assertTrue(all(r["provenance"] for r in rows))
+
     def test_viola_uses_the_newhaven_magic_shop_source_cell(self):
         viola = next(r['declaration'] for r in self.records
                      if r['declaration']['npc'] == 'oteryn:npc.viola')
@@ -255,6 +338,17 @@ class ConvertPlacementsTest(unittest.TestCase):
     def test_no_cell_is_shared(self):
         cells = [(r["declaration"]["cell"]["x"], r["declaration"]["cell"]["y"], r["declaration"]["cell"]["floor"]) for r in self.records]
         self.assertEqual(len(cells), len(set(cells)))
+
+    def test_summer_wayland_uses_global_venore_cell(self):
+        wayland = [
+            r["declaration"] for r in self.records
+            if r["declaration"]["npc"] == "oteryn:npc.wayland_smythers"
+        ]
+        venore = next(row for row in wayland if row["cell"]["x"] < 33000)
+        self.assertEqual(venore["cell"], {"x": 32960, "y": 32075, "floor": 6})
+        self.assertEqual(
+            venore["provenance"][0]["url"], "https://tibia.fandom.com/wiki/Wayland_Smythers"
+        )
 
     def test_summer_mayor_uses_his_admitted_cell_and_actual_source_revision(self):
         mayor = next(r["declaration"] for r in self.records

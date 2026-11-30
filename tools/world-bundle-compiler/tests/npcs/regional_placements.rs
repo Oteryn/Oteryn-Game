@@ -45,7 +45,7 @@ fn regional_npcs_are_loaded_at_every_qualified_source_anchor() -> TestResult {
     let selection: RegionalPlacements = serde_json::from_str(include_str!(
         "../../../content-schema/npc-authoring/regional_placements.json"
     ))?;
-    assert_eq!(selection.placements.len(), 400);
+    assert_eq!(selection.placements.len(), 401);
     let mainland: MainlandContacts = serde_json::from_str(include_str!(
         "../../../content-schema/npc-authoring/mainland_contacts.json"
     ))?;

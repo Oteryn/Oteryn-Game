@@ -29,7 +29,6 @@ REPOSITORY_PINS = {
     "item_keys": "tools/content-schema/native-gameplay/item-keys.json",
     "progression": "rulesets/character/experience/native-section.json",
     "loot_tables": "tools/content-schema/native-gameplay/loot-tables.json",
-    "library_corpse_item_profiles": "content/items/definitions/library-corpse-profiles.json",
 }
 NATIVE_MANIFEST = "content/spells.manifest.json"
 # The closed coin table of crates/gameplay/domain/src/domain/currency.rs (D175/D176): the
@@ -98,6 +97,47 @@ COIN_ADMISSION = {
     "stack_class": "StackCapable",
     "legal_destinations": ["CharacterInventory", "Ground"],
 }
+
+
+def admit_swimming_appearance(root, generated):
+    # The Sea Ear route lands on swimming ground. Retain its exact Crystal outfit.
+    appearance_path = spell_import.PROVIDER_DESTINATIONS["spell_appearances"]
+    appearances = json.loads(generated[appearance_path])
+    swimming = json.loads(
+        (
+            root / "tools/content-schema/native-gameplay/qc-swimming-appearance.json"
+        ).read_bytes()
+    )["record"]
+    qualification = swimming.get("qualification_sha256")
+    payload = {
+        key: value for key, value in swimming.items() if key != "qualification_sha256"
+    }
+    encoded_record = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    if (
+        qualification
+        != "77000963de188c7a0e5f58a2dcd1363d58a19ae6512de5bc9ccc99febe9381d3"
+        or hashlib.sha256(encoded_record.encode()).hexdigest() != qualification
+    ):
+        raise ValueError("QC_SWIMMING_APPEARANCE_QUALIFICATION")
+    existing = [
+        row
+        for row in appearances["records"]
+        if row["outfit_key"] == swimming["outfit_key"]
+    ]
+    if existing and existing != [swimming]:
+        raise ValueError("QC_SWIMMING_APPEARANCE_CONFLICT")
+    if not existing:
+        appearances["records"].append(swimming)
+        generated[appearance_path] = (
+            json.dumps(appearances, ensure_ascii=False, indent=2) + "\n"
+        ).encode()
+        manifest = json.loads(generated[NATIVE_MANIFEST])
+        manifest["spell_appearances"]["sha256"] = hashlib.sha256(
+            generated[appearance_path]
+        ).hexdigest()
+        generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
 
 
 def refresh_registered_loot(root: Path, generated: dict[str, bytes]) -> None:
@@ -378,6 +418,21 @@ def admit_agony_field(root: Path, generated: dict[str, bytes]) -> None:
     generated[path] = spell_import.canonical_bytes(document)
 
 
+def admit_quest_reward_profiles(root: Path, generated: dict[str, bytes]) -> None:
+    import qengine_reward_item_profiles
+    import s06_golden_box_profile
+
+    for admit in (qengine_reward_item_profiles.admit, s06_golden_box_profile.admit):
+        admit(
+            root,
+            generated,
+            spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+            NATIVE_MANIFEST,
+            provider_order,
+            spell_import.canonical_bytes,
+        )
+
+
 def admit_portable_quest_items(root: Path, items: dict) -> None:
     """Admit portable quest items from the pinned XML and client appearance inputs."""
     import build_source_item_profiles as source
@@ -641,15 +696,35 @@ def project_spell_catalog(root: Path, generated: dict[str, bytes]) -> None:
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
 
 
-def outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes]:
+def outputs(
+    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False
+) -> dict[str, bytes]:
     from native_profile_composition import compact_native_profile_scope
     from qualification_inputs import appearance_input_scope
 
     with appearance_input_scope(), compact_native_profile_scope():
-        return _outputs(root, include_prey=include_prey)
+        return _outputs(
+            root, include_prey=include_prey, hand_kind_capture_only=hand_kind_capture_only
+        )
 
 
-def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes]:
+def crystal_area_rune_bounds(generated):
+    # Crystal 201189f8 data/scripts/runes/{avalanche,great_fireball}.lua:7-9
+    # invoke the same register_spells.lua:636-644 helper as Light Stone Shower.
+    catalog = json.loads(generated[spell_import.CATALOG])
+    formulas = [row for entry in catalog["bundles"] for row in entry["dependencies"]["formulas"]]
+    donor, = (row for row in formulas if row["identity"]["key"] ==
+              "candidate:formula/spell/rune/light_stone_shower_rune/combat-1")
+    for rune in ("avalanche_rune", "great_fireball_rune"):
+        formula, = (row for row in formulas if row["identity"]["key"] ==
+                    f"candidate:formula/spell/rune/{rune}/combat-1")
+        formula.update(minimum=donor["minimum"], maximum=donor["maximum"])
+    return current_sources.with_catalog(generated, catalog)
+
+
+def _outputs(
+    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False
+) -> dict[str, bytes]:
     """Prepare the entire registration before writing any file.
 
     Legacy shard counts describe legacy definitions only. Imported collections have
@@ -661,6 +736,7 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     from compose_monster_current_sources import compose
 
     generated = compose(root, baseline, generated)
+    generated = crystal_area_rune_bounds(generated)
     import engenc2_fugue_profile
 
     engenc2_fugue_profile.admit(root, generated, spell_import.canonical_bytes)
@@ -729,9 +805,15 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         spell_import.canonical_bytes,
     )
     import spirit_scenery_profiles
+
     spirit_scenery_profiles.admit(
-        root, generated, spell_import.PROVIDER_DESTINATIONS['item_profiles'],
-        NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes)
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import authored_static_item_constructors
 
     authored_static_item_constructors.admit(
@@ -948,10 +1030,25 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         spell_import.canonical_bytes,
     )
     import imbuement_item_profiles
-    imbuement_item_profiles.admit(root, generated, spell_import.PROVIDER_DESTINATIONS['item_profiles'], NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes)
+
+    imbuement_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import crystal_raid_items
-    crystal_raid_items.admit(root, generated, spell_import.PROVIDER_DESTINATIONS["item_profiles"],
-                             NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes)
+
+    crystal_raid_items.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import item_transform_profiles
 
     item_transform_profiles.admit(
@@ -993,6 +1090,7 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         spell_import.canonical_bytes,
     )
     import writable_item_profiles
+
     writable_item_profiles.apply_native(
         root,
         generated,
@@ -1050,16 +1148,7 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
-    import qengine_reward_item_profiles
-
-    qengine_reward_item_profiles.admit(
-        root,
-        generated,
-        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
-        NATIVE_MANIFEST,
-        provider_order,
-        spell_import.canonical_bytes,
-    )
+    admit_quest_reward_profiles(root, generated)
     import quest_finish_newhaven_items
 
     quest_finish_newhaven_items.apply_native(
@@ -1299,14 +1388,7 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
-    qengine_reward_item_profiles.admit(
-        root,
-        generated,
-        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
-        NATIVE_MANIFEST,
-        provider_order,
-        spell_import.canonical_bytes,
-    )
+    admit_quest_reward_profiles(root, generated)
     import elephant_corpse_profiles
 
     elephant_corpse_profiles.admit(
@@ -1536,13 +1618,14 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     )
     import quest_corpse_profiles
 
-    quest_corpse_profiles.admit(
+    quest_corpse_qualification = quest_corpse_profiles.admit(
         root,
         generated,
         spell_import.PROVIDER_DESTINATIONS["item_profiles"],
         NATIVE_MANIFEST,
         provider_order,
         spell_import.canonical_bytes,
+        shared_keys=quest_corpse_profiles.shared_ordinary_stages(root),
     )
     import authored_npc_item_profiles
 
@@ -1648,13 +1731,26 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     # W18 source recipes use admitted Item identities and retain earlier owners'
     # policies; only qualified rotation/USE and top-order facts are enriched.
     import first_dragon_item_profiles
-    first_dragon_item_profiles.admit(root, generated, spell_import.PROVIDER_DESTINATIONS['item_profiles'], NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes)
+
+    first_dragon_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import crystal_creature_parity
+
     parity, _ = crystal_creature_parity.read_packet(root)
     qengine_reward_item_profiles.admit_records(
-        root, generated, spell_import.PROVIDER_DESTINATIONS['item_profiles'], NATIVE_MANIFEST,
-        provider_order, spell_import.canonical_bytes,
-        [row['record'] for row in parity['item_admissions']],
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        [row["record"] for row in parity["item_admissions"]],
     )
     import house_decoration_actions
 
@@ -1666,6 +1762,9 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
+    # Shop/chest admission adds ranged Items after the earlier owner overlays.
+    # Complete their existing source authoring too before pinning the provider.
+    ranged_item_profiles.apply_native(root, generated)
     import questpc7_thaian_native
 
     questpc7_thaian_native.apply(root, generated, spell_import.canonical_bytes)
@@ -1734,6 +1833,8 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     # Complete only unknown kinds from agreeing admitted taxonomy and pinned XML.
     import hand_weapon_kinds
 
+    if hand_kind_capture_only:
+        return {hand_weapon_kinds.PROFILE: generated[hand_weapon_kinds.PROFILE]}
     hand_weapon_kinds.apply_native(root, generated, spell_import.canonical_bytes)
     # MP01: weapons without a Crystal level or vocation equip at level 0 for any vocation.
     import weapon_equip_requirements
@@ -1744,7 +1845,7 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     sys.path.insert(0, str(root / "tools/content-schema/native-gameplay"))
     import native_goal_corpse_items
 
-    native_goal_corpse_items.admit_native(
+    native_goal_corpse_keys = native_goal_corpse_items.admit_native(
         root,
         generated,
         spell_import.PROVIDER_DESTINATIONS["item_profiles"],
@@ -1801,31 +1902,48 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
-    # Crystal201189f koshei_the_deathless.lua:19 and action_boss.lua:4
-    # select the fresh body, with its full admitted Ground decay chain.
+    import ordinary_corpse_profiles
+    corpse_capacity_projections = quest_corpse_qualification.projected_source_capacities
+    ordinary_corpse_profiles.admit(
+        root, generated, spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes,
+        corpse_capacity_projections)
+    corpse_creatures = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
+    corpse_document = json.loads(generated[corpse_creatures])
+    ordinary_corpse_profiles.bind_creatures(root, corpse_document)
+    generated[corpse_creatures] = spell_import.canonical_bytes(corpse_document)
+    del corpse_document
+    import ordinary_corpse_cohort
+    creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
+    item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
+    creatures = json.loads(generated[creature_path])
+    items = json.loads(generated[item_path])
+    ordinary_corpse_cohort.apply(root, creatures, items, provider_order)
+    generated[creature_path] = spell_import.canonical_bytes(creatures)
+    generated[item_path] = spell_import.canonical_bytes(items)
+    # Later admitted creature overlays (for example forge eligibility) change
+    # Creature roots. Bind executable closures only after those policies settle.
+    import fourth_quarter_corpses
+    import ordinary_corpse_slice2
+    from bind_monster_source_definitions import bind_definitions
     creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
     creatures = json.loads(generated[creature_path])
-    koshei = next(
-        row
-        for row in creatures["records"]
-        if row["profile"]["target"]["key"] == "oteryn:creature.koshei_the_deathless"
-    )
-    details = koshei["profile"]["data"]["profile"]["details"]
-    if details["corpse_item"]["key"] != "oteryn:item.tibia.i7538":
-        raise ValueError("KOSHEI_CORPSE_SOURCE_CHANGED")
-    details["corpse_item"]["key"] = "oteryn:item.tibia.i7535"
+    ordinary_corpse_slice2.bind_creatures(root, creatures)
+    fourth_quarter_corpses.bind_creatures(root, creatures)
     generated[creature_path] = spell_import.canonical_bytes(creatures)
     # Later admitted creature overlays (for example forge eligibility) change
     # Creature roots. Bind executable closures only after those policies settle.
     import cyclopedia_creatures
+
     cyclopedia_creatures.apply(root, generated)
     crystal_creature_parity.apply_native(root, generated)
-    from bind_monster_source_definitions import bind_definitions
 
     generated = bind_definitions(root, generated)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]
     manifest = json.loads(generated[NATIVE_MANIFEST])
-    manifest["presentation_profiles"]["sha256"] = hashlib.sha256(generated[presentation_path]).hexdigest()
+    manifest["presentation_profiles"]["sha256"] = hashlib.sha256(
+        generated[presentation_path]
+    ).hexdigest()
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(manifest)
     # W11 source callback outfits share the registered native appearance provider.
     import soul_war_appearance_profiles
@@ -1836,11 +1954,21 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         spell_import.PROVIDER_DESTINATIONS["spell_appearances"],
         NATIVE_MANIFEST,
     )
+    admit_swimming_appearance(root, generated)
     # Owner-authored quest variants retain admitted attack closures, with no donor identity.
     import engenc_elemental_profiles
 
+    creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
     creatures = json.loads(generated[creature_path])
     engenc_elemental_profiles.apply(creatures)
+    import engenc_cave_hydra
+
+    engenc_cave_hydra.admit(root, creatures)
+    engenc_cave_hydra.admit_appearance(
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["spell_appearances"],
+        NATIVE_MANIFEST,
+    )
     nrwicked_profiles.admit_creatures(
         root,
         creatures,
@@ -1854,12 +1982,16 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     items = json.loads(generated[item_path])
     import crystal_ordinary_items
+
     crystal_ordinary_items.apply(root, items, provider_order)
     crystal_raid_items.admit_ranged_equipment(root, items, parity)
     # PKG1R2 owner decision (2026-10-30), Energy_Field_(Field) rev 1011133:
     # Global measurement wins over the immutable donor's 98 seconds for 2122 only.
-    energy = next(row for row in items["records"]
-                  if row["production_definition"]["production_key"] == "oteryn:item.tibia.i2122")
+    energy = next(
+        row
+        for row in items["records"]
+        if row["production_definition"]["production_key"] == "oteryn:item.tibia.i2122"
+    )
     energy["semantics"]["temporal"]["value"]["duration"]["value"] = 100_000
     # HEALPAR: Great Mana Potion is for all vocations on Global (TibiaWiki rev 1190635).
     import healing_global_overrides
@@ -1894,12 +2026,17 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     from import_cyclopedia_global import apply_profile_weights
 
     apply_profile_weights(
-        [row for row in late_items
-         if row["production_definition"]["production_key"] in protected_loot_yields.ARBAZILOTH_HARD_ITEMS],
+        [
+            row
+            for row in late_items
+            if row["production_definition"]["production_key"]
+            in protected_loot_yields.ARBAZILOTH_HARD_ITEMS
+        ],
         root,
     )
     # Use the exact portable container body before filling its loot-only facts.
     import portable_container_profiles
+
     portable_container_profiles.admit(root, items, provider_order)
     item_detail_source_facts.apply(root, items, item_detail_weights)
     # These boss drops and corpse stages join after the main appearance pass.
@@ -1908,41 +2045,58 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     boss_items = native_goal_loot_items.OUTFIT_BOSS_LOOT | {36844, 36845, 36846, 36847}
     boss_keys = {f"oteryn:item.tibia.i{item}" for item in boss_items}
     house_decoration_actions.apply_top_order(
-        [row for row in items["records"] if row["production_definition"]["production_key"] in boss_keys],
+        [
+            row
+            for row in items["records"]
+            if row["production_definition"]["production_key"] in boss_keys
+        ],
         json.loads((root / house_decoration_actions.PROFILES).read_bytes()),
     )
     pre_equipment_keys = {
         row["production_definition"]["production_key"] for row in items["records"]
     }
     import crystal_equipment_quarter_1
+
     crystal_equipment_quarter_1.apply(root, items, provider_order)
     import crystal_equipment_slice
+
     crystal_equipment_slice.admit(root, items, provider_order)
     import crystal_equipment_profiles
+
     crystal_equipment_profiles.apply_native(root, items, provider_order)
     import crystal_equipment_slice_4
+
     crystal_equipment_slice_4.apply(root, items, provider_order)
     equipment_admissions = {
         row["production_definition"]["production_key"] for row in items["records"]
     } - pre_equipment_keys
     # Loot admissions complete shared rows after the exact equipment sources.
     import loot_slice_one
+
+    ordinary_ids = set(ordinary_corpse_profiles.read(root, 'item-ids'))
+    ordinary_ids.update(map(int, ordinary_corpse_cohort.packet(root)['items']))
     generated[item_path] = spell_import.canonical_bytes(items)
     loot_admissions = loot_slice_one.admit_native(
         root, generated, item_path, starting_loadout_profiles.FRAGMENT,
-        provider_order, spell_import.canonical_bytes,
+        provider_order, spell_import.canonical_bytes, ordinary_ids,
     )
     items = json.loads(generated[item_path])
     import cloot2_item_admissions
+
     loot_admissions.update(cloot2_item_admissions.admit(root, items, provider_order))
     import cloot3_item_profiles
+
     loot_admissions.update(
         cloot3_item_profiles.complete_records(root, items["records"], provider_order)
     )
-    existing_items = {"records": [
-        row for row in items["records"]
-        if row["production_definition"]["production_key"] not in equipment_admissions
-    ]}
+    existing_items = {
+        "records": [
+            row
+            for row in items["records"]
+            if row["production_definition"]["production_key"]
+            not in equipment_admissions
+        ]
+    }
     # Apply displayed stats to existing Items after Crystal supplies the
     # concrete equipment patterns, including launcher and quiver compatibility.
     from import_cyclopedia_global import load_capture
@@ -1956,26 +2110,53 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         del basic["Skill Boost"]
         capture[identifier] = {**row, "basic": basic}
     item_detail_source_facts.apply_capture_stats(existing_items, capture)
+    # Share only native Items admitted by the pinned corpse and source
+    # capture owners. Each ordinary overlay still checks the exact record.
+    ordinary_ids.update(int(key.rsplit(".i", 1)[1]) for key in native_goal_corpse_keys)
+    ordinary_ids.update(int(key.rsplit(".i", 1)[1]) for key in quest_corpse_qualification.records)
+    qengine_packet = json.loads(generated[qengine_reward_item_profiles.PROOF])
+    ordinary_ids.update(int(row["production_binding"]["external_id"])
+                        for row in qengine_packet["records"])
+    ordinary_corpse_slice2.admit_items(
+        root, items, provider_order, ordinary_ids, corpse_capacity_projections, loot_admissions
+    )
+    ordinary_ids.update(int(record['production_binding']['external_id'])
+                        for record in ordinary_corpse_slice2.capture(root)['records'])
+    fourth_quarter_corpses.apply_items(
+        root, items, provider_order, ordinary_ids, corpse_capacity_projections
+    )
     import forge_item_profiles
 
     # Preserve Forge eligibility from the independently admitted loot cohort.
     # An equipment audit alone still cannot extend that policy.
     equipment_only = equipment_admissions - loot_admissions
-    forge_items = {"records": [
-        row for row in items["records"]
-        if row["production_definition"]["production_key"] not in equipment_only
-    ]}
+    forge_items = {
+        "records": [
+            row
+            for row in items["records"]
+            if row["production_definition"]["production_key"] not in equipment_only
+        ]
+    }
     forge_item_profiles.project(forge_items, forge_item_profiles.owners(root))
     import equipped_combat_forge_profiles
-    equipped_combat_forge_profiles.apply(root, items, generated, NATIVE_MANIFEST,
-                                        provider_order, spell_import.canonical_bytes)
+
+    equipped_combat_forge_profiles.apply(
+        root,
+        items,
+        generated,
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     # Qualify each audited Item in its owning provider, including mage hat in
     # the starter fragment. SRX-1 updates then inherit the same base allowances.
     starter_items = json.loads(generated[starting_loadout_profiles.FRAGMENT])
     crystal_equipment_slice_4.complete_monk_bonds(root, items, starter_items)
     imbuement_item_profiles.apply_crystal_audit(root, items, starter_items)
     native_manifest = json.loads(generated[NATIVE_MANIFEST])
-    starting_loadout_profiles.write_fragment(generated, native_manifest, starter_items["records"])
+    starting_loadout_profiles.write_fragment(
+        generated, native_manifest, starter_items["records"]
+    )
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
     # Complete the consumer facts after equipment and loot settle Item custody.
     import native_item_consumer_facts
@@ -2029,8 +2210,18 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
 
     pin_repository_inputs(root, generated)
     native_goal_loot_items.refresh_outfit_boss_loot(
-        root, generated, item_path, NATIVE_MANIFEST, spell_import.canonical_bytes,
+        root,
+        generated,
+        item_path,
+        NATIVE_MANIFEST,
+        spell_import.canonical_bytes,
     )
+
+    shared_corpse_keys = quest_corpse_profiles.shared_ordinary_stages(root)
+    if shared_corpse_keys:
+        quest_corpse_profiles.validate_shared_stages(
+            json.loads(generated[item_path])["records"], quest_corpse_qualification, shared_corpse_keys
+        )
 
     # The model bootstraps from this same fresh provider without recursively
     # requiring the very Prey results it is about to produce.
@@ -2120,7 +2311,9 @@ def main() -> int:
         forge_sql_admission.check()
         import crystal_raid_items
 
-        if (ROOT / crystal_raid_items.CORPSE_SQL).read_text() != crystal_raid_items.corpse_sql(ROOT):
+        if (
+            ROOT / crystal_raid_items.CORPSE_SQL
+        ).read_text() != crystal_raid_items.corpse_sql(ROOT):
             raise SystemExit("Crystal raid corpse SQL projection drift")
     else:
         for path, data in generated.items():

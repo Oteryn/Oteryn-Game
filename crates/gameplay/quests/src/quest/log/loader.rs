@@ -193,12 +193,55 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    if let Some(journal) = make_believe_journal(lowered) {
+        entries.push(journal);
+    }
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/make-believe/story")?;
+    // Keep the journal open and show the hold for any saved opening stage.
+    let end_value = track.max.checked_add(1)?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Make Believe".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Passage to Thalassara".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        1,
+                        "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
+                    ),
+                    (
+                        2,
+                        "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
+                    ),
+                    (3, "Passage to Thalassara is currently unavailable."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
     })
 }
 

@@ -225,6 +225,10 @@ fn ranged_scenario(
             room.map_revision_digest(),
             if blocked {
                 (7, 13, -7)
+            } else if matches!(projectile, 3449 | 35901) {
+                // At melee distance even a missed area arrow lands on the aimed cell.
+                // Keep the splash fixture independent of the content pin's scatter draw.
+                (OPEN_RAT.x, OPEN_RAT.y + 1, OPEN_RAT.floor)
             } else {
                 (OPEN_RAT.x + distance, OPEN_RAT.y, OPEN_RAT.floor)
             },
@@ -755,7 +759,8 @@ fn ranged_scenario(
             for _ in 0..8 {
                 owner.refresh_attack_weapon(actor, session).await;
                 owner.drain_auto_attacks().await;
-                if area || black
+                if area
+                    || black
                     || runtime
                         .lock()
                         .await

@@ -1,5 +1,10 @@
 use super::*;
 
+#[cfg(test)]
+tokio::task_local! {
+    static FIXTURE_ATTACK_TURNS: ();
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn select_attack_target(
         &self,
@@ -180,9 +185,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.ensure_source_map_initialized().await {
             return None;
         }
+        self.refresh_attack_and_rewards(actor, game_session_id)
+            .await;
+        self.actor_combat_state(actor, game_session_id, true).await
+    }
+
+    pub(super) async fn refresh_attack_and_rewards(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+    ) {
+        #[cfg(test)]
+        if FIXTURE_ATTACK_TURNS.try_with(|()| ()).is_ok() {
+            return;
+        }
         self.refresh_attack_weapon(actor, game_session_id).await;
         self.drain_auto_attacks().await;
         let _ = self.drain_kill_rewards(game_session_id).await;
-        self.actor_combat_state(actor, game_session_id, true).await
+    }
+
+    /// A fixture that drives swings and reward settlement explicitly still sends
+    /// its commands through the wire. Its connection timers only observe combat.
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) async fn with_fixture_attack_turns<F: std::future::Future>(
+        fixture: F,
+    ) -> F::Output {
+        FIXTURE_ATTACK_TURNS.scope((), fixture).await
     }
 }

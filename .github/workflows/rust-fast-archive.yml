@@ -149,6 +149,24 @@ jobs:
           echo "MOLD_PATH=$mold_dir/bin/mold" >> "$GITHUB_ENV"
           echo "MOLD_PRELOAD=$mold_dir/lib/mold/mold-wrapper.so" >> "$GITHUB_ENV"
 
+      # A dispatch-1 build has frozen the whole runner in swap thrash: no log, the 25 min
+      # stall guard never fired, only the 45 min job limit. Cap this job's cgroup so the
+      # kernel kills the build instead, and sample memory to measure the real peak.
+      - name: Cap Dispatch build memory
+        if: startsWith(inputs.archive, 'dispatch-')
+        run: |
+          set -euo pipefail
+          cgroup="/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)"
+          if sudo test -f "$cgroup/memory.max" && sudo test -f "$cgroup/memory.swap.max"; then
+            echo 13G | sudo tee "$cgroup/memory.max" > /dev/null
+            echo 6G | sudo tee "$cgroup/memory.swap.max" > /dev/null
+            echo "OTERYN_BUILD_CGROUP=$cgroup" >> "$GITHUB_ENV"
+            echo "Capped $cgroup: memory.max=$(cat "$cgroup/memory.max") memory.swap.max=$(cat "$cgroup/memory.swap.max")"
+          else
+            echo "::warning title=Dispatch memory cap unavailable::no memory controller at $cgroup"
+          fi
+          nohup vmstat -t -S M 15 > "$RUNNER_TEMP/dispatch-vmstat.log" 2>&1 < /dev/null &
+
       # Every build keeps the full Cargo package selection for feature unification.
       # The named Dispatch harness avoids compiling other library test targets.
       # Older heads split the Dispatch library harness and filter at archive time.
@@ -292,6 +310,23 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
+
+      - name: Report Dispatch build memory
+        if: always() && startsWith(inputs.archive, 'dispatch-')
+        run: |
+          set -uo pipefail
+          pkill -x vmstat || true
+          if [[ -n "${OTERYN_BUILD_CGROUP:-}" ]]; then
+            for file in memory.peak memory.swap.peak memory.events; do
+              if [[ -r "$OTERYN_BUILD_CGROUP/$file" ]]; then
+                echo "== $file"
+                cat "$OTERYN_BUILD_CGROUP/$file"
+              fi
+            done
+          fi
+          if [[ -f "$RUNNER_TEMP/dispatch-vmstat.log" ]]; then
+            cat "$RUNNER_TEMP/dispatch-vmstat.log"
+          fi
 
   tests:
     name: Unit-test archive (${{ inputs.archive }}, ${{ matrix.shard }})

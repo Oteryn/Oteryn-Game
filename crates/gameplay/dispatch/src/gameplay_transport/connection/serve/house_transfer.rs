@@ -182,6 +182,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         join_published();
         staged.continuity.server_sequence = sequence;
         zones_nologout_transport::delivered(&mut staged);
+        let npc_active = item_domains
+            .iter()
+            .any(|domain| domain.domain_id == STATE_DOMAIN_NPC_CONVERSATION);
         // A retained idle owner survives a House handoff or transport retry.
         // Only a genuinely fresh recovered actor needs its initial clock value.
         if staged.continuity.gameplay_idle.last_activity().is_none() {
@@ -197,14 +200,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .ok_or(ServeEnd::Disconnected)?,
             );
         }
-        let commands = crate::gameplay_transport::session_ingress::SessionCommandStream::open(
-            authority.session_commands(),
-            &staged,
-        )
-        .ok_or(ServeEnd::Disconnected)?;
-        Ok::<_, ServeEnd>((services, commands))
+        Ok::<_, ServeEnd>((services, npc_active))
     };
-    let (mut services, mut commands) = match join_stage(join_deadline, bootstrap).await {
+    let (mut services, npc_active) = match join_stage(join_deadline, bootstrap).await {
         Some(Ok(ready)) => {
             admitted = staged;
             ready
@@ -217,6 +215,16 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         Some(Err(end)) => return Err(Box::new(end.finish(admitted))),
         None => return Err(Box::new(ServeEnd::Disconnected.finish(admitted))),
     };
+    if npc_active {
+        super::setup::recovered_npc_reply(stream, authority, &mut admitted)
+            .await
+            .map_err(|end| Box::new(end.finish(admitted)))?;
+    }
+    let mut commands = crate::gameplay_transport::session_ingress::SessionCommandStream::open(
+        authority.session_commands(),
+        &admitted,
+    )
+    .ok_or_else(|| Box::new(ServeEnd::Disconnected.finish(admitted)))?;
     let run = async {
         let mut podium = None::<PodiumWalk>;
         let (frames, mut liveness, mut cadence) = repaired_io.unwrap_or_else(|| {
@@ -341,11 +349,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             }
             if envelope.message_type() == MessageType::LivenessAck {
                 liveness
-                    .ack(
+                    .ack_applied(
+                        authority,
+                        &admitted,
                         envelope
                             .liveness_ack(generation)
-                            .map_err(ServeEnd::Closed)?
-                            .probe_id,
+                            .map_err(ServeEnd::Closed)?,
                     )
                     .map_err(ServeEnd::Closed)?;
                 continue;

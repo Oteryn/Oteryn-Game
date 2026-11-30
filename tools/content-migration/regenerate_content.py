@@ -134,7 +134,6 @@ AUTHORING_TOOLS = (
     "tools/content-migration/raid_catalogue.py",
     "tools/content-schema/craft-authoring/craft_authoring.py",
     "tools/content-schema/quest-authoring/questpc3_collectors.py",
-    "tools/content-schema/quest-authoring/questpc3_native_entries.py",
     "tools/content-schema/imbuement-authoring/imbuement_content.py",
     "tools/content-schema/charm-authoring/charm_authoring.py",
     "tools/content-schema/proficiency-authoring/proficiency_authoring.py",
@@ -145,7 +144,39 @@ AUTHORING_TOOLS = (
 )
 
 CHECKS = (
+    ["python3", "tools/content-schema/world-object-authoring/activity_static.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/crystal_traversal.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/quest_door_bindings.py", "--apply", "--check"],
+    ["python3", "tools/content-migration/build_floor_catalogue.py", "--check"],
+    ["python3", "tools/content-migration/build_ladder_catalogue.py", "--check"],
     ["python3", "tools/content-migration/regional_npc_prices.py", "--check"],
+    [
+        "python3",
+        "tools/content-schema/world-authoring/fathers_burden_containers.py",
+        "--check",
+    ],
+    [
+        "python3",
+        "tools/content-schema/world-authoring/classic_quest_placements.py",
+        "--check",
+    ],
+    [
+        "python3",
+        "tools/content-schema/world-authoring/convert_world_metadata.py",
+        "--classic-quest-overlay",
+        "--check",
+    ],
+    [
+        "python3",
+        "tools/content-schema/world-object-authoring/classic_quest_ground.py",
+        "--check",
+    ],
+    [
+        "python3",
+        "tools/content-schema/quest-authoring/questpc3_native_entries.py",
+        "content",
+        "--check",
+    ],
     [
         "python3",
         "tools/content-schema/world-authoring/quest_access_bindings.py",
@@ -167,11 +198,12 @@ CHECKS = (
         "--check",
     ],
     ["python3", "tools/content-schema/world-object-authoring/crystal_delta_ground.py", "--check"],
-    ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/last_creep_arena.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
+    ["python3", "tools/content-schema/world-object-authoring/crystal_npc_ground.py", "--check"],
+    ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
@@ -210,6 +242,7 @@ CHECKS = (
         "--available",
         "--check",
     ],
+    ["python3", "tools/content-migration/ordinary_corpse_profiles.py", "--check"],
     ["python3", "tools/content-migration/prey_difficulty.py", "--check"],
     ["python3", "tools/content-migration/test_prey_difficulty.py"],
     [
@@ -564,8 +597,15 @@ def resolve_conflicts() -> list[str]:
             continue  # hashed below, once the files it names are resolved
         if path == PIN_PATH:
             merge_pin_test(write=True)
+        elif path in (
+            "content/items/definitions/spell-native-profiles.json",
+            "content/items/definitions/srx1-item-updates.json",
+        ) and show(":2:", path) is not None:
+            # Early reward authoring consumes the branch's native Item baseline
+            # before register_spell_families composes both sides' source inputs.
+            run(["git", "checkout", "--ours", "--", path])
         elif show(":3:", path) is not None:
-            # Fully derived: either side parses, and the steps below overwrite it exactly.
+            # Use a parseable seed until the owning generator rewrites it.
             run(["git", "checkout", "--theirs", "--", path])
         elif show(":2:", path) is not None:
             run(["git", "checkout", "--ours", "--", path])
@@ -1102,6 +1142,20 @@ def main() -> int:
     refresh_starter_attack_profiles()
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
+    run(["python3", "tools/content-schema/world-authoring/classic_quest_placements.py"])
+    run(
+        [
+            "python3",
+            "tools/content-schema/world-authoring/convert_world_metadata.py",
+            "--classic-quest-overlay",
+        ]
+    )
+    run(
+        [
+            "python3",
+            "tools/content-schema/world-object-authoring/classic_quest_ground.py",
+        ]
+    )
     run(["python3", "tools/content-schema/world-authoring/quest_access_bindings.py"])
     run(
         [
@@ -1131,7 +1185,6 @@ def main() -> int:
             ]
         )
     run(["python3", "tools/content-schema/quest-authoring/last_creep_native.py"])
-    run(["python3", "tools/content-schema/npc-authoring/convert_placements.py"])
     run(
         [
             "python3",
@@ -1152,12 +1205,16 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/spawn_ground.py"])
     run(["python3", "tools/content-schema/world-authoring/scoped_spawn_ground.py"])
+    run(
+        ["python3", "tools/content-schema/world-authoring/fathers_burden_containers.py"]
+    )
     run(["python3", "tools/content-schema/world-object-authoring/spawn_map_ground.py"])
     run(["python3", "tools/world-bundle-compiler/convert_spawns.py"])
     refresh_source_cohort_extent()
     repin_rust_inventory()
     run(["python3", "tools/content-migration/import_cyclopedia_global.py"])
     run(["python3", "tools/content-migration/world_project_v2_to_tree.py"])
+    run(["python3", "tools/content-schema/npc-authoring/convert_placements.py"])
     # Native policies seal the complete regenerated creature root. Keep their
     # bounded, independently reviewed source witnesses in the same generation.
     native = "tools/content-schema/native-gameplay/"
@@ -1180,6 +1237,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py"])
     run(["python3", "tools/content-schema/world-authoring/last_creep_arena.py"])
     run(["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py"])
+    run(["python3", "tools/content-schema/world-authoring/quest_door_bindings.py", "--apply"])
     run(["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py"])
     for tool in AUTHORING_TOOLS:
         if tool.endswith("/reward_claim_authoring.py"):
@@ -1201,6 +1259,13 @@ def main() -> int:
             "content",
             "--source-packet",
             "tools/content-schema/quest-authoring/samples/migration/quest-source-packet.json",
+        ]
+    )
+    run(
+        [
+            "python3",
+            "tools/content-schema/quest-authoring/questpc3_native_entries.py",
+            "content",
         ]
     )
     # Callback witnesses pin the final Quest shards and update authored props.
@@ -1252,6 +1317,9 @@ def main() -> int:
             "--refresh-native-pin",
         ]
     )
+    run(["python3", "tools/content-schema/world-authoring/crystal_traversal.py"])
+    run(["python3", "tools/content-migration/build_floor_catalogue.py"])
+    run(["python3", "tools/content-migration/build_ladder_catalogue.py"])
     refresh_world_metadata()
     # The palette refresh can change the placement index after the scenery pass.
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
@@ -1263,6 +1331,9 @@ def main() -> int:
     for census in ("equipment", "audit_sites", "room_sites"):
         run(["python3", "tools/contracts/refresh_quest_custody_" + census + ".py"])
     run(["python3", "tools/content-migration/refresh_equipment_profile_pin.py"])
+    # The Stampede collector reads the earlier raid catalogue. Refresh it again
+    # from the final placement regions before the seasonal inventory checks its pins.
+    run(["python3", "tools/content-migration/raid_catalogue.py", "content"])
     run(["python3", "tools/content-migration/refresh_season_creature_inventory.py"])
     # Variant evidence pins the final Claim, Item and Achievement inventories.
     run(

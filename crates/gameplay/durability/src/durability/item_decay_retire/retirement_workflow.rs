@@ -1,6 +1,6 @@
 //! The shared frozen one-item retirement workflow for both admitted causes.
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 #[cfg(any(test, feature = "test-support"))]
 use crate::durability::world_reset::test_support::{RetirementPhase, RetirementProbe};
 
@@ -484,78 +484,79 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         scope: RuntimeScopeRefV1,
     ) -> Result<CorpseDecaySchedule> {
+        self.read_corpse_schedule_page(authority, scope, None).await
+    }
+
+    /// A receipt replay needs the exact item's custody even in a legacy over-cap scope.
+    pub async fn read_corpse_schedule_page(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        scope: RuntimeScopeRefV1,
+        item: Option<[u8; 16]>,
+    ) -> Result<CorpseDecaySchedule> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DecayRetireError::AuthorityRejected)?;
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
+                    super::super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
                     let database_now_unix_ms: i64 = sqlx::query_scalar(
                         "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
                     )
                     .fetch_one(&mut *tx)
                     .await?;
-                    let rows = sqlx::query(
-                        "SELECT g.item_instance_id::text, r.materialized_at, game_corpse_retirement_deadline(g.item_instance_id) AS deadline, i.definition_family, i.definition_production_key, i.definition_revision_ref, \
-                                CASE WHEN game_item_loop_drop_ref(g.corpse_ref) THEN g.spatial_position END AS relocated_position \
-                           FROM game_item_ground_locations g \
-                           JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
-                           JOIN game_item_instances i ON i.item_instance_id = g.item_instance_id \
-                          WHERE g.world_id = encode($1,'hex')::uuid \
-                            AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid \
-                            AND g.scope_kind = $5 AND g.instance_id IS NOT DISTINCT FROM encode($6,'hex')::uuid \
-                            AND r.loot_purpose_key = $3 AND r.draw_ordinal = 0 \
-                            AND i.lifecycle = 1 \
-                          ORDER BY r.materialized_at, g.item_instance_id \
-                          LIMIT $4",
-                    )
-                    .bind(scope.world_id().as_bytes().as_slice())
-                    .bind(scope.channel_id().map(|id| id.as_bytes().to_vec()))
-                    .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
-                    .bind(i64::try_from(COMBAT01_CORPSES_PER_SCOPE + 1).unwrap_or(i64::MAX))
-                    .bind(scope_kind(scope))
-                    .bind(scope.instance_id().map(|id| id.to_vec()))
-                    .fetch_all(&mut *tx)
-                    .await?;
-                    if rows.len() > COMBAT01_CORPSES_PER_SCOPE {
-                        return Err(DurabilityError::InvalidStoredState);
-                    }
+                    let bound = COMBAT01_CORPSES_PER_SCOPE
+                        + usize::try_from(super::super::item_mint::KOSHEI_REMAINS_HEADROOM)
+                            .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    let mut rows = sqlx::query(
+                            "SELECT g.item_instance_id::text, r.materialized_at, game_corpse_retirement_deadline(g.item_instance_id) AS deadline, i.definition_family, i.definition_production_key, i.definition_revision_ref, \
+                                    game_item_loop_native_corpse_source(g.item_instance_id) AS native_corpse_custody, \
+                                    CASE WHEN game_item_loop_drop_ref(g.corpse_ref) THEN g.spatial_position END AS loop_ground_spatial_position \
+                               FROM game_item_ground_locations g \
+                               JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
+                               JOIN game_item_instances i ON i.item_instance_id = g.item_instance_id \
+                              WHERE g.world_id = encode($1,'hex')::uuid \
+                                AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid \
+                                AND g.scope_kind = $5 AND g.instance_id IS NOT DISTINCT FROM encode($6,'hex')::uuid \
+                                AND r.loot_purpose_key = $3 AND r.draw_ordinal = 0 \
+                                AND i.lifecycle = 1 AND r.transaction_id=i.minted_transaction_id \
+                              AND ($7::bytea IS NULL OR g.item_instance_id=encode($7,'hex')::uuid) \
+                              ORDER BY deadline NULLS LAST, r.materialized_at, g.item_instance_id \
+                              LIMIT $4",
+                        )
+                        .bind(scope.world_id().as_bytes().as_slice())
+                        .bind(scope.channel_id().map(|id| id.as_bytes().to_vec()))
+                        .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
+                        .bind(i64::try_from(bound + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
+                        .bind(scope_kind(scope))
+                        .bind(scope.instance_id().map(|id| id.to_vec()))
+                        .bind(item.map(|id| id.to_vec()))
+                        .fetch_all(&mut *tx)
+                        .await?;
+                    let complete = rows.len() <= bound;
+                    rows.truncate(bound);
                     let mut corpses = Vec::with_capacity(rows.len());
                     for row in &rows {
-                        let materialized_at_unix_ms: Option<i64> =
-                            row.try_get("materialized_at")?;
-                        let materialized_at_unix_ms =
-                            materialized_at_unix_ms.ok_or(DurabilityError::InvalidStoredState)?;
-                        let key: String = row.try_get("definition_production_key")?;
-                        let relocated_position = if crate::durability::item_loop_move::rat_drag_stage(&key) {
-                            row.try_get::<Option<Vec<u8>>, _>("relocated_position")?
-                                .map(|bytes| {
-                                    let cell = crate::durability::spell_items_abi::decode_ground_cell(&bytes)
-                                        .map_err(|_| DurabilityError::InvalidStoredState)?;
-                                    let floor = i16::try_from(cell.z).map_err(|_| DurabilityError::InvalidStoredState)?;
-                                    Ok::<_, DurabilityError>(crate::foundation::MovementLocalPosition { x: cell.x, y: cell.y, floor })
-                                })
-                                .transpose()?
-                        } else {
-                            None
-                        };
                         corpses.push(CorpseDecayDeadline {
                             corpse_item_instance_id: uuid_text(row.try_get("item_instance_id")?)?,
                             definition: super::super::item_mint::TypedDefinitionRef {
                                 family: row.try_get("definition_family")?,
-                                production_key: key,
+                                production_key: row.try_get("definition_production_key")?,
                                 revision_ref: row.try_get("definition_revision_ref")?,
                             },
-                            materialized_at_unix_ms,
-                            relocated_position,
+                            materialized_at_unix_ms: row.try_get("materialized_at")?,
                             decay_at_unix_ms: row.try_get("deadline")?,
+                            loop_ground_spatial_position: row.try_get("loop_ground_spatial_position")?,
+                            native_corpse_custody: row.try_get("native_corpse_custody")?,
                         });
                     }
+                    corpses.sort_by_key(|row| (row.materialized_at_unix_ms, row.corpse_item_instance_id));
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(CorpseDecaySchedule {
                         database_now_unix_ms,
+                        complete,
                         corpses,
                     }))
                 })
@@ -594,7 +595,10 @@ impl DurabilityRoot {
                          ORDER BY visit_ordinal",
                     )
                     .bind(corpse_item_instance_id.as_slice())
-                    .bind(i32::try_from(bound + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
+                    .bind(
+                        i32::try_from(bound + 1)
+                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                    )
                     .fetch_all(&mut *tx)
                     .await?;
                     if rows.len() > bound {
