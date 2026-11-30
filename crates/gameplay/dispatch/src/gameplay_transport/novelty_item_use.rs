@@ -98,7 +98,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: encoded,
         };
         let permit = self.spell_lane_permit().await.ok_or(())?;
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).with_wheel(self);
         // The original bounded USE bytes identify history even when both item and view handle
         // have retired. No current inventory or target read may precede this probe.
         let replay = self

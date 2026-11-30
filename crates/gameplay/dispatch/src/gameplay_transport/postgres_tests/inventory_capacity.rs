@@ -102,7 +102,7 @@ fn inventory_capacity_real_connection_postgres() -> TestResult {
             .and_then(|generation| generation.native_gameplay())
             .ok_or("native gameplay")?;
         let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-            .with_wheel(owner.premium_coordinator);
+            .with_wheel(&owner);
         let probe = ObservationLockProbe {
             weights: &weights,
             options: h.pool.connect_options().as_ref().clone(),
@@ -147,6 +147,31 @@ fn inventory_capacity_real_connection_postgres() -> TestResult {
         let mut stale = admitted;
         stale.continuity.connection_generation += 1;
         assert_eq!(owner.observe_inventory_capacity(stale).await, None);
+        let mut blocker = h.pool.begin().await?;
+        sqlx::query("LOCK TABLE game_character_progression_state IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *blocker).await?;
+        let read = owner.observe_inventory_capacity(admitted);
+        let probe = async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM pg_locks
+                             WHERE relation = 'game_character_progression_state'::regclass AND NOT granted)",
+                    ).fetch_one(&mut *blocker).await?;
+                    if blocked {
+                        break Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await??;
+            assert!(owner.states.timed_items.imbuements.try_lock().is_ok(),
+                "a capacity query blocked on SQL must leave the Channel's clock available");
+            blocker.rollback().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (observed, available) = tokio::join!(read, probe);
+        available?;
+        assert_eq!(observed, Some(expected));
         real_connection(&owner, admitted, expected).await?;
         // The index-bounded observation still rejects a scope whose row a newer receipt
         // supersedes (a successor's row lost, or a rolled-back row).

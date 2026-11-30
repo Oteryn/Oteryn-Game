@@ -341,7 +341,7 @@ pub(super) async fn exercise(
         ),
         "renaming a child completion cannot evade its native owner"
     );
-    let weights = NativeItemWeights(native).with_wheel(owner.premium_coordinator);
+    let weights = NativeItemWeights(native).with_wheel(owner);
     let admission = crate::durability::reward_claim_mint::QuestRewardAdmission {
         actor_conditions: None,
         carried_use: None,

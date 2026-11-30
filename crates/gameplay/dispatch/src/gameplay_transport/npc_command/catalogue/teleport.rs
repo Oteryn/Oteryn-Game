@@ -189,7 +189,7 @@ pub(in crate::gameplay_transport) async fn commit(
             proof.request,
             proof.catalogue,
             &super::super::super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(admission.premium_coordinator),
+                .with_wheel(admission),
             &admission.premium_coordinator,
             NpcTeleportAdmission { arrival },
         )

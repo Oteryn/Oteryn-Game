@@ -160,7 +160,7 @@ fn alyxo() -> TestResult {
                     },
                     catalogue.clone(),
                     &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-                        .with_wheel(owner.premium_coordinator),
+                        .with_wheel(&owner),
                     &owner.premium_coordinator,
                 )
                 .await

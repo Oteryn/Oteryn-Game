@@ -630,7 +630,7 @@ fn scenario(mode: Scenario) -> TestResult {
                 };
                 let content =
                     crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-                        .with_wheel(owner.premium_coordinator);
+                        .with_wheel(&owner);
                 let destination = if amphora {
                     crate::durability::item_loop_move::LoopDestination::Ground(
                         crate::durability::item_loop_move::LoopGround {

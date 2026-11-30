@@ -195,7 +195,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.holder,
                         fence,
                         requests,
-                        &NativeItemWeights(native).with_wheel(self.premium_coordinator),
+                        &NativeItemWeights(native).with_wheel(self),
                     )
                     .await
                 {

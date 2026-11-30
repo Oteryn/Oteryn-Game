@@ -2137,7 +2137,7 @@ pub(super) async fn exercise(
             .and_then(|g| g.native_gameplay())
             .ok_or("native")?;
         let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-            .with_wheel(owner.premium_coordinator);
+            .with_wheel(owner);
         let before = counts(h).await?;
         let outcome = {
             let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
@@ -2610,7 +2610,7 @@ pub(super) async fn exercise(
                 .and_then(|g| g.native_gameplay())
                 .ok_or("native")?;
             let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(owner.premium_coordinator);
+                .with_wheel(owner);
             let outcome = {
                 let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
                 slot.commit_quest_reward(

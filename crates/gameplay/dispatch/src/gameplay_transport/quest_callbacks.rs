@@ -796,8 +796,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
             let native = self.active_generation.and_then(|g| g.native_gameplay());
             let weights = native.map(|n| {
-                crate::gameplay_transport::item_ref_admission::NativeItemWeights(n)
-                    .with_wheel(self.premium_coordinator)
+                crate::gameplay_transport::item_ref_admission::NativeItemWeights(n).with_wheel(self)
             });
             let admission = self
                 .callback_content()

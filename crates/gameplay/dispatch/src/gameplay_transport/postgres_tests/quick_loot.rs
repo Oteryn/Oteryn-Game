@@ -532,15 +532,44 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 wire_requests(&owner, &mut admitted, &[(5, assign)]).await?[0].0,
                 CommandStatus::Accepted
             );
-            fixture_overload_pouch(&harness.pool, true).await?;
+            let native = generation.native_gameplay().ok_or("native capacity content")?;
+            let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
+                .with_wheel(&owner);
+            let (base, carried) = harness.root.read_inventory_capacity(
+                &authority, &harness.node, fence, None, &weights,
+            ).await?.ok_or("base capacity")?;
+            let rows = (base.checked_sub(carried).ok_or("fixture is already overweight")? / 1_000) + 1;
+            fixture_overload_pouch(&harness.pool, Some(i64::try_from(rows)?)).await?;
+            let mut tx = harness.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',3,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
+                .bind(id(70).as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+            let (active, loaded) = harness.root.read_inventory_capacity(
+                &authority, &harness.node, fence, None, &weights,
+            ).await?.ok_or("active Featherweight capacity")?;
+            assert!(loaded > base && active > loaded + 1_000);
+            let current = owner.current_quest_fence(admitted.game_session_id)
+                .await.map_err(debug)?.ok_or("checkpoint fence")?;
+            {
+                let _permit = owner.spell_lane_permit().await.ok_or("checkpoint lane")?;
+                assert!(owner.checkpoint_imbuement_equipment(deps.actor, admitted.game_session_id, current).await);
+            }
+            sqlx::raw_sql("CREATE FUNCTION quick_loot_checkpoint_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'checkpoint failure'; END $$; CREATE CONSTRAINT TRIGGER quick_loot_checkpoint_fail AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION quick_loot_checkpoint_fail();").execute(&harness.pool).await?;
+            owner.clock_origin -= std::time::Duration::from_secs(2);
+            {
+                let _permit = owner.spell_lane_permit().await.ok_or("checkpoint lane")?;
+                assert!(!owner.checkpoint_imbuement_equipment(deps.actor, admitted.game_session_id, current).await);
+            }
             let heavy = wire_requests(&owner, &mut admitted, &[(6, all)]).await?;
             assert_eq!(heavy[0].0, CommandStatus::Accepted);
             assert_eq!(heavy[0].1.items.len(), items.len());
             assert!(
                 heavy[0].1.items.iter().all(|item| !item.accepted),
-                "coin pouch contents still count against capacity"
+                "Quick Loot must exclude a suspended Featherweight from capacity"
             );
-            fixture_overload_pouch(&harness.pool, false).await?;
+            sqlx::raw_sql("DROP TRIGGER quick_loot_checkpoint_fail ON game_item_imbuement_checkpoints; DROP FUNCTION quick_loot_checkpoint_fail();").execute(&harness.pool).await?;
+            fixture_overload_pouch(&harness.pool, None).await?;
         }
         let assignment_id = admitted.continuity.next_command_id;
         let loot_id = assignment_id + 1;
@@ -1405,19 +1434,12 @@ async fn equip_quiver_via_wire(
     Ok(())
 }
 
-async fn fixture_overload_pouch(pool: &sqlx::PgPool, add: bool) -> TestResult {
+async fn fixture_overload_pouch(pool: &sqlx::PgPool, rows: Option<i64>) -> TestResult {
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    if add {
-        let (level,vocation):(i64,Option<String>)=sqlx::query_as("SELECT p.level,b.vocation FROM game_character_progression_state p LEFT JOIN game_character_build_state b USING(character_id) WHERE p.character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&mut *tx).await?;
-        let capacity = oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(
-            u32::try_from(level)?,
-            vocation.as_deref().unwrap_or("none"),
-        )
-        .map_err(debug)?;
-        let rows = i64::try_from(capacity / 1000 + 1)?;
+    if let Some(rows) = rows {
         assert!(rows < 50_000, "bounded fixture capacity");
         sqlx::query("WITH minted AS (INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) SELECT game_character_uuid_v7(),encode($1,'hex')::uuid,'Item','oteryn:item.tibia.i3031','definition-r1',100,1,game_character_uuid_v7() FROM generate_series(1,$3::bigint) RETURNING item_instance_id) INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) SELECT item_instance_id,encode($1,'hex')::uuid,encode($2,'hex')::uuid,1000+row_number() OVER(),item_instance_id FROM minted").bind(id(42).as_slice()).bind(id(71).as_slice()).bind(rows).execute(&mut *tx).await?;
     } else {

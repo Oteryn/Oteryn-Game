@@ -644,8 +644,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return self
                 .resolve_strike_due(
                     permit,
-                    &mut runtime,
-                    &mut states,
+                    (runtime, states),
                     room.ok_or(Error::StaleOwner)?,
                     &saved,
                     &current.fence,
@@ -691,121 +690,96 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(Error::StaleOwner)?
                 .2
                 .clone();
-            let Ok(objects) = self.door.try_lock() else {
-                return Ok(FireReport::default());
-            };
             let Ok(pass) = self.root.try_issue_semantic_pass() else {
                 return Ok(FireReport::default());
             };
-            let mut accepted = None;
-            let mut context = (
-                self,
-                &mut *runtime,
-                &mut *states,
-                &*objects,
-                access,
-                &saved,
-                &current.fence,
-                &casters,
-                room.ok_or(Error::StaleOwner)?,
-                &mut accepted,
-                &native_health_observations,
-            );
-            pass.run_with_context(&mut context, move |holder, deadline, ctx| {
-                Box::pin(async move {
-                    use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
-                    use sha2::{Digest, Sha256};
-                    let (
-                        owner,
-                        runtime,
-                        states,
-                        objects,
-                        access,
-                        saved,
-                        fence,
-                        casters,
-                        room,
-                        accepted,
-                        native_health_observations,
-                    ) = ctx;
-                    let active = owner
-                        .active_generation
-                        .ok_or(DurabilityError::Unavailable)?;
-                    let content = active
-                        .native_gameplay()
-                        .ok_or(DurabilityError::Unavailable)?;
-                    if !saved.binding.active(owner.spells, runtime)
-                        || !saved.current_target(runtime)
-                    {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                    let identity = &saved
-                        .binding
-                        .source
-                        .authored
-                        .as_ref()
-                        .ok_or(DurabilityError::Unavailable)?
-                        .header
-                        .identity;
-                    let evidence = DueEvidence {
+            let fence = &current.fence;
+            let identity = &saved
+                .binding
+                .source
+                .authored
+                .as_ref()
+                .ok_or(Error::StaleOwner)?
+                .header
+                .identity;
+            let observe = |runtime: &crate::foundation::ChannelRuntimeV1,
+                           states: &super::ChannelSpellStates| {
+                crate::durability::spell_item_transaction::VerifiedSpellDueSource::observe(
+                    &DueEvidence {
                         runtime,
                         timer: states
                             .spell_timers
                             .as_ref()
-                            .ok_or(DurabilityError::Unavailable)?,
-                        saved,
+                            .ok_or(crate::durability::DurabilityError::Unavailable)?,
+                        saved: &saved,
                         lease: fence.character_lease_generation,
                         now: crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
-                            owner.owner_now().get(),
+                            self.owner_now().get(),
                         ),
                         spell: crate::durability::item_mint::TypedDefinitionRef {
                             family: "Spell".into(),
                             production_key: identity.key.clone(),
                             revision_ref: identity.revision.clone(),
                         },
-                    };
-                    let due_authority =
-                        item_tx::assert_due_spell_item_read_authority_in_transaction(
-                            &mut tx,
-                            permit,
-                            owner.root,
-                            owner.character,
-                            owner.holder,
-                            fence,
-                            saved.binding.command,
-                            content.source_digest(),
-                            &evidence,
-                        )
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?;
+                    },
+                )
+                .map_err(|_| crate::durability::DurabilityError::Unavailable)
+            };
+            let evidence = observe(&runtime, &states).map_err(|_| Error::StaleOwner)?;
+            drop((states, runtime));
+            let room = room.ok_or(Error::StaleOwner)?;
+            let mut accepted = None;
+            let mut context = (
+                self,
+                permit,
+                fence,
+                &saved,
+                &casters,
+                room,
+                access,
+                observe,
+                evidence,
+                &native_health_observations,
+                &mut accepted,
+            );
+            pass.run_with_context(&mut context, |holder, deadline, ctx| {
+                Box::pin(async move {
+                    use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
+                    use sha2::{Digest, Sha256};
+                    let (owner, permit, fence, saved, casters, room, access, observe, evidence,
+                        native_health_observations, accepted) = ctx;
+                    let (permit, fence, saved, casters, room) = (*permit, *fence, *saved, *casters, *room);
+                    let active = owner.active_generation.ok_or(DurabilityError::Unavailable)?;
+                    let content = active.native_gameplay().ok_or(DurabilityError::Unavailable)?;
+                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                    let due_authority = item_tx::assert_due_spell_item_read_authority_in_transaction(
+                        &mut tx, permit, owner.root, owner.character, owner.holder, fence,
+                        saved.binding.command, content.source_digest(), evidence,
+                    ).await.map_err(|_| DurabilityError::Unavailable)?;
                     let authority = due_authority.read_authority();
-                    let state = states
-                        .get(
-                            runtime,
-                            saved.binding.caster,
-                            saved.binding.command.game_session_id(),
-                        )
+                    let read = super::super::spell_access_facts::read_owned_cast_facts_in_transaction(
+                        &mut tx, owner.root, owner.character, owner.holder, fence,
+                        saved.binding.command, active,
+                    ).await.map_err(|_| DurabilityError::Unavailable)?;
+                    let talisman = if saved.resolved.is_none() {
+                        Some(crate::durability::task_board::read_talisman_in_item_transaction(&mut tx, *fence).await?)
+                    } else {
+                        None
+                    };
+                    let (mut runtime_guard, mut states_guard) = owner.try_field_actors()?;
+                    let objects_guard = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                    let (runtime, states, objects) = (&mut *runtime_guard, &mut *states_guard, &*objects_guard);
+                    if !saved.binding.active(owner.spells, runtime) || observe(runtime, states)? != *evidence {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let state = states.get(runtime, saved.binding.caster, saved.binding.command.game_session_id())
                         .ok_or(DurabilityError::Unavailable)?;
-                    let mut owned =
-                        super::super::spell_access_facts::load_owned_cast_facts_in_transaction(
-                            &mut tx,
-                            owner.root,
-                            owner.character,
-                            owner.holder,
-                            fence,
-                            saved.binding.command,
-                            runtime,
-                            saved.binding.caster,
-                            state,
-                            active,
-                            access.as_ref(),
-                            owner.owner_now().get(),
-                        )
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?;
+                    let mut owned = super::super::spell_access_facts::qualify_owned_cast_read(
+                        &read, saved.binding.command, fence, runtime, saved.binding.caster,
+                        state, active, access.as_ref(), owner.owner_now().get(),
+                    ).map_err(|_| DurabilityError::Unavailable)?;
                     owned.set_native_health_observations(native_health_observations.to_vec());
-                    let prepared = if saved.resolved.is_none() {
+                    let prepared = if let Some(talisman) = talisman {
                         let phase_now = owner.owner_now();
                         let leech_rates = super::super::item_spell_augments::leech(
                             &owned, &saved.binding.source, state, phase_now,
@@ -951,7 +925,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         let candidates = super::native_combat_cast::due_candidates(
                             &mut tx, authority, runtime, room, objects, &batch,
                         ).await.map_err(|_| DurabilityError::Unavailable)?;
-                        let talisman = crate::durability::task_board::read_talisman_in_item_transaction(&mut tx, **fence).await?;
                         let bounty_leech = crate::gameplay_transport::task_board::bounty_talisman::apply_spell_bonuses_with_leech(
                             runtime, &mut batch, &talisman, &stream, decision, &mut leech, (states, Some(&mut magnitude)),
                         ).ok_or(DurabilityError::Unavailable)?;
@@ -1040,7 +1013,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         )
                         .map_err(|_| DurabilityError::Unavailable)?,
                     );
-                    drop(attack);
+                    drop((attack, objects_guard, states_guard, runtime_guard));
                     tx.rollback()
                         .await
                         .map_err(|_| DurabilityError::Unavailable)?;
@@ -1049,9 +1022,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await
             .map_err(|_| Error::StaleOwner)?;
-            if let Some(report) = accepted {
-                return Ok(report);
-            }
+            return accepted.ok_or(Error::StaleOwner);
         }
         let Ok(mut attack) = self.states.attack.try_lock() else {
             return Ok(FireReport::default());

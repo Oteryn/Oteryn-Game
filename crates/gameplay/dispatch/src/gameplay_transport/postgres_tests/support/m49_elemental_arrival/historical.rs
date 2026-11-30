@@ -71,7 +71,7 @@ pub(super) async fn seed(
                 command.game_session_id,
                 CommandId::new(command.command_id).map_err(debug)?,
             ),
-            &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
+            &NativeItemWeights(native).with_wheel(owner),
             request,
             &qualified,
             AltarArrivalTarget::new(rule.key, readset.to_vec(), owner.reset_epoch.try_into()?),

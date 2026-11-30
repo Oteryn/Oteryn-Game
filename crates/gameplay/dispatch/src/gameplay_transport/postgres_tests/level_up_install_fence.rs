@@ -133,6 +133,13 @@ async fn exercise(h: &Harness, retry: bool) -> TestResult {
     let expected = before
         .after_level_up(facts)
         .ok_or("latest level-up vitals")?;
+    // A field recovery retains the lane after the last predecessor validation
+    // and while the transaction commits. A periodic refresh must defer.
+    let field_lane = owner.spell_lane_permit().await.ok_or("field recovery lane")?;
+    Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
+    assert_eq!(live(&owner, actor, session).await?, before);
+    assert!(owner.states.level_refresh.is_marked(fence.character_id));
+    drop(field_lane);
     Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
     let installed = live(&owner, actor, session).await?;
     assert_eq!(

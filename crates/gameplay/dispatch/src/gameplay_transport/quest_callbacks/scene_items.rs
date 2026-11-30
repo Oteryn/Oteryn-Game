@@ -534,7 +534,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.character,
                 self.holder,
                 prepared.fence,
-                &NativeItemWeights(native).with_wheel(self.premium_coordinator),
+                &NativeItemWeights(native).with_wheel(self),
                 prepared.moves,
             )
             .await;

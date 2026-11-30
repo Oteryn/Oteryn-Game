@@ -1342,12 +1342,35 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .ok_or("clock")?;
         if plan.case == Case::Echo {
             let attack = owner.states.attack.lock().await;
-            let deferred = tokio::time::timeout(
-                Duration::from_secs(5),
-                owner.drain_native_ai_timers(),
-            )
-            .await?
-            .map_err(debug)?;
+            let mut blocker = h.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_spell_item_receipts IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *blocker).await?;
+            let observe_while_blocked = async {
+                tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                    loop {
+                        let blocked: bool = sqlx::query_scalar(
+                            "SELECT EXISTS (SELECT 1 FROM pg_locks
+                             WHERE relation = 'game_spell_item_receipts'::regclass AND NOT granted)",
+                        ).fetch_one(&mut *blocker).await?;
+                        if blocked {
+                            break Ok::<_, sqlx::Error>(());
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                }).await??;
+                let position = owner.observe_actor_position(actor);
+                tokio::pin!(position);
+                let observed = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(std::future::Future::poll(position.as_mut(), cx))
+                }).await;
+                blocker.rollback().await?;
+                assert!(matches!(observed, std::task::Poll::Ready(Some(_))),
+                    "due SQL must leave the Channel available for position reads");
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let (deferred, observed) = tokio::join!(owner.drain_native_ai_timers(), observe_while_blocked);
+            observed?;
+            let deferred = deferred.map_err(debug)?;
             assert!(deferred.receipts.is_empty(), "a busy combat owner leaves Echo due");
             drop(attack);
             let runtime = deps.runtime.lock().await;

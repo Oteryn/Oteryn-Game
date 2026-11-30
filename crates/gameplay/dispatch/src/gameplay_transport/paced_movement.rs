@@ -332,7 +332,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.test_owner_time.store(commit_time, Relaxed);
             }
         }
-        let outcome = if self.bundle_map().is_some()
+        let (outcome, mut runtime, mut states) = if self.bundle_map().is_some()
             && !native_blood_listener
             && !(field_step_room
                 && origin.is_some_and(|origin| {
@@ -359,7 +359,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 operator_event("event=step_rejected_field_pass_return");
                 return (StepOutcome::rejected(), None);
             }
-            states.step_with_non_player_field_contact(
+            let outcome = states.step_with_non_player_field_contact(
                 &mut runtime,
                 self.movement_cells(),
                 actor,
@@ -371,21 +371,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
                 None,
                 &|| self.owner_now().get(),
-            )
+            );
+            (outcome, runtime, states)
         } else {
-            self.step_with_field_ingress(
-                &mut permit,
-                field_pass,
-                &mut runtime,
-                &mut states,
-                actor,
-                session,
-                now,
-                cardinal,
-                blocking,
-                equipped_speed_delta,
-            )
-            .await
+            let outcome = self
+                .step_with_field_ingress(
+                    &mut permit,
+                    field_pass,
+                    (runtime, states),
+                    actor,
+                    session,
+                    now,
+                    cardinal,
+                    blocking,
+                    equipped_speed_delta,
+                )
+                .await;
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            (outcome, runtime, states)
         };
         if hicks
             && matches!(

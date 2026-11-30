@@ -70,8 +70,10 @@ pub(super) async fn incoming_transfer(
     tx.commit().await?;
     sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING")
         .execute(&h.pool).await?;
-    let paid_weights = NativeItemWeights(native).with_wheel(Some(gate));
-    let free_weights = NativeItemWeights(native).with_wheel(Some(free));
+    let mut paid_weights = NativeItemWeights(native).with_wheel(owner);
+    paid_weights.premium = Some(gate);
+    let mut free_weights = NativeItemWeights(native).with_wheel(owner);
+    free_weights.premium = Some(free);
     let session = admitted.game_session_id;
     let request = |seed, command, item| -> TestResult<_> {
         Ok(ItemTransferRequest {

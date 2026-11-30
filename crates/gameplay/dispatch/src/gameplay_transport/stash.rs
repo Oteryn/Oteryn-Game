@@ -70,7 +70,7 @@ pub(super) async fn execute(
                 fence,
                 request.clone(),
                 native,
-                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                &NativeItemWeights(native).with_wheel(admission),
                 true,
             )
             .await
@@ -101,7 +101,7 @@ pub(super) async fn execute(
                             fence,
                             request,
                             native,
-                            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                            &NativeItemWeights(native).with_wheel(admission),
                             false,
                             admission.channel_id,
                             id,
@@ -118,7 +118,7 @@ pub(super) async fn execute(
                             fence,
                             request,
                             native,
-                            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                            &NativeItemWeights(native).with_wheel(admission),
                             false,
                         )
                         .await

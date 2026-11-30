@@ -49,19 +49,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let house_origin = self.resident_origin(admitted).await;
-        // Keep the pending checkpoint stable across the fenced observation.
-        let clocks = self.states.timed_items.imbuements.lock().await;
-        let pending = clocks
-            .get(&fence.game_session_id)
-            .and_then(|clock| clock.pending.as_ref());
-        let weights = NativeItemWeights(native)
-            .with_wheel(self.premium_coordinator)
-            .with_pending_imbuements(pending);
+        let suspension_version = || {
+            self.states
+                .timed_items
+                .imbuement_clocks()
+                .get(&fence.game_session_id)
+                .map(super::imbuement_clock::ImbuementClock::suspension_version)
+        };
+        let version = suspension_version();
+        let weights = NativeItemWeights(native).with_wheel(self);
         let (capacity, carried) = self
             .root
             .read_inventory_capacity(self.character, self.holder, fence, house_origin, &weights)
             .await
             .ok()??;
+        // The SQL snapshot can overlap a checkpoint transition. Discard that
+        // sample and let the next visibility refresh read the settled view.
+        if suspension_version() != version {
+            return None;
+        }
         InventoryCapacity::from_carried(capacity, carried)
     }
 }

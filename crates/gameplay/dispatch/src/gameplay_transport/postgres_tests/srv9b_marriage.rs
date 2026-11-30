@@ -316,7 +316,7 @@ fn scenario() -> TestResult {
                     definitions,
                 },
                 &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-                    .with_wheel(owner.premium_coordinator),
+                    .with_wheel(&owner),
             )
             .await;
         assert!(matches!(denied,Err(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)));

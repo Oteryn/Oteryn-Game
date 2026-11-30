@@ -114,8 +114,7 @@ pub(super) async fn inventory(
             ),
             &npc,
             catalogue,
-            &super::super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(admission.premium_coordinator),
+            &super::super::item_ref_admission::NativeItemWeights(native).with_wheel(admission),
         )
         .await
         .ok()
@@ -799,7 +798,7 @@ pub(super) async fn apply(
                     }
                 },
             )
-            .with_wheel(admission.premium_coordinator),
+            .with_wheel(admission),
             &admission.premium_coordinator,
         )
         .await;

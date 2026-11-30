@@ -16,10 +16,20 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(super) struct TimedRuntime {
     pub(super) imbuements:
-        tokio::sync::Mutex<HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
+        std::sync::Mutex<HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
     pub(super) magic_converters: tokio::sync::Mutex<HashMap<GameSessionId, MagicConverterClock>>,
     pub(super) sessions: tokio::sync::Mutex<HashMap<GameSessionId, SessionClock>>,
     pub(super) next_tick_ms: std::sync::atomic::AtomicU64,
+}
+impl TimedRuntime {
+    pub(super) fn imbuement_clocks(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>
+    {
+        self.imbuements
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 /// A session whose player switched a magic gold converter on (Canary keeps a per-player loop).
 pub(super) struct MagicConverterClock {

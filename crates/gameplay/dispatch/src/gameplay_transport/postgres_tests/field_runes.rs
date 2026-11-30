@@ -3150,16 +3150,15 @@ async fn drive_player_field(
             "command retry budget executed"
         );
         {
-            let mut runtime = owner.runtime.lock().await;
-            let mut states = owner.states.spell_states.lock().await;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
             let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
             let now = owner.owner_now().get();
             let result = owner
                 .step_with_field_ingress(
                     &mut permit,
                     unavailable,
-                    &mut runtime,
-                    &mut states,
+                    (runtime, states),
                     target,
                     session,
                     now,
@@ -3172,7 +3171,7 @@ async fn drive_player_field(
                 result,
                 Err(crate::movement::MovementError::NotQualified)
             ));
-            assert_eq!(runtime.read_actor_position(target).map_err(debug)?, origin);
+            assert_eq!(owner.runtime.lock().await.read_actor_position(target).map_err(debug)?, origin);
         }
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         let held = owner.root.try_issue_semantic_pass()?;
@@ -3190,16 +3189,15 @@ async fn drive_player_field(
         assert!(owner.states.spell_states.try_lock().is_ok());
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         let pass = pass.await.map_err(debug)?;
-        let mut runtime = owner.runtime.lock().await;
-        let mut states = owner.states.spell_states.lock().await;
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
         let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
         let now = owner.owner_now().get();
         let result = owner
             .step_with_field_ingress(
                 &mut permit,
                 Ok(pass),
-                &mut runtime,
-                &mut states,
+                (runtime, states),
                 target,
                 session,
                 now,
@@ -3209,7 +3207,7 @@ async fn drive_player_field(
             )
             .await;
         assert!(result.is_ok(), "released holder must move: {result:?}");
-        assert_ne!(runtime.read_actor_position(target).map_err(debug)?, origin);
+        assert_ne!(owner.runtime.lock().await.read_actor_position(target).map_err(debug)?, origin);
         eprintln!("NBROUTE-3 executed persistent rejection and released-holder field STEP");
         return Ok(());
     }
@@ -3228,22 +3226,52 @@ async fn drive_player_field(
             crate::gameplay_transport::field_removal::faults::PLAYER,
             false,
         );
-        let position = {
-            let mut runtime = owner.runtime.lock().await;
-            let mut states = owner.states.spell_states.lock().await;
-            runtime
-                .bind_attacker_lease(target, session, current.current_character_lease())
-                .map_err(debug)?;
-            let blocking = std::collections::BTreeSet::new();
-            owner
-                .step_with_field_ingress(
-                    &mut permit, pass, &mut runtime, &mut states, target, session,
-                    owner.owner_now().get(), crate::movement::CardinalStep::West, &blocking, None,
-                )
-                .await
-                .map_err(debug)?;
-            runtime.read_actor_position(target).map_err(debug)?
+        owner.runtime.lock().await
+            .bind_attacker_lease(target, session, current.current_character_lease())
+            .map_err(debug)?;
+        let blocking = std::collections::BTreeSet::new();
+        let step = async {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            owner.step_with_field_ingress(
+                &mut permit, pass, (runtime, states), target, session,
+                owner.owner_now().get(), crate::movement::CardinalStep::West, &blocking, None,
+            ).await.map_err(debug)
         };
+        if scenario == Scenario::EntryRecoveryContended {
+            let mut blocker = harness.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_player_field_cycles IN SHARE MODE")
+                .execute(&mut *blocker).await?;
+            let observe_while_blocked = async {
+                tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                    loop {
+                        let blocked: bool = sqlx::query_scalar(
+                            "SELECT EXISTS (SELECT 1 FROM pg_locks
+                             WHERE relation = 'game_player_field_cycles'::regclass AND mode = 'RowExclusiveLock' AND NOT granted)",
+                        ).fetch_one(&mut *blocker).await?;
+                        if blocked {
+                            break Ok::<_, sqlx::Error>(());
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                }).await??;
+                let observation = owner.observe_actor_position(target);
+                tokio::pin!(observation);
+                let observed = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(std::future::Future::poll(observation.as_mut(), cx))
+                }).await;
+                blocker.rollback().await?;
+                assert!(matches!(observed, std::task::Poll::Ready(Some(_))),
+                    "the initial field cycle INSERT must leave the Channel available");
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let (moved, observed) = tokio::join!(step, observe_while_blocked);
+            observed?;
+            moved?;
+        } else {
+            step.await?;
+        }
+        let position = owner.runtime.lock().await.read_actor_position(target).map_err(debug)?;
         assert_eq!(position.position().x, start.x + 1);
         assert_eq!(rolled_back.try_recv(), Ok(()), "the STEP parked its rolled-back field entry");
         assert!(permit.has_unresolved());

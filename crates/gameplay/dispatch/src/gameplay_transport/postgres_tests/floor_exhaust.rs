@@ -327,8 +327,8 @@ fn pz_exit_scenario(case: PzExit) -> TestResult {
         let commit_at = if matches!(case, PzExit::CommitTime) {
             // Supply the earlier preflight time to the same caller used by STEP.
             let mut permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
-            let mut runtime = owner.runtime.lock().await;
-            let mut states = owner.states.spell_states.lock().await;
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
             let commit_at = STAIRHOP_MICROS - 1;
             owner
                 .states
@@ -338,8 +338,7 @@ fn pz_exit_scenario(case: PzExit) -> TestResult {
                 .step_with_field_ingress(
                     &mut permit,
                     Err(crate::gameplay_transport::connection::AdmissionRefusal::Rejected),
-                    &mut runtime,
-                    &mut states,
+                    (runtime, states),
                     actor,
                     session,
                     0,

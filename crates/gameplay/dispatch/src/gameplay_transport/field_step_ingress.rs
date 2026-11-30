@@ -397,8 +397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::IssuedSemanticPass,
             crate::gameplay_transport::connection::AdmissionRefusal,
         >,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        actors: super::player_field::FieldActorGuards<'_>,
         actor: ExactActorRef,
         session: GameSessionId,
         now_us: u64,
@@ -407,6 +406,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         equipment_delta: Option<i32>,
     ) -> super::actor_movement::StepInChannel {
         use super::actor_movement::step_in_channel_with_source_step;
+        let (mut runtime_guard, mut states_guard) = actors;
+        let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
         let fail = || Err(MovementError::NotQualified);
         let Some(source) = self
             .active_generation
@@ -481,11 +482,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Transaction cleanup failure cannot turn an actual movement commit
         // into a reported rejection or trigger a second movement. Field writes
         // retain their own exact occurrence for reconciliation.
-        let mut context = (self, runtime, states, blocking, None);
+        drop((runtime_guard, states_guard));
+        let mut context = (self, blocking, None);
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
-            let(owner,runtime,states,blocking,outcome)=ctx;
+            let(owner,blocking,outcome)=ctx;
             let mut tx=crate::durability::spell_item_transaction::begin_field_owner_transaction(holder,deadline).await?;
             let current=FreshAdmissionStore::from_root(owner.root.clone()).current_session_in_transaction(&mut tx,session).await?;
+            let (runtime_guard, states_guard) = owner.try_field_actors()?;
+            let (runtime,states)=(&*runtime_guard,&*states_guard);
+            if runtime.read_actor_position(actor).ok() != Some(origin)
+                || states.get(runtime, actor, session) != before.as_ref()
+                || states.has_pending_spell_commit(actor, session)
+            {
+                return Err(crate::durability::DurabilityError::Unavailable);
+            }
             if current.session_state()!=GameSessionState::Active && !(current.session_state()==GameSessionState::Reconnectable && runtime.forced_player_step_current(actor,session)){return Err(crate::durability::DurabilityError::Unavailable)}
             let fence=CurrentCharacterItemFence{
                 character_id:crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes()).map_err(|_|crate::durability::DurabilityError::Unavailable)?,
@@ -549,6 +559,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let world_data=if read.items().iter().any(|item|item.field_origin.is_some()) || read.items().iter().any(|item|matches!(item.definition.production_key.as_str(),"oteryn:item.tibia.i10181"|"oteryn:item.tibia.i10182")){crate::durability::spell_field_policy::read_world_field_policy_in_transaction(&mut tx,owner.root,fence.runtime_scope,fence.scope_ownership_generation.get()).await?}else{None};
             let world=world_data.map(|data|data.bind(&tx));
+            let before_revision = before.as_ref().map(PlayerSpellState::revision);
             let validation={
                 let ingress=StepIngressRead{_transaction:&tx,actor,session,direction,origin,destination,before,read:&read,world:world.as_ref(),creator,player_fields_current,now_us};
                 ingress.validate_current(runtime,states,room,source,actor,session,direction,prepared.as_ref(),*blocking)
@@ -558,9 +569,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             drop(objects);
             match validation {
                 Ok((contact,player))=>{
-                    let mut player=if let Some(contact)=player {
-                        owner.stage_player_field_entry(&mut tx,permit,runtime,states,&read,actor,session,destination,now_us,contact).await?
-                    }else{None};
+                    let (mut player, (mut runtime_guard, mut states_guard)) = if let Some(contact)=player {
+                        let field = owner.stage_player_field_entry(
+                            &mut tx, permit, (runtime_guard, states_guard), &read, actor, session, destination, now_us, contact,
+                        ).await?;
+                        let actors = owner.try_field_actors()?;
+                        if actors.0.read_actor_position(actor).ok() != Some(origin)
+                            || actors.1.get(&actors.0, actor, session).map(PlayerSpellState::revision) != before_revision
+                            || field.as_ref().is_some_and(|field| !field.staging_players_current(&actors.0, &actors.1)) {
+                            return Err(crate::durability::DurabilityError::Unavailable);
+                        }
+                        (field, actors)
+                    } else {
+                        (None, (runtime_guard, states_guard))
+                    };
+                    let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
                     let removal = read.items().iter().find(|item| remove_magic_wall && matches!(item.definition.production_key.as_str(),"oteryn:item.tibia.i10181"|"oteryn:item.tibia.i10182")).map(|item|item.item_instance_id);
                     if let Some(item) = removal {
                         crate::durability::field_removal::remove_field_in_transaction(&mut tx,owner.root,&read,item,None,None,None).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
@@ -624,7 +647,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             tx.into_inner().rollback().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
             Ok(())
         })).await;
-        if let Some(outcome) = context.4 {
+        if let Some(outcome) = context.2 {
             outcome
         } else {
             let _ = result;

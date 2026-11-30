@@ -151,7 +151,7 @@ fn scenario(equipped: bool, tiny: bool) -> TestResult {
             npc_key: "oteryn:npc.biff_the_baker".to_owned(),
             expected_epoch: 1,
         };
-        let content = NativeItemWeights(native).with_wheel(owner.premium_coordinator);
+        let content = NativeItemWeights(native).with_wheel(&owner);
         let donation_started = std::time::Instant::now();
         let first = h
             .root

@@ -24,7 +24,7 @@ pub(super) async fn reject_stale_advisory_loss(
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
     let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-        .with_wheel(owner.premium_coordinator);
+        .with_wheel(owner);
     let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
     // Deliberately bypass advisory selection, using the canonical loss callback.
     let outcome = slot

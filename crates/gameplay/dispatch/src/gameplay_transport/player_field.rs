@@ -43,6 +43,7 @@ pub(in crate::gameplay_transport) struct PendingPlayerField {
     initial: bool,
     qualified: bool,
     wheel_shielding: u32,
+    staged_players: Vec<FieldRecoveryPlayer>,
 }
 
 pub(in crate::gameplay_transport) fn park(
@@ -64,14 +65,31 @@ fn lineage(origin: &DurableFieldOrigin) -> ConditionLineage {
     }
 }
 
+pub(super) type FieldActorGuards<'a> = (
+    tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+    tokio::sync::MutexGuard<'a, ChannelSpellStates>,
+);
+
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn try_field_actors(&self) -> Result<FieldActorGuards<'_>, DurabilityError> {
+        let runtime = self
+            .runtime
+            .try_lock()
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let states = self
+            .states
+            .spell_states
+            .try_lock()
+            .map_err(|_| DurabilityError::Unavailable)?;
+        Ok((runtime, states))
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn stage_player_field_entry(
         &self,
         tx: &mut Type2Transaction<'_>,
         permit: &SpellLanePermit,
-        runtime: &ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        actors: FieldActorGuards<'_>,
         read: &storage::StandingTileRead,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -79,6 +97,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         now_us: u64,
         contact: PlayerFieldContact,
     ) -> Result<Option<PendingPlayerField>, DurabilityError> {
+        let (runtime, states) = &actors;
         let before = states
             .get(runtime, actor, session)
             .ok_or(DurabilityError::Unavailable)?
@@ -125,8 +144,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .stage_player_field_ticks(
                 tx,
                 permit,
-                runtime,
-                states,
+                actors,
                 read,
                 actor,
                 session,
@@ -153,8 +171,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         tx: &mut Type2Transaction<'_>,
         permit: &SpellLanePermit,
-        runtime: &ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        actors: FieldActorGuards<'_>,
         read: &storage::StandingTileRead,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -165,27 +182,42 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         mut next: PlayerSpellState,
         ticks: Vec<ConditionTick<String>>,
     ) -> Result<PendingPlayerField, DurabilityError> {
-        read.check_transaction(tx)
-            .await
-            .map_err(|_| DurabilityError::Unavailable)?;
-        if !crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
-            .check_current_runtime_capabilities(
-                tx,
-                read.fence().runtime_scope,
-                read.fence().scope_ownership_generation.get(),
-                &crate::gameplay_transport::world_required_field_guard::current_check(
-                    &self.required_capabilities,
-                ),
-            )
-            .await?
-        {
+        let (mut runtime, mut states) = actors;
+        let players = field_players(actor, session, &ticks, &runtime, &states);
+        // The Channel spell lane serializes gameplay writers. Recheck exact
+        // player observations after unlocked SQL in case control changed.
+        macro_rules! without_actors {
+            ($work:expr) => {{
+                drop(states);
+                drop(runtime);
+                let result = $work.await;
+                (runtime, states) = self.try_field_actors()?;
+                if states.get(&runtime, actor, session) != Some(&before)
+                    || field_players(actor, session, &ticks, &runtime, &states) != players
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                result
+            }};
+        }
+        without_actors!(read.check_transaction(tx)).map_err(|_| DurabilityError::Unavailable)?;
+        if !without_actors!(
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
+                .check_current_runtime_capabilities(
+                    tx,
+                    read.fence().runtime_scope,
+                    read.fence().scope_ownership_generation.get(),
+                    &crate::gameplay_transport::world_required_field_guard::current_check(
+                        &self.required_capabilities,
+                    ),
+                )
+        )? {
             return Err(DurabilityError::Unavailable);
         }
         let room = self
             .rooms()
             .gate_periodic_damage()
             .ok_or(DurabilityError::Unavailable)?;
-        let objects = self.door.lock().await;
         let mut qualified = false;
         let mut public_cause = None;
         let mut receipts = Vec::new();
@@ -223,7 +255,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 )
             {
                 next = crate::spell::actor_conditions::stage_typed_hit_in_world(
-                    runtime, actor, &next, amount, hit_kind, now_us,
+                    &runtime, actor, &next, amount, hit_kind, now_us,
                 )
                 .map_err(|_| DurabilityError::Unavailable)?
                 .0;
@@ -247,15 +279,16 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         .active_generation
                         .and_then(|generation| generation.native_gameplay())
                         .ok_or(DurabilityError::Unavailable)?;
-                    if !origin.matches_current_content(runtime, content) {
+                    if !origin.matches_current_content(&runtime, content) {
                         return Err(DurabilityError::Unavailable);
                     }
                 }
                 let amount = if let TickKind::Damage { element, .. } = tick.kind
                     && source.starts_with("creature:field:")
                 {
-                    self.equipped_field_damage(tx, read, element, amount, initial, cycle)
-                        .await?
+                    without_actors!(
+                        self.equipped_field_damage(tx, read, element, amount, initial, cycle)
+                    )?
                 } else {
                     amount
                 };
@@ -263,7 +296,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     crate::spell::actor_conditions::stage_agony_hit(&next, amount, now_us)
                 } else {
                     crate::spell::actor_conditions::stage_typed_hit_in_world(
-                        runtime, actor, &next, amount, hit_kind, now_us,
+                        &runtime, actor, &next, amount, hit_kind, now_us,
                     )
                 }
                 .map_err(|_| DurabilityError::Unavailable)?
@@ -319,12 +352,12 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 {
                     None
                 } else {
-                    let current =
+                    let current = without_actors!(
                         crate::durability::fresh_admission::FreshAdmissionStore::from_root(
                             self.root.clone(),
                         )
                         .current_session_in_transaction(tx, source_session)
-                        .await?;
+                    )?;
                     crate::gameplay_transport::item_fence_of(current)
                         .filter(|fence| {
                             current.session_state() == crate::foundation::GameSessionState::Active
@@ -347,15 +380,15 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 // A departed caster cannot grant PvP authority or attribution. The
                 // retained field is environmental damage under the current victim's
                 // own fence, current World policy and qualified tile instead.
-                let policy =
+                let policy = without_actors!(
                     crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
                         tx,
                         self.root,
                         read.fence().runtime_scope,
                         read.fence().scope_ownership_generation.get(),
                     )
-                    .await?
-                    .ok_or(DurabilityError::Unavailable)?;
+                )?
+                .ok_or(DurabilityError::Unavailable)?;
                 let policy = policy.bind(tx);
                 let cells = room.movement_cells();
                 let tile = cells
@@ -378,14 +411,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         return Err(DurabilityError::Unavailable);
                     };
                     qualified = true;
-                    let magnitude = self
-                        .equipped_field_damage(tx, read, element, amount, initial, cycle)
-                        .await?;
+                    let magnitude = without_actors!(
+                        self.equipped_field_damage(tx, read, element, amount, initial, cycle)
+                    )?;
                     if initial && magnitude == 0 {
                         next.conditions = before.conditions.clone();
                     }
                     next = crate::spell::actor_conditions::stage_typed_hit_in_world(
-                        runtime, actor, &next, magnitude, hit_kind, now_us,
+                        &runtime, actor, &next, magnitude, hit_kind, now_us,
                     )
                     .map_err(|_| DurabilityError::Unavailable)?
                     .0;
@@ -406,7 +439,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 crate::foundation::CommandId::new(historical.source_creation_command)
                     .map_err(|_| DurabilityError::Unavailable)?,
             );
-            let authority = storage::assert_spell_item_authority_in_transaction(
+            let authority = without_actors!(storage::assert_spell_item_authority_in_transaction(
                 tx,
                 permit,
                 self.root,
@@ -415,8 +448,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 &fence,
                 command,
                 historical.source_content_digest,
-            )
-            .await
+            ))
             .map_err(|_| DurabilityError::Unavailable)?;
             let attributed = !tick
                 .provenance
@@ -424,27 +456,35 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 .as_deref()
                 .is_some_and(|source| source.ends_with(":unattributed"));
             if source == actor {
-                let policy =
+                let policy = without_actors!(
                     crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
                         tx,
                         self.root,
                         authority.runtime_scope(),
                         authority.scope_generation(),
                     )
-                    .await?
-                    .ok_or(DurabilityError::Unavailable)?;
+                )?
+                .ok_or(DurabilityError::Unavailable)?;
                 let policy = policy.bind(tx);
                 let permitted = policy.mode()
                     == crate::durability::spell_field_policy::FieldWorldType::PvpEnforced
                     && before.character_facts().level >= policy.protection_level();
                 if permitted {
-                    let tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-                        tx, &authority, room, runtime, &objects, position,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    if !tile.protection_zone() && tile.no_pvp_zone() == Some(false) {
-                        let black:bool=sqlx::query_scalar("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false)").bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut ***tx).await?;
+                    let tile_allows_harm = {
+                        let objects = self
+                            .door
+                            .try_lock()
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        let tile =
+                            crate::spell::world_execution::qualified_combat_tile_in_transaction(
+                                tx, &authority, room, &runtime, &objects, position,
+                            )
+                            .await
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        !tile.protection_zone() && tile.no_pvp_zone() == Some(false)
+                    };
+                    if tile_allows_harm {
+                        let black:bool=without_actors!(sqlx::query_scalar("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false)").bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut ***tx))?;
                         let magnitude = if attributed {
                             oteryn_gameplay_combat_rules::pvp::pvp_damage(amount, black)
                         } else {
@@ -454,14 +494,15 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                             return Err(DurabilityError::Unavailable);
                         };
                         qualified = true;
-                        let magnitude = self
-                            .equipped_field_damage(tx, read, element, magnitude, initial, cycle)
-                            .await?;
+                        let magnitude =
+                            without_actors!(self.equipped_field_damage(
+                                tx, read, element, magnitude, initial, cycle
+                            ))?;
                         if initial && magnitude == 0 {
                             next.conditions = before.conditions.clone();
                         }
                         next = crate::spell::actor_conditions::stage_typed_hit_in_world(
-                            runtime, actor, &next, magnitude, hit_kind, now_us,
+                            &runtime, actor, &next, magnitude, hit_kind, now_us,
                         )
                         .map_err(|_| DurabilityError::Unavailable)?
                         .0;
@@ -472,11 +513,18 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             }
-            let Some(facts) = crate::gameplay_transport::pvp_live::legal_player_field(
-                tx, self.root, &authority, runtime, states, room, &objects, source, actor, position,
-            )
-            .await?
-            else {
+            let facts = {
+                let objects = self
+                    .door
+                    .try_lock()
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                crate::gameplay_transport::pvp_live::legal_player_field(
+                    tx, self.root, &authority, &runtime, &states, room, &objects, source, actor,
+                    position,
+                )
+                .await?
+            };
+            let Some(facts) = facts else {
                 continue;
             };
             qualified = true;
@@ -484,14 +532,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 return Err(DurabilityError::Unavailable);
             };
             if !attributed {
-                let amount = self
-                    .equipped_field_damage(tx, read, element, amount, initial, cycle)
-                    .await?;
+                let amount = without_actors!(
+                    self.equipped_field_damage(tx, read, element, amount, initial, cycle)
+                )?;
                 if initial && amount == 0 {
                     next.conditions = before.conditions.clone();
                 }
                 next = crate::spell::actor_conditions::stage_typed_hit_in_world(
-                    runtime, actor, &next, amount, hit_kind, now_us,
+                    &runtime, actor, &next, amount, hit_kind, now_us,
                 )
                 .map_err(|_| DurabilityError::Unavailable)?
                 .0;
@@ -507,15 +555,16 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 let magnitude =
                     oteryn_gameplay_combat_rules::pvp::pvp_damage(amount, facts.target_black);
-                self.equipped_field_damage(tx, read, element, magnitude, initial, cycle)
-                    .await?
+                without_actors!(
+                    self.equipped_field_damage(tx, read, element, magnitude, initial, cycle)
+                )?
             };
             if initial && magnitude == 0 {
                 next.conditions = before.conditions.clone();
             }
             let mana_before = next.vitals().mana;
             let (successor, hit) = crate::spell::actor_conditions::stage_typed_hit_in_world(
-                runtime, actor, &next, magnitude, hit_kind, now_us,
+                &runtime, actor, &next, magnitude, hit_kind, now_us,
             )
             .map_err(|_| DurabilityError::Unavailable)?;
             let mana_after_shield =
@@ -530,7 +579,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     effects.revelation_stages.remove("gift_of_life");
                     without_gift.install_wheel_effects(effects);
                     crate::spell::actor_conditions::stage_typed_hit_in_world(
-                        runtime,
+                        &runtime,
                         actor,
                         &without_gift,
                         magnitude,
@@ -585,10 +634,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 .as_bytes(),
             )
             .into();
-            crate::durability::pvp_live::record_field_pvp_harm_in_transaction(
-                tx, &authority, &facts, occurrence, binding, damage,
+            without_actors!(
+                crate::durability::pvp_live::record_field_pvp_harm_in_transaction(
+                    tx, &authority, &facts, occurrence, binding, damage,
+                )
             )
-            .await
             .map_err(|_| DurabilityError::Unavailable)?;
             receipts.push((occurrence, binding));
             locks.push((
@@ -642,7 +692,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         )
         .into();
         let wheel_shielding = before
-            .wheel_battle_instinct(runtime, actor, now_us)
+            .wheel_battle_instinct(&runtime, actor, now_us)
             .ok_or(DurabilityError::Unavailable)?
             .shielding;
         Ok(PendingPlayerField {
@@ -665,6 +715,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             initial,
             qualified,
             wheel_shielding,
+            staged_players: players,
         })
     }
 
@@ -711,34 +762,18 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         return Ok(true);
                     }
 
-                    let (replacement, players) = {
-                        let runtime = owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
-                        let mut states = owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
-                        if !pending.matches_current(&runtime, &states) {
-                            return Ok(false);
-                        }
-                        // The physical STEP already happened. Re-stage the same condition
-                        // occurrence using current source and PvP authority.
-                        let replacement = owner
-                            .stage_player_field_ticks(
-                                &mut tx,
-                                window.permit(),
-                                &runtime,
-                                &mut states,
-                                &read,
-                                pending.actor,
-                                pending.session,
-                                pending.position,
-                                pending.now_us,
-                                pending.initial,
-                                pending.before.clone(),
-                                pending.condition_next.clone(),
-                                pending.ticks.clone(),
-                            )
-                            .await?;
-                        let players = replacement.recovery_players(&runtime, &states);
-                        (replacement, players)
-                    };
+                    let actors = owner.try_field_actors()?;
+                    if !pending.matches_current(&actors.0, &actors.1) {
+                        return Ok(false);
+                    }
+                    // The STEP already happened. Re-stage under current source and PvP authority.
+                    let replacement = owner
+                        .stage_player_field_ticks(
+                            &mut tx, window.permit(), actors, &read, pending.actor,
+                            pending.session, pending.position, pending.now_us, pending.initial,
+                            pending.before.clone(), pending.condition_next.clone(), pending.ticks.clone(),
+                        )
+                        .await?;
                     if replacement.next != pending.next
                         || replacement.receipts != pending.receipts
                         || replacement.cycle != pending.cycle
@@ -752,7 +787,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         let runtime = owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
                         let states = owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
                         if !replacement.matches_current(&runtime, &states)
-                            || replacement.recovery_players(&runtime, &states) != players
+                            || !replacement.staging_players_current(&runtime, &states)
                         {
                             return Ok(false);
                         }
@@ -782,7 +817,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 struct FieldRecoveryPlayer {
     actor: ExactActorRef,
     session: GameSessionId,
@@ -794,39 +829,49 @@ struct FieldRecoveryPlayer {
     dead: bool,
 }
 
+fn field_players(
+    victim: ExactActorRef,
+    victim_session: GameSessionId,
+    ticks: &[ConditionTick<String>],
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+) -> Vec<FieldRecoveryPlayer> {
+    states
+        .actors
+        .iter()
+        .filter(|(actor, session, _)| {
+            (*actor, *session) == (victim, victim_session)
+                || ticks.iter().any(|tick| {
+                    tick.provenance.lineage.as_ref().is_some_and(|lineage| {
+                        lineage.source_actor_placement == actor.placement_identity()
+                            && lineage.source_session == *session.as_bytes()
+                    })
+                })
+        })
+        .map(|(actor, session, state)| FieldRecoveryPlayer {
+            actor: *actor,
+            session: *session,
+            revision: state.revision(),
+            position: runtime.read_actor_position(*actor).ok(),
+            control_loss: runtime
+                .player_control_facts(*actor, *session)
+                .ok()
+                .and_then(|control| control.control_loss)
+                .map(|mark| (mark.epoch, mark.grace_deadline)),
+            staff_visibility: runtime.actor_staff_visibility(*actor).ok(),
+            in_tibiadrome: runtime.is_tibiadrome(*actor),
+            dead: states.is_dead(*actor),
+        })
+        .collect()
+}
+
 impl PendingPlayerField {
-    fn recovery_players(
+    pub(super) fn staging_players_current(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
-    ) -> Vec<FieldRecoveryPlayer> {
-        states
-            .actors
-            .iter()
-            .filter(|(actor, session, _)| {
-                (*actor, *session) == (self.actor, self.session)
-                    || self.ticks.iter().any(|tick| {
-                        tick.provenance.lineage.as_ref().is_some_and(|lineage| {
-                            lineage.source_actor_placement == actor.placement_identity()
-                                && lineage.source_session == *session.as_bytes()
-                        })
-                    })
-            })
-            .map(|(actor, session, state)| FieldRecoveryPlayer {
-                actor: *actor,
-                session: *session,
-                revision: state.revision(),
-                position: runtime.read_actor_position(*actor).ok(),
-                control_loss: runtime
-                    .player_control_facts(*actor, *session)
-                    .ok()
-                    .and_then(|control| control.control_loss)
-                    .map(|mark| (mark.epoch, mark.grace_deadline)),
-                staff_visibility: runtime.actor_staff_visibility(*actor).ok(),
-                in_tibiadrome: runtime.is_tibiadrome(*actor),
-                dead: states.is_dead(*actor),
-            })
-            .collect()
+    ) -> bool {
+        field_players(self.actor, self.session, &self.ticks, runtime, states) == self.staged_players
     }
 
     pub(super) async fn record_cycle(

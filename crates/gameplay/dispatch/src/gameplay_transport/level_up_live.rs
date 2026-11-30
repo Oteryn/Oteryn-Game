@@ -115,6 +115,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         install_pause::after_spell_reconciliation().await;
 
+        // Field recovery holds this lane from validation through commit and installation.
+        // A parked predecessor must be resolved before a level-up can replace it.
+        let Some(_permit) = self.spell_lane.try_acquire_available() else {
+            return;
+        };
         // Keep the Character revision stable from the final durable read through installation.
         // A writer in flight or a superseded snapshot leaves the committed award marked.
         let Some(_revision) = self.revision_sequencer.try_acquire(character) else {

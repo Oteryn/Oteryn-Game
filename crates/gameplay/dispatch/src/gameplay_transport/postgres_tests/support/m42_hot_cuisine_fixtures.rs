@@ -50,7 +50,7 @@ async fn cook(
         fence,
         request,
         catalogue,
-        &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
+        &NativeItemWeights(native).with_wheel(owner),
         &owner.premium_coordinator,
     )
     .await

@@ -50,7 +50,7 @@ pub(super) async fn exercise(
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
     let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-        .with_wheel(owner.premium_coordinator);
+        .with_wheel(owner);
     let mut mint_ordinal = 700;
     for index in [6_u64, 8, 14] {
         let recipe = &book["recipes"][usize::try_from(index - 1)?];

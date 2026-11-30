@@ -300,8 +300,7 @@ pub(super) async fn apply(
         action,
         definitions: [ring, outfit_box, engraved],
     };
-    let weights = super::super::item_ref_admission::NativeItemWeights(native)
-        .with_wheel(admission.premium_coordinator);
+    let weights = super::super::item_ref_admission::NativeItemWeights(native).with_wheel(admission);
     match slot
         .commit_npc_marriage(
             admission.root,

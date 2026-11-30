@@ -537,7 +537,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Ok(mut runtime) = owner.runtime.try_lock() else {
                     return Ok(None);
                 };
-                let Ok(mut states) = owner.states.spell_states.try_lock() else {
+                let Ok(states) = owner.states.spell_states.try_lock() else {
                     return Ok(None);
                 };
                 if runtime.owner_fence().is_err()
@@ -596,8 +596,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .stage_player_field_ticks(
                         &mut tx,
                         permit,
-                        &runtime,
-                        &mut states,
+                        (runtime, states),
                         &read,
                         actor,
                         session,
@@ -610,6 +609,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await?;
                 pending.record_cycle(&mut tx, &read).await?;
+                let (mut runtime, mut states) = owner.try_field_actors()?;
+                if !pending.matches_current(&runtime, &states)
+                    || !pending.staging_players_current(&runtime, &states)
+                {
+                    return Ok(None);
+                }
                 let mut window = permit.open_commit_window(pending, super::player_field::park);
                 #[cfg(test)]
                 if super::super::field_removal::faults::take(

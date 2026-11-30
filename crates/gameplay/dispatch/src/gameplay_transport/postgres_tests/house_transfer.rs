@@ -615,7 +615,7 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     let after_entry = if check_imbuements {
     let after_entry = house_transfer_imbuement_remaining(h).await?;
     assert!(after_entry < 72_000_000, "entry must charge a worn imbuement without an ordinary timed item");
-    assert!(owner.states.timed_items.imbuements.lock().await.contains_key(&inside.game_session_id));
+    assert!(owner.states.timed_items.imbuement_clocks().contains_key(&inside.game_session_id));
     owner.clock_origin -= std::time::Duration::from_secs(2);
         Some(after_entry)
     } else {
@@ -635,7 +635,7 @@ async fn case(h: &Harness, check_imbuements: bool) -> TestResult {
     );
     if let Some(after_entry) = after_entry {
     assert!(house_transfer_imbuement_remaining(h).await? < after_entry, "exit must charge time spent in the House");
-    assert!(owner.states.timed_items.imbuements.lock().await.contains_key(&outside.game_session_id));
+    assert!(owner.states.timed_items.imbuement_clocks().contains_key(&outside.game_session_id));
         return Ok(());
     }
     assert_eq!(outside.channel_id, source.channel_id);

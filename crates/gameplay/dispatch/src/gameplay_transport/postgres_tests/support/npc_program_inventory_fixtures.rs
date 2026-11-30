@@ -182,7 +182,7 @@ pub(super) async fn exercise(
         .and_then(|generation| generation.native_gameplay())
         .ok_or("native")?;
     let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-        .with_wheel(owner.premium_coordinator);
+        .with_wheel(owner);
     let command = CommandRef::new(
         admitted.game_session_id,
         CommandId::new(53010).map_err(debug)?,

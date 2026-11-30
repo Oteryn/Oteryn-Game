@@ -1,61 +1,31 @@
 //! Add the existing live Premium view to item capacity decisions.
 use super::NativeItemWeights;
-use crate::durability::imbuement::ImbuementCheckpoint;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{ItemDefinitionFacts, ItemWeightLookup, ItemWeightRefused};
 use crate::durability::player_trade::PlayerTradeContent;
-use crate::foundation::GameSessionId;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
 
 pub(in crate::gameplay_transport) struct WheelItemWeights<'a> {
     content: NativeItemWeights<'a>,
-    premium: Option<&'a SpellPremiumCoordinator>,
-    suspended_imbuements: Vec<String>,
+    pub(in crate::gameplay_transport) premium: Option<&'a SpellPremiumCoordinator>,
+    states: std::sync::Arc<crate::gameplay_transport::channel_states::ChannelSessionStates>,
 }
 
 impl<'a> NativeItemWeights<'a> {
-    pub(in crate::gameplay_transport) fn with_wheel(
+    pub(in crate::gameplay_transport) fn with_wheel<'owner>(
         self,
-        premium: Option<&'a SpellPremiumCoordinator>,
-    ) -> WheelItemWeights<'a> {
+        owner: &ComposedFreshAdmission<'owner, '_, '_>,
+    ) -> WheelItemWeights<'a>
+    where
+        'owner: 'a,
+    {
         WheelItemWeights {
             content: self,
-            premium,
-            suspended_imbuements: Vec::new(),
+            premium: owner.premium_coordinator,
+            states: std::sync::Arc::clone(&owner.states),
         }
-    }
-}
-
-impl WheelItemWeights<'_> {
-    pub(in crate::gameplay_transport) fn with_pending_imbuements(
-        mut self,
-        pending: Option<&ImbuementCheckpoint>,
-    ) -> Self {
-        self.suspended_imbuements = pending
-            .into_iter()
-            .flat_map(|checkpoint| &checkpoint.changes)
-            .map(|change| change.occurrence.clone())
-            .collect();
-        self
-    }
-}
-
-impl<'a> NativeItemWeights<'a> {
-    /// The move's spell lane keeps this checkpoint snapshot current through commit.
-    pub(in crate::gameplay_transport) async fn for_pickup(
-        self,
-        owner: &ComposedFreshAdmission<'a, '_, '_>,
-        session: GameSessionId,
-    ) -> WheelItemWeights<'a> {
-        let clocks = owner.states.timed_items.imbuements.lock().await;
-        self.with_wheel(owner.premium_coordinator)
-            .with_pending_imbuements(
-                clocks
-                    .get(&session)
-                    .and_then(|clock| clock.pending.as_ref()),
-            )
     }
 }
 
@@ -67,7 +37,18 @@ impl ItemWeightLookup for WheelItemWeights<'_> {
         self.content.weight_of(definition)
     }
     fn imbuement_suspended(&self, occurrence: &str) -> bool {
-        self.suspended_imbuements.iter().any(|id| id == occurrence)
+        self.states
+            .timed_items
+            .imbuement_clocks()
+            .values()
+            .any(|clock| {
+                clock.pending.as_ref().is_some_and(|checkpoint| {
+                    checkpoint
+                        .changes
+                        .iter()
+                        .any(|change| change.occurrence == occurrence)
+                })
+            })
     }
 
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {

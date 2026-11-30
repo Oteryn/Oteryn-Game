@@ -32,7 +32,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?,
         };
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).with_wheel(self);
         let outcome = |disposition| {
             Some(UseOutcome {
                 disposition,
@@ -252,7 +252,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence,
                 request.clone(),
                 native,
-                &NativeItemWeights(native).with_wheel(self.premium_coordinator),
+                &NativeItemWeights(native).with_wheel(self),
                 &context,
             )
             .await

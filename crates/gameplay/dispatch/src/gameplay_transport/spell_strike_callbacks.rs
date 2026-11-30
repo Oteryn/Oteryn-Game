@@ -123,8 +123,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn resolve_strike_due(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut super::super::ChannelSpellStates,
+        actors: super::super::player_field::FieldActorGuards<'_>,
         room: &crate::content::QualifiedNativeEntryRoom,
         saved: &SavedStrike,
         fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
@@ -132,34 +131,81 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         access: &(impl crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync),
         native_health_observations: &[oteryn_gameplay_entities::NativeHealthChangeObservation],
     ) -> Result<FireReport, Error> {
-        let Ok(objects) = self.door.try_lock() else {
-            return Ok(FireReport::default());
-        };
+        use crate::durability::DurabilityError;
         let Ok(pass) = self.root.try_issue_semantic_pass() else {
             return Ok(FireReport::default());
         };
+        let profile = saved.binding.spell.spell();
+        let observe = |runtime: &ChannelRuntimeV1, states: &super::super::ChannelSpellStates| {
+            item_tx::VerifiedSpellDueSource::observe(&StrikeEvidence {
+                runtime,
+                timer: states
+                    .spell_timers
+                    .as_ref()
+                    .ok_or(DurabilityError::Unavailable)?,
+                saved,
+                now: crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                    self.owner_now().get(),
+                ),
+                lease: fence.character_lease_generation,
+                spell: crate::durability::item_mint::TypedDefinitionRef {
+                    family: "Spell".into(),
+                    production_key: profile["identity"]["key"]
+                        .as_str()
+                        .ok_or(DurabilityError::Unavailable)?
+                        .into(),
+                    revision_ref: profile["identity"]["revision"]
+                        .as_str()
+                        .ok_or(DurabilityError::Unavailable)?
+                        .into(),
+                },
+            })
+            .map_err(|_| DurabilityError::Unavailable)
+        };
+        let evidence = observe(&actors.0, &actors.1).map_err(|_| Error::StaleOwner)?;
+        drop(actors);
         let mut accepted = None;
-        let mut context = (runtime, states, &mut accepted);
+        let mut context = (
+            self,
+            permit,
+            room,
+            saved,
+            fence,
+            casters,
+            access,
+            native_health_observations,
+            observe,
+            evidence,
+            &mut accepted,
+        );
         pass.run_with_context(&mut context, |holder, deadline, ctx| Box::pin(async move {
-            use crate::durability::DurabilityError;
-            let (runtime, states, accepted) = ctx;
-            let active = self.active_generation.ok_or(DurabilityError::Unavailable)?;
+            let (owner, permit, room, saved, fence, casters, access, native_health_observations, observe, evidence, accepted) = ctx;
+            let (permit, room, saved, fence, casters, access) = (*permit, *room, *saved, *fence, *casters, *access);
+            let active = owner.active_generation.ok_or(DurabilityError::Unavailable)?;
             let content = active.native_gameplay().ok_or(DurabilityError::Unavailable)?;
             let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-            let profile = saved.binding.spell.spell();
-            let evidence = StrikeEvidence { runtime, timer: states.spell_timers.as_ref().ok_or(DurabilityError::Unavailable)?, saved,
-                now: crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()),
-                lease: fence.character_lease_generation,
-                spell: crate::durability::item_mint::TypedDefinitionRef { family: "Spell".into(),
-                    production_key: profile["identity"]["key"].as_str().ok_or(DurabilityError::Unavailable)?.into(),
-                    revision_ref: profile["identity"]["revision"].as_str().ok_or(DurabilityError::Unavailable)?.into() } };
             let authority = item_tx::assert_due_spell_item_read_authority_in_transaction(&mut tx, permit,
-                self.root, self.character, self.holder, fence, saved.binding.command, content.source_digest(), &evidence)
+                owner.root, owner.character, owner.holder, fence, saved.binding.command, content.source_digest(), evidence)
                 .await.map_err(|_|DurabilityError::Unavailable)?;
+            let read = crate::gameplay_transport::spell_access_facts::read_owned_cast_facts_in_transaction(
+                &mut tx, owner.root, owner.character, owner.holder, fence, saved.binding.command, active,
+            ).await.map_err(|_| DurabilityError::Unavailable)?;
+            let talisman = if saved.resolved.is_none() {
+                Some(crate::durability::task_board::read_talisman_in_item_transaction(&mut tx, *fence).await?)
+            } else {
+                None
+            };
+            let (mut runtime_guard, mut states_guard) = owner.try_field_actors()?;
+            let objects = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+            let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
+            if observe(runtime, states)? != *evidence {
+                return Err(DurabilityError::Unavailable);
+            }
             let state = states.get(runtime, saved.binding.caster, saved.binding.command.game_session_id()).ok_or(DurabilityError::Unavailable)?;
-            let mut owned = crate::gameplay_transport::spell_access_facts::load_owned_cast_facts_in_transaction(&mut tx,
-                self.root, self.character, self.holder, fence, saved.binding.command, runtime, saved.binding.caster,
-                state, active, access, self.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
+            let mut owned = crate::gameplay_transport::spell_access_facts::qualify_owned_cast_read(
+                &read, saved.binding.command, fence, runtime, saved.binding.caster,
+                state, active, access, owner.owner_now().get(),
+            ).map_err(|_| DurabilityError::Unavailable)?;
             owned.set_native_health_observations(native_health_observations.to_vec());
             let prepared = if let Some(resolved) = &saved.resolved {
                 if resolved.owned.binding() != owned.binding() || resolved.owned.durable_build() != owned.durable_build()
@@ -181,20 +227,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     (Ok(value),Some(next)) => { ordinal = next; crate::spell::uniform_draw(value, min, max) },
                     _ => { invalid = true; min },
                 };
-                let talisman=crate::durability::task_board::read_talisman_in_item_transaction(&mut tx,*fence).await?;
+                let talisman = talisman.as_ref().ok_or(DurabilityError::Unavailable)?;
                 let resolved = super::super::native_combat_cast::prepare_strike_due(&mut tx, authority.read_authority(), runtime, states,
-                    room, &objects, content, self.imported_charms, &owned, self.spells, saved, self.owner_now(), &talisman, decision, &mut draw).await.map_err(|_|DurabilityError::Unavailable)?;
+                    room, &objects, content, owner.imported_charms, &owned, owner.spells, saved, owner.owner_now(), talisman, decision, &mut draw).await.map_err(|_|DurabilityError::Unavailable)?;
                 if invalid { return Err(DurabilityError::Unavailable); }
                 let Some(resolved) = resolved else {
                     cancel(runtime, states, saved.binding.command).map_err(|_|DurabilityError::Unavailable)?;
                     **accepted = Some(FireReport { dropped: vec![crate::spell::delayed_execution::SpellTimerOccurrence {
                         command: saved.binding.command, phase: 0 }], ..FireReport::default() });
+                    drop((objects, states_guard, runtime_guard));
                     tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
                     return Ok(());
                 };
                 Some(resolved)
             };
-            let Ok(mut attack) = self.states.attack.try_lock() else {
+            let Ok(mut attack) = owner.states.attack.try_lock() else {
                 **accepted = Some(FireReport::default());
                 return Ok(());
             };
@@ -203,11 +250,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .hold_prepared_before_sql(runtime, &resolved.presentation, &resolved.batch)
                     .map_err(|_| DurabilityError::Unavailable)?;
                 states.spell_timers.as_mut().ok_or(DurabilityError::Unavailable)?
-                    .retain_strike(runtime, saved, resolved, crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()))
+                    .retain_strike(runtime, saved, resolved, crate::foundation::owner_timer::SemanticTimeMicros::from_micros(owner.owner_now().get()))
                     .map_err(|_|DurabilityError::Unavailable)?;
             }
-            **accepted = Some(apply_due_under_current_owners(self, runtime, states, casters, self.owner_now(), content, &mut attack).map_err(|_|DurabilityError::Unavailable)?);
-            drop(attack);
+            **accepted = Some(apply_due_under_current_owners(owner, runtime, states, casters, owner.owner_now(), content, &mut attack).map_err(|_|DurabilityError::Unavailable)?);
+            drop((attack, objects, states_guard, runtime_guard));
             tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
             Ok(())
         })).await.map_err(|_|Error::StaleOwner)?;

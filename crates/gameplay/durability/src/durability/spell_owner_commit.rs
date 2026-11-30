@@ -99,6 +99,15 @@ impl SpellLane {
         }
     }
 
+    /// A periodic caller can defer while a writer or its parked predecessor owns the lane.
+    pub fn try_acquire_available(&self) -> Option<SpellLanePermit> {
+        let permit = SpellLanePermit {
+            scope: self.scope,
+            guard: Arc::clone(&self.state).try_lock_owned().ok()?,
+        };
+        (!permit.has_unresolved()).then_some(permit)
+    }
+
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {
@@ -687,6 +696,20 @@ mod lane_tests {
             Ok(permit) => permit,
             Err(_) => panic!("the lane holds no parked attempt"),
         }
+    }
+
+    #[test]
+    fn periodic_permit_defers_for_active_and_parked_writers() {
+        block_on(async {
+            let lane = lane(41);
+            let mut writer = permit(&lane).await;
+            assert!(lane.try_acquire_available().is_none());
+            drop(writer.open_commit_window(7_u32, park));
+            drop(writer);
+            assert!(lane.try_acquire_available().is_none());
+            assert_eq!(parked(&lane).await.downcast_ref::<u32>(), Some(&7));
+            assert!(lane.try_acquire_available().is_some());
+        });
     }
 
     #[test]

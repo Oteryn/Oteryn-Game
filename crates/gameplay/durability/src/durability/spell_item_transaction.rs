@@ -753,6 +753,28 @@ pub trait CommittedSpellDueEvidence: due_read_seal::Sealed {
     fn content_digest(&self) -> [u8; 32];
     fn verify_current_retained_source(&self) -> std::result::Result<(), &'static str>;
 }
+/// An owner observation for the SQL read. Before applying combat, the
+/// callback revalidates the retained source under the Channel guards.
+#[derive(PartialEq, Eq)]
+pub struct VerifiedSpellDueSource {
+    command: CommandRef,
+    caster_placement_identity: [u8; 16],
+    spell: TypedDefinitionRef,
+    content_digest: [u8; 32],
+}
+
+impl VerifiedSpellDueSource {
+    pub fn observe(evidence: &impl CommittedSpellDueEvidence) -> Result<Self> {
+        evidence.verify_current_retained_source().map_err(SpellItemError::Rejected)?;
+        Ok(Self {
+            command: evidence.command(),
+            caster_placement_identity: evidence.caster_placement_identity(),
+            spell: evidence.spell().clone(),
+            content_digest: evidence.content_digest(),
+        })
+    }
+}
+
 pub struct DueSpellItemReadAuthority {
     authority: SpellItemAuthority,
 }
@@ -775,15 +797,12 @@ pub async fn assert_due_spell_item_read_authority_in_transaction(
     fence: &CurrentCharacterItemFence,
     command: CommandRef,
     compatible_content_digest: [u8; 32],
-    evidence: &impl CommittedSpellDueEvidence,
+    evidence: &VerifiedSpellDueSource,
 ) -> Result<DueSpellItemReadAuthority> {
-    evidence
-        .verify_current_retained_source()
-        .map_err(SpellItemError::Rejected)?;
-    if evidence.command() != command
-        || evidence.content_digest() != compatible_content_digest
-        || evidence.spell().family != "Spell"
-        || evidence.caster_placement_identity() == [0; 16]
+    if evidence.command != command
+        || evidence.content_digest != compatible_content_digest
+        || evidence.spell.family != "Spell"
+        || evidence.caster_placement_identity == [0; 16]
     {
         return Err(SpellItemError::Rejected("due callback source identity"));
     }
@@ -817,24 +836,21 @@ pub async fn assert_due_spell_item_read_authority_in_transaction(
         ));
     }
     verify_paid_due_source(tx, &authority, evidence).await?;
-    evidence
-        .verify_current_retained_source()
-        .map_err(SpellItemError::Rejected)?;
     authority.due_read_only = true;
     Ok(DueSpellItemReadAuthority { authority })
 }
 async fn verify_paid_due_source(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
-    evidence: &impl CommittedSpellDueEvidence,
+    evidence: &VerifiedSpellDueSource,
 ) -> Result<()> {
     check_transaction(tx, authority).await?;
     let paid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_spell_item_receipts r WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric(20,0) AND r.character_id=encode($3,'hex')::uuid AND r.world_id=encode($4,'hex')::uuid AND r.channel_id IS NOT DISTINCT FROM encode($5,'hex')::uuid AND r.runtime_scope_kind=$12 AND r.instance_id IS NOT DISTINCT FROM encode($13,'hex')::uuid AND r.ownership_generation=$6::text::numeric(20,0) AND r.caster_lease_generation=$7::text::numeric(20,0) AND r.caster_placement_digest=$8 AND r.catalog_digest=$9 AND r.spell_family='Spell' AND r.spell_production_key=$10 AND r.spell_revision=$11 AND r.binding=sha256(r.intent) AND r.cost_binding=sha256(r.cost) AND game_spell_cost_binding_valid(r.cost) AND r.created_xact_id<>pg_current_xact_id() AND pg_xact_status(r.created_xact_id)='committed')")
         .bind(authority.command.game_session_id().as_bytes().as_slice()).bind(authority.command.command_id().get().to_string())
         .bind(authority.character.as_slice()).bind(authority.world.as_slice()).bind(authority.channel.as_ref().map(|value| value.as_slice()))
         .bind(authority.ownership_generation.to_string()).bind(authority.character_lease_generation.to_string())
-        .bind(evidence.caster_placement_identity().as_slice()).bind(authority.compatible_content_digest.as_slice())
-        .bind(&evidence.spell().production_key).bind(&evidence.spell().revision_ref).bind(authority.scope_kind()).bind(authority.instance_bytes().as_ref().map(|value| value.as_slice())).fetch_one(&mut **tx).await?;
+        .bind(evidence.caster_placement_identity.as_slice()).bind(authority.compatible_content_digest.as_slice())
+        .bind(&evidence.spell.production_key).bind(&evidence.spell.revision_ref).bind(authority.scope_kind()).bind(authority.instance_bytes().as_ref().map(|value| value.as_slice())).fetch_one(&mut **tx).await?;
     if !paid {
         return Err(SpellItemError::Rejected(
             "due callback original committed source absent",
