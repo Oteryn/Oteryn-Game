@@ -1,5 +1,5 @@
 //! Qualification-only GeneralStats boundary; the production panel owns decoding.
-//! GeneralStats uses capability 487; capability 488 extends history tabs only.
+//! GeneralStats uses capabilities 487 and 603; capability 488 extends history tabs only.
 use super::*;
 use oteryn_dev_client::{DevClientSession, client_runtime, client_ui};
 
@@ -10,12 +10,24 @@ pub(super) fn selected(client: &DevClientSession) -> bool {
 }
 
 pub(super) fn validate(payload: &[u8], vocation_selected: bool) -> TestResult<Option<u8>> {
+    validate_with_speed(payload, vocation_selected, false)
+}
+
+pub(super) fn movement_speed_selected(client: &DevClientSession) -> bool {
+    client.selected_capabilities().contains(
+        &oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
+    )
+}
+
+pub(super) fn validate_with_speed(
+    payload: &[u8],
+    vocation_selected: bool,
+    movement_speed_selected: bool,
+) -> TestResult<Option<u8>> {
     use client_ui::cyclopedia_character::{CyclopediaCharacterPanel, Intent, TabExtensions};
-    if payload.len() != 42 + usize::from(vocation_selected) {
-        return Err("GeneralStats length does not match negotiated capability 487".into());
-    }
     let mut panel = CyclopediaCharacterPanel {
         selected: true,
+        movement_speed_selected,
         extensions: TabExtensions {
             vocation: vocation_selected,
             death_details: false,
@@ -58,6 +70,33 @@ pub(super) fn record_selection(name: &str, payload: &[u8], vocation_selected: bo
 mod tests {
     use super::*;
     use oteryn_protocol_oteryn::cyclopedia_character::{GeneralStats, TabExtension, TabView};
+
+    #[test]
+    fn general_stats_requires_the_negotiated_movement_speed_suffix() -> TestResult {
+        use oteryn_protocol_oteryn::cyclopedia_character::MovementSpeed;
+
+        let legacy = TabView::GeneralStats(GeneralStats::default())
+            .encode_extended(&TabExtension {
+                vocation_id: Some(6),
+                ..Default::default()
+            })
+            .map_err(|_| "GeneralStats encode")?;
+        assert!(validate_with_speed(&legacy, true, true).is_err());
+        let mut extended = legacy;
+        MovementSpeed::encode_suffix(
+            Some(MovementSpeed {
+                current: 240,
+                base: 220,
+            }),
+            &mut extended,
+        );
+        assert_eq!(validate_with_speed(&extended, true, true)?, Some(6));
+        assert!(validate_with_speed(&extended, true, false).is_err());
+        assert!(validate_with_speed(&extended, false, true).is_err());
+        extended.pop();
+        assert!(validate_with_speed(&extended, true, true).is_err());
+        Ok(())
+    }
 
     #[test]
     fn selected_general_stats_are_strict_and_keep_the_real_vocation() -> TestResult {
