@@ -30,9 +30,9 @@ PLASMA = {
     23542: 23526, 23543: 23527, 23544: 23528,
     50150: 50151, 50152: 50153,
 }
-EQUIP_EXPIRY_PAIRS = {16114: 16264, **PLASMA, 39186: 39187}
 PRISMATIC = 16114
 ARBOREAL = 39186
+EQUIP_EXPIRY_PAIRS = {PRISMATIC: 16264, **PLASMA, ARBOREAL: 39187}
 
 
 def known(value):
@@ -40,7 +40,7 @@ def known(value):
 
 
 def equip_expiry_updates(root, records, pairs=EQUIP_EXPIRY_PAIRS):
-    """Complete the carried-to-worn transition after existing custody owners."""
+    """Project both forms of each pair after the existing custody owners."""
     sys.path.insert(0, str(root / 'tools/content-schema/item-authoring'))
     from lower_equip_abilities_packet import (
         canary_modifiers, canary_pin, canary_resistances, load_canary_top_level,
@@ -104,7 +104,7 @@ def equip_expiry_updates(root, records, pairs=EQUIP_EXPIRY_PAIRS):
                 return
         targets.append(copy.deepcopy(edge))
 
-    updates = []
+    projected = {}
     for base_id, worn_id in pairs.items():
         attrs = donor[worn_id]
         if (donor[base_id]['transformequipto'] != str(worn_id)
@@ -168,11 +168,10 @@ def equip_expiry_updates(root, records, pairs=EQUIP_EXPIRY_PAIRS):
             modifiers = base_semantics['skill_modifiers']['value']['modifiers']['value']
             modifiers[:] = [row for row in modifiers if row['kind'] != 'MAGIC_LEVEL_POINTS']
         for item_id, row in ((base_id, base), (worn_id, worn)):
-            if item_id not in existing:
+            if row != existing.get(item_id):
                 compact_item_record(row)
-            if existing.get(item_id) != row:
-                updates.append(row)
-    return updates
+            projected[row['production_definition']['production_key']] = row
+    return projected
 
 
 def main():
@@ -193,16 +192,27 @@ def main():
     updates_path = root / PATH
     before = updates_path.read_bytes()
     updates = json.loads(before)
-    if updates['base_sha256'] != hashlib.sha256(provider).hexdigest():
+    if updates['base_sha256'] != hashlib.sha256(provider).hexdigest() or (
+        manifest['item_profiles']['sha256'] != updates['base_sha256']
+    ):
         raise SystemExit('TIMED_EQUIP_EXPIRY_BASE_PIN')
     pairs = PLASMA if args.check_plasma else EQUIP_EXPIRY_PAIRS
-    expected = equip_expiry_updates(root, json.loads(provider)['records'], pairs)
-    key = lambda row: row['production_definition']['production_key']
-    merged = {key(row): row for row in updates['records']}
-    merged.update({key(row): row for row in expected})
-    updates['records'] = sorted(merged.values(), key=lambda row: (
-        key(row).endswith('.i40450'), int(key(row).rsplit('.i', 1)[1]),
-    ))
+    base = {row['production_definition']['production_key']: row
+            for row in json.loads(provider)['records']}
+    projected = equip_expiry_updates(root, base.values(), pairs)
+    merged = {row['production_definition']['production_key']: row for row in updates['records']}
+    if len(merged) != len(updates['records']):
+        raise SystemExit('TIMED_EQUIP_EXPIRY_DUPLICATE_UPDATE')
+    for key, row in projected.items():
+        if base.get(key) == row:
+            merged.pop(key, None)
+        else:
+            merged[key] = row
+    updates['records'] = [
+        merged[key] for key in sorted(merged, key=lambda key: (
+            key.endswith('.i40450'), int(key.rsplit('.i', 1)[1]),
+        ))
+    ]
     after = encode_updates(updates)
     if len(after) > 200_000 or len(merged) > 128:
         raise SystemExit('TIMED_EQUIP_EXPIRY_UPDATE_BOUNDS')

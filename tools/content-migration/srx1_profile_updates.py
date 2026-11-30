@@ -142,15 +142,12 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         row["production_definition"]["production_key"]: row
         for row in original_document["records"]
     }
-    updates = [
-        row
-        for row in enriched["records"]
-        if original.get(row["production_definition"]["production_key"]) != row
-    ]
-    by_key = {row["production_definition"]["production_key"]: row for row in updates}
-    for row in timed_item_profiles.equip_expiry_updates(root, enriched["records"]):
-        by_key[row["production_definition"]["production_key"]] = row
-    updates = list(by_key.values())
+    projected = timed_item_profiles.equip_expiry_updates(root, enriched["records"])
+    enriched_by_key = {
+        row["production_definition"]["production_key"]: row for row in enriched["records"]
+    }
+    enriched_by_key.update(projected)
+    updates = [row for key, row in enriched_by_key.items() if original.get(key) != row]
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     # Ground-only decoration records can omit unknown field conditions.
