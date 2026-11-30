@@ -1,5 +1,6 @@
 //! Personal NPC map marks use the native minimap batch, independently of actors and targets.
 use super::Scene;
+use oteryn_client_assets::tibia_graphics::Glyph;
 use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
 use oteryn_renderer::{BatchError, QuadInstance};
 impl Scene {
@@ -79,30 +80,94 @@ impl Scene {
                 uv: black,
             })?;
         }
+        let (graphics, _) = self.hud_graphics();
         for (row, line) in lines.iter().enumerate() {
             for (column, character) in line.chars().enumerate() {
-                let rgba = oteryn_renderer::name_text::glyph_rgba(character);
-                for dy in 0..8 {
-                    for dx in 0..6 {
-                        let sx = (dx * 32 + 16) / 6;
-                        let sy = (dy * 32 + 16) / 8;
-                        if rgba[(sy * 32 + sx) * 4] != 0 {
-                            self.sprites.push_quad(QuadInstance {
-                                position: [
-                                    (column * 6 + dx) as f32,
-                                    (Self::MINIMAP_CAPTION_TOP
-                                        + 2
-                                        + row as u32 * Self::MINIMAP_CAPTION_LINE
-                                        + dy as u32) as f32,
-                                ],
-                                size: [1., 1.],
-                                uv: [u, v, u, v],
-                            })?;
-                        }
+                let glyph = graphics
+                    .as_ref()
+                    .and_then(|graphics| graphics.font().glyph(character));
+                for (dy, pixels) in caption_glyph(character, glyph).into_iter().enumerate() {
+                    for dx in (0..6).filter(|dx| pixels & (1 << dx) != 0) {
+                        self.sprites.push_quad(QuadInstance {
+                            position: [
+                                (column * 6 + dx) as f32,
+                                (Self::MINIMAP_CAPTION_TOP
+                                    + 2
+                                    + row as u32 * Self::MINIMAP_CAPTION_LINE
+                                    + dy as u32) as f32,
+                            ],
+                            size: [1., 1.],
+                            uv: [u, v, u, v],
+                        })?;
                     }
                 }
             }
         }
         Ok(())
     }
+}
+
+fn caption_glyph(character: char, glyph: Option<&Glyph>) -> [u8; 8] {
+    if let Some(glyph) = glyph {
+        let mut rows = [0; 8];
+        for y in 0..usize::from(glyph.height) {
+            for x in 0..usize::from(glyph.width) {
+                if glyph.pixel(x, y).is_some_and(|pixel| pixel[0] != 0) {
+                    rows[y * 8 / usize::from(glyph.height)] |=
+                        1 << (x * 5 / usize::from(glyph.width));
+                }
+            }
+        }
+        return rows;
+    }
+    match character {
+        ',' => [0, 0, 0, 0, 0, 0b001100, 0b000100, 0b000010],
+        '/' => [
+            0b010000, 0b010000, 0b001000, 0b000100, 0b000010, 0b000001, 0b000001, 0,
+        ],
+        _ => {
+            let rgba = oteryn_renderer::name_text::glyph_rgba(character);
+            std::array::from_fn(|dy| {
+                (0..6).fold(0, |row, dx| {
+                    let sx = (dx * 32 + 16) / 6;
+                    let sy = (dy * 32 + 16) / 8;
+                    row | (u8::from(rgba[(sy * 32 + sx) * 4] != 0) << dx)
+                })
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn caption_preserves_comma_slash_and_unicode_font_glyph() {
+    // An outlined font's non-ASCII glyph still uses its fill pixels in the caption.
+    let glyph = Glyph {
+        width: 5,
+        height: 8,
+        x_offset: 0,
+        y_offset: 0,
+        advance: 6,
+        rgba: [
+            0b01000u8, 0b00100, 0, 0b01110, 0b10001, 0b11111, 0b00001, 0b11110,
+        ]
+        .into_iter()
+        .flat_map(|row| {
+            (0..5).flat_map(move |x| {
+                if row & (1 << x) != 0 {
+                    [255; 4]
+                } else {
+                    [0; 4]
+                }
+            })
+        })
+        .collect(),
+    };
+    let pixels: Vec<_> = ",/é"
+        .chars()
+        .map(|ch| caption_glyph(ch, (ch == 'é').then_some(&glyph)))
+        .collect();
+    assert_eq!(pixels[0][5..], [12, 4, 2]);
+    assert_eq!(pixels[1], [16, 16, 8, 4, 2, 1, 1, 0]);
+    assert_eq!(pixels[2], [8, 4, 0, 14, 17, 31, 1, 30]);
 }
