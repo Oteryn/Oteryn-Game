@@ -59,6 +59,7 @@ mod craft_epoch;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
+pub mod event_minigames;
 pub mod escort;
 mod feaster_routes;
 pub mod ground;
@@ -885,6 +886,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(arbaziloth::DOCUMENT)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/orcsoberfest.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qc-chests.json"
@@ -1897,6 +1901,7 @@ pub fn primary_transition(callback: &Callback) -> Result<QuestTransition, String
 
 /// New physical bindings omit display/citation fields and leave every legacy hash unchanged.
 pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
+    let minigame = event_minigames::policy(callback)?;
     // Mutable custody evidence always belongs to the physical writer, even
     // when an author omitted the optional flag. Keep legacy map-only hashes.
     if callback.admission.is_none()
@@ -1923,6 +1928,12 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
         fields.insert(
             "journal_completes".into(),
             super::world_change_journals::completes(&callback.key).into(),
+        );
+    }
+    if let Some(policy) = minigame {
+        fields.insert(
+            "event_minigame".into(),
+            serde_json::to_value(policy).map_err(|error| error.to_string())?,
         );
     }
     if let Some(policy) = super::world_change_journals::policy_binding(&callback.key)? {
