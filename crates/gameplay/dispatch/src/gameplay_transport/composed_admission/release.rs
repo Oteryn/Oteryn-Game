@@ -212,6 +212,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // SPELL-D8 §8.2 save point 1: the actor's monk values are durable, or fenced out,
         // before the release can end the Character lease.
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("wheel_monk").await;
         if !self.save_wheel_gift(actor, session, true).await
             || self.save_monk_state(admitted, actor).await == monk_save::MonkSave::Unknown
         {
@@ -225,10 +227,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !super::super::item_use::gourmet::checkpoint_at_actor_end(self, actor, session).await {
             return ReleaseAttempt::Retry("release_gourmet_checkpoint");
         }
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("conditions").await;
         if !self.save_conditions_at_actor_end(actor, session).await {
             return ReleaseAttempt::Retry("release_condition_save");
         }
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("kill_rewards").await;
         *kills = match self.seal_kill_rewards(session).await {
             KillRelease::Send(mark) => mark,
             KillRelease::Deferred => return ReleaseAttempt::Retry("release_kill_rewards"),
@@ -237,6 +243,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The familiar's actor-end snapshot is the last save before the durable release, so no
         // retryable step can follow a committed logout snapshot and leave the session running
         // on it (#2127 Codex P1 4279636456).
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("familiar").await;
         if self
             .save_familiar_at_actor_end(actor, session, logout)
             .await

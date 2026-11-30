@@ -13,7 +13,7 @@ mod channel_boot;
 mod public_house_catalogue;
 mod qualification_fixture;
 #[cfg(test)]
-pub(crate) use qualification_fixture::fixture_build_spec;
+pub(crate) use qualification_fixture::{W11_BOSS_LEVEL, W11_BOSS_PROFILE, fixture_build_spec};
 #[cfg(test)]
 #[path = "serve/postgres_tests/readiness.rs"]
 mod readiness_postgres_tests;
@@ -83,7 +83,7 @@ use std::future::{Future, poll_fn};
 use std::path::Path;
 use std::pin::pin;
 use std::task::Poll;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
 use tokio::sync::Mutex;
@@ -110,7 +110,12 @@ const AUDIT_RUN_CAP: u32 = 64;
 /// The longest valid control line: `spawn <36-byte session> <key of at most 128 bytes>\n`
 /// (172 bytes); `qualify` and operation ids are shorter. A longer line is refused unread.
 const CONTROL_REQUEST_BYTES: usize = 6 + 36 + 1 + 128 + 1;
+#[cfg(feature = "qualification-spawn")]
+const FORGE_CONTROL_REQUEST_BYTES: usize =
+    qualification_fixture::FORGE_SPAWN_PREFIX.len() + 36 + 1 + 128 + 12 + 12 + 7 + 13 + 1;
 const CONTROL_DEADLINE: Duration = Duration::from_secs(30);
+/// Allow two complete three-second source exchanges, plus backoff and S2 acceptance.
+const BOOTSTRAP_SECURITY_WINDOW: Duration = Duration::from_secs(8);
 const MAX_GAMEPLAY_KEY_BYTES: usize = 16 * 1024;
 
 /// A boot failure; every variant exits non-zero with a distinct code.
@@ -408,6 +413,18 @@ pub fn report_boot_failure(error: &BootError) {
 /// `event=<name>` token becomes the `event` field and the rest is `detail`.
 pub(super) fn event(line: &str) {
     event_traced(line, BOOT_TRACE.get().map(String::as_str));
+}
+
+fn boot_stage(stage: &str, started: Instant) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let mut line = Line::new(Level::Info, "node", "boot_stage")
+        .field("stage", FieldValue::Token(stage))
+        .field("ms", FieldValue::U64(ms));
+    if let Some(trace) = BOOT_TRACE.get() {
+        line = line.trace(trace);
+    }
+    emit(PROCESS, &line);
 }
 
 fn event_traced(line: &str, trace: Option<&str>) {
@@ -2889,19 +2906,37 @@ async fn bootstrap_one(
     // Current account security is fetched into S2 through the D4 lane; an
     // authenticated denial is accepted there and then rejects the bootstrap.
     // The refresh failure renders as fixed step/cause tokens only.
-    if let Err(unavailable) = retry_busy(
-        Some(root),
-        budget,
-        EvidenceUnavailable::holder_busy,
-        async || evidence.refresh_account(root, proof, &account).await,
+    let security_deadline = tokio::time::Instant::now() + BOOTSTRAP_SECURITY_WINDOW;
+    let mut last_error = None;
+    match tokio::time::timeout_at(
+        security_deadline,
+        bootstrap_account_security(Some(root), security_deadline, async || {
+            evidence
+                .refresh_account(root, proof, &account)
+                .await
+                .inspect_err(|error| last_error = Some(*error))
+        }),
     )
     .await
     {
-        event(&format!(
-            "event=character_bootstrap_failure stage=account_security reason=evidence {unavailable}"
-        ));
-        return "unavailable";
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            event(&format!(
+                "event=character_bootstrap_failure stage=account_security reason=evidence {error}"
+            ));
+            return "unavailable";
+        }
+        Err(_) => {
+            if let Some(error) = last_error {
+                event(&format!(
+                    "event=character_bootstrap_failure stage=account_security reason=retry_deadline {error}"
+                ));
+                return "unavailable";
+            }
+            return bootstrap_unavailable("account_security", "retry_deadline");
+        }
     }
+    let budget = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
     match retry_busy(Some(root), budget, holder_busy, async || {
         root.bootstrap_character(authority, proof, &intent).await
     })
@@ -2914,6 +2949,25 @@ async fn bootstrap_one(
             | crate::durability::character_authority::CharacterAuthorityError::NameUnavailable,
         ) => "rejected",
         Err(_) => bootstrap_unavailable("commit", "durability"),
+    }
+}
+
+pub(crate) async fn bootstrap_account_security(
+    root: Option<&DurabilityRoot>,
+    budget: tokio::time::Instant,
+    mut refresh: impl AsyncFnMut() -> Result<(), EvidenceUnavailable>,
+) -> Result<(), EvidenceUnavailable> {
+    let mut attempt = 0;
+    loop {
+        match retry_busy(root, budget, EvidenceUnavailable::holder_busy, &mut refresh).await {
+            Err(error) if error.source_retryable() && tokio::time::Instant::now() < budget => {
+                event(&format!(
+                    "event=character_bootstrap_retry stage=account_security reason=evidence {error}"
+                ));
+                backoff_within(&mut attempt, Some(budget)).await;
+            }
+            outcome => return outcome,
+        }
     }
 }
 
@@ -2977,9 +3031,17 @@ fn parse_operation_id(request: &[u8]) -> Option<[u8; 16]> {
 }
 
 async fn handle_control(stream: &mut UnixStream) -> Option<Vec<u8>> {
-    let mut request = Vec::with_capacity(CONTROL_REQUEST_BYTES);
-    let mut limited = (&mut *stream).take(CONTROL_REQUEST_BYTES as u64 + 1);
+    #[cfg(feature = "qualification-spawn")]
+    let read_bound = FORGE_CONTROL_REQUEST_BYTES;
+    #[cfg(not(feature = "qualification-spawn"))]
+    let read_bound = CONTROL_REQUEST_BYTES;
+    let mut request = Vec::with_capacity(read_bound);
+    let mut limited = (&mut *stream).take(read_bound as u64 + 1);
     limited.read_to_end(&mut request).await.ok()?;
+    #[cfg(feature = "qualification-spawn")]
+    if request.starts_with(qualification_fixture::FORGE_SPAWN_PREFIX) {
+        return (request.len() <= read_bound).then_some(request);
+    }
     if request.len() > CONTROL_REQUEST_BYTES {
         return None;
     }
@@ -3059,6 +3121,9 @@ async fn control_loop(
     config: &NodeConfig,
     native: Option<&crate::content::native_gameplay::NativeGameplayState>,
     spawn: Option<qualification_fixture::SpawnOwners<'_>>,
+    #[cfg(feature = "qualification-spawn")] premium: Option<
+        &crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator,
+    >,
     stop: &CancellationToken,
 ) {
     let capacity = TransientCapacity::new();
@@ -3088,7 +3153,14 @@ async fn control_loop(
                 ),
                 Some(request) if request.starts_with(b"qualify ") => (
                     Box::pin(qualification_fixture::prepare(
-                        root, authority, proof, config, native, &request,
+                        root,
+                        authority,
+                        proof,
+                        config,
+                        native,
+                        #[cfg(feature = "qualification-spawn")]
+                        premium,
+                        &request,
                     ))
                     .await
                     .to_owned(),
@@ -3103,7 +3175,24 @@ async fn control_loop(
                     .unwrap_or_else(|| "rejected reason=damage_unavailable".to_owned()),
                     "qualification_damage",
                 ),
-                Some(request) if request.starts_with(b"spawn ") => (
+                #[cfg(feature = "qualification-spawn")]
+                Some(request) if request.starts_with(b"qualify-taming-draw ") => (
+                    Box::pin(qualification_fixture::arm_taming_draw(
+                        root, authority, config, &request,
+                    ))
+                    .await
+                    .unwrap_or("rejected")
+                    .to_owned(),
+                    "qualification_taming",
+                ),
+                #[cfg(any(test, feature = "qualification-spawn"))]
+                Some(request) if request.starts_with(b"inspect-forge ") => (
+                    qualification_fixture::inspect_forge(config, spawn, &request)
+                        .await
+                        .unwrap_or_else(|| "rejected reason=forge_census_unavailable".to_owned()),
+                    "qualification_forge",
+                ),
+                Some(request) if is_control_spawn(&request) => (
                     Box::pin(qualification_fixture::spawn(
                         root, authority, proof, config, native, spawn, &request,
                     ))
@@ -3127,7 +3216,13 @@ async fn control_loop(
             };
             match event_name {
                 "ops_health" => event_traced("event=ops_health result=served", connection),
-                "qualification_damage" => {}
+                "qualification_damage" | "qualification_taming" => {}
+                "qualification_forge" => {
+                    event_traced(
+                        &format!("event=qualification_forge DIAGNOSTIC marked={answer}"),
+                        connection,
+                    );
+                }
                 "ops_diagnose" => {
                     event_traced("event=ops_diagnose result=served", connection);
                 }
@@ -3147,6 +3242,24 @@ async fn control_loop(
             );
         }
     }
+}
+
+fn is_control_spawn(request: &[u8]) -> bool {
+    #[cfg(feature = "qualification-spawn")]
+    if request.starts_with(qualification_fixture::FORGE_SPAWN_PREFIX) {
+        return true;
+    }
+    request.starts_with(b"spawn ")
+}
+
+#[cfg(test)]
+#[test]
+fn forge_spawn_control_route_requires_qualification_spawn_feature() {
+    assert_eq!(
+        is_control_spawn(b"spawn-forge "),
+        cfg!(feature = "qualification-spawn")
+    );
+    assert!(is_control_spawn(b"spawn "));
 }
 
 /// Ordinary Character audit expiry at start and then at a fixed interval
@@ -3244,7 +3357,10 @@ pub async fn run_with_npc_data_project(
     npc_data: Option<(&Path, &str)>,
 ) -> Result<(), BootError> {
     // D3 step 1: everything is read and checked before a socket is bound.
+    let stage = Instant::now();
     let material = load(config_path)?;
+    boot_stage("configuration", stage);
+    let stage = Instant::now();
     let npc_catalogue = npc_data
         .map(|(root, digest)| crate::content::load_data_only_npc_catalogue(root, digest))
         .transpose()
@@ -3287,6 +3403,7 @@ pub async fn run_with_npc_data_project(
             .as_ref()
             .is_some_and(|bundle| bundle.production),
     )?;
+    boot_stage("world_input", stage);
     let signalled = CancellationToken::new();
     let watcher = {
         let signalled = signalled.clone();
@@ -3300,7 +3417,9 @@ pub async fn run_with_npc_data_project(
         )
     };
     // D3 step 2.
+    let stage = Instant::now();
     let root = connect_root(&config.database, effective_uid()).await?;
+    boot_stage("postgres_connect", stage);
     let stop_maintenance = CancellationToken::new();
     let maintenance_root = root.clone();
     let maintenance_stop = stop_maintenance.clone();
@@ -3820,6 +3939,7 @@ async fn boot_and_serve(
     npc_boot: Option<bundle_npcs::NpcBoot>,
     signalled: &CancellationToken,
 ) -> Result<(), BootError> {
+    let stage = Instant::now();
     let config = &material.config;
     let profile_b_clients = profile_b_startup(
         |key| std::env::var_os(key),
@@ -3925,6 +4045,7 @@ async fn boot_and_serve(
         return Ok(());
     };
     let reset_epoch = reset_recovery?;
+    boot_stage("ownership_claim", stage);
     let Some(channel) = channel_boot::prepare_channel(channel_boot::ChannelBoot {
         root,
         material,
@@ -3964,6 +4085,7 @@ async fn boot_and_serve(
         return Ok(());
     }
     // D3 step 7: both sockets are bound before readiness.
+    let stage = Instant::now();
     let listener = TcpListener::bind(config.listener.address)
         .await
         .map_err(|_| BootError::Bind("gameplay listener"))?;
@@ -3982,6 +4104,7 @@ async fn boot_and_serve(
         .local_addr()
         .map_err(|_| BootError::Bind("gameplay listener address"))?;
     event(&format!("event=listener_bound address={bound_address}"));
+    boot_stage("listeners", stage);
     let readiness = Readiness {
         root,
         proof: &proof,

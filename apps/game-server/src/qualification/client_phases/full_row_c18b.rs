@@ -46,18 +46,7 @@ pub(super) async fn walk_cast_route(
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let to = destination(world, from, direction).ok_or("invalid planned C18b step")?;
-        let outcome = client.step(direction).await?;
-        if outcome.status != CommandStatus::Accepted
-            || outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || tile(client.world_spatial().actor_position)? != to
-        {
-            return Err(format!("C18b step {direction:?} {from:?} -> {to:?}: {outcome:?}").into());
-        }
-        verdict::Harness::global().progress("C18b route step");
-        if outcome.step_wait_ms != 0 {
-            tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
-        }
+        harness_support::route_step_expected(client, direction, to).await?;
     }
     Ok(())
 }
@@ -277,9 +266,10 @@ async fn journey(attempt: &mut Attempt, clients: &SeamClients<'_>) -> TestResult
         };
         let client = connect_character(&scope, 0xc8, 0).await?;
         evidence(&format!(
-            "FIXTURE scenario=C18b.full account={} profile={profile} level={level}",
+            "FIXTURE scenario=C18b.full account={} profile={profile} level={level} premium=true",
             accounts[0]
         ));
+        character_prep::grant_premium(&client).await?;
         let mut client = provisioning::provision_profile(client, &scope, 0, level, profile).await?;
         if full_e2ef5::current_vocation(&mut client).await? != vocation {
             return Err(format!("C18b expected admitted vocation {vocation:?}").into());
@@ -422,13 +412,8 @@ async fn caster_journey(
         client.service_liveness(Duration::from_millis(100)).await?;
         reject_collateral(&client.take_events(), None)?;
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C18b asserted logout refused: {logout:?}").into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     reject_collateral(&client.take_events(), None)?;
-    assert_release(clients, old_session.as_bytes()).await?;
-    client.session_mut().drain_through_logout(logout).await?;
     drop(client);
     let client = connect_character(clients, 0xc9, 0).await?;
     attempt.observed(client.join_snapshot().game_session_id);

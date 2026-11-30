@@ -180,7 +180,7 @@ fn crystal_kevin_postgres_requires_the_full_tour_briefing_and_takes_all_bones() 
                 94,
             )
             .await?;
-            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
                 .execute(&h.pool)
                 .await?;
             super::guild_bank_fixtures::bank_seed::balance(&h, id(40), id(41), 3, 180).await?;
@@ -357,7 +357,7 @@ fn postman_olrik_postgres_only_uses_bank_after_type2_activation() -> TestResult 
     super::kill_reward_e2e_fixtures::scenario_thread::run("postman-olrik", || {
         run(async |admin| {
             reset();
-            let h = Harness::create_with_admission_seed(admin, "postman_olrik", true, false).await?;
+            let h = Harness::create_before_type2_activation(admin, "postman_olrik", true, false).await?;
             prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
@@ -444,7 +444,7 @@ fn postman_olrik_postgres_only_uses_bank_after_type2_activation() -> TestResult 
             .fetch_one(&h.pool)
             .await?;
             assert!(unpaid);
-            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
                 .execute(&h.pool)
                 .await?;
             // The V1 refusal keeps the offer open. With V2, the same topic can use bank funds.

@@ -49,11 +49,10 @@ fn refresh_source_reset(projection: Option<&mut QuestCallbackProjection>, publis
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn execute_quest_callback<'map>(
-        &self,
+    pub(super) async fn execute_quest_callback<'a, 'map>(
+        &'a self,
         permit: &SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        guards: &mut Option<CallbackGuards<'a>>,
         actor: ExactActorRef,
         session: GameSessionId,
         map: &'map BundleMap,
@@ -69,13 +68,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         selected_tool: Option<&([u8; 16], Vec<u8>)>,
         scene_publication: Option<&mut Option<super::scene_items::ScenePublication<'map>>>,
     ) -> UseDisposition {
+        let Some((runtime, states)) = guards.as_mut() else {
+            return UseDisposition::Rejected;
+        };
+        let (mut runtime, mut states) = (&mut **runtime, &mut **states);
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
         // release this placement for a new close.
         if self.scene_receipt_pending(map, key) {
             return UseDisposition::Rejected;
         }
-        if may_debit(callback)
+        if (may_debit(callback)
+            || callback.key == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY)
             && !self.paid_callback_can_start(session, session, |pending| {
                 pending.cause == cause && pending.callback == callback.key
             })
@@ -189,7 +193,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             (pos, after)
         };
-        if map.facts.object_revision(key) != expected_revision {
+        let source_revision = map.facts.object_revision(key);
+        if source_revision != expected_revision {
             // A known-commit source visual batch may have published its first
             // fixed object before a retry. Only that retained exact post-CAS
             // revision is replayable; a later party's revision never aliases it.
@@ -212,6 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::StaleState;
             }
         }
+        let mut source_callback = callback;
         let opening;
         let callback = if callback.key == super::serpentine_lever::JOURNEY
             && map.facts.quest_callback_source_bound(key)
@@ -223,6 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             // Retain the authored transition key for durable admission and receipt replay.
             // Project the same forcefield removal as the native AID route.
+            source_callback = source;
             opening = {
                 let mut opening = callback.clone();
                 opening.passages.clone_from(&source.passages);
@@ -289,6 +296,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && super::timed_passages::lion_is_busy(map, callback)
             {
                 return UseDisposition::NothingToUse;
+            }
+            if !callback.requires_durable_commit()
+                && callback.trigger == Trigger::Use
+                && let Some(message) = &callback.failure_message
+            {
+                if callback.key == oteryn_gameplay_quests::quest::koshei_amulet::SUNDIAL {
+                    self.states.chat.publish_private_monster_speech(
+                        runtime,
+                        actor,
+                        session,
+                        oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                            x: i32::from(pos.x),
+                            y: i32::from(pos.y),
+                            floor: -i16::from(pos.floor),
+                        },
+                        message,
+                    );
+                } else {
+                    self.states.chat.push_quest_feedback(session, message);
+                }
             }
             return UseDisposition::Rejected;
         }
@@ -762,6 +789,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     participants: Vec::new(),
                     flame_effect_sent: false,
                     projection_target: None,
+                    tomb: None,
                     selected_tool: None,
                 });
                 pending.context.get_or_insert(context).clone()
@@ -925,6 +953,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     participants: Vec::new(),
                     flame_effect_sent: false,
                     projection_target: None,
+                    tomb: None,
                     selected_tool: None,
                 });
                 pending.context.get_or_insert(context).clone()
@@ -1264,6 +1293,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 movement_revision: expected.revision(),
                 party: party_context,
             };
+            let mut tomb_turn = if callback.key
+                == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY
+            {
+                let QuestCause::Use(command) = cause else {
+                    return UseDisposition::Rejected;
+                };
+                let Some(turn) = self.reserve_tomb_entry(runtime, actor, command, fence, callback)
+                else {
+                    return UseDisposition::Rejected;
+                };
+                Some(turn)
+            } else {
+                None
+            };
             let context = if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {
                 let record = pending.entry(session).or_insert(Pending {
                     actor,
@@ -1281,8 +1324,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     participants: party.as_ref().map_or_else(Vec::new, |plan| plan.sessions()),
                     flame_effect_sent: false,
                     projection_target: None,
+                    tomb: None,
                     selected_tool: None,
                 });
+                if let Some(actors) = tomb_turn.as_ref().and_then(|turn| turn.affected()) {
+                    if record
+                        .tomb
+                        .as_ref()
+                        .is_some_and(|original| original.actors != actors)
+                    {
+                        pending.remove(&session);
+                        drop(pending);
+                        self.schedule_quest_refresh(session);
+                        return UseDisposition::StaleState;
+                    }
+                    record
+                        .tomb
+                        .get_or_insert_with(|| definition_target::PendingTomb::new(actors));
+                }
                 record.projection_target = projection_target;
                 // The tool is bound with the first durable context. A replay keeps
                 // that exact binding instead of the replaying caller's tool.
@@ -1294,11 +1353,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     record.context.get_or_insert(context).clone(),
                     record.selected_tool.clone(),
                     record.paid_arrivals.clone(),
+                    record.tomb.clone(),
                 )
             } else {
                 return UseDisposition::Rejected;
             };
-            let (context, selected_tool, paid_arrivals) = context;
+            let (context, selected_tool, paid_arrivals, tomb) = context;
             let context = if let Some((source, intent)) = selected_tool {
                 let Some(context) = context.with_selected_tool(source, intent) else {
                     return UseDisposition::Rejected;
@@ -1337,6 +1397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .zip(reward_weights.as_ref())
                     .map(|(native, weights)| {
                         crate::durability::reward_claim_mint::QuestRewardAdmission {
+                            selected_fish: None,
                             actor_conditions: condition_proof.as_ref(),
                             carried_use: None,
                             creature_use: None,
@@ -1379,6 +1440,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     None
                 };
+            // Pending retains the exact source and receipt so the Character
+            // commit can run without the Channel guards.
+            if let (Some(guard), Some(tomb)) = (&mut tomb_turn, &tomb)
+                && !tomb.retain(guard)
+            {
+                return UseDisposition::Rejected;
+            }
+            drop(guards.take());
+            #[cfg(test)]
+            if matches!(
+                callback.key.as_str(),
+                "oteryn:quest-callback/qc-twenty-miles-pile-1"
+                    | "oteryn:quest-callback/qc-twenty-miles-hoard-1"
+                    | "oteryn:quest-callback/authored-top-of-the-city-dig"
+                    | oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY
+            ) && let Some(pause) = self
+                .states
+                .quest_callbacks
+                .before_commit
+                .lock()
+                .ok()
+                .and_then(|mut pause| pause.take())
+            {
+                pause.0.notify_one();
+                pause.1.notified().await;
+            }
             let outcome = if let Some(input) = &flame {
                 slot.commit_rotten_flame_use(
                     self.root,
@@ -1410,6 +1497,77 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             };
+            *guards = Some(self.lock_callback_guards().await);
+            let Some((current_runtime, current_states)) = guards.as_mut() else {
+                return UseDisposition::Rejected;
+            };
+            (runtime, states) = (&mut **current_runtime, &mut **current_states);
+            if let Some(tomb) = &tomb {
+                #[cfg(test)]
+                if matches!(&outcome, Ok(QuestTransitionOutcome::Committed(_)))
+                    && self
+                        .states
+                        .quest_callbacks
+                        .interrupt_after_commit
+                        .swap(false, std::sync::atomic::Ordering::AcqRel)
+                {
+                    return UseDisposition::Rejected;
+                }
+                if matches!(&outcome, Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) {
+                    return UseDisposition::Rejected;
+                }
+                tomb.release(runtime);
+            }
+            {
+                let current_actor = runtime.owner_fence().is_ok()
+                    && runtime.binding().runtime_scope() == fence.runtime_scope
+                    && runtime.binding().scope_generation() == fence.scope_ownership_generation
+                    && runtime
+                        .bound_attacker_lease(actor, session)
+                        .is_ok_and(|lease| {
+                            lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                                && lease.generation() == fence.character_lease_generation
+                        })
+                    && runtime.read_actor_position(actor) == Ok(expected)
+                    && runtime
+                        .player_control_facts(actor, session)
+                        .is_ok_and(|facts| facts.control_loss.is_none())
+                    && !states.is_dead(actor)
+                    && states.spell_idle(runtime, actor, session);
+                if !current_actor
+                    || map.facts.object_revision(key) != source_revision
+                    || (source_revision == expected_revision && !matches(map, source_callback, key))
+                {
+                    let disposition = match &outcome {
+                        Ok(QuestTransitionOutcome::Committed(receipt)
+                            | QuestTransitionOutcome::AlreadyCommitted(receipt)) => {
+                            self.apply_committed_quest_copy(
+                                session, matches!(outcome, Ok(QuestTransitionOutcome::Committed(_))), receipt,
+                            );
+                            self.states.loop_ground.invalidate();
+                            self.schedule_quest_refresh(session);
+                            // Keep the original USE recoverable across disconnect before
+                            // retiring its obsolete Channel projection.
+                            if let QuestCause::Use(command) = cause
+                                && self.states.command_ingress
+                                    .complete_item_use(command, UseDisposition::Committed)
+                                    .is_none()
+                            {
+                                return UseDisposition::Rejected;
+                            }
+                            UseDisposition::Committed
+                        }
+                        Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) => {
+                            return UseDisposition::Rejected;
+                        }
+                        _ => UseDisposition::StaleState,
+                    };
+                    if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
+                        records.remove(&session);
+                    }
+                    return disposition;
+                }
+            }
             if callback.key == oteryn_gameplay_quests::quest::dreamer_carrot::KEY
                 && matches!(&outcome,Ok(QuestTransitionOutcome::Refused(
                     oteryn_gameplay_quests::quest::QuestRefusal::SourceOfferingMissing
@@ -1490,7 +1648,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if callback.effects.encounter.is_none() {
                         self.refresh_grizzly_kill_snapshot_in_runtime(runtime, session).await;
                     }
-                    self.refresh_native_objective_snapshot_in_runtime(runtime, session).await;
+                    // The scheduled refresh publishes objective eligibility for the tomb.
+                    if tomb_turn.is_none() {
+                        self.refresh_native_objective_snapshot_in_runtime(runtime, session).await;
+                    }
                     self.states.loop_ground.invalidate();
                     self.schedule_quest_refresh(session);
                 }
@@ -1966,7 +2127,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .publish_quest_speech(runtime, actor, session, speech);
         }
         if let Some(message) = success_message {
-            self.states.chat.push_quest_feedback(session, &message);
+            if callback.key == oteryn_gameplay_quests::quest::koshei_amulet::SUNDIAL {
+                let Some(coffin) = callback.passages.first() else {
+                    return UseDisposition::Committed;
+                };
+                let origin = coffin.position;
+                self.states.chat.publish_private_monster_speech(
+                    runtime,
+                    actor,
+                    session,
+                    oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                        x: i32::from(origin.x),
+                        y: i32::from(origin.y),
+                        floor: -i16::from(origin.floor),
+                    },
+                    &message,
+                );
+            } else {
+                self.states.chat.push_quest_feedback(session, &message);
+            }
         }
         UseDisposition::Committed
     }

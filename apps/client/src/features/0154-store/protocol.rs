@@ -28,6 +28,27 @@ impl Outbox {
         mailbox.store.gift_reviewed = None;
         mailbox.store.gift = Default::default();
     }
+    pub(in crate::play) fn store_extensions_initialize(&self, home: bool, name: bool) {
+        let mut mailbox = lock(&self.0);
+        let store = &mut mailbox.store;
+        store.home_supported = home && store.selected;
+        store.name_input_supported = name && store.selected;
+        store.home_banners = None;
+        store.home_banners_pending = false;
+        store.name_input = None;
+    }
+
+    pub(in crate::play) fn store_extension_result(
+        &self,
+        command_type: u32,
+        response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
+    ) {
+        let mut mailbox = lock(&self.0);
+        if mailbox.store.pending && mailbox.store.pending_action == command_type {
+            oteryn_client_ui::store::apply_result(&mut mailbox.store, response);
+        }
+    }
+
     pub(in crate::play) fn store_tokens_initialize(&self, selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.store.token_supported = selected && mailbox.store.selected;

@@ -11,6 +11,9 @@ publish.workspace = true
 category = "tool"
 release-role = "tool-only"
 
+[features]
+qualification-wire = ["oteryn-session/test-support"]
+
 [dependencies]
 oteryn-input-actions = { version = "=0.1.0", path = "../../crates/input-actions" }
 oteryn-client-runtime = { version = "=0.1.0", path = "../../crates/client-runtime" }

@@ -40,9 +40,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let book = spell_book()?;
     let client = connect_character(clients, 0x18, 0).await?;
     evidence(&format!(
-        "FIXTURE scenario=C18b.client account={} profile=sorcerer-120 level=120",
+        "FIXTURE scenario=C18b.client account={} profile=sorcerer-120 level=120 premium=true",
         accounts[0]
     ));
+    character_prep::grant_premium(&client).await?;
     let mut client =
         provisioning::provision_profile(client, clients, 0, 120, "sorcerer-120").await?;
     let spell = book
@@ -110,16 +111,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
     directory.create(&capture_dir)?;
     let capture_path = capture_dir.join("position-cast.frames");
-    let prepare_logout = client.session_mut().logout().await?;
-    if prepare_logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(
-            format!("C18b recording preparation logout refused: {prepare_logout:?}").into(),
-        );
-    }
-    client
-        .session_mut()
-        .drain_through_logout(prepare_logout)
-        .await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let (outcome, session) = connect_character_using(clients, 0x19, 0, async |request| {
         oteryn_dev_client::replay_live_position_cast(request, index, target, before, &capture_path)

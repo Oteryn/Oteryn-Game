@@ -1,4 +1,4 @@
-//! W06: first-species Echo Warden earnings belong to the existing Charm owner.
+//! W06: Echo Warden kill settlement for first-species Charm points and forge dust.
 //!
 //! Crystal `201189f` `src/io/iobestiary.cpp:408-478` grants major Charm Points once per
 //! character and base species. The kill caller supplies captured damage participation;
@@ -6,8 +6,11 @@
 
 use crate::durability::db::commit_semantic_read;
 use super::*;
-use crate::domain::echo_warden::first_species_charm_points;
+use crate::domain::echo_warden::{WARDEN_DUST, first_species_charm_points};
 use crate::durability::bestiary_progress::BestiaryKillOccurrence;
+use crate::durability::character_forge_dust::{
+    ForgeDustGainCause, ForgeDustWriteError, ForgeDustWriteIds, gain_forge_dust_in_transaction,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EchoWardenRewardOutcome {
@@ -191,6 +194,25 @@ impl DurabilityRoot {
                         .execute(&mut *tx)
                         .await?;
                     }
+                    // The kill receipt and the capped gain commit together. The receipt
+                    // replay above bypasses both the Charm and dust writes.
+                    gain_forge_dust_in_transaction(
+                        &mut tx,
+                        &fence,
+                        ForgeDustGainCause::CreatureKill {
+                            occurrence: *occurrence.as_bytes(),
+                        },
+                        WARDEN_DUST,
+                        ForgeDustWriteIds {
+                            entry_id: warden_dust_id(occurrence, fence.character_id, b"entry"),
+                            transaction_id: warden_dust_id(occurrence, fence.character_id, b"transaction"),
+                        },
+                    )
+                    .await
+                    .map_err(|error| match error {
+                        ForgeDustWriteError::Unavailable(inner) => inner,
+                        _ => DurabilityError::InvalidStoredState,
+                    })?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(EchoWardenRewardOutcome {
                         first_species,
@@ -201,6 +223,24 @@ impl DurabilityRoot {
             })
             .await?
     }
+}
+
+fn warden_dust_id(
+    occurrence: BestiaryKillOccurrence,
+    character: CharacterId,
+    purpose: &[u8],
+) -> [u8; 16] {
+    let digest = Sha256::new()
+        .chain_update(b"echo-warden/dust/v1")
+        .chain_update(occurrence.as_bytes())
+        .chain_update(character.as_bytes())
+        .chain_update(purpose)
+        .finalize();
+    let mut id = [0; 16];
+    id.copy_from_slice(&digest[..16]);
+    id[6] = (id[6] & 0x0f) | 0x70;
+    id[8] = (id[8] & 0x3f) | 0x80;
+    id
 }
 
 fn same_reward_semantics(

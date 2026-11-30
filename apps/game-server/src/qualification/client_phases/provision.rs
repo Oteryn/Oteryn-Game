@@ -52,6 +52,8 @@ async fn provision_build(
         "explorer" => "knight",
         "sorcerer-120" => "sorcerer",
         "monk-120" => "monk",
+        "c16c-sorcerer" => "sorcerer",
+        crate::node::serve::W11_BOSS_PROFILE => "knight",
         _ => profile,
     };
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
@@ -83,16 +85,10 @@ async fn provision_build(
         return Err("node-boot fenced build provisioning failed".into());
     }
     if require_first_logout {
-        let logout = client.session_mut().logout().await?;
-        if logout.status != oteryn_protocol_oteryn::CommandStatus::Accepted
-            || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        {
-            return Err(format!("fixture setup first logout refused: {logout:?}").into());
-        }
-        client.session_mut().drain_through_logout(logout).await?;
+        client_world::harness_support::asserted_logout(&mut client, clients.url).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) =
-            client_world::logout_retrying_busy(&mut client).await?;
+            client_world::fixture_logout_retrying_busy(&mut client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("fixture setup logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
         }
