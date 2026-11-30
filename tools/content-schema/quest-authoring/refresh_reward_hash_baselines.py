@@ -7,7 +7,6 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[3]
 TARGET = ROOT / 'crates/gameplay/quests/src/quest/reward_callbacks.rs'
-OUTFIT = 'oteryn:quest.outfit_and_addon_quests'
 
 
 def definition_hashes(*arguments):
@@ -27,11 +26,10 @@ def main():
     baseline = source[start:end]
     pattern = re.compile(r'("(oteryn:quest\.[^"]+)",\s*(?://[^\n]*\n\s*)*")[0-9a-f]{64}("\s*,)')
     keys = [match[2] for match in pattern.finditer(baseline)]
-    if OUTFIT not in keys or len(set(keys)) != len(keys):
+    if not keys or len(set(keys)) != len(keys):
         raise ValueError('missing or ambiguous reward hash baseline declarations')
-    # Citizen NPC lowering keeps the full reward definition as its predecessor.
-    hashes = definition_hashes(*(key for key in keys if key != OUTFIT))
-    hashes.update(definition_hashes('--npc-predecessor', OUTFIT))
+    # The Outfit predecessor has an exact compatibility entry in the Rust loader.
+    hashes = definition_hashes(*keys)
     if set(hashes) != set(keys) or any(not re.fullmatch('[0-9a-f]{64}', h) for h in hashes.values()):
         raise ValueError('canonical loader returned invalid quest hashes')
     refreshed = pattern.sub(lambda m: m[1] + hashes[m[2]] + m[3], baseline)

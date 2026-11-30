@@ -2051,6 +2051,9 @@ const OUTFIT_PKQ3_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins
 const OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins::hash(
     b"f1267841995a84edbc1ffc43fbbd9707214f32ec2a423e9e81dd6f0675908f9e",
 );
+const OUTFIT_EXPANDED_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins::hash(
+    b"7bb8ca7448edc726b43bb1fad5e89ae978c569b0c12a2ad3155f2c2597a4ff7a",
+);
 const OUTFIT_SOURCE_ACTION_TRACKS: &[&str] = &[
     "oteryn:quest-progress/quest/u7_8/druid_outfits/wolf_tooth_chain",
     "oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow",
@@ -2643,7 +2646,10 @@ pub(super) fn retain_outfit_reward_predecessor(
     // including its own absent-track defaults. No stored rows or pins are changed.
     let needs_capture = retained.is_none();
     let predecessors = active.predecessors.entry(QUEST.into()).or_default();
-    if complete.0 == OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN {
+    if matches!(
+        complete.0,
+        OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN | OUTFIT_EXPANDED_REWARDS_BEFORE_CITIZEN
+    ) {
         // The earlier reward projections predate the six donor source actions.
         // The pkq3 completion branches use the same full set of absent values.
         let historical_defaults = |defaults: &BTreeMap<String, i64>| {
@@ -2673,6 +2679,12 @@ pub(super) fn retain_outfit_reward_predecessor(
                 defaults: complete.1.clone(),
             },
         ]);
+        if complete.0 == OUTFIT_EXPANDED_REWARDS_BEFORE_CITIZEN {
+            predecessors.push(super::NpcDefinitionPredecessor {
+                hash: OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN,
+                defaults: complete.1.clone(),
+            });
+        }
     }
     if needs_capture {
         predecessors.push(super::NpcDefinitionPredecessor {
@@ -3214,7 +3226,7 @@ mod tests {
                         .as_array_mut()
                         .ok_or("tracks")?
                         .iter_mut()
-                        .find(|t| t["writable"] == true)
+                        .find(|t| t["key"] == "oteryn:quest-progress/outfit_quest/ref")
                         .ok_or("writable")?;
                     declaration["writable"] = false.into();
                 }
@@ -3615,7 +3627,7 @@ mod tests {
             .npc_legacy
             .get(outfit)
             .ok_or("published Citizen predecessor")?;
-        assert_eq!(*pre_citizen_pin, OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN);
+        assert_eq!(*pre_citizen_pin, OUTFIT_EXPANDED_REWARDS_BEFORE_CITIZEN);
         for (pin, tracks) in [
             (OUTFIT_TRACKS_BEFORE_CITIZEN, 51),
             (OUTFIT_REWARDS_BEFORE_CITIZEN, 52),
@@ -3836,12 +3848,12 @@ mod tests {
             .filter(|key| added_keys.contains(key))
             .collect();
         assert_eq!(added, BTreeSet::from(added_keys));
-        assert_eq!(legacy.len(), 228);
+        assert_eq!(legacy.len(), 229);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
             .collect();
-        assert_eq!(original.len(), 196);
+        assert_eq!(original.len(), 197);
         let programmes = parse(include_str!(
             "../../../../../content/quests/npc-callbacks/questpc7-programmes.json"
         ))?;

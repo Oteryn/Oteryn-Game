@@ -529,6 +529,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         &[
             hash(b"4c96930f43d73c762b1f0e546c0f71aa11a24a504fbde760e03327b4e0db74ce"),
             hash(b"298abe628683287d3aa5939bb4769361cccfeb586946e8956daa886f9b37a51a"),
+            hash(b"2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f"),
         ],
     ),
     (
@@ -538,6 +539,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             hash(b"8485475de7287c1d16beffe6e14612fac04e2c8717c5c25ffb49012ea79d4de8"),
             hash(b"4fb22937877e3de361938b3dc7358b9bb98f799341987579ec56e4f54063a819"),
         ],
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+        &[],
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
@@ -674,6 +680,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             hash(b"9f3e5b1cb514d0aa4c8b475fd041fc61910791a53da2ce3ebd1cc80c9d31d2ab"),
             hash(b"43161afcc986695e8999938e3395de140ec57134c00b1e89bcbe0e640775b5a0"),
             hash(b"4fe40f437a6acad51a574510d5d0bcef6dd7476ff7b1bed9438cc6b88c222ffe"),
+            hash(b"5054575cd55c76480522bdc31bab711873fc7dd859b3832d4bcacbeeede0259e"),
         ],
     ),
     (
@@ -852,9 +859,19 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
     ),
     (
+        "oteryn:quest.ferumbras_ascension_quest",
+        hash(b"69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79"),
+        hash(b"efa05b7cfe5a22e5a2b3e60acd1fc7d8ede6921e5eb80a4e812b692317744a07"),
+    ),
+    (
         "oteryn:quest.forgotten_knowledge_quest",
         hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
         hash(b"2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
+        hash(b"28d22cf0ac013c285edac50b193834501b434db7a61d947b220d06aa6d1fc958"),
     ),
     (
         "oteryn:quest.giant_smithhammer_quest",
@@ -872,6 +889,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
     (
+        "oteryn:quest.grave_danger_quest",
+        hash(b"9f8957002452ecfe907a4be7430a5910db697ac88b74efe8dfaeab0dce568531"),
+        hash(b"f15ae8d1d2fd2b89e37e2c5b2b1de68b1083ad93b860885a6a95891715a9bdd2"),
+    ),
+    (
         "oteryn:quest.grimvale_quest",
         GRIMVALE_INVESTIGATION_UNIT,
         GRIMVALE_SHAMAN_TREASURE_PIN,
@@ -880,6 +902,26 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         "oteryn:quest.grimvale_quest",
         GRIMVALE_INVESTIGATION_UNIT,
         GRIMVALE_ANCIENT_FEUD,
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_INVESTIGATION_UNIT,
+        hash(b"9c7393c972fd6e75afe15459895fdfc9e61cb0d66fb51d4df4f7478ff935f517"),
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_ANCIENT_FEUD,
+        hash(b"9c7393c972fd6e75afe15459895fdfc9e61cb0d66fb51d4df4f7478ff935f517"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+        hash(b"faab6766a35836e4f9ee56374c2d111e262375ea8fbe03da6c6f531ac98e1bfa"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
+        hash(b"64adbc090f3a6fb5d23717f20df5a460637154420ef736f9c01d710d5f4a0867"),
     ),
     (
         "oteryn:quest.hydra_egg_quest",
@@ -892,9 +934,24 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831"),
     ),
     (
+        "oteryn:quest.nightmare_outfits_quest",
+        hash(b"dc94a505cae469502aacecb2886cf794f483a0a5082583c9c9fdf505f592bca2"),
+        hash(b"03cb9086b70431c8864b610ad9cc5576067edd75052d0ec223ca76490dd9b283"),
+    ),
+    (
+        "oteryn:quest.outfit_and_addon_quests",
+        hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
+        hash(b"8cda89e00ef93db039243d2a73e122442a6d1f38a33e5519b49a1e2eccc328bc"),
+    ),
+    (
         "oteryn:quest.the_ape_city_quest",
         hash(b"3e8a82c701c48fb9e42db74edc6a0c3821b2f1e71dddf805b8d3553043dae44d"),
         hash(b"36a42b73db21b6e58303c3f613656d1c9d78f8bf741152d68dc14f9d71ecaa31"),
+    ),
+    (
+        "oteryn:quest.the_beginning_quest",
+        hash(b"e7262552558e41f8213c5f4a8dd38f9b976f772606b06df3ba258b3fd545e0ec"),
+        hash(b"b192b6a7b8470fcff0dd3385f370d569032e8a112d422493b316e83fd575af29"),
     ),
     (
         "oteryn:quest.the_inquisition_quest",
@@ -983,6 +1040,16 @@ fn retain<'a>(
         let active = catalogue.definition_hash(quest);
         if is_successor(quest, current, active) {
             let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
+            let grave_danger_defaults: std::collections::BTreeMap<_, _> =
+                if quest == "oteryn:quest.grave_danger_quest" {
+                    catalogue
+                        .declared_tracks()
+                        .filter(|track| track.quest == quest)
+                        .map(|track| (track.key.clone(), track.initial))
+                        .collect()
+                } else {
+                    Default::default()
+                };
             let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
             for hash in previous.iter().copied().chain(unit_pin) {
                 if !predecessors
@@ -991,7 +1058,11 @@ fn retain<'a>(
                 {
                     predecessors.push(NpcDefinitionPredecessor {
                         hash,
-                        defaults: Default::default(),
+                        defaults: if hash == GRAVE_DANGER_PRE_ZELOS {
+                            grave_danger_defaults.clone()
+                        } else {
+                            Default::default()
+                        },
                     });
                 }
             }
@@ -1181,6 +1252,18 @@ mod tests {
                     let historical = actual.ok_or("published Outfit defaults")?;
                     assert_eq!(historical.len(), 52);
                     assert_eq!(historical.get("oteryn:quest-progress/navigator"), Some(&-1));
+                } else if let Some((npc_pin, npc_defaults)) = catalogue.npc_legacy.get(quest)
+                    && npc_pin == &pin
+                {
+                    assert!(
+                        npc_defaults.iter().all(|(key, value)| {
+                            catalogue.track(key).is_some_and(|track| {
+                                track.quest == quest && (track.min..=track.max).contains(value)
+                            })
+                        }),
+                        "{quest}"
+                    );
+                    assert_eq!(actual, Some(npc_defaults), "{quest}");
                 } else {
                     assert_eq!(actual, Some(&defaults), "{quest}");
                 }
