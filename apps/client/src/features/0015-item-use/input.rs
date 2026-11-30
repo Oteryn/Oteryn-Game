@@ -59,7 +59,7 @@ impl PlayLink {
             return Self::submit_use_with(
                 &mut mailbox,
                 commands,
-                origin,
+                action,
                 Target::Item(source),
                 None,
             );
@@ -175,7 +175,7 @@ impl PlayView {
         PlayLink::submit_use_with(
             &mut mailbox,
             &link.commands,
-            source,
+            action,
             target,
             Some(Selection { position, binding }),
         );
