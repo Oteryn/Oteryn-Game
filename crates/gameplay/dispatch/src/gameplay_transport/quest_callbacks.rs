@@ -1870,6 +1870,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             *pair
         };
         let (callback, key) = &selected_pair;
+        if callback.effects.ground_scene.is_some() {
+            if origin.position() == entered.position() {
+                return entered;
+            }
+            if let Some(snapshot) = self
+                .step_ground_scene(permit, actor, command, entered, map, callback, *key)
+                .await
+            {
+                return snapshot;
+            }
+            if callback.return_on_failure {
+                let optional_pvp = self.special_movement_policy(permit, actor, session).await;
+                let mut runtime = self.runtime.lock().await;
+                let mut states = self.states.spell_states.lock().await;
+                self.refuse_quest_step(
+                    optional_pvp,
+                    &mut runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    map,
+                    callback,
+                    entered,
+                    origin,
+                );
+                return runtime.read_actor_position(actor).unwrap_or(entered);
+            }
+            return entered;
+        }
         if callback.requires_live_premium() {
             let _ = self.session_premium_gate(session).await;
         }

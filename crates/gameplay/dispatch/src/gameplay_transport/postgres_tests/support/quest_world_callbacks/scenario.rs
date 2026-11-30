@@ -108,6 +108,8 @@ fn scenario_case(
     );
     let m07_lion = name.starts_with("m07/lion-");
     let dread_lord = name == "dreamer-dread-lord-scroll";
+    use super::super::m07_dreamer_riddle_fixtures;
+    let dreamer_riddle = m07_dreamer_riddle_fixtures::matches(name);
     let m07_dreamer = name.starts_with("m07/dreamer-lever-");
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
@@ -191,6 +193,7 @@ fn scenario_case(
         || m07_lion
         || lion_trial
         || m07_dreamer
+        || dreamer_riddle
         || dread_lord
         || qready_workbench
         || qready_craft
@@ -284,6 +287,8 @@ fn scenario_case(
         super::super::m07_lion_offerings_fixtures::start(name)
     } else if dread_lord {
         super::super::m07_dreamer_levers_fixtures::DREAD_LORD_START
+    } else if dreamer_riddle {
+        m07_dreamer_riddle_fixtures::start(name, trigger)
     } else if m07_dreamer {
         Position {
             x: 32762,
@@ -1464,6 +1469,12 @@ fn scenario_case(
                 generation.native_gameplay().ok_or("native Dreamer policies")?,
                 &callback,
             )?
+        } else if dreamer_riddle {
+            m07_dreamer_riddle_fixtures::world(
+                generation.native_gameplay().ok_or("native Dreamer policies")?,
+                &callback,
+                variant == "solved",
+            )?
         } else if m07_dreamer {
             super::super::m07_dreamer_levers_fixtures::world(
                 generation
@@ -2451,6 +2462,8 @@ fn scenario_case(
                 dread_lord_rebuild,
             ))
             .await?;
+        } else if dreamer_riddle {
+            Box::pin(m07_dreamer_riddle_fixtures::exercise(&mut owner, &mut admitted, &callback, variant == "solved")).await?;
         } else if m07_dreamer {
             Box::pin(super::super::m07_dreamer_levers_fixtures::exercise(
                 &mut owner,
