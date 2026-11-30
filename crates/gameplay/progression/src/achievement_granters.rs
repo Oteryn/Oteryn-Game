@@ -1,4 +1,4 @@
-//! Counted achievements on committed craft and NPC travel receipts.
+//! Counted achievements on committed gameplay actions.
 //! Crystal `201189f`: `data-global/scripts/actions/tools/skinning.lua:176-201,317-321`,
 //! `data-global/scripts/actions/other/fishing.lua:290-314`,
 //! `data-global/scripts/actions/other/mechanical_fishing.lua:348-372`, and
@@ -7,6 +7,7 @@
 use crate::item_use_achievement::Counted;
 
 pub const CRAFT_SOURCE_KIND: &str = "oteryn:item-craft";
+pub const TERRAIN_TOOL_SOURCE_KIND: &str = "oteryn:terrain-tool";
 pub const TRAVEL_SOURCE_KIND: &str = "oteryn:npc-travel";
 pub const TRANSFORM_SOURCE_KIND: &str = "oteryn:consume-transform";
 
@@ -87,6 +88,11 @@ pub const SANTAS_LIL_HELPER: Counted = Counted {
     key: "oteryn:achievement/santa_s_li_l_helper",
     total: 25,
 };
+/// TibiaWiki BR, Their Master's Voice World Change, rev 404835.
+pub const SLIMER: Counted = Counted {
+    key: "oteryn:achievement/slimer",
+    total: 500,
+};
 pub const STEAMPUNKED: Counted = Counted {
     key: "oteryn:achievement/steampunked",
     total: 100,
@@ -165,6 +171,20 @@ mod tests {
                 assert_eq!(gathering(tool, Some(figurine)), None);
             }
         }
+    }
+
+    #[test]
+    fn slimer_matches_the_published_threshold_and_catalogue()
+    -> Result<(), crate::achievement_catalogue::AchievementCatalogueError> {
+        let catalogue =
+            crate::achievement_catalogue::parse_shards(&crate::achievement_catalogue::SHARDS)?;
+        assert_eq!(SLIMER.total, 500);
+        assert!(
+            catalogue
+                .get(SLIMER.key)
+                .is_some_and(|entry| !entry.retired && entry.name == "Slimer")
+        );
+        Ok(())
     }
 
     #[test]
