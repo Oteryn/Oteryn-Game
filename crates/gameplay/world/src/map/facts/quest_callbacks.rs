@@ -842,6 +842,7 @@ pub struct PreparedSceneClose {
     positions: BTreeSet<TilePos>,
     capacity: usize,
     staged: Arc<CallbackStates>,
+    owner: u64,
     creations: Vec<(TilePos, usize, bool)>,
     published: bool,
 }
@@ -889,6 +890,12 @@ impl PreparedSceneClose {
                     .or_default()
                     .extend(entries.iter().skip(original).copied());
             }
+            states.scene_items.extend(
+                self.staged
+                    .scene_items
+                    .range((position, self.owner, 0)..=(position, self.owner, u16::MAX))
+                    .map(|(&key, &value)| (key, value)),
+            );
             if blocks {
                 states.solid_items.insert(position);
             }
@@ -2318,26 +2325,10 @@ impl BundleFacts {
     /// Stage the exact scene projection before committing its durable item moves.
     /// The map reservation survives custody I/O. Publish only after revalidating
     /// the scene's actors under the exclusive Channel runtime.
-    pub fn stage_scene_close(
-        &self,
-        key: u64,
-        expected: u64,
-        after: EntryFacts,
-        passages: &[u64],
-        replacements: &[(u64, EntryFacts, bool)],
-        projection: Option<&QuestCallbackProjection>,
-    ) -> Option<PreparedSceneClose> {
-        self.stage_scene(
-            key,
-            expected,
-            after,
-            passages,
-            replacements,
-            true,
-            projection,
-        )
-    }
-
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "stage the same inputs as the immediate projection"
+    )]
     /// Reserve a fenced callback's exact base-map changes across receipt recovery.
     pub fn stage_fenced_scene(
         &self,
@@ -2362,22 +2353,22 @@ impl BundleFacts {
         }) {
             return None;
         }
-        self.stage_scene(key, expected, after, &[], &[], false, projection)
+        self.stage_scene(key, expected, after, &[], &[], projection, false)
     }
 
     #[allow(
         clippy::too_many_arguments,
         reason = "shares scene reservation across projection phases"
     )]
-    fn stage_scene(
+    pub fn stage_scene(
         &self,
         key: u64,
         expected: u64,
         after: EntryFacts,
         passages: &[u64],
         replacements: &[(u64, EntryFacts, bool)],
-        close: bool,
         projection: Option<&QuestCallbackProjection>,
+        close: bool,
     ) -> Option<PreparedSceneClose> {
         let Some(QuestCallbackProjection::Scene { mutations, .. }) = projection else {
             return None;
@@ -2459,6 +2450,7 @@ impl BundleFacts {
             positions,
             capacity,
             staged,
+            owner: key,
             creations,
             published: false,
         })
@@ -3330,11 +3322,11 @@ mod primal_pod_removal_tests {
             source_reset: None,
         };
         let abandoned = map
-            .stage_scene_close(1, 0, entry, &[], &[], Some(&projection))
+            .stage_scene(1, 0, entry, &[], &[], Some(&projection), true)
             .ok_or("prepare abandoned scene")?;
         drop(abandoned);
         let scene = map
-            .stage_scene_close(1, 0, entry, &[], &[], Some(&projection))
+            .stage_scene(1, 0, entry, &[], &[], Some(&projection), true)
             .ok_or("stage scene")?;
         assert!(!map.apply_quest_callback(1, 0, entry, &[], &[], false, None));
         assert!(map.apply_quest_callback(2, 0, entry, &[], &[], false, None));

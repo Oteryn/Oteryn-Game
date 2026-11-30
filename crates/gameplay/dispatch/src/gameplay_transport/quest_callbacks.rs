@@ -1712,7 +1712,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
-            if scene_items.is_some() || VampireCoffinKind::for_callback(&callback.key).is_some() {
+            if scene_items.is_some()
+                || callback.effects.scene.as_ref().is_some_and(|scene| scene.ground_conversion)
+                || VampireCoffinKind::for_callback(&callback.key).is_some()
+            {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let mut scene_publication = None;

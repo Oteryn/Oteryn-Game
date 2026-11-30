@@ -1587,7 +1587,7 @@ pub(super) fn source_drop_cell(
     checked_source_drop_cell(base, from, to)
 }
 
-fn checked_source_drop_cell(
+pub(super) fn checked_source_drop_cell(
     base: &WorldBase,
     from: (i32, i32, i16),
     to: WorldTilePosition,

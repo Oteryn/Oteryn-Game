@@ -45,8 +45,8 @@ mod source_containers;
 pub use source_containers::CapturedMapItem;
 
 mod creature_visuals;
-mod empty_amphora;
 mod feroxa_map_phases;
+mod flat_ground_push;
 pub use creature_visuals::{CreatureVisualCue, CreatureVisualKind};
 mod quest_callbacks;
 mod world_change_phases;
@@ -1419,7 +1419,7 @@ impl MapFacts for BundleFacts {
         depths: &[u8],
         definition: NonZeroU32,
     ) -> bool {
-        self.empty_amphora_pushable(pos, ordinal, id, depths, definition)
+        self.flat_ground_pushable(pos, ordinal, id, depths, definition)
     }
 
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
@@ -1517,7 +1517,7 @@ impl MapFacts for PinnedFacts<'_> {
         definition: NonZeroU32,
     ) -> bool {
         self.facts
-            .empty_amphora_pushable(pos, ordinal, id, depths, definition)
+            .flat_ground_pushable(pos, ordinal, id, depths, definition)
     }
 
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
