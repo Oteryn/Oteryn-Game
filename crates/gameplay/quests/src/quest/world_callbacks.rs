@@ -98,7 +98,7 @@ mod treasure_source;
 mod treasure_source_tests;
 pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
-    EncounterPlayer, EncounterSequence, EncounterTiming, EncounterWave, Facing, ItemCycle,
+    EncounterPlayer, EncounterRecovery, EncounterSequence, EncounterTiming, EncounterWave, Facing, ItemCycle,
     ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer,
     Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetTransform, TimedInteraction, TimedMechanic,
 };
@@ -934,6 +934,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/rathleton-civic.json"
     ))?);
     callbacks.push(super::barbarian_mead::callback()?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/q115-rookie-guard.json"
+    ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qready1-clocks.json"
     ))?);

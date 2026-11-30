@@ -712,6 +712,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if blocked && callback.effects.requires_no_pz_lock {
             return UseDisposition::NotPossible;
         }
+        if let Some(source) = callback.effects.encounter_victory.as_deref()
+            && !self.has_encounter_victory(
+                runtime,
+                callback,
+                source,
+                actor,
+                session,
+                expected.position(),
+            )
+        {
+            return UseDisposition::Rejected;
+        }
         let mut destination = callback.teleport;
         if let Some(remote) = &callback.remote_teleport {
             let p = tile(remote.position);

@@ -652,6 +652,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/q115-rookie-guard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json"),
@@ -2368,6 +2369,14 @@ pub(super) fn retain_qc_reward_predecessors(active: &mut QuestStateCatalogue) {
                 0x1d, 0xa5, 0xfd, 0x80, 0x64, 0xf3, 0xf0, 0xe6, 0x6c, 0x3c, 0x61, 0x33, 0xde, 0x1e,
                 0x04, 0x5e, 0xd5, 0x29,
             ],
+            &[],
+        ),
+        // Staging 9b1743d95 shipped the Mission 11 item receipt.
+        (
+            "oteryn:quest.the_rookie_guard_quest",
+            super::published_quest_pins::hash(
+                b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033",
+            ),
             &[],
         ),
     ];
