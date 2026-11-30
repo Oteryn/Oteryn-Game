@@ -494,6 +494,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut restored_trees = Vec::new();
         let mut passages = Vec::new();
         let mut replacements = Vec::new();
+        if callback.effects.startup_transform.is_some() {
+            let Some(passable) = map.facts.timed_tile_replacement(after) else {
+                return UseDisposition::Rejected;
+            };
+            replacements.push((key, after, passable));
+        }
         for passage_definition in &callback.passages {
             let passage = passage_definition;
             let p = tile(passage.position);

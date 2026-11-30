@@ -25,6 +25,51 @@ impl MountReward {
     }
 }
 
+/// Periodically expose the authored USE target using the Channel's tile timer.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StartupTransform {
+    pub dormant: u16,
+    pub active: u16,
+    pub interval_ms: u32,
+    pub one_in: u16,
+    pub active_intervals: [u16; 2],
+    pub effect: u16,
+}
+
+impl StartupTransform {
+    pub fn active_duration_us(self, draw: u64) -> Option<u64> {
+        let odds = u64::from(self.one_in);
+        let [minimum, maximum] = self.active_intervals.map(u64::from);
+        if odds == 0 || minimum > maximum || !draw.is_multiple_of(odds) {
+            return None;
+        }
+        let intervals = minimum + (draw / odds) % (maximum - minimum + 1);
+        Some(u64::from(self.interval_ms) * 1_000 * intervals)
+    }
+
+    pub(super) fn valid(self, callback: &Callback) -> bool {
+        let [minimum, maximum] = self.active_intervals;
+        self.dormant != 0
+            && self.active != 0
+            && self.dormant != self.active
+            && (1_000..=86_400_000).contains(&self.interval_ms)
+            && self.one_in != 0
+            && (1..=24).contains(&minimum)
+            && (minimum..=24).contains(&maximum)
+            && callback.trigger == Trigger::Use
+            && callback.requires_world_admission
+            && callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|native| [self.dormant, self.active].contains(&native.appearance))
+            && callback.item_on_target.as_ref().is_some_and(|tool| {
+                tool.selected_instance && tool.target_replacement == Some(self.dormant)
+            })
+    }
+}
+
 /// A source-authored, nonportable object distinct from the interaction target.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -87,6 +132,8 @@ pub struct CallbackEffects {
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup_transform: Option<StartupTransform>,
     pub transform: Option<u16>,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
