@@ -70,6 +70,8 @@ mod quest_dialogue;
 mod quest_shop;
 mod rathleton;
 pub(super) mod reward_callbacks;
+#[path = "npc_command/vintage.rs"]
+mod vintage;
 pub use reward_callbacks::validate_quest_reward_offers;
 mod reward_facts;
 mod seasonal;
@@ -1021,6 +1023,11 @@ pub(super) async fn npc_bank_talk(
     }
     if let Some(outcome) = healing::apply(admission, &mut runtime, actor, command, &intent) {
         return outcome;
+    }
+    if let Some(order) = vintage::prepare(admission, actor, command, &intent, &runtime) {
+        drop(runtime);
+        drop(_trade_permit.take());
+        return vintage::apply(admission, actor, command, intent, order).await;
     }
     if let Some(step) = yeo::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);

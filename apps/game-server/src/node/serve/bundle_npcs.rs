@@ -486,7 +486,10 @@ impl LoadedNpcCatalogue {
                     .filter(|reward| reward.carried_item.is_none())
                     .map(|reward| reward.npc.as_str()),
             )
-            .chain(std::iter::once("oteryn:npc.viola"))
+            .chain([
+                "oteryn:npc.viola",
+                crate::durability::world_event::vintage::GRUFFY,
+            ])
             .chain(authored_npcs.iter().map(String::as_str))
             .collect::<BTreeSet<_>>()
             .into_iter()

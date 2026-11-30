@@ -16,6 +16,10 @@ use oteryn_protocol_oteryn::world_event::{
 use sqlx::{Postgres, Row, Transaction};
 
 pub mod bank_robbery;
+pub mod changes;
+pub mod creature_cycle;
+pub mod production;
+pub mod vintage;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
@@ -25,9 +29,6 @@ pub(super) fn prepare_catalogue()
     oteryn_gameplay_world_change::rules::Catalogue::embedded()
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
-
-pub mod changes;
-pub mod creature_cycle;
 
 async fn seasonal_for_epoch(
     tx: &mut Transaction<'_, Postgres>,
@@ -330,7 +331,7 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let row = sqlx::query("SELECT a.reset_epoch::text,e.seasonal_calendar_revision,e.seasonal_event_keys FROM game_world_reset_active a LEFT JOIN game_world_event_epochs e USING(world_id,reset_epoch) WHERE a.world_id=encode($1,'hex')::uuid")
                 .bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let events = if let Some(row) = row {
+            let mut events = if let Some(row) = row {
                 let epoch: u64 = row.try_get::<String, _>(0)?.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
                 if epoch != expected_epoch { return Err(DurabilityError::InvalidStoredState); }
                 if epoch == 0 { Vec::new() } else {
@@ -342,6 +343,10 @@ impl DurabilityRoot {
                     events
                 }
             } else if expected_epoch == 0 { Vec::new() } else { return Err(DurabilityError::InvalidStoredState); };
+            if !events.iter().any(|key| key == vintage::EVENT)
+                && vintage::extends_season(&mut tx, world, expected_epoch).await? {
+                events.push(vintage::EVENT.into());
+            }
             commit_semantic_read(tx, deadline).await?;
             Ok(events)
         })).await
@@ -466,6 +471,16 @@ impl DurabilityRoot {
                     state.active = true;
                 }
             }
+            if vintage::extends_season(&mut tx, world, state.reset_epoch).await? {
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str("Annual Autumn Vintage is finishing its last shipments.");
+                state.active = true;
+            }
+            if vintage::potion_bonus(&mut tx, world).await? {
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str("Annual Autumn Vintage has improved health and mana potions.");
+                state.active = true;
+            }
             let bytes = encode_world_event_state(&state).map_err(|_| DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_world_event_query_receipts(game_session_id,command_id,character_id,world_id,result) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5)")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(command_id.to_string())
@@ -587,4 +602,9 @@ async fn capture_calendar(
             .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).execute(&mut **tx).await?;
     }
     Ok(())
+}
+
+pub(crate) enum Handover {
+    Benevola(changes::counters::benevola::BenevolaHandover),
+    Vintage(vintage::Handover),
 }
