@@ -2,6 +2,7 @@
 use super::*;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint_audit::Type2Transaction;
+use oteryn_gameplay_quests::quest::npc_rules::NpcRulePlan;
 
 #[allow(
     clippy::too_many_arguments,
@@ -38,7 +39,7 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     let Some(rule) = plan.selected_rule_keys.first() else {
         return Ok(Err(RewardClaimMintError::InvalidInput));
     };
-    let claim_key = crate::durability::quest_state::npc_program::hot_cuisine_m42::claim_key(plan)?;
+    let claim_key = claim_key(plan)?;
     let context: Option<(String, String)> = sqlx::query_as("SELECT ruleset_revision,simulation_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
     let Some((ruleset_revision, sim_revision)) = context else {
@@ -183,4 +184,53 @@ pub(in crate::durability) async fn claim<C: ItemLoopContent>(
     };
     apply_claim(tx, &frozen, &reservation, destination, &envelope, tuple).await?;
     Ok(Ok(frozen.transaction_id))
+}
+
+/// A permitted cook increments its own persisted count; each occurrence has one MINT.
+/// Doubleday's tool handouts likewise use a persisted equipment epoch.
+fn claim_key(
+    plan: &NpcRulePlan,
+) -> std::result::Result<String, DurabilityError> {
+    let rule = plan
+        .selected_rule_keys
+        .first()
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    let mut input = rule.clone();
+    if plan.quest == oteryn_gameplay_quests::quest::hot_cuisine::QUEST
+        && let Some(index) =
+            rule.strip_prefix("oteryn:quest-npc/hot_cuisine_quest/jean_pierre/native-cook-")
+    {
+        let index: u8 = index
+            .parse()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if !(1..=15).contains(&index) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let key = format!(
+            "oteryn:quest-progress/quest/u8_5/hot_cuisine_quest/kv/cookcount-{}",
+            index + 1
+        );
+        bind_counter(&mut input, plan, &key)?;
+    } else if plan.quest == "oteryn:quest.oramond_quest"
+        && matches!(rule.as_str(),
+            "oteryn:quest-npc/oramond_quest/doubleday/probe-accept"
+            | "oteryn:quest-npc/oramond_quest/doubleday/equipment-replace")
+    {
+        bind_counter(&mut input, plan, "oteryn:quest-progress/oramond/survey-equipment-epoch")?;
+    }
+    let hash = Sha256::digest(input.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    Ok(format!("oteryn:reward-claim.npc-program.{hash}"))
+}
+
+fn bind_counter(input: &mut String, plan: &NpcRulePlan, key: &str) -> std::result::Result<(), DurabilityError> {
+    let mut changes = plan.track_changes.iter().filter(|change| change.key == key);
+    let change = changes.next().ok_or(DurabilityError::InvalidStoredState)?;
+    if changes.next().is_some() || change.before < 0 || change.before.checked_add(1) != Some(change.after) {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    input.push_str(&format!("/{}", change.after));
+    Ok(())
 }

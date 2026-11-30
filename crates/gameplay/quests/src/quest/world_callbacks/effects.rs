@@ -158,6 +158,8 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survey: Option<super::survey::SurveyTool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup_transform: Option<StartupTransform>,
     pub transform: Option<u16>,
     /// Restore the exact source revision after a transform or selected-tool removal.

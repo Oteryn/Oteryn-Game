@@ -13,7 +13,9 @@ mod portable_output;
 mod selected_tool;
 mod tool_reads;
 mod vampire_coffin;
-pub use selected_tool::QuestWorldToolContext;
+pub use selected_tool::{QuestWorldToolContext, SurveyUse};
+#[path = "quest_world_callback/survey.rs"]
+mod survey;
 
 /// Test-only entry for the lifted PostgreSQL harness; the opaque transaction
 /// authority and all production Ground locks are checked by the same participant.
@@ -226,6 +228,9 @@ fn read_only_pin_allows(
 pub fn may_debit(callback: &Callback) -> bool {
     recipe(&callback.key).is_some()
         || !callback.offerings.is_empty()
+        || callback.effects.survey.as_ref().is_some_and(|tool| {
+            tool.role == oteryn_gameplay_quests::quest::world_callbacks::survey::SurveyRole::Probe
+        })
         || !callback.effects.carried_inputs.is_empty()
         || callback.item_on_target.as_ref().is_some_and(|input| {
             spends_source(input)
@@ -497,7 +502,7 @@ pub(super) async fn consume(
     fence: CurrentCharacterGameplayFence,
     request: &super::quest_state::QuestTransitionRequest,
     callback: &Callback,
-    changes: &[oteryn_gameplay_quests::quest::QuestTrackChange],
+    changes: &mut [oteryn_gameplay_quests::quest::QuestTrackChange],
     context: &QuestWorldToolContext,
     native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
     scope_guard: (
@@ -538,6 +543,21 @@ pub(super) async fn consume(
     if !context_is_current(tx, permit, fence, context).await? {
         return Ok(false);
     }
+    let survey_offering = if let Some(tool) = &callback.effects.survey {
+        let Some(use_) = &context.survey else {
+            return Ok(false);
+        };
+        match survey::evaluate(tx, fence, tool, use_, changes).await? {
+            survey::UseResult::Refused => return Ok(false),
+            survey::UseResult::Detected => None,
+            survey::UseResult::Offering(offering) => Some(offering),
+        }
+    } else {
+        if context.survey.is_some() {
+            return Ok(false);
+        }
+        None
+    };
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
         return Ok(false);
     }
@@ -717,6 +737,7 @@ pub(super) async fn consume(
         return vampire_coffin::record_encounter(tx, fence.character_id).await;
     }
     if callback.offerings.is_empty()
+        && survey_offering.is_none()
         && callback.item_on_target.is_none()
         && callback.effects.carried_inputs.is_empty()
     {
@@ -733,6 +754,7 @@ pub(super) async fn consume(
         command,
         world_id,
         channel_id,
+        survey_offering.as_ref(),
         native,
         scope_guard,
     )
@@ -858,6 +880,7 @@ async fn consume_inputs(
     command: crate::foundation::CommandRef,
     world_id: crate::foundation::WorldId,
     channel_id: crate::foundation::ChannelId,
+    survey_offering: Option<&oteryn_gameplay_quests::quest::world_callbacks::Offering>,
     native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
     scope_guard: (
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
@@ -1067,7 +1090,11 @@ async fn consume_inputs(
         inputs.extend(resolved);
     }
     // Stable tile order and then instance order. One item cannot satisfy two altars.
-    let mut offerings = callback.offerings.iter().collect::<Vec<_>>();
+    let mut offerings = callback
+        .offerings
+        .iter()
+        .chain(survey_offering)
+        .collect::<Vec<_>>();
     offerings.sort_by_key(|o| o.position);
     for offering in offerings {
         let Position { x, y, floor } = offering.position;
@@ -1084,6 +1111,7 @@ async fn consume_inputs(
              AND g.runtime_scope_ownership_generation=$7::text::numeric \
              AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$8 \
              AND i.quantity >= $9 AND game_item_loop_drop_ref(g.corpse_ref) \
+             AND ($10::bytea IS NULL OR (i.item_instance_id=encode($10,'hex')::uuid AND i.quantity=1)) \
              ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
         )
         .bind(world_id.as_bytes().as_slice())
@@ -1095,6 +1123,7 @@ async fn consume_inputs(
         .bind(fence.scope_ownership_generation.get().to_string())
         .bind(&offering.item)
         .bind(i64::from(offering.count))
+        .bind(context.survey.as_ref().map(|survey| survey.source.as_slice()))
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else { return Ok(false) };

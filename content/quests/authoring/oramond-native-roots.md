@@ -25,11 +25,19 @@ daily route. These five plants yield deterministically once per personal epoch;
 Crystal's 50% random harvest and shared 120-second depleted-plant reset are not
 implemented by this selected route. No global plant transform or world-progress
 credit is claimed. Existing retained donor rules and holds remain unchanged.
-Pollen, probing and sewer stage bindings remain separately owned; this component
-does not assert that the whole selected Oramond journey is qualified.
+Pollen and sewer stage bindings remain separately owned.
 
 Harvests also increment the existing source To Take Roots count, enabling its
 Chavis five-root hand-in. The selected `marked bundle` receipt consumes exactly
 five roots and resets that source count without minting a second reward.
 Daily restart requires that source count to be zero after hand-in; it cannot
 erase an unreported harvest or consume a second bundle.
+
+Doubleday’s probing task uses the existing carried and Ground item USE routes.
+The primary and fallback rectangles match the pinned Crystal and Canary bounds
+in `region-z10-x131-y124.b3` and `region-z11-x131-y124.b3`. A character retains
+the randomly selected target until successful deployment. Detection and
+deployment use a 15-tile same-floor Chebyshev radius. The placed probe is burned
+in the transaction that advances the journal to the report stage. The next
+survey selects a new target. Doubleday’s tool grants share one batch MINT per
+equipment epoch, and the report unlocks his existing vote exchange.

@@ -2,8 +2,8 @@ use super::super::db::commit_semantic_read;
 use super::*;
 
 impl DurabilityRoot {
-    /// Historical carried USE is answered only by the immutable consumed-instance
-    /// proof and its exact ingress; this never reacquires gameplay authority.
+    /// Historical selected item USE is answered by an immutable custody proof
+    /// and its exact ingress without reacquiring gameplay authority.
     pub async fn reconcile_quest_carried_use(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -34,6 +34,8 @@ impl DurabilityRoot {
                               SELECT get_byte(uuid_send(c.item_instance_id),n)
                               FROM generate_series(0,15) bytes(n) ORDER BY n
                             ))))
+                        OR (c.location_kind='ground'
+                          AND p.body #>> '{callback,effects,survey,role}'='probe')
                       )
                     UNION ALL
                     SELECT r.proof,r.item_instance_id FROM game_quest_world_tool_reads r
@@ -46,11 +48,20 @@ impl DurabilityRoot {
                 []=>None,
                 [row]=>{
                     let proof:serde_json::Value=serde_json::from_slice(&row.try_get::<Vec<u8>,_>("proof")?).map_err(|_|DurabilityError::InvalidStoredState)?;
-                    let selected=proof.get("carried_use").or_else(||proof.get("context").and_then(|context|context.get("selected_tool"))).ok_or(DurabilityError::InvalidStoredState)?;
-                    let use_:super::super::reward_claim_mint::QuestCarriedUse=serde_json::from_value(selected.clone()).map_err(|_|DurabilityError::InvalidStoredState)?;
+                    let (selected_source, selected_intent) = if let Some(survey) = proof.pointer("/context/survey") {
+                        let use_: super::super::quest_world_callback::SurveyUse = serde_json::from_value(survey.clone())
+                            .map_err(|_| DurabilityError::InvalidStoredState)?;
+                        (use_.source, use_.intent)
+                    } else {
+                        let selected = proof.get("carried_use").or_else(|| proof.pointer("/context/selected_tool"))
+                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        let use_: super::super::reward_claim_mint::QuestCarriedUse = serde_json::from_value(selected.clone())
+                            .map_err(|_| DurabilityError::InvalidStoredState)?;
+                        (use_.source, use_.intent)
+                    };
                     let source:sqlx::types::Uuid=row.try_get("item_instance_id")?;
-                    if use_.source!=*source.as_bytes() {return Err(DurabilityError::InvalidStoredState);}
-                    Some(use_.intent==intent)
+                    if selected_source!=*source.as_bytes() {return Err(DurabilityError::InvalidStoredState);}
+                    Some(selected_intent==intent)
                 },
                 _=>return Err(DurabilityError::InvalidStoredState),
             };
