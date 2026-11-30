@@ -1,6 +1,7 @@
 //! The active USE can name one receipt owner for its outstanding reservation.
 use super::{CommandId, ExactActorRef, SessionCommands};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::promotion_scroll::PromotionScrollReceiptKey;
 use crate::foundation::{CommandRef, GameSessionId};
 
 #[derive(Clone, Copy)]
@@ -8,8 +9,10 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Drome,
     Craft,
     Harvest,
+    House,
     Terrain,
     Coin,
+    PromotionScroll(PromotionScrollReceiptKey),
 }
 
 pub(in crate::gameplay_transport) struct PendingUseReceipt {
@@ -25,6 +28,25 @@ pub(in crate::gameplay_transport) struct TerrainQuestController {
 }
 
 impl SessionCommands {
+    pub(in crate::gameplay_transport) fn promotion_scroll_use_pending(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands.get(&session).is_some_and(|entry| {
+                entry.lock().is_ok_and(|state| {
+                    state.active
+                        && state
+                            .pending_delivery
+                            .is_some_and(|pending| pending.proven_native.is_none())
+                        && state.pending_use.as_ref().is_some_and(|pending| {
+                            matches!(pending.receipt, Some(UseReceipt::PromotionScroll(_)))
+                        })
+                })
+            })
+        })
+    }
+
     pub(in crate::gameplay_transport) fn recovered_terrain_quest(
         &self,
         session: GameSessionId,
@@ -79,11 +101,12 @@ impl SessionCommands {
         }
     }
 
+    /// Returns whether this reservation has never had a USE owner invocation.
     pub(in crate::gameplay_transport) fn remember_use_wire(
         &self,
         command: CommandRef,
         wire: &[u8],
-    ) -> Option<()> {
+    ) -> Option<bool> {
         let commands = self.0.lock().ok()?;
         let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
         let pending = state.pending_delivery?;
@@ -92,14 +115,14 @@ impl SessionCommands {
         }
         // Autowalk dispatches the same reserved USE again after reaching the target.
         if let Some(original) = &state.pending_use {
-            return (original.command == command && original.wire == wire).then_some(());
+            return (original.command == command && original.wire == wire).then_some(false);
         }
         state.pending_use = Some(PendingUseReceipt {
             command,
             wire: wire.to_vec(),
             receipt: None,
         });
-        Some(())
+        Some(true)
     }
 
     pub(in crate::gameplay_transport) fn set_use_receipt(

@@ -657,3 +657,70 @@ fn death_preserves_queued_public_chat_pending_state() {
     assert!(matches!(outbox.death_command(&mut commands), Ok(crate::combat_input::PlayCommand::ChatPublic(_))));
     assert!(crate::play::mailbox::lock(&link.mailbox).chat_public.pending);
 }
+
+#[test]
+#[ignore = "requires the current run's live C20c frame"]
+fn replays_real_death_protection_receipt() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::{
+        Direction, MessageType, decode_command_result, decode_wire_envelope,
+    };
+
+    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C20c capture directory missing")?;
+    let directory = std::path::Path::new(&directory);
+    let frame = std::fs::read(directory.join("c20c-death-protection.bin"))?;
+    let expected = std::fs::read_to_string(directory.join("c20c-expected.txt"))?;
+    use sha2::{Digest, Sha256};
+    let binding = std::fs::read_to_string(directory.join("c20c-binding.txt"))?;
+    assert_eq!(binding, std::env::var("C20C_LIVE_BINDING")?);
+    let fields: Vec<_> = binding.split_whitespace().collect();
+    let [session, command, sequence, frame_hash, expected_hash] = fields.as_slice() else {
+        return Err("C20c capture binding has the wrong field count".into());
+    };
+    assert_eq!(session.strip_prefix("session=").map(str::len), Some(36));
+    let envelope = decode_wire_envelope(&frame)?;
+    envelope.validate(Direction::ServerToClient, true)?;
+    assert_eq!(envelope.message_type(), MessageType::CommandResult);
+    assert_eq!(
+        *sequence,
+        format!("sequence={}", envelope.server_sequence())
+    );
+    let reply = decode_command_result(envelope.payload())?;
+    assert_eq!(*command, format!("command={}", reply.command_id));
+    let digest = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    assert_eq!(*frame_hash, format!("frame_sha256={}", digest(&frame)));
+    assert_eq!(*expected_hash, format!("expected_sha256={}", digest(expected.as_bytes())));
+    assert_eq!(reply.status, oteryn_session::CommandStatus::Accepted);
+
+    let (link, commands, outbox) = play_channel();
+    outbox.death_protection_initialize(true);
+    let commands = std::sync::Arc::new(std::sync::Mutex::new(commands));
+    outbox.scope_receiver(&commands);
+    let command = outbox.scope_command(&commands)?;
+    assert!(matches!(
+        command,
+        crate::combat_input::PlayCommand::Feature(ref value)
+            if value.capability == 382 && value.kind == 664 && value.payload.is_empty()
+    ));
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[])?;
+    let label = "Death — consumed: Twist Of Fate";
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
+    assert!(!view.hud_status().contains(label));
+    outbox.death_protection_result(&oteryn_session::GatedCommandResult {
+        command_id: reply.command_id,
+        server_sequence: envelope.server_sequence(),
+        status: reply.status,
+        payload: reply.payload.to_vec(),
+    });
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(view.hud_status().matches(label).count(), 1);
+    let mailbox = crate::play::mailbox::lock(&outbox.0);
+    let receipt = mailbox.death.protection.as_ref().ok_or("C20c HUD receipt missing")?;
+    assert_eq!(receipt.consumed.join("\n"), expected);
+    assert_eq!(receipt.consumed, ["oteryn:blessing.twist_of_fate"]);
+    Ok(())
+}

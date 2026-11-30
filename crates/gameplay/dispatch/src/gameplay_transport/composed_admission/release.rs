@@ -1,4 +1,3 @@
-use super::super::logout::ReleaseRetryStage;
 use super::*;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -103,9 +102,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &mut kills,
                 )
                 .await;
-            match step.unwrap_or(ReleaseAttempt::Retry) {
+            match step {
                 ReleaseAttempt::Done(result) => return result,
-                ReleaseAttempt::Retry | ReleaseAttempt::Unknown => {
+                ReleaseAttempt::Retry(_) | ReleaseAttempt::Unknown => {
                     tokio::time::sleep(next_backoff()).await;
                 }
             }
@@ -154,12 +153,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         hold: &mut FenceHold,
         settled_death: &mut Option<actor_spell::PlayerDeath>,
         kills: &mut Option<KillReleaseMark>,
-    ) -> Result<ReleaseAttempt, ReleaseRetryStage> {
+    ) -> ReleaseAttempt {
         let Some(actor) = admitted.runtime_actor else {
-            return Ok(ReleaseAttempt::Done(GraceExpiryResult::NotApplicable));
+            return ReleaseAttempt::Done(GraceExpiryResult::NotApplicable);
         };
         let Some(account) = self.activity_runtimes.account_for(*admitted) else {
-            return Ok(ReleaseAttempt::Done(GraceExpiryResult::NotApplicable));
+            return ReleaseAttempt::Done(GraceExpiryResult::NotApplicable);
         };
         if admitted.controller.is_none()
             && !matches!(
@@ -167,41 +166,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 TerminalRelease::CapabilityMismatch(_) | TerminalRelease::StaffKickLost(_)
             )
         {
-            return Ok(ReleaseAttempt::Done(GraceExpiryResult::NotApplicable));
+            return ReleaseAttempt::Done(GraceExpiryResult::NotApplicable);
         }
         let session = admitted.game_session_id;
         if !self.drome_sync(session, true).await {
-            return Err(ReleaseRetryStage::Drome);
+            return ReleaseAttempt::Retry("release_drome_sync");
         }
         let account_id = canonical_uuid(&account);
         if !self
             .settle_released_death(actor, session, settled_death)
             .await
         {
-            return Err(ReleaseRetryStage::Death);
+            return ReleaseAttempt::Retry("release_death_save");
         }
         if !self.stop_timed_actor(actor, session).await {
-            return Err(ReleaseRetryStage::TimedItems);
+            return ReleaseAttempt::Retry("release_timed_equipment");
         }
         // Settle committed item successors while this owner still holds its live lease.
         if !self.reconcile_pending_item_effects(actor, session).await {
-            return Err(ReleaseRetryStage::ItemEffects);
+            return ReleaseAttempt::Retry("release_item_effects");
         }
         match self
             .fence_transition(actor, hold, matches!(release, TerminalRelease::Logout(_)))
             .await
         {
             FenceStep::Fenced => {}
-            FenceStep::Wait => return Err(ReleaseRetryStage::Fence),
-            FenceStep::Refused(_) => return Ok(ReleaseAttempt::Done(GraceExpiryResult::Unknown)),
+            FenceStep::Wait => return ReleaseAttempt::Retry("release_fence_wait"),
+            FenceStep::Refused(_) => return ReleaseAttempt::Done(GraceExpiryResult::Unknown),
         }
-        // A logout's fence is its own minted transition id: one per release command.
+        // A logout's fence is its own minted transition id: one per attempt.
         let logout = match (release, hold.token) {
             (TerminalRelease::Logout(transport), TransitionFence::Transition(attempt)) => {
                 Some((transport, attempt))
             }
             (TerminalRelease::Logout(_), TransitionFence::GraceExpiry(_)) => {
-                return Ok(ReleaseAttempt::Done(GraceExpiryResult::Unknown));
+                return ReleaseAttempt::Done(GraceExpiryResult::Unknown);
             }
             (
                 TerminalRelease::Abandoned(_)
@@ -213,46 +212,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // SPELL-D8 §8.2 save point 1: the actor's monk values are durable, or fenced out,
         // before the release can end the Character lease.
-        if !self.save_wheel_gift(actor, session, true).await {
-            return Err(ReleaseRetryStage::WheelGift);
-        }
-        if self.save_monk_state(admitted, actor).await == monk_save::MonkSave::Unknown {
-            return Err(ReleaseRetryStage::Monk);
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("wheel_monk").await;
+        if !self.save_wheel_gift(actor, session, true).await
+            || self.save_monk_state(admitted, actor).await == monk_save::MonkSave::Unknown
+        {
+            return ReleaseAttempt::Retry("release_wheel_or_monk_save");
         }
         if self.save_spell_training(actor, session, true).await
             == actor_spell::TrainingSave::Unknown
         {
-            return Err(ReleaseRetryStage::SpellTraining);
+            return ReleaseAttempt::Retry("release_spell_training");
         }
         if !super::super::item_use::gourmet::checkpoint_at_actor_end(self, actor, session).await {
-            return Err(ReleaseRetryStage::Gourmet);
+            return ReleaseAttempt::Retry("release_gourmet_checkpoint");
         }
         #[cfg(test)]
-        if let Ok(Some(probe)) = super::super::logout::LOGOUT_RELEASE_PROBE
-            .try_with(|probe| probe.first_retry.get().is_none().then(|| probe.clone()))
-        {
-            probe.before_conditions.notify_one();
-            probe.resume_conditions.notified().await;
-        }
+        super::super::logout::pause_logout_checkout("conditions").await;
         if !self.save_conditions_at_actor_end(actor, session).await {
-            return Err(ReleaseRetryStage::Conditions);
+            return ReleaseAttempt::Retry("release_condition_save");
         }
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("kill_rewards").await;
         *kills = match self.seal_kill_rewards(session).await {
             KillRelease::Send(mark) => mark,
-            KillRelease::Deferred => return Err(ReleaseRetryStage::KillRewards),
+            KillRelease::Deferred => return ReleaseAttempt::Retry("release_kill_rewards"),
         };
         let kills = *kills;
         // The familiar's actor-end snapshot is the last save before the durable release, so no
         // retryable step can follow a committed logout snapshot and leave the session running
         // on it (#2127 Codex P1 4279636456).
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("familiar").await;
         if self
             .save_familiar_at_actor_end(actor, session, logout)
             .await
             == actor_spell::FamiliarLogoutSave::Unknown
         {
             self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
-            return Err(ReleaseRetryStage::Familiar);
+            return ReleaseAttempt::Retry("release_familiar_save");
         }
         // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
         let releasing = self.final_position_store(store, session, actor).await;
@@ -261,12 +260,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         else {
             self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
-            return Err(ReleaseRetryStage::OfflineTraining);
+            return ReleaseAttempt::Retry("release_offline_training");
         };
         let releasing = self.journal_logout_store(releasing, admitted.world_id);
-        // The terminal release and logout callers already retain foreground demand.
-        // Use the lifecycle recovery window for the final write's holder checkout.
-        let outcome = AdmissionRetryBudget::for_root(&session, self.root)
+        let outcome = AdmissionRetryBudget::for_command(self.root)
             .retry_durability("release_commit", async || match release {
                 TerminalRelease::Abandoned(transport) => {
                     releasing
@@ -295,7 +292,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // its Premium pulls stop, as at grace expiry.
             self.release_premium(account, session);
         }
-        Ok(match outcome {
+        match outcome {
             Ok(ExpiredLossReleaseV1::NotApplicable | ExpiredLossReleaseV1::NotExpired { .. }) => {
                 match self.settle_unended(store, actor, hold).await {
                     UnendedSettle::Lifted => {
@@ -326,7 +323,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.settle_kill_release(kills, ReleaseEnd::Unknown).await;
                 ReleaseAttempt::Unknown
             }
-        })
+        }
     }
 
     /// D449 (ARCH-BATCH-ITEM-EQUIP-PACKETS §1.13): a resume that passed every check but the
@@ -360,11 +357,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
         // Grace expiry polls this before every release attempt: a busy holder is waited
         // for in turn, or the poll loses it to steady holder use and the release never runs.
-        let Ok(retry) =
-            AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)
-        else {
-            return GraceExpiryResult::Unknown;
-        };
+        let retry = AdmissionRetryBudget::for_command(self.root);
         let current = match retry
             .retry_durability("staff_release", || {
                 store.current_session(admitted.game_session_id)

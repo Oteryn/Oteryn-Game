@@ -114,6 +114,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()?
                     .unwrap_or(UseDisposition::Rejected)
             }
+            UseReceipt::House => {
+                let state = self
+                    .runtime
+                    .lock()
+                    .await
+                    .house_actor_state(actor, reference.game_session_id())
+                    .ok()?;
+                let house = crate::durability::house_scope_handoff::HouseId::new(
+                    fence.runtime_scope.world_id(),
+                    &state.house,
+                )?;
+                let request = crate::durability::consume_transform::ConsumeTransformRequest {
+                    command: reference,
+                    intent: encoded,
+                    source: [0; 16],
+                    target: None,
+                };
+                if let Some(result) = self
+                    .root
+                    .replay_house_item_action(self.holder, fence, &house, &request)
+                    .await
+                    .ok()?
+                {
+                    self.finish_house_clue(actor, &request, &result)
+                        .await
+                        .ok()?;
+                    result.disposition
+                } else {
+                    self.states
+                        .spell_states
+                        .lock()
+                        .await
+                        .pending_house_clues
+                        .retain(|memo| memo.command != reference);
+                    UseDisposition::Rejected
+                }
+            }
             UseReceipt::Harvest => {
                 let native = self.active_generation?.native_gameplay()?;
                 self.root
@@ -149,6 +186,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?
                 .unwrap_or(UseDisposition::Rejected),
+            UseReceipt::PromotionScroll(key) => {
+                let committed = AdmissionRetryBudget::for_command(self.root)
+                    .retry_unavailable(async || {
+                        self.root
+                            .read_promotion_scroll_receipt(self.character, fence, reference, key)
+                            .await
+                            .map_err(|_| super::AdmissionRefusal::Unavailable)
+                    })
+                    .await
+                    .ok()?;
+                if committed {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
+                }
+            }
             UseReceipt::Coin => {
                 match self
                     .root
@@ -162,6 +215,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
+        if matches!(receipt, UseReceipt::PromotionScroll(_)) {
+            let _runtime = self.runtime.lock().await;
+            self.states
+                .spell_states
+                .lock()
+                .await
+                .item_uses
+                .settle_recovered_promotion_scroll(actor, reference, disposition);
+        }
         ingress.complete_item_use(reference, disposition)?;
         if disposition == UseDisposition::Committed
             && matches!(

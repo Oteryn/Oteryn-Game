@@ -1,0 +1,17 @@
+{
+  "id": 668,
+  "name": "TITLE_SELECTION_REFUSAL_V1",
+  "constant": "character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1",
+  "requires": [
+    97
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": true,
+    "item_view": true,
+    "bundle_world": true
+  }
+}
