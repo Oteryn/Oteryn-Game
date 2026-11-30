@@ -10,7 +10,9 @@ mod conditional_cells;
 use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
+mod condition;
 mod court_warlock;
+mod creature_removal;
 #[cfg(test)]
 pub(super) use court_warlock::PRE_SOURCE_BOSS_CHARGE;
 #[path = "daily_world_gates.rs"]
@@ -43,6 +45,8 @@ mod serpentine_lever;
 mod shared_gate;
 #[cfg(test)]
 pub(super) use shared_gate::TIMED_GATE_READ;
+#[cfg(test)]
+mod owner_tests;
 mod soul_war_reward;
 mod source_transforms;
 mod timed_encounter;
