@@ -12,7 +12,7 @@ mod row_widget;
 #[derive(Component)]
 pub(super) struct RowCaption(EntityRef);
 use super::*;
-use crate::play::feature_0017_attack::view::BattleListPreferences;
+use crate::play::feature_0017_attack::view::{BattleListPreferences, GuildFilter};
 use oteryn_session::WorldSpatialEntity;
 use std::borrow::Cow;
 #[derive(Default)]
@@ -33,6 +33,11 @@ pub(super) struct Menu(pub bool);
 pub(super) enum Filter {
     Players,
     Monsters,
+    Npcs,
+    NonSkull,
+    Party,
+    Guild,
+    Summons,
 }
 /// The size of a filter button and of the creature icon.
 const FILTER: f32 = 20.;
@@ -307,32 +312,74 @@ pub(super) fn project(
     let filters = commands
         .spawn(Node {
             width: percent(100.),
-            height: px(FILTER),
+            min_height: px(FILTER),
             flex_shrink: 0.,
-            column_gap: px(2.),
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(1.),
+            row_gap: px(1.),
             ..default()
         })
         .id();
     commands.entity(regions.battle).add_child(filters);
-    for (command, key, on) in [
+    for (command, key, on, caption) in [
         (
             Command::BattleFilter(Filter::Players),
             "battle-filter-players",
             current.is_some_and(|list| list.players),
+            None,
+        ),
+        (
+            Command::BattleFilter(Filter::Npcs),
+            "battle-filter-npcs",
+            current.is_some_and(|list| list.hide_npcs),
+            Some((tr!("NPC filter abbreviation"), tr!("Hide NPCs"))),
         ),
         (
             Command::BattleFilter(Filter::Monsters),
             "battle-filter-monsters",
             current.is_some_and(|list| list.creatures),
+            None,
         ),
-        (Command::BattleMenu, "battle-sort", menu.0),
+        (
+            Command::BattleFilter(Filter::NonSkull),
+            "battle-filter-non-skull",
+            current.is_some_and(|list| list.hide_non_skull),
+            Some((
+                tr!("Non-skull filter abbreviation"),
+                tr!("Hide non-skulled players"),
+            )),
+        ),
+        (
+            Command::BattleFilter(Filter::Party),
+            "battle-filter-party",
+            current.is_some_and(|list| list.hide_party),
+            Some((tr!("Party filter abbreviation"), tr!("Hide party members"))),
+        ),
+        (
+            Command::BattleFilter(Filter::Guild),
+            "battle-filter-guild",
+            current.is_some_and(|list| list.guild == GuildFilter::OutsideGuild),
+            Some((tr!("Guild filter abbreviation"), tr!("Hide guild members"))),
+        ),
+        (
+            Command::BattleFilter(Filter::Summons),
+            "battle-filter-summons",
+            current.is_some_and(|list| list.hide_summons),
+            Some((tr!("Summon filter abbreviation"), tr!("Hide summons"))),
+        ),
+        (Command::BattleMenu, "battle-sort", menu.0, None),
     ] {
         if matches!(command, Command::BattleFilter(_))
             && current.is_some_and(|list| list.filters_collapsed)
         {
             continue;
         }
-        let slot = super::super::art::fixed(&mut commands, &skins.font, key, Vec2::splat(FILTER));
+        let size = Vec2::splat(FILTER);
+        let slot = if let Some((fallback, _)) = caption {
+            super::super::art::spawn(&mut commands, &skins.font, key, fallback, size)
+        } else {
+            super::super::art::fixed(&mut commands, &skins.font, key, size)
+        };
         commands.entity(slot).insert((
             HudAction {
                 generation,
@@ -345,6 +392,13 @@ pub(super) fn project(
                 Color::NONE
             }),
         ));
+        if let Some((_, label)) = caption {
+            commands
+                .entity(slot)
+                .insert(bevy::input_focus::tab_navigation::TabIndex(0))
+                .entry::<bevy::a11y::AccessibilityNode>()
+                .and_modify(move |mut node| node.set_label(label));
+        }
         let menu_button = matches!(command, Command::BattleMenu);
         commands
             .entity(slot)
