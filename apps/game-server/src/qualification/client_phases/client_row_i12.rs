@@ -85,7 +85,11 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         evidence(&format!(
             "SEAM_EVIDENCE e2e_all scenario={row} status={status} seconds={:.3} evidence={} detail={detail}",
             started.elapsed().as_secs_f64(),
-            if status == "PASS" { "replay:pick_refining_replays_real_inventory_payload" } else { "i12-journey-failed" }
+            if status == "PASS" {
+                "replay:pick_refining_replays_real_inventory_payload"
+            } else {
+                "i12-journey-failed"
+            }
         ));
     }
 }
@@ -291,7 +295,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     check_petrologist(&mut db, &character, Some(1)).await?;
     let rejoin_capture = WireCapture::default();
     let mut rejoined =
-        connect_released_character_recording(clients, 0xc4, 0, Some(rejoin_capture.clone())).await?;
+        connect_released_character_recording(clients, 0xc4, 0, Some(rejoin_capture.clone()))
+            .await?;
     if uuid_text(rejoined.join_snapshot().game_session_id.as_bytes()) == session {
         return Err("refining relog reused its original GameSession".into());
     }
@@ -406,6 +411,7 @@ async fn acquire_inputs(
     character: &str,
 ) -> TestResult<oteryn_protocol_oteryn::account_achievements::AccountAchievementsResult> {
     const GOLD: u32 = 3031;
+    const FIXTURE_GOLD: u32 = 100;
     // Lubo's Global pick offer costs 50 gold (TibiaWiki, Lubo).
     const PICK_PRICE: u32 = 50;
     let (metadata, world) = load_hunt_world(clients)?;
@@ -422,9 +428,9 @@ async fn acquire_inputs(
     .ok_or("I12 Lubo has no authored adjacent placement tile")?;
     let mut setup = connect_character(clients, 0xc2, 0).await?;
     evidence(&format!(
-        "FIXTURE row=I12 character={character} item={GOLD} count={PICK_PRICE}"
+        "FIXTURE row=I12 character={character} item={GOLD} count={FIXTURE_GOLD}"
     ));
-    character_prep::grant_item(&setup, GOLD, PICK_PRICE).await?;
+    character_prep::grant_item(&setup, GOLD, FIXTURE_GOLD).await?;
     harness_support::asserted_logout(&mut setup, url).await?;
     evidence(&format!(
         "FIXTURE_PLACEMENT row=I12 character={character} tile={placement:?}"
@@ -463,6 +469,19 @@ async fn acquire_inputs(
     if has(&live, pick) || has(&live, stone) {
         return Err("I12 inputs must be acquired on the live session".into());
     }
+    let carried_gold = |client: &DevClientSession| -> TestResult<u32> {
+        Ok(client
+            .inventory()
+            .ok_or("I12 acquisition admission is missing its inventory")?
+            .entries
+            .iter()
+            .filter(|entry| entry.item_definition_ref == gold)
+            .map(|entry| u32::from(entry.count.get()))
+            .sum())
+    };
+    if carried_gold(&live)? != FIXTURE_GOLD {
+        return Err("I12 fixture did not publish exactly 100 gold".into());
+    }
     evidence("I12_STEP phase=buy_pick");
     buy_from_lubo(
         &mut live,
@@ -474,6 +493,9 @@ async fn acquire_inputs(
         RouteSteps::Once,
     )
     .await?;
+    if carried_gold(&live)? != FIXTURE_GOLD - PICK_PRICE {
+        return Err("I12 pick purchase did not debit exactly 50 gold".into());
+    }
     evidence("I12_STEP phase=hunt_shiny_stone");
     hunt_for(
         &mut live,
