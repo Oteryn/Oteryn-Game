@@ -15,6 +15,11 @@ fn fire_from_the_earth_reflected_deaths_each_publish_a_quest_notice() -> TestRes
 }
 
 #[test]
+fn fire_from_the_earth_spell_batch_deaths_notify_once_across_replay() -> TestResult {
+    run(Case::SpellBatchFireQuestNotices)
+}
+
+#[test]
 fn grizzly_party_crocodile_deaths_only_advance_the_tracker() -> TestResult {
     run(Case::GrizzlyQuestNotices)
 }

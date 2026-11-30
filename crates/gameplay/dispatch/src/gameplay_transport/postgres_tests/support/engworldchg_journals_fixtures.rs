@@ -111,6 +111,10 @@ pub(super) fn scene(
     let (bytes, mut pins) = crate::map::boot::tests::bundle();
     let mut data = bundle::read(&bytes)?;
     data.manifest.palette.truncate(1);
+    if entry.key.contains("/fire_from_the_earth/") {
+        // Combat requires source-qualified ground to read the tile's protection zone.
+        data.manifest.palette[0].key = "oteryn:terrain.tibia.i100".into();
+    }
     for callback in [entry, marker] {
         let appearance = callback.selector.appearance.ok_or("appearance")?;
         data.manifest.palette.push(bundle::PaletteEntry {

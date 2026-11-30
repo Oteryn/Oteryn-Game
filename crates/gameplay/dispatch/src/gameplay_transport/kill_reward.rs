@@ -1029,11 +1029,11 @@ impl KillSettlementQueue {
         &self,
         runtime: &ChannelRuntimeV1,
         target: ExactActorRef,
-        frame: QuestNoticeRecipients,
     ) -> QuestNoticeRecipients {
         let mut state = self.state();
-        // The original spell receipt can replay after its settlements are gone.
-        // Use the same lifetime as the exact corpse projection on that path.
+        // Crystal runs one dispatcher cycle per creature death, even when a
+        // single swing or spell killed multiple creatures. Preserve that death's
+        // allowance while the corpse projection can be replayed.
         state
             .quest_notices
             .retain(|(actor, _)| runtime.retains_corpse_projection(*actor));
@@ -1044,6 +1044,7 @@ impl KillSettlementQueue {
         {
             return Arc::clone(retained);
         }
+        let frame = QuestNoticeRecipients::default();
         state.quest_notices.push((target, Arc::clone(&frame)));
         frame
     }
@@ -2056,26 +2057,6 @@ pub(super) fn record_creature_kill(
     now_ms: u64,
     observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
 ) {
-    record_creature_kill_in_frame(
-        runtime,
-        sink,
-        target,
-        lethal,
-        now_ms,
-        observed_at,
-        Arc::default(),
-    );
-}
-
-fn record_creature_kill_in_frame(
-    runtime: &mut ChannelRuntimeV1,
-    sink: KillSink<'_>,
-    target: ExactActorRef,
-    lethal: CapturedRewardPrincipal,
-    now_ms: u64,
-    observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
-    quest_notice_recipients: QuestNoticeRecipients,
-) {
     let lethal_unix_micros = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -2198,9 +2179,7 @@ fn record_creature_kill_in_frame(
     {
         return;
     }
-    let quest_notice_recipients =
-        sink.queue
-            .retain_quest_notice_frame(runtime, target, quest_notice_recipients);
+    let quest_notice_recipients = sink.queue.retain_quest_notice_frame(runtime, target);
     if let Some(boss) = defeated {
         sink.queue
             .publish_boss_defeat(runtime, target, lethal, boss);
@@ -3079,16 +3058,13 @@ pub(super) fn record_reflection_kills(
     deaths: Vec<(ExactActorRef, CapturedRewardPrincipal, u64)>,
 ) {
     for (target, lethal, at) in deaths {
-        record_creature_kill_in_frame(
+        record_creature_kill(
             runtime,
             sink,
             target,
             lethal,
             at / 1_000,
             Some(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(at)),
-            // Each reflected death settles in its own turn, even when the
-            // originating attacks share the same clock sample.
-            Arc::default(),
         );
     }
 }
@@ -3104,23 +3080,6 @@ pub fn record_batch_kills(
     let observed_at = runtime.committed_spell_batch_time(receipt).ok().flatten();
     let now_ms = observed_at.map_or(now_ms, |at| at.get() / 1_000);
     let session = receipt.command.game_session_id();
-    // Each queued death retains the same allowance through settlement and retries.
-    let quest_notice_recipients = {
-        let state = sink.queue.state();
-        receipt
-            .effects
-            .iter()
-            .find_map(|effect| {
-                state
-                    .quest_notices
-                    .iter()
-                    .find(|(actor, _)| {
-                        *actor == effect.target && runtime.retains_corpse_projection(*actor)
-                    })
-                    .map(|(_, frame)| Arc::clone(frame))
-            })
-            .unwrap_or_default()
-    };
     for effect in &receipt.effects {
         if effect.health.is_none_or(|health| health.health_after > 0) {
             continue;
@@ -3134,15 +3093,7 @@ pub fn record_batch_kills(
             session,
             actor: receipt.caster,
         };
-        record_creature_kill_in_frame(
-            runtime,
-            sink,
-            effect.target,
-            lethal,
-            now_ms,
-            observed_at,
-            Arc::clone(&quest_notice_recipients),
-        );
+        record_creature_kill(runtime, sink, effect.target, lethal, now_ms, observed_at);
     }
 }
 

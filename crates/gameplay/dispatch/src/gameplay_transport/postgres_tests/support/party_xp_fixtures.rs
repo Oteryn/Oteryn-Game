@@ -87,6 +87,7 @@ pub(super) enum Case {
     ReflectedFireQuestNotices,
     GrizzlyQuestNotices,
     ReflectedQuestNotices,
+    SpellBatchFireQuestNotices,
 }
 
 impl Case {
@@ -199,7 +200,7 @@ async fn scenario(
     );
     let fire_notices = matches!(
         case,
-        Case::FireQuestNotices | Case::ReflectedFireQuestNotices
+        Case::FireQuestNotices | Case::ReflectedFireQuestNotices | Case::SpellBatchFireQuestNotices
     );
     let quest_notices = fire_notices
         || matches!(case, Case::GrizzlyQuestNotices | Case::ReflectedQuestNotices);
@@ -1873,7 +1874,7 @@ async fn qualify_quest_notices(
 
     let fire_notices = matches!(
         case,
-        Case::FireQuestNotices | Case::ReflectedFireQuestNotices
+        Case::FireQuestNotices | Case::ReflectedFireQuestNotices | Case::SpellBatchFireQuestNotices
     );
     let reflected = matches!(
         case,
@@ -1972,7 +1973,53 @@ async fn qualify_quest_notices(
         targets
     };
     let now = owner.owner_now();
-    if reflected {
+    let spell_receipt = if matches!(case, Case::SpellBatchFireQuestNotices) {
+        use crate::foundation::runtime_actor_spell_types::{
+            OwnerCombatBatch, OwnerCombatChange, OwnerCombatEffect, SpellOccurrenceBinding,
+        };
+
+        let mut runtime = owner.runtime.lock().await;
+        let lease = runtime.bound_attacker_lease(*actor, *session).map_err(debug)?;
+        let effects = targets
+            .iter()
+            .enumerate()
+            .map(|(ordinal, target)| {
+                Ok(OwnerCombatEffect {
+                    target: target.actor,
+                    sub_ordinal: u16::try_from(ordinal)?,
+                    change: OwnerCombatChange::Damage {
+                        target_atom: runtime
+                            .creature_spell_target_atom(target.actor)
+                            .map_err(debug)?,
+                        magnitude: 1,
+                    },
+                })
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        let batch = OwnerCombatBatch {
+            caster: *actor,
+            attacker: lease.character_id(),
+            current_lease_generation: lease.generation(),
+            command: CommandRef::new(*session, CommandId::new(30).map_err(debug)?),
+            occurrence: SpellOccurrenceBinding {
+                id: "fire-from-the-earth:two-lethal-targets".into(),
+                revisions: ["r1"; 5].map(str::to_owned),
+            },
+            binding: b"fire-from-the-earth:two-lethal-targets".to_vec(),
+            anchor: None,
+            now_us: Some(now),
+            now_ms: now.get() / 1_000,
+            effects,
+            deferred: None,
+        };
+        let staged = runtime.stage_spell_batch(&batch).map_err(debug)?;
+        let receipt = runtime.commit_spell_batch(staged).map_err(debug)?;
+        assert!(receipt.applied);
+        let states = owner.states.spell_states.try_lock().map_err(debug)?;
+        let attack = owner.states.attack.try_lock().map_err(debug)?;
+        owner.record_spell_kills_locked(&attack, &states, &mut runtime, std::iter::once(&receipt));
+        Some((batch, receipt))
+    } else if reflected {
         use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
         let mut runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.try_lock().map_err(debug)?;
@@ -1995,6 +2042,7 @@ async fn qualify_quest_notices(
                 crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now.get()),
             ));
         }
+        None
     } else {
         for ((actor, session), target) in players.iter().copied().zip(&targets) {
             let runtime = owner.runtime.lock().await;
@@ -2029,7 +2077,8 @@ async fn qualify_quest_notices(
             drop(runtime);
             owner.refresh_attack_weapon_at(actor, session, now).await;
         }
-    }
+        None
+    };
     owner.drain_auto_attacks_at(now).await;
     {
         let runtime = owner.runtime.lock().await;
@@ -2044,23 +2093,40 @@ async fn qualify_quest_notices(
         }
     }
     super::grizzly_npc_fixtures::questpc8_campaign::drain_lethal(owner, &admitted).await?;
-    let count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
-        .bind(leader.as_bytes().as_slice()).bind(&counter).fetch_one(&h.pool).await?;
-    assert_eq!(count, 2);
-    let notices: Vec<_> = std::iter::from_fn(|| {
-        crate::gameplay_transport::connection::FreshAdmissionAuthority::take_server_notice(
-            owner, admitted,
-        )
-    })
-    .map(|notice| notice.message)
-    .collect();
+    let take_advances = || {
+        std::iter::from_fn(|| {
+            crate::gameplay_transport::connection::FreshAdmissionAuthority::take_server_notice(
+                owner, admitted,
+            )
+        })
+        .map(|notice| notice.message)
+        .filter(|message| matches!(message, ServerMessage::Advance(_)))
+        .collect::<Vec<_>>()
+    };
     assert_eq!(
-        notices,
+        take_advances(),
         vec![
             ServerMessage::Advance("Your questlog has been updated.".into());
             if fire_notices { 2 } else { 0 }
         ]
     );
+    if let Some((batch, original)) = spell_receipt {
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let staged = runtime.stage_spell_batch(&batch).map_err(debug)?;
+            let replay = runtime.commit_spell_batch(staged).map_err(debug)?;
+            assert!(!replay.applied);
+            assert_eq!(replay.effects, original.effects);
+            let states = owner.states.spell_states.try_lock().map_err(debug)?;
+            let attack = owner.states.attack.try_lock().map_err(debug)?;
+            owner.record_spell_kills_locked(&attack, &states, &mut runtime, std::iter::once(&replay));
+        }
+        super::grizzly_npc_fixtures::questpc8_campaign::drain_lethal(owner, &admitted).await?;
+        assert!(take_advances().is_empty());
+    }
+    let count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
+        .bind(leader.as_bytes().as_slice()).bind(&counter).fetch_one(&h.pool).await?;
+    assert_eq!(count, 2);
     eprintln!("POSTGRES_CASE_COMPLETED shared_quest_notices fire={fire_notices} reflected={reflected}");
     Ok(())
 }
