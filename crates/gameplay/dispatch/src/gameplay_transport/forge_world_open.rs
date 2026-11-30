@@ -162,7 +162,12 @@ pub(super) fn observe(
     let Some(at) = bundle_map_position(&mut runtime, owner.movement_cells(), actor) else {
         return Some(Status::NotAForge);
     };
-    let pos = match reachable_tile(at.at, request) {
+    // The map view uses native floors, while the Forge request uses wire z.
+    let wire_position = ActorPosition {
+        floor: oteryn_protocol_oteryn::world_spatial::runtime_floor(at.at.floor),
+        ..at.at
+    };
+    let pos = match reachable_tile(wire_position, request) {
         Ok(pos) => pos,
         Err(status) => return Some(status),
     };
