@@ -142,6 +142,7 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
     PendingKillSettlement {
         world_change: None,
         forge: None,
+        fiendish_sliver: None,
         // W06 callbacks are absent for this ordinary-kill fixture.
         echo: None,
         callback_loot: Vec::new(),
@@ -154,6 +155,7 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         grizzly: None,
         objectives: None,
         damage_shares: Vec::new(),
+        boss_achievements: None,
         prey_checkpoint: None,
         activity_observed_at: None,
         activity_at_death: Some(Vec::new()),
@@ -401,6 +403,30 @@ fn w22a_intrinsically_oversized_plan_reserves_nothing_and_reaches_settle() {
         queue.counts(),
         (0, 1, 0),
         "settle will reject an intrinsically oversized plan before minting"
+    );
+    held.finish();
+}
+
+#[test]
+fn orc_sam_backpack_reserves_only_one_mint_during_double_loot() {
+    use oteryn_gameplay_foundation::scheduled_events::EventRates;
+
+    let queue = KillSettlementQueue::default();
+    let mut entry = pending(2, 50, 3, 2);
+    entry.creature = "oteryn:creature.orc_sambackpack".into();
+    entry.source_drop_rates = Some(EventRates {
+        loot: 200,
+        ..EventRates::default()
+    });
+    let reward = Arc::make_mut(entry.row.as_mut().expect("reward row"));
+    reward.loot_table.entries[1].item.production_key = "oteryn:item.tibia.i3244".into();
+
+    queue.append(entry);
+    let held = taken(queue.take(session(50), 3));
+    assert_eq!(
+        queue.counts(),
+        (0, 1, 3),
+        "two ordinary rolls and one backpack"
     );
     held.finish();
 }

@@ -479,7 +479,7 @@ async fn walk_to(
         let current = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, current, direction)
             .ok_or("step=promotion authored landing absent")?;
-        harness_support::route_step(client, direction, expected).await?;
+        harness_support::route_step_expected(client, direction, expected).await?;
     }
     Ok(())
 }
@@ -557,8 +557,8 @@ pub(super) async fn prepare_promotion(
     )
     .await?;
     use_castle_gate(&mut client, &gate, 0).await?;
-    harness_support::route_step(&mut client, StepDirection::North, CASTLE_GATE).await?;
-    harness_support::route_step(&mut client, StepDirection::North, CASTLE_INSIDE).await?;
+    harness_support::route_step_expected(&mut client, StepDirection::North, CASTLE_GATE).await?;
+    harness_support::route_step_expected(&mut client, StepDirection::North, CASTLE_INSIDE).await?;
     evidence("P06_PREP castle_gate=entered");
 
     let placements = &metadata
@@ -624,8 +624,8 @@ pub(super) async fn prepare_promotion(
         "inner castle gate",
     )
     .await?;
-    harness_support::route_step(&mut client, StepDirection::South, CASTLE_GATE).await?;
-    harness_support::route_step(&mut client, StepDirection::South, CASTLE_OUTSIDE).await?;
+    harness_support::route_step_expected(&mut client, StepDirection::South, CASTLE_GATE).await?;
+    harness_support::route_step_expected(&mut client, StepDirection::South, CASTLE_OUTSIDE).await?;
     use_castle_gate(&mut client, &gate, 1).await?;
     walk_to(
         &mut client,

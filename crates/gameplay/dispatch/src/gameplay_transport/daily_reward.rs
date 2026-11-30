@@ -135,9 +135,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content: &DailyRewardContent,
     ) -> bool {
         use crate::map::view::MapFacts;
+        if self.states.spell_states.lock().await.is_dead(actor) {
+            return false;
+        }
         let mut runtime = self.runtime.lock().await;
         if runtime.player_control_facts(actor, session).is_err()
-            || self.states.spell_states.lock().await.is_dead(actor)
             || super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none()
         {
             return false;
@@ -299,14 +301,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .get(&command.game_session_id)
             .map(|(_, generation)| *generation)
             == Some(fence.connection_generation.get());
-        let view = match self
-            .root
-            .read_daily_reward_view(self.character, self.holder, fence, command_ref)
-            .await
-        {
-            Ok(view) => view,
-            Err(_) if remote_query => return None,
-            Err(_) => return refusal(5),
+        let shrine_required = kind == wire::COMMAND_TYPE_DAILY_REWARD_CLAIM
+            && (!opened || !reachable);
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let view = loop {
+            match self
+                .root
+                .read_daily_reward_view(self.character, self.holder, fence, command_ref)
+                .await
+            {
+                Ok(view) => break view,
+                Err(error) => {
+                    super::operator_event(&format!(
+                        "event=daily_reward_refused phase=reward_view error={error:?} command_id={}",
+                        command.command_id,
+                    ));
+                    let transient = matches!(&error, DailyRewardClaimError::Durability(error)
+                        if super::transient_preparation(error));
+                    // The unopened shrine cannot grant a reward. Keep typed
+                    // authority/receipt outcomes when the durable view is readable.
+                    if shrine_required && transient {
+                        return refusal(4);
+                    }
+                    if transient && budget.retries_unavailable(super::AdmissionRefusal::Unavailable).await {
+                        continue;
+                    }
+                    return if remote_query { None } else { refusal(5) };
+                }
+            }
         };
         self.states
             .resting_areas
@@ -367,7 +389,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 6
             });
         }
-        if !remote && (!opened || !reachable) {
+        if shrine_required {
             return refusal(4);
         }
         {
