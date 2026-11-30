@@ -110,8 +110,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime_scope: fence.runtime_scope,
             scope_ownership_generation: fence.scope_ownership_generation,
         };
+        self.refresh_titles_for_fence(item_fence).await;
+    }
+
+    pub(super) async fn refresh_titles_for_fence(
+        &self,
+        item_fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    ) -> bool {
         let now = unix_now_ms();
-        let _ = self
+        let titles = self
             .root
             .refresh_character_titles(
                 self.character,
@@ -127,6 +134,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .refresh_account_badges(self.character, self.holder, item_fence, now)
             .await;
+        titles.is_ok()
     }
 
     /// The actor-cadence leg of [`Self::refresh_session_titles`] for a Character marked by a

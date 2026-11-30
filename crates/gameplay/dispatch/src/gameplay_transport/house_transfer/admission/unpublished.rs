@@ -222,11 +222,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.activity_runtimes.remember(source)?;
                 Ok(source)
             }
-            JoinAction::NativeHouse(expected) => {
+            JoinAction::NativeHouse {
+                expected,
+                paused_views,
+            } => {
                 let current = store
                     .current_session(source.game_session_id)
                     .await
                     .map_err(|_| ())?;
+                if let (Some(actor), Some(paused)) = (source.runtime_actor, paused_views) {
+                    // current_session serializes on the admission relations with
+                    // the deciding transaction, including an unacknowledged commit.
+                    self.states
+                        .spell_states
+                        .lock()
+                        .await
+                        .resolve_transport_views(
+                            actor,
+                            source.game_session_id,
+                            paused,
+                            Some(current.current_connection_generation().get()),
+                        );
+                }
                 if current.session_state() != GameSessionState::Active
                     || current.current_transport()
                         != source.controller.map(|controller| controller.transport)
@@ -257,17 +274,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 recovered.ack.connection_generation = fence.connection_generation.get();
                 source.continuity.connection_generation = fence.connection_generation.get();
                 source.item_fence = Some(fence);
-                if let Some(actor) = source.runtime_actor {
-                    self.states
-                        .spell_states
-                        .lock()
-                        .await
-                        .replace_cooldown_transport(
-                            actor,
-                            source.game_session_id,
-                            fence.connection_generation.get(),
-                        );
-                }
                 self.reserve_precondition().await.map_err(|_| ())?;
                 self.install_recovered_house(recovered, source)
                     .await

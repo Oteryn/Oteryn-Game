@@ -143,6 +143,10 @@ pub struct ChannelSpellStates {
     pub(super) cooldown_generations: std::collections::BTreeMap<
         [u8; 16], (ExactActorRef, GameSessionId, u64),
     >,
+    pub(super) recovering_transports: std::collections::BTreeMap<
+        GameSessionId,
+        (ExactActorRef, std::sync::Arc<super::spell_cooldowns::RecoveringTransportViews>),
+    >,
     pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
     pub(in crate::gameplay_transport) charm_states: Vec<(
@@ -354,6 +358,7 @@ impl Default for ChannelSpellStates {
             owner_wake: Default::default(),
             actors: Vec::new(),
             cooldown_generations: Default::default(),
+            recovering_transports: Default::default(),
             cooldown_subscribers: Default::default(),
             charm_states: Vec::new(),
             spell_timers: Default::default(),
@@ -700,6 +705,10 @@ impl ChannelSpellStates {
                     .is_ok()
         });
         self.cooldown_generations.retain(|_, (actor, session, _)| {
+            runtime.player_control_facts(*actor, *session).is_ok()
+                || runtime.house_player_control_facts(*actor, *session).is_ok()
+        });
+        self.recovering_transports.retain(|session, (actor, _)| {
             runtime.player_control_facts(*actor, *session).is_ok()
                 || runtime.house_player_control_facts(*actor, *session).is_ok()
         });

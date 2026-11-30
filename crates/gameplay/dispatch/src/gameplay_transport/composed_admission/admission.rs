@@ -486,9 +486,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             connection::join_recovery::retain_committed_session(admitted);
             self.admit_promotion(admitted.game_session_id).await?;
             let (refreshed, _) = tokio::join!(
-                connection::join_optional_stage(
-                    self.refresh_session_titles(admitted.game_session_id)
-                ),
+                connection::join_optional_stage(async {
+                    match admitted.item_fence {
+                        Some(fence) => self.refresh_titles_for_fence(fence).await,
+                        None => false,
+                    }
+                }),
                 connection::join_optional_stage(async {
                     if let Ok(target) =
                         oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
@@ -497,7 +500,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 })
             );
-            if refreshed.is_none() {
+            if refreshed != Some(true) {
                 self.states.title_refresh.mark([character_id]);
             }
             Ok(admitted)

@@ -19,7 +19,16 @@ pub struct CooldownFeed {
     snapshot: BTreeMap<Key, u64>,
     pending: Arc<Mutex<Option<CommittedCooldowns>>>,
     connection_generation: u64,
+    recovery: Arc<RecoveringTransportViews>,
 }
+
+/// Shared by the retained actor's views and its transport mailbox. The lock
+/// covers only local checks and updates, so a database wait is session-local.
+#[derive(Debug, Default)]
+pub(super) struct RecoveringTransportViews(Mutex<Vec<Arc<PausedTransportViews>>>);
+
+#[derive(Debug)]
+pub(super) struct PausedTransportViews(u64);
 
 #[derive(Debug, Default)]
 pub(super) struct CommittedCooldowns {
@@ -37,6 +46,13 @@ pub(super) struct Subscriber {
 
 impl CooldownFeed {
     pub(super) fn take_snapshot(&mut self) -> Option<BTreeMap<Key, u64>> {
+        let recovery = self.recovery.0.lock().unwrap_or_else(|e| e.into_inner());
+        if recovery
+            .iter()
+            .any(|paused| paused.0 == self.connection_generation)
+        {
+            return None;
+        }
         let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         pending.as_ref()?;
         Some(std::mem::take(&mut self.snapshot))
@@ -48,6 +64,13 @@ impl CooldownFeed {
         cast_revision: Option<u64>,
     ) -> Option<CommittedCooldowns> {
         if self.connection_generation != connection_generation {
+            return None;
+        }
+        let recovery = self.recovery.0.lock().unwrap_or_else(|e| e.into_inner());
+        if recovery
+            .iter()
+            .any(|paused| paused.0 == connection_generation)
+        {
             return None;
         }
         let mut mailbox = self.pending.lock().unwrap_or_else(|e| e.into_inner());
@@ -142,6 +165,64 @@ fn current(
 }
 
 impl ChannelSpellStates {
+    fn transport_recovery(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Arc<RecoveringTransportViews> {
+        let (held_actor, recovery) = self
+            .recovering_transports
+            .entry(session)
+            .or_insert_with(|| (actor, Arc::default()));
+        if *held_actor != actor {
+            *held_actor = actor;
+            *recovery = Arc::default();
+        }
+        recovery.clone()
+    }
+
+    pub(super) fn pause_transport_views(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Arc<PausedTransportViews> {
+        let paused = Arc::new(PausedTransportViews(
+            self.cooldown_transport_generation(actor, session),
+        ));
+        self.transport_recovery(actor, session)
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(paused.clone());
+        paused
+    }
+
+    pub(super) fn resolve_transport_views(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        resolved: &Arc<PausedTransportViews>,
+        generation: Option<u64>,
+    ) {
+        if let Some(generation) = generation
+            && generation > self.cooldown_transport_generation(actor, session)
+        {
+            self.replace_cooldown_transport(actor, session, generation);
+        }
+        if let Some((held_actor, recovery)) = self.recovering_transports.get(&session)
+            && *held_actor == actor
+        {
+            recovery
+                .0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .retain(|paused| {
+                    !Arc::ptr_eq(paused, resolved)
+                        && generation.is_none_or(|current| paused.0 >= current)
+                });
+        }
+    }
+
     pub(super) fn replace_cooldown_transport(
         &mut self,
         actor: ExactActorRef,
@@ -173,6 +254,18 @@ impl ChannelSpellStates {
         generation: u64,
     ) -> bool {
         generation == self.cooldown_transport_generation(actor, session)
+            && !self
+                .recovering_transports
+                .get(&session)
+                .is_some_and(|(held_actor, recovery)| {
+                    *held_actor == actor
+                        && recovery
+                            .0
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .iter()
+                            .any(|paused| paused.0 == generation)
+                })
     }
 
     pub(super) fn cooldown_transport_generation(
@@ -249,6 +342,7 @@ impl ChannelSpellStates {
             snapshot,
             pending,
             connection_generation: fence.connection_generation.get(),
+            recovery: self.transport_recovery(actor, session),
         })
     }
 
@@ -390,6 +484,7 @@ impl TestReceipt {
             snapshot: BTreeMap::new(),
             pending: Arc::clone(&self.pending),
             connection_generation: admitted.continuity.connection_generation,
+            recovery: Arc::default(),
         }
     }
 

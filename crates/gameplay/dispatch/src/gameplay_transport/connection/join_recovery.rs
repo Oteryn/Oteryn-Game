@@ -29,7 +29,10 @@ pub(in crate::gameplay_transport) enum JoinAction {
         epoch: ControlLossEpochRefV1,
         house: bool,
     },
-    NativeHouse(Box<HouseTransferRecovery>),
+    NativeHouse {
+        expected: Box<HouseTransferRecovery>,
+        paused_views: Option<std::sync::Arc<super::super::spell_cooldowns::PausedTransportViews>>,
+    },
     CapabilityMismatch {
         epoch: ControlLossEpochRefV1,
         activity_store: Option<Box<crate::durability::fresh_admission::FreshAdmissionStore>>,

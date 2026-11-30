@@ -29,6 +29,9 @@ mod session_views;
 #[cfg(test)]
 #[derive(Default)]
 pub(super) struct RecoveredHouseTestBarrier {
+    pub(super) lose_commit_ack: bool,
+    pub(super) deciding: tokio::sync::Notify,
+    pub(super) decide: tokio::sync::Notify,
     pub(super) committed: tokio::sync::Notify,
     pub(super) read_current: tokio::sync::Notify,
     pub(super) installing: tokio::sync::Notify,
@@ -859,36 +862,70 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             item_fence: Some(expected),
         };
-        super::connection::join_recovery::retain_join(
-            pending,
-            super::connection::join_recovery::JoinAction::NativeHouse(Box::new(candidate.clone())),
-        );
-        // Serialize the generation change with the old transport's vitals checks.
-        let retained_views = match retained_actor {
-            Some(actor) => Some((actor, self.states.spell_states.lock().await)),
+        // The old transport's read views pause while the deciding transaction
+        // runs, including if this join is cancelled or the COMMIT reply is lost.
+        let paused_views = match retained_actor {
+            Some(actor) => Some(
+                self.states
+                    .spell_states
+                    .lock()
+                    .await
+                    .pause_transport_views(actor, destination),
+            ),
             None => None,
         };
-        let recovered = self
-            .root
-            .recover_house_transfer(
-                self.character,
-                self.holder,
-                candidate.with_security_revocation_freshness(
-                    self.states.security_revocation_stream_enabled,
-                ),
-                verified,
-                attempt.transport,
-                capabilities.current_check(),
+        super::connection::join_recovery::retain_join(
+            pending,
+            super::connection::join_recovery::JoinAction::NativeHouse {
+                expected: Box::new(candidate.clone()),
+                paused_views: paused_views.clone(),
+            },
+        );
+        let recovering = self.root.recover_house_transfer(
+            self.character,
+            self.holder,
+            candidate
+                .with_security_revocation_freshness(self.states.security_revocation_stream_enabled),
+            verified,
+            attempt.transport,
+            capabilities.current_check(),
+        );
+        #[cfg(test)]
+        let recovering = async {
+            if let Ok(barrier) = RECOVERED_HOUSE_TEST_BARRIER.try_with(Clone::clone)
+                && barrier.lose_commit_ack
+            {
+                barrier.deciding.notify_one();
+                barrier.decide.notified().await;
+                return crate::durability::with_stalled_commit_response(recovering)
+                    .await
+                    .0;
+            }
+            recovering.await
+        };
+        let recovered = recovering.await;
+        use crate::durability::DurabilityError;
+        if let (Some(actor), Some(paused)) = (retained_actor, &paused_views)
+            && !matches!(
+                recovered,
+                Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::InvalidStoredState)
             )
-            .await
-            .map_err(|_| Unavailable)?;
-        if let Some((actor, mut spells)) = retained_views {
-            spells.replace_cooldown_transport(
-                actor,
-                destination,
-                recovered.ack.connection_generation,
-            );
+        {
+            self.states
+                .spell_states
+                .lock()
+                .await
+                .resolve_transport_views(
+                    actor,
+                    destination,
+                    paused,
+                    recovered
+                        .as_ref()
+                        .ok()
+                        .map(|recovered| recovered.ack.connection_generation),
+                );
         }
+        let recovered = recovered.map_err(|_| Unavailable)?;
         pending.continuity.connection_generation = recovered.ack.connection_generation;
         pending.item_fence = Some(CurrentCharacterItemFence {
             connection_generation: crate::foundation::ConnectionGeneration::new(
@@ -1151,8 +1188,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         },
                     )
                     .await;
+                let (_, _, installed) = context;
+                busy |= installed.is_none()
+                    && matches!(
+                        result,
+                        Err(crate::durability::DurabilityError::RootUnavailable)
+                    );
                 // SQL cleanup cannot undo a placement already published by the callback.
-                context.2.unwrap_or(match result {
+                installed.unwrap_or(match result {
                     Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
                     _ => Err(Unavailable),
                 })

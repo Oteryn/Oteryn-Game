@@ -133,28 +133,49 @@ async fn vip_online_with_titles_blocked(
     owner.states.chat.install_relay(relay);
 
     let mut blocker = h.pool.begin().await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
     sqlx::query("LOCK TABLE game_character_titles IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *blocker).await?;
+    let mut probe = h.pool.acquire().await?;
     let (mut server, _client) = tokio::io::duplex(1 << 20);
     let deadline = tokio::time::Instant::now() + ROOT_RECOVERY_WINDOW;
-    let admitted = admit_frame_by(&mut server, frame, owner, &Identifiers, deadline).await.map_err(debug)?;
-    blocker.rollback().await?;
-    let character = admitted.item_fence.ok_or("admission fence")?.character_id;
-    assert!(owner.states.title_refresh.is_marked(character), "the title refresh must time out");
-    assert_eq!(character.as_bytes(), target.as_bytes());
+    let mut join = std::pin::pin!(admit_frame_by(&mut server, frame, owner, &Identifiers, deadline));
+    let waiting = async {
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND relation='game_character_titles'::regclass AND $1=ANY(pg_blocking_pids(pid)))",
+            ).bind(pid).fetch_one(&mut *probe).await?;
+            if blocked {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::select! {
+        result = join.as_mut() => return Err(format!("admission ended before title lock contention: {result:?}").into()),
+        result = tokio::time::timeout_at(deadline, waiting) => result??,
+    }
     let mut replay = ReplayWindow::starting_at(0);
-    tokio::time::timeout(DB_PASS_DEADLINE, async {
+    let online = tokio::time::timeout(DB_PASS_DEADLINE, async {
         loop {
             let notice = listener.recv().await?;
             let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
-                .fetch_one(&h.pool).await?;
+                .fetch_one(&mut *probe).await?;
             if let Ok(line) = replay.receive(&ring, &channel, notice.payload(), u64::try_from(now)?)
                 && line.destination == (RelayDestination::Presence { target, online: true })
             {
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
         }
-    }).await??;
+    });
+    eprintln!("VIP admission title refresh is waiting on game_character_titles");
+    // The lock remains held through both the real admission and relay observation.
+    let (admitted, online) = tokio::join!(join, online);
+    online??;
+    let character = admitted.map_err(debug)?.item_fence.ok_or("admission fence")?.character_id;
+    assert_eq!(character.as_bytes(), target.as_bytes());
+    assert!(owner.states.title_refresh.is_marked(character), "blocked title work must be retried");
+    blocker.rollback().await?;
     Ok(())
 }
 

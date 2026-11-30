@@ -172,7 +172,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                 )
                 .await;
-            if !context.3 {
+            if !context.3
+                && !matches!(
+                    result,
+                    Err(crate::durability::DurabilityError::RootUnavailable)
+                )
+            {
                 return result.ok().map(|()| context.2);
             }
             if !retry
@@ -251,7 +256,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut context = (self, expected, (StepOutcome::rejected(), None), false);
         loop {
             context.3 = false;
-            let _ = self
+            let result = self
                 .root
                 .with_house_step_read(
                     self.character,
@@ -288,7 +293,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                 )
                 .await;
-            if !context.3
+            if !(context.3
+                || matches!(
+                    result,
+                    Err(crate::durability::DurabilityError::RootUnavailable)
+                ))
                 || !retry
                     .retries_unavailable(AdmissionRefusal::Unavailable)
                     .await

@@ -263,24 +263,28 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
 #[test]
 fn forge_world_open_resume_rejects_malformed_before_gameplay()
 -> Result<(), Box<dyn Error + Send + Sync>> {
-    resumed_malformed_forge(FULL, CommandStatus::Rejected, &[])
+    resumed_forge_refusal(FULL, false, CommandStatus::Rejected, &[])
 }
 
 #[test]
 fn forge_world_open_resume_replies_unavailable_with_either_capability_missing()
 -> Result<(), Box<dyn Error + Send + Sync>> {
     for supported in [&FULL[..5], &[4, 6, 12, 14, CAPABILITY_FORGE_WORLD_OPEN_V1]] {
-        resumed_malformed_forge(
-            supported,
-            CommandStatus::Accepted,
-            &Status::Unavailable.encode(),
-        )?;
+        for valid in [false, true] {
+            resumed_forge_refusal(
+                supported,
+                valid,
+                CommandStatus::Accepted,
+                &Status::Unavailable.encode(),
+            )?;
+        }
     }
     Ok(())
 }
 
-fn resumed_malformed_forge(
+fn resumed_forge_refusal(
     supported: &'static [u32],
+    valid_request: bool,
     status: CommandStatus,
     expected_payload: &[u8],
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -320,10 +324,15 @@ fn resumed_malformed_forge(
                         )
                     };
                     // Both retries must replay the refusal regardless of the replacement bytes.
+                    let first = if valid_request {
+                        &valid[..]
+                    } else {
+                        &valid[..7]
+                    };
                     let (end, frames) = drive_session(
                         &authority,
                         admitted,
-                        &[command(&valid[..7])?, command(&[])?, command(&valid)?],
+                        &[command(first)?, command(&[])?, command(&valid)?],
                     )
                     .await?;
                     let mut results = frames

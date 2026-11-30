@@ -441,9 +441,6 @@ pub(super) async fn take_corpse_entry(
         }
     }
     let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
-    let weights = NativeItemWeights(native)
-        .for_pickup(admission, fence.game_session_id)
-        .await;
     let request = ItemTransferRequest {
         command: crate::foundation::CommandRef::new(command.game_session_id, command_id),
         source_item_instance_id: entry_id,

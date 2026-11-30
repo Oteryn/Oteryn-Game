@@ -469,7 +469,7 @@ async fn check_pending_featherweight(
         () = barrier.0.notified() => {}
     }
     // Retain a failed expiry's exact occurrence while pickup is still outside the lane.
-    owner.states.timed_items.imbuements.lock().await.get_mut(&session).ok_or("imbuement clock")?
+    owner.states.timed_items.imbuement_clocks().get_mut(&session).ok_or("imbuement clock")?
         .pending = Some(ImbuementCheckpoint {
             transaction_id: id(149),
             changes: vec![ImbuementElapsed { item, occurrence, before_ms: 1000, after_ms: 0 }],
@@ -480,7 +480,7 @@ async fn check_pending_featherweight(
         ItemTransferError::Refused(ItemTransferRefusal::Overweight)
     ))));
 
-    owner.states.timed_items.imbuements.lock().await.remove(&session);
+    owner.states.timed_items.imbuement_clocks().remove(&session);
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
     sqlx::query("DELETE FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid")

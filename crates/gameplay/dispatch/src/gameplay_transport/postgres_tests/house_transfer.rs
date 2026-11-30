@@ -1593,12 +1593,18 @@ enum SavedHouseJoinCase {
     AccessLostAfterPlacement,
     ReadWaiting,
     ResumeBusy,
+    RecoveryHolderBusy,
     Tracker,
 }
 
 #[test]
 fn house_join_retires_placed_actor_when_access_is_lost_postgres() -> TestResult {
     run_saved_house_join_case("house_join_access_loss", SavedHouseJoinCase::AccessLostAfterPlacement)
+}
+
+#[test]
+fn saved_house_recovery_retries_a_refused_holder_checkout_postgres() -> TestResult {
+    run_saved_house_join_case("saved_house_recovery_holder", SavedHouseJoinCase::RecoveryHolderBusy)
 }
 
 #[test]
@@ -2081,6 +2087,9 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             .await?
             .ok_or("committed receipt")?;
         assert_eq!(receipt.ack.transfer, house.request.ack.transfer);
+        if case == SavedHouseJoinCase::RecoveryHolderBusy {
+            assert!(receipt.admission_restore && !receipt.started);
+        }
     } else {
         assert_eq!(recovered.game_session_id, source_session);
         assert!(
@@ -2088,6 +2097,42 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
                 .house_transfer_recovery(source_session)
                 .await?
                 .is_none()
+        );
+    }
+    if case == SavedHouseJoinCase::RecoveryHolderBusy {
+        use crate::gameplay_transport::house_transfer::{
+            RECOVERED_HOUSE_TEST_BARRIER, RecoveredHouseTestBarrier,
+        };
+        let token = RecoverySource::token(7)?;
+        let barrier = Arc::new(RecoveredHouseTestBarrier::default());
+        let mut resume = std::pin::pin!(RECOVERED_HOUSE_TEST_BARRIER.scope(
+            barrier.clone(),
+            resume_same_session(
+                &owner,
+                recovered.game_session_id,
+                &token,
+                10,
+                recovered.continuity.selected_capabilities.as_slice(),
+            ),
+        ));
+        wait_for_resume_barrier(resume.as_mut(), &barrier.committed).await?;
+        barrier.read_current.notify_one();
+        wait_for_resume_barrier(resume.as_mut(), &barrier.installing).await?;
+        let mut held = h.root.try_acquire_ready()?;
+        barrier.install.notify_one();
+        let pending = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(resume.as_mut(), cx).is_pending())
+        }).await;
+        assert!(pending, "a refused holder checkout must keep committed House installation pending");
+        assert_eq!(
+            held.return_to_pool_observed_until(Instant::now() + budget).await,
+            sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle,
+        );
+        let replacement = resume.await?;
+        assert_eq!(replacement.runtime_actor, recovered.runtime_actor);
+        assert_eq!(
+            replacement.continuity.connection_generation,
+            recovered.continuity.connection_generation + 1,
         );
     }
     let active: i64 = sqlx::query_scalar(
