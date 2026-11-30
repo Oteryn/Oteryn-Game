@@ -5,6 +5,7 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::npc_command::NpcTalkOutcome;
+use oteryn_protocol_oteryn::chat::ChatLine;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::sync::Arc;
@@ -22,9 +23,25 @@ pub(super) enum Case {
     Synchronized,
     Stale,
     PayoutFailure,
+    ThawingActive,
+    ThawingInactive,
+    ThawingStale,
 }
 
 impl Case {
+    pub(super) fn uses_board(self) -> bool {
+        self == Self::Announcements || self.thawing().is_some()
+    }
+
+    pub(super) fn thawing(self) -> Option<(bool, bool)> {
+        match self {
+            Self::ThawingActive => Some((true, false)),
+            Self::ThawingInactive => Some((false, false)),
+            Self::ThawingStale => Some((true, true)),
+            _ => None,
+        }
+    }
+
     pub(super) fn double_loot(self) -> bool {
         matches!(self, Self::Second | Self::Synchronized)
     }
@@ -73,6 +90,10 @@ case!(bankrob_second_hand_in, Second);
 case!(bankrob_synchronized_distinct_bags, Synchronized);
 case!(bankrob_stale_session, Stale);
 case!(bankrob_failed_payout_rolls_back, PayoutFailure);
+
+case!(thawing_active_day_announces_on_board_and_towncryer, ThawingActive);
+case!(thawing_inactive_day_is_silent_on_board_and_towncryer, ThawingInactive);
+case!(thawing_stale_epoch_is_refused_on_board_and_towncryer, ThawingStale);
 
 async fn exercise(h: &Harness, case: Case) -> TestResult {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
@@ -525,6 +546,64 @@ impl Bank {
         assert!(state.announcement.is_empty());
         owner.reset_epoch = seed_december_robbery(h, fence.runtime_scope.world_id()).await?;
         assert!(owner.world_event(command(fence, 19)).await.is_none());
+        use oteryn_protocol_oteryn::world_object::UseDisposition;
+        assert_eq!(self.use_board(owner, fence, 18).await?, UseDisposition::Committed);
+        assert!(
+            owner
+                .states
+                .chat
+                .drain(fence.game_session_id)
+                .iter()
+                .any(|value| matches!(value, ChatLine::System { text } if text == bank_robbery::BOARD_LINE))
+        );
+        assert!(self.heard_towncryer(owner, fence, bank_robbery::TOWNCRYER_LINE).await?);
+        Ok(())
+    }
+
+    pub(super) async fn thawing_announcements(
+        &self,
+        owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+        fence: CurrentCharacterItemFence,
+        h: &Harness,
+        active: bool,
+        stale: bool,
+    ) -> TestResult {
+        use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+        let world = fence.runtime_scope.world_id();
+        let day = seed_thawing_day(h, world, active, 0).await?;
+        owner.reset_epoch = day.reset_epoch;
+        if stale {
+            seed_thawing_day(h, world, true, day.reset_epoch).await?;
+        }
+        let known_active = oteryn_gameplay_world_change::daily::DailyWorldChanges::roll(
+            day.reset_epoch, 1, 1, |_| 0,
+        );
+        let text = oteryn_gameplay_world_change::owner::daily_announcements(&known_active)
+            .find(|entry| entry.key == "thawing")
+            .ok_or("authored Thawing announcement")?;
+        assert_eq!(
+            self.use_board(owner, fence, 18).await?,
+            if stale { UseDisposition::Rejected } else { UseDisposition::Committed },
+        );
+        let board = owner.states.chat.drain(fence.game_session_id);
+        assert_eq!(
+            board.iter().any(|line| matches!(line, ChatLine::System { text: line } if line == text.board)),
+            active && !stale,
+        );
+        assert_eq!(
+            self.heard_towncryer(owner, fence, text.towncryer).await?,
+            active && !stale,
+        );
+        Ok(())
+    }
+
+    async fn use_board(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        fence: CurrentCharacterItemFence,
+        command_id: u64,
+    ) -> TestResult<oteryn_protocol_oteryn::world_object::UseDisposition> {
         let map = owner.bundle_map().ok_or("World Board map")?;
         let pos = crate::map::overlay::TilePos {
             x: u16::try_from(self.origin.x)?,
@@ -532,10 +611,10 @@ impl Bank {
             floor: i8::try_from(-self.origin.floor)?,
         };
         let placement = crate::map::view::placement_key(pos, 1).ok_or("Board placement")?;
-        let result = owner
+        Ok(owner
             .use_object(
                 self.actor,
-                command(fence, 18),
+                command(fence, command_id),
                 oteryn_protocol_oteryn::world_object::WorldObjectTarget {
                     placement: [
                         map.overlay.base().digest().as_slice(),
@@ -545,36 +624,31 @@ impl Bank {
                     expected_revision: 0,
                 },
             )
-            .await;
-        assert_eq!(
-            result.disposition,
-            oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-        );
-        assert!(
-            owner
-                .states
-                .chat
-                .drain(fence.game_session_id)
-                .iter()
-                .any(|value| format!("{value:?}").contains(bank_robbery::BOARD_LINE))
-        );
+            .await.disposition)
+    }
+
+    async fn heard_towncryer(
+        &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        fence: CurrentCharacterItemFence,
+        text: &str,
+    ) -> TestResult<bool> {
         let mut cycle = {
             let runtime = self.runtime.lock().await;
             let talk = owner.states.chat.npc_talk().ok_or("Towncryer voice book")?;
             crate::gameplay_transport::npc_voice::NpcVoiceCycle::new(&runtime, talk)
         };
+        let mut heard_voice = false;
         for tick in 1..=90 {
             owner.emit_npc_voices(&mut cycle, tick * 1_000_000).await;
+            let lines = owner.states.chat.drain(fence.game_session_id);
+            heard_voice |= !lines.is_empty();
+            if lines.iter().any(|value| matches!(value, ChatLine::Local { text: line, .. } if line == text)) {
+                return Ok(true);
+            }
         }
-        assert!(
-            owner
-                .states
-                .chat
-                .drain(fence.game_session_id)
-                .iter()
-                .any(|value| format!("{value:?}").contains(bank_robbery::TOWNCRYER_LINE))
-        );
-        Ok(())
+        assert!(heard_voice, "the Towncryer cadence never spoke");
+        Ok(false)
     }
 
     async fn talk(
@@ -596,6 +670,31 @@ impl Bank {
             )
             .await
     }
+}
+
+async fn seed_thawing_day(
+    h: &Harness,
+    world: crate::foundation::WorldId,
+    active: bool,
+    after: u64,
+) -> TestResult<oteryn_gameplay_world_change::daily::DailyWorldChanges> {
+    let epoch = (after + 1..=after + 2048)
+        .find(|&epoch| crate::durability::world_event::changes::roll(world, epoch, 0)
+            .is_ok_and(|day| day.thawing == active))
+        .ok_or("bounded Thawing day draw")?;
+    let epoch_id = epoch.to_string();
+    let world_id = world.as_bytes().as_slice();
+    sqlx::query("INSERT INTO game_world_reset_epochs
+        (world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
+        SELECT world_id,$2::text::numeric,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,
+               to_timestamp(0),'1970-01'
+        FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=0")
+        .bind(world_id).bind(&epoch_id).execute(&h.pool).await?;
+    sqlx::query("UPDATE game_world_reset_active SET reset_epoch=$2::text::numeric WHERE world_id=encode($1,'hex')::uuid")
+        .bind(world_id).bind(&epoch_id).execute(&h.pool).await?;
+    let day = h.root.world_changes(world, epoch).await?.ok_or("committed Thawing day")?;
+    assert_eq!(day.thawing, active);
+    Ok(day)
 }
 
 async fn seed_december_robbery(h: &Harness, world: crate::foundation::WorldId) -> TestResult<u64> {

@@ -15,7 +15,7 @@ use crate::ai_think::{CREATURE_THINK_INTERVAL_MILLIS, ThinkOccurrence};
 use crate::chat::ChatText;
 #[cfg(test)]
 use crate::content::{NpcDataCatalogue, NpcServiceModel};
-use crate::durability::world_event::bank_robbery::{TOWNCRYER, TOWNCRYER_LINE};
+use crate::durability::world_event::bank_robbery::TOWNCRYER;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementPositionContext};
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 use std::collections::BTreeMap;
@@ -207,7 +207,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             if let Some(proposal) = towncryer {
-                self.emit_bank_robbery_announcement(cycle, proposal).await;
+                self.emit_world_change_announcements(cycle, proposal).await;
             }
             if let Some(book) = cycle.walks.as_ref() {
                 for (identity, proposal) in proposals {
@@ -222,7 +222,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
-    async fn emit_bank_robbery_announcement(
+    async fn emit_world_change_announcements(
         &self,
         cycle: &NpcVoiceCycle,
         mut proposal: NpcVoiceProposal,
@@ -235,9 +235,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let actor = proposal.occurrence.actor;
-        if !self
+        let Ok(lines) = self
             .root
-            .bank_robbery_announcement(
+            .towncryer_announcements(
                 self.character,
                 self.holder,
                 actor.runtime_scope(),
@@ -245,14 +245,18 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 self.reset_epoch,
             )
             .await
-            .is_ok_and(|active| active)
-        {
+        else {
+            return;
+        };
+        if lines.is_empty() {
             return;
         }
-        proposal.line.text = TOWNCRYER_LINE.into();
         let runtime = self.runtime.lock().await;
         if runtime.pinned_movement_context() == cycle.context {
-            self.states.chat.publish_npc_voice(&runtime, &proposal);
+            for line in lines {
+                proposal.line.text = line.into();
+                self.states.chat.publish_npc_voice(&runtime, &proposal);
+            }
         }
     }
 }
