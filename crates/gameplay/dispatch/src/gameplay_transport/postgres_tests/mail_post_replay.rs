@@ -5,7 +5,11 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelContentPin, MovementLocalPosition};
 use crate::gameplay_transport::{
-    capabilities::SelectedCapabilities, connection::FreshAdmissionAuthority, item_view::ItemKey,
+    capabilities::SelectedCapabilities,
+    connection::{FreshAdmissionAuthority, UseCommand},
+    item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget},
+    item_view::ItemKey,
+    mail::{ARCHPOSTMAN, royal_placements::ROYAL_MAILBOX_PLACEMENTS},
 };
 use crate::map::{
     boot::{BootPins, boot, tests as bundle_fixture},
@@ -26,6 +30,15 @@ const START: TilePos = TilePos {
 
 #[test]
 fn mail_post_retry_after_step_away_returns_receipt_without_second_delivery() -> TestResult {
+    run_scenario(false)
+}
+
+#[test]
+fn royal_mailbox_requires_archpostman_on_direct_post_and_item_move() -> TestResult {
+    run_scenario(true)
+}
+
+fn run_scenario(restricted: bool) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -36,7 +49,7 @@ fn mail_post_retry_after_step_away_returns_receipt_without_second_delivery() -> 
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(scenario(admin))
+                .block_on(scenario(admin, restricted))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -44,7 +57,30 @@ fn mail_post_retry_after_step_away_returns_receipt_without_second_delivery() -> 
     Ok(())
 }
 
-async fn scenario(admin: String) -> TestResult {
+async fn scenario(admin: String, restricted: bool) -> TestResult {
+    let (mailbox_position, ordinal, mailbox_definition) = if restricted {
+        let &(x, y, floor, ordinal, definition) = ROYAL_MAILBOX_PLACEMENTS
+            .iter()
+            .find(|&&(x, _, floor, ordinal, _)| {
+                floor == START.floor && ordinal == 1 && (5..=29).contains(&(x % 32))
+            })
+            .ok_or("surface royal mailbox fixture placement")?;
+        (TilePos { x, y, floor }, ordinal, definition)
+    } else {
+        (
+            TilePos {
+                x: START.x - 1,
+                ..START
+            },
+            1,
+            MAILBOX,
+        )
+    };
+    let start_cell = TilePos {
+        x: mailbox_position.x + 1,
+        ..mailbox_position
+    };
+    let offset_x = start_cell.x - START.x;
     let harness =
         Harness::create_with_admission_seed(admin, "mail_post_replay", true, false).await?;
     prepare_current_session(&harness).await?;
@@ -68,8 +104,11 @@ async fn scenario(admin: String) -> TestResult {
     let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
     let (bytes, mut pins) = bundle_fixture::bundle_with_item_ids(
         (
-            MAILBOX,
-            reference(MAILBOX).ok_or("mailbox reference")?.get() - 1,
+            mailbox_definition,
+            reference(mailbox_definition)
+                .ok_or("mailbox reference")?
+                .get()
+                - 1,
         ),
         (COIN, reference(COIN).ok_or("coin reference")?.get() - 1),
     );
@@ -84,6 +123,16 @@ async fn scenario(admin: String) -> TestResult {
     step_tile.x += 1;
     step_tile.items.truncate(1);
     sector.tiles.push(step_tile);
+    sector.sx = start_cell.x / 32;
+    sector.sy = start_cell.y / 32;
+    for tile in &mut sector.tiles {
+        tile.x += offset_x;
+        tile.y = start_cell.y;
+    }
+    bundle.manifest.world.min_x = sector.sx * 32;
+    bundle.manifest.world.max_x = bundle.manifest.world.min_x + 32;
+    bundle.manifest.world.min_y = sector.sy * 32;
+    bundle.manifest.world.max_y = bundle.manifest.world.min_y + 32;
     let bytes =
         oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
             .map_err(debug)?;
@@ -96,7 +145,7 @@ async fn scenario(admin: String) -> TestResult {
         &BootPins {
             map_revision: crate::map::overlay::map_revision(&base),
             bundle: pins,
-            start: START,
+            start: start_cell,
         },
         initial.admitted.world_id,
         initial.admitted.channel_id,
@@ -115,8 +164,8 @@ async fn scenario(admin: String) -> TestResult {
     let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
     let identity = generation.identity();
     let start = MovementLocalPosition {
-        x: i32::from(START.x),
-        y: i32::from(START.y),
+        x: i32::from(start_cell.x),
+        y: i32::from(start_cell.y),
         floor: 7,
     };
     let pin = ChannelContentPin::from_activation(
@@ -154,14 +203,11 @@ async fn scenario(admin: String) -> TestResult {
     super::item_look_fixtures::seed_main_backpack(&harness, &[(LETTER, 1), (LETTER, 1)]).await?;
     address_letters(&harness).await?;
 
-    let mailbox_position = TilePos {
-        x: START.x - 1,
-        ..START
-    };
     let map_item = |position| -> TestResult<ItemKey> {
         Ok(ItemKey::MapBase {
             bundle_digest: map.base().digest(),
-            placement_key: crate::map::view::placement_key(position, 1).ok_or("map placement")?,
+            placement_key: crate::map::view::placement_key(position, ordinal)
+                .ok_or("map placement")?,
             reset_epoch: 0,
         })
     };
@@ -188,6 +234,64 @@ async fn scenario(admin: String) -> TestResult {
             )
             .await
     };
+    if restricted {
+        let move_letter = async |command_id| {
+            owner
+                .move_loop_item(
+                    actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id,
+                        item_fence: admitted.item_fence,
+                    },
+                    LoopMove {
+                        item: ItemKey::Instance(id(71)),
+                        count: None,
+                        target: LoopTarget::Ground(
+                            oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                                x: i32::from(mailbox_position.x),
+                                y: i32::from(mailbox_position.y),
+                                floor: i16::from(mailbox_position.floor),
+                            },
+                        ),
+                        slot: None,
+                    },
+                )
+                .await
+        };
+        // Another character on the sender's account is already Archpostman.
+        let other = id(90);
+        sqlx::query(
+            "INSERT INTO game_character_roots(character_id, account_id, world_id, lifecycle,
+             character_revision, profile_revision, ruleset_revision, content_revision,
+             starter_template_revision, name)
+             SELECT encode($1,'hex')::uuid, account_id, world_id, lifecycle, character_revision,
+             profile_revision, ruleset_revision, content_revision, starter_template_revision,
+             'Other Postman' FROM game_character_roots WHERE character_id=encode($2,'hex')::uuid",
+        )
+        .bind(other.as_slice())
+        .bind(id(41).as_slice())
+        .execute(&harness.pool)
+        .await?;
+        set_rank(&harness, other, ARCHPOSTMAN.minimum).await?;
+        assert_eq!(
+            post(498, &first, id(71), mailbox).await,
+            Some(MailOutcome::Rejected)
+        );
+        set_rank(&harness, id(41), ARCHPOSTMAN.minimum - 1).await?;
+        assert_eq!(
+            move_letter(499).await,
+            LoopMoveResult::Refused(LoopMoveRefusal::Rejected)
+        );
+        assert_eq!(
+            post(499, &first, id(71), mailbox).await,
+            Some(MailOutcome::Rejected)
+        );
+        set_rank(&harness, id(41), ARCHPOSTMAN.minimum).await?;
+        assert_eq!(move_letter(500).await, LoopMoveResult::Committed);
+        // The successful move already owns the receipt for the direct Post below.
+        set_rank(&harness, id(41), ARCHPOSTMAN.minimum - 1).await?;
+    }
     assert_eq!(
         post(500, &first, id(71), mailbox).await,
         Some(MailOutcome::Posted)
@@ -219,7 +323,10 @@ async fn scenario(admin: String) -> TestResult {
     sqlx::query("ALTER TABLE fixture_mail_operations_unavailable RENAME TO game_mail_operations")
         .execute(&harness.pool)
         .await?;
-    assert_eq!(unavailable, None, "receipt read failure leaves the outcome unknown");
+    assert_eq!(
+        unavailable, None,
+        "receipt read failure leaves the outcome unknown"
+    );
     assert_eq!(
         post(500, &first, id(71), mailbox).await,
         Some(MailOutcome::Posted),
@@ -236,7 +343,7 @@ async fn scenario(admin: String) -> TestResult {
     })
     .map_err(debug)?;
     assert_eq!(
-        post(500, &other_target, id(71), map_item(START)?).await,
+        post(500, &other_target, id(71), map_item(start_cell)?).await,
         Some(MailOutcome::Rejected),
         "same command with a different placement"
     );
@@ -278,6 +385,27 @@ async fn address_letters(harness: &Harness) -> TestResult {
         .execute(&mut *tx)
         .await?;
     }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn set_rank(harness: &Harness, character: [u8; 16], rank: i64) -> TestResult {
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let result = sqlx::query(
+        "INSERT INTO game_character_quest_tracks(character_id, track_key, quest_key, value, committed_character_revision)
+         SELECT character_id, $2, $3, $4, GREATEST(character_revision, 2) FROM game_character_roots
+         WHERE character_id=encode($1,'hex')::uuid
+         ON CONFLICT(character_id, track_key) DO UPDATE SET value=EXCLUDED.value",
+    )
+    .bind(character.as_slice())
+    .bind(ARCHPOSTMAN.track)
+    .bind(ARCHPOSTMAN.quest)
+    .bind(rank)
+    .execute(&mut *tx).await?;
+    assert_eq!(result.rows_affected(), 1);
     tx.commit().await?;
     Ok(())
 }
