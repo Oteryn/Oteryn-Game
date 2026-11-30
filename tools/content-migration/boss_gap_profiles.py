@@ -19,13 +19,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / 'tools/content-schema/monster-authoring'))
 import canary_batch
 import wiki_br_capture as wiki
-from boss_corpse_profiles import PIN as CRYSTAL
+import boss_corpse_profiles as corpses
 from creature_admission_stage import CANARY_REVISION as CANARY
+from appearance_membership import load_admitted
+
+CRYSTAL = corpses.PIN
 
 EXCLUDED = frozenset({
     "Banner's Nemesis", 'The Greedking', 'Kusuma', 'The Moonlight Aster', 'The Winter Bloom',
 })
 OUTPUT = ROOT / 'imports/crystalserver/t5-boss-census.json'
+QUEST_CORPSES = ROOT / 'imports/crystalserver/t5-boss-quest-corpses.json'
 
 
 def read(path):
@@ -107,10 +111,12 @@ def base_inventory():
     encounters = {ref['key'].rsplit('.', 1)[1]
                   for row in records('content/encounters/definitions/encounters-*.json')
                   for ref in row['authoring']['profile']['details'].get('covers', [])}
+    raids = {key(name) for row in records('content/encounters/raids/catalogue.json')
+             if row.get('active') for name in row.get('boss_names', [])}
     levers = {row['creature_key'].rsplit('.', 1)[1]
               for row in records('content/encounters/bosses/crystal-lever-candidates.json')
               if row['creature_key']}
-    return definitions, loot, spawns, encounters, levers
+    return definitions, loot, spawns, encounters, raids, levers
 
 
 def donor_index(root, revision, directories):
@@ -159,7 +165,7 @@ def build(wiki_cache, archive, crystal, canary):
     cache = read(wiki_cache)
     if (cache['api'], cache['cut']) != (wiki.API, wiki.CUT_TIMESTAMP):
         raise ValueError('unexpected BR source or cutoff')
-    definitions, loot, spawns, encounters, levers = base_inventory()
+    definitions, loot, spawns, encounters, raids, levers = base_inventory()
     staticdata = {key(row['name']): row
                   for row in records('imports/cipsoft-staticdata/bosses/bosses-*.json')}
     abilities = {row['definition']['identity']['key']
@@ -172,6 +178,7 @@ def build(wiki_cache, archive, crystal, canary):
     if len(by_key) != len(cache['pages']):
         raise ValueError('non-unique BR boss keys')
     audit = []
+    excluded = {key(name) for name in EXCLUDED}
     with sqlite3.connect(archive.resolve().as_uri() + '?mode=ro', uri=True) as en:
         english = {key(title): (page_id, title, revised, text)
                    for page_id, title, revised, text in en.execute(
@@ -200,12 +207,12 @@ def build(wiki_cache, archive, crystal, canary):
                     'title': title, 'page_id': page_id, 'timestamp': timestamp,
                     'sha256': hashlib.sha256(text.encode()).hexdigest(),
                 }
-            if slug in {key(name) for name in EXCLUDED}:
+            if slug in excluded:
                 row['status'] = 'excluded_15_40'
                 audit.append(row)
                 continue
-            if br and fields.get('isboss') == 'não' and not official:
-                row['status'] = 'category_non_boss'
+            if br and fields.get('isboss') == 'não':
+                row['status'] = 'boss_classification_conflict' if official else 'category_non_boss'
                 audit.append(row)
                 continue
             if not br and not official:
@@ -218,6 +225,7 @@ def build(wiki_cache, archive, crystal, canary):
                 row['base'] = {
                     'creature': identity, 'spawn': slug in spawns, 'encounter': slug in encounters,
                     'lever_candidate': slug in levers, 'loot': slug in loot,
+                    'active_raid': slug in raids,
                     'reward_boss_flag': details.get('system_eligibility', {}).get('reward_boss'),
                 }
                 if 'corpse_item' in details:
@@ -225,14 +233,16 @@ def build(wiki_cache, archive, crystal, canary):
             row['status'] = ('missing_definition' if not definition else
                              'definition_with_spawn_or_declarative_encounter' if slug in spawns or slug in encounters
                              else 'definition_without_spawn_or_declarative_encounter')
+            if row['status'] == 'definition_without_spawn_or_declarative_encounter':
+                row['disposition'] = ('corpse_profile_staged' if slug == 'the_keeper' else
+                                      'active_raid_already_present' if slug in raids else
+                                      'encounter_or_reward_closure_unverified')
             if row['status'] != 'definition_with_spawn_or_declarative_encounter':
                 for donor, index in donors.items():
                     candidates = index.get(slug, [])
                     if not candidates:
                         continue
                     row[donor] = [ref for _, _, ref in candidates]
-                    if definition:
-                        continue
                     for _, source, ref in candidates:
                         spells = [{'name': name, 'line': line} for name, line in named_spells(source)
                                   if f'oteryn:ability.spell.{key(name)}' not in abilities]
@@ -252,20 +262,125 @@ def build(wiki_cache, archive, crystal, canary):
         'en_archive': 'tibia.fandom.com', 'staticdata': 'imports/cipsoft-staticdata/bosses',
         'donors': {'Crystal': {'repository': 'zimbadev/crystalserver', 'revision': CRYSTAL},
                    'Canary': {'repository': 'opentibiabr/canary', 'revision': CANARY}},
-        'counts': dict(Counter(row['status'] for row in audit)), 'bosses': audit,
+        'counts': dict(Counter(row['status'] for row in audit)),
+        'rows_with_unmatched_named_donor_spells': sum(
+            any('named_spells_without_ability' in ref
+                for donor in donors for ref in row.get(donor, [])) for row in audit
+        ),
+        'active_raid_without_spawn_or_declarative_encounter': sum(
+            row['status'] == 'definition_without_spawn_or_declarative_encounter'
+            and row['base']['active_raid'] for row in audit
+        ),
+        'bosses': audit,
     }
 
+
+def keeper_corpse(crystal, archive, wiki_cache, census):
+    keeper, = [row for row in census['bosses'] if row['name'] == 'The Keeper']
+    if keeper['base'].get('corpse_item') != 'oteryn:item.tibia.i11360':
+        raise ValueError('The Keeper canonical corpse changed')
+    corpse_id = int(keeper['base']['corpse_item'].rsplit('.i', 1)[1])
+    bindings = corpses.binding_index((ROOT / 'imports/crystalserver/bindings/items.json').read_bytes())
+    binding = bindings[str(corpse_id)]
+    if binding['target']['key'] != keeper['base']['corpse_item']:
+        raise ValueError('The Keeper corpse binding changed')
+
+    # Read immutable donor objects, including XML, DAT and loader definitions.
+    paths = (*corpses.SOURCE_HASHES, 'src/items/item.cpp')
+    blobs = {path: crystal_blob(crystal, path) for path in paths}
+    for path, digest in corpses.SOURCE_HASHES.items():
+        if hashlib.sha256(blobs[path]).hexdigest() != digest:
+            raise ValueError(f'Crystal loader source changed: {path}')
+    if (b'uint32_t decayTime = 0;' not in blobs['src/items/items.hpp']
+            or b'int32_t decayTo = -1;' not in blobs['src/items/items.hpp']
+            or b'it.decayTo < 0 || it.decayTime == 0' not in blobs['src/items/item.cpp']):
+        raise ValueError('Crystal corpse decay defaults changed')
+
+    creature_path = 'data-global/monster/quests/wrath_of_the_emperor/the_keeper.lua'
+    action_path = 'data-global/scripts/quests/wrath_of_the_emperor/actions_mission03_the_keeper.lua'
+    creature = crystal_blob(crystal, creature_path)
+    action = crystal_blob(crystal, action_path)
+    if (clause_line(creature, b'monster.corpse = 11360') is None
+            or clause_line(creature, b'monster.loot = {}') is None
+            or clause_line(action, b'elseif item.itemid == 11360 then') is None
+            or clause_line(action, b'player:addItem(11367, 1)') is None):
+        raise ValueError('The Keeper corpse-use reward changed')
+
+    page, = [page for page in read(wiki_cache)['pages'] if page['title'] == 'The Keeper']
+    br_fields = wiki.infobox(page['text'])[1]
+    if br_fields.get('loot') != '[[The Tail of the Keeper]] (após usar o corpo).':
+        raise ValueError('The Keeper BR corpse-use evidence changed')
+    with sqlite3.connect(archive.resolve().as_uri() + '?mode=ro', uri=True) as en:
+        page_id, title, revised, text = en.execute(
+            'SELECT page_id, title, revised, wikitext FROM pages WHERE title = ?',
+            ('Wrath of the Emperor Quest/Spoiler',),
+        ).fetchone()
+    en_line = clause_line(text.encode(), b'use the corpse to get [[The Tail of the Keeper]]')
+    if not en_line:
+        raise ValueError('The Keeper English corpse-use evidence changed')
+
+    admitted, manifests = load_admitted()
+    membership = manifests['client-15.30']
+    manifest, = [entry for entry in admitted['files'] if entry['label'] == 'client-15.30']
+    if corpse_id not in {entry[0] for entry in membership['entries']}:
+        raise ValueError('The Keeper corpse is absent from official appearances')
+    profile = corpses.stage_quest_corpse(blobs, corpse_id, binding)
+    return {
+        'client_version': '15.30',
+        'disposition': 'staged_for_corpse_use',
+        'creature': keeper['base']['creature'],
+        'records': [profile],
+        'evidence': {
+            'Crystal': {
+                'revision': CRYSTAL,
+                'class': 'OTS_HYPOTHESIS_ONLY',
+                'files_sha256': {path: hashlib.sha256(raw).hexdigest() for path, raw in {
+                    **blobs, creature_path: creature, action_path: action,
+                }.items()},
+                'xml_source_lines': corpses.xml_source_lines(blobs['data/items/items.xml'], {corpse_id}),
+                'monster_corpse_line': clause_line(creature, b'monster.corpse = 11360'),
+                'monster_empty_loot_line': clause_line(creature, b'monster.loot = {}'),
+                'action_corpse_use_line': clause_line(action, b'elseif item.itemid == 11360 then'),
+                'action_tail_reward_line': clause_line(action, b'player:addItem(11367, 1)'),
+            },
+            'BR': wiki_ref(page, page['text']) | {'line': wiki.field_lines(page['text'])['loot']},
+            'English': {'page_id': page_id, 'title': title, 'timestamp': revised, 'line': en_line,
+                        'sha256': hashlib.sha256(text.encode()).hexdigest()},
+            'appearance_membership': {
+                'path': 'imports/official/appearance-membership/' + manifest['manifest'],
+                'sha256': manifest['manifest_sha256'],
+            },
+        },
+    }
+
+
+def crystal_blob(crystal, path):
+    return subprocess.check_output(['git', '-C', str(crystal), 'show', f'{CRYSTAL}:{path}'])
+
+
+def clause_line(body, clause):
+    matches = [line for line, text in enumerate(body.splitlines(), 1) if clause in text]
+    return matches[0] if len(matches) == 1 else None
+
+
 def render(path, data, check):
-    # Keep the large, generated roster diffable at one boss per line.
-    roster = ',\n'.join('    ' + json.dumps(row, ensure_ascii=False) for row in data['bosses'])
-    header = json.dumps({field: value for field, value in data.items() if field != 'bosses'},
-                        indent=2, ensure_ascii=False)
-    raw = (header[:-2] + ',\n  "bosses": [\n' + roster + '\n  ]\n}\n').encode()
+    if 'bosses' in data:
+        raw = render_census(data)
+    else:
+        raw = (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode()
     if check:
         if path.read_bytes() != raw:
             raise SystemExit(f't5-boss generated drift: {path}')
     else:
         path.write_bytes(raw)
+
+
+def render_census(data):
+    # Keep the large, generated roster diffable at one boss per line.
+    roster = ',\n'.join('    ' + json.dumps(row, ensure_ascii=False) for row in data['bosses'])
+    header = json.dumps({field: value for field, value in data.items() if field != 'bosses'},
+                        indent=2, ensure_ascii=False)
+    return (header[:-2] + ',\n  "bosses": [\n' + roster + '\n  ]\n}\n').encode()
 
 
 def main():
@@ -285,7 +400,10 @@ def main():
     if any(path is None for path in (args.english_archive, args.crystal, args.canary)):
         parser.error('--english-archive, --crystal and --canary are required for the census')
     census = build(args.wiki_cache, args.english_archive, args.crystal, args.canary)
+    corpse = keeper_corpse(args.crystal, args.english_archive, args.wiki_cache, census)
     render(OUTPUT, census, args.check)
+    render(QUEST_CORPSES, corpse, args.check)
+    print(f"{'Checked' if args.check else 'Staged'} {len(corpse['records'])} quest corpse profile")
     print(census['counts'])
 
 
