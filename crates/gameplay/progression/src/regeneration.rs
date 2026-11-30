@@ -4,7 +4,7 @@ use oteryn_gameplay_content::content::spell_data::Vocation;
 /// The fixed tick of the food condition; every vocation period is a multiple of it.
 pub const FOOD_TICK_MS: u32 = 1_000;
 pub const FED_HEALTH_PERIOD_MS: u32 = 3_000;
-pub const FED_MANA_PERIOD_MS: u32 = 3_000;
+pub const FED_MANA_PERIOD_MS: u32 = 5_000;
 pub const UNFED_HEALTH_PERIOD_MS: u32 = 4_000;
 pub const UNFED_MANA_PERIOD_MS: u32 = 6_000;
 
@@ -159,8 +159,8 @@ pub fn credit_fed_second(
     credit_second(state, vocation, rate, max_health, max_mana, true);
 }
 
-/// Credits one native regeneration tick. Food changes only the two clocks; each completed tick
-/// uses the vocation percentage with the legacy Global speed as its floor.
+/// Credits one native regeneration tick. Each completed tick uses the vocation percentage
+/// with a whole-point floor for fed health and the legacy rate for other credits.
 pub fn credit_second(
     state: &mut RegenerationState,
     vocation: Vocation,
@@ -186,6 +186,12 @@ pub fn credit_second(
     state.regen_health_ms = state.regen_health_ms.saturating_add(FOOD_TICK_MS);
     if state.regen_health_ms >= health_period_ms {
         state.regen_health_ms -= health_period_ms;
+        // Apply the XML health amount at least once per live fed period.
+        let floor_period_ms = if fed {
+            rate.health_period_ms.min(health_period_ms)
+        } else {
+            rate.health_period_ms
+        };
         credit_pool(
             &mut state.health,
             &mut state.regen_health_carry,
@@ -193,7 +199,7 @@ pub fn credit_second(
             vocation,
             percent(vocation).health_bp,
             rate.health_amount,
-            rate.health_period_ms,
+            floor_period_ms,
         );
     }
     state.regen_mana_ms = state.regen_mana_ms.saturating_add(FOOD_TICK_MS);
@@ -230,10 +236,10 @@ fn credit_pool(
         return;
     }
     const POINT_UNITS: u64 = 10_000;
-    const FED_TICK_PERIOD_MS: u64 = 3_000;
+    const LEGACY_FLOOR_WINDOW_MS: u64 = 3_000;
     let percent_units = u64::from(max_pool) * u64::from(basis_points);
-    let global_units =
-        u64::from(global_amount) * POINT_UNITS * FED_TICK_PERIOD_MS / u64::from(global_period_ms);
+    let global_units = u64::from(global_amount) * POINT_UNITS * LEGACY_FLOOR_WINDOW_MS
+        / u64::from(global_period_ms);
     let units = u64::from(*carry) + percent_units.max(global_units);
     let gained = units / POINT_UNITS;
     *carry = (units % POINT_UNITS) as u32;
@@ -342,31 +348,35 @@ mod tests {
     fn percent_tick_uses_effective_vocation_basis_points() {
         let vocation = effective(Vocation::EliteKnight, true);
         let mut state = state(1, 0);
-        tick(&mut state, vocation, 15_065, 5_050, true, 3);
+        tick(&mut state, vocation, 15_065, 5_050, true, 5);
         assert_eq!((state.health, state.mana), (23, 5));
         assert_eq!(
             (state.regen_health_carry, state.regen_mana_carry),
             (5_975, 500)
         );
         tick(&mut state, vocation, 15_065, 5_050, true, 3);
-        assert_eq!((state.health, state.mana), (46, 10));
+        assert_eq!((state.health, state.mana), (46, 5));
+        tick(&mut state, vocation, 15_065, 5_050, true, 2);
+        assert_eq!((state.health, state.mana), (68, 10));
     }
 
     #[test]
     fn promoted_without_premium_uses_base_row() {
         let vocation = effective(Vocation::EliteKnight, false);
         let mut state = state(1, 0);
-        tick(&mut state, vocation, 15_065, 5_050, true, 3);
+        tick(&mut state, vocation, 15_065, 5_050, true, 5);
         assert_eq!((state.health, state.mana), (16, 4));
     }
 
     #[test]
-    fn fed_tick_is_three_seconds_for_every_vocation() {
+    fn fed_health_and_mana_tick_at_separate_periods() {
         let vocation = effective(Vocation::MasterSorcerer, true);
         let mut state = state(1, 0);
         tick(&mut state, vocation, 1_000, 1_000, true, 2);
         assert_eq!((state.health, state.mana), (1, 0));
         tick(&mut state, vocation, 1_000, 1_000, true, 1);
+        assert_eq!((state.health, state.mana), (2, 0));
+        tick(&mut state, vocation, 1_000, 1_000, true, 2);
         assert_eq!((state.health, state.mana), (2, 3));
     }
 
@@ -384,18 +394,41 @@ mod tests {
     }
 
     #[test]
-    fn low_level_gets_global_floor() {
+    fn low_level_fed_health_uses_whole_point_floor_and_mana_uses_legacy_floor() {
         let mut state = state(1, 0);
-        tick(&mut state, Vocation::Knight, 185, 90, true, 3);
-        assert_eq!((state.health, state.mana), (1, 1));
-        tick(&mut state, Vocation::Knight, 185, 90, true, 3);
-        assert_eq!((state.health, state.mana), (2, 2));
+        tick(&mut state, Vocation::Knight, 185, 90, true, 5);
+        assert_eq!((state.health, state.mana), (2, 1));
+        tick(&mut state, Vocation::Knight, 185, 90, true, 5);
+        assert_eq!((state.health, state.mana), (4, 2));
+    }
+
+    #[test]
+    fn every_fed_vocation_credits_at_least_one_hp_per_period() {
+        for vocation in [
+            Vocation::None,
+            Vocation::Druid,
+            Vocation::Sorcerer,
+            Vocation::Paladin,
+            Vocation::Knight,
+            Vocation::Monk,
+            Vocation::ElderDruid,
+            Vocation::MasterSorcerer,
+            Vocation::RoyalPaladin,
+            Vocation::EliteKnight,
+            Vocation::ExaltedMonk,
+        ] {
+            let mut state = state(1, 0);
+            for expected_health in 2..=4 {
+                tick(&mut state, vocation, 185, 90, true, 3);
+                assert_eq!(state.health, expected_health, "{vocation:?}");
+            }
+        }
     }
 
     #[test]
     fn vocation_none_is_flat() {
         let mut state = state(1, 0);
-        tick(&mut state, Vocation::None, 100, 100, true, 3);
+        tick(&mut state, Vocation::None, 100, 100, true, 5);
         assert_eq!((state.health, state.mana), (2, 2));
         assert_eq!((state.regen_health_carry, state.regen_mana_carry), (0, 0));
     }
@@ -405,7 +438,7 @@ mod tests {
         let mut state = state(999, 999);
         state.regen_health_carry = 9_000;
         state.regen_mana_carry = 9_000;
-        tick(&mut state, Vocation::EliteKnight, 1_000, 1_000, true, 3);
+        tick(&mut state, Vocation::EliteKnight, 1_000, 1_000, true, 5);
         assert_eq!((state.health, state.mana), (1_000, 1_000));
         assert_eq!((state.regen_health_carry, state.regen_mana_carry), (0, 0));
     }
@@ -433,7 +466,7 @@ mod tests {
             90,
             true,
         );
-        assert_eq!((state.health, state.mana), (1, 1));
+        assert_eq!((state.health, state.mana), (2, 1));
         assert_eq!((state.regen_health_ms, state.regen_mana_ms), (0, 0));
     }
 

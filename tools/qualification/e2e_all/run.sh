@@ -46,6 +46,7 @@ if [[ "$g16_selected" == 1 ]]; then
     fi
 fi
 
+# Node boot runs C20c's capture-only test before it emits the row verdict.
 replay_suite() {
     local test_list="$RUN/$2.tests" ignored="$RUN/$2.ignored" output="$RUN/$2.log"
     local -a tests

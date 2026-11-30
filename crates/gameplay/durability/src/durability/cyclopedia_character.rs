@@ -25,7 +25,7 @@ use super::db::{
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::domain::CharacterId;
-use oteryn_protocol_oteryn::character_info::{HISTORY_WINDOW_MS, PageRequest};
+use oteryn_protocol_oteryn::character_info::{HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest};
 use oteryn_protocol_oteryn::cyclopedia_character::{
     CharacterTab, DeathDetails, EquippedItem, GeneralStats, KillStatus, StoreSummary,
     TabExtension, TabView, bounded_death_name, death_cause, pvp_kill_description, vocation_id,
@@ -34,8 +34,7 @@ use sqlx::Row;
 
 const VISIBLE_SQL: &str = "SELECT $1=$2 OR EXISTS(SELECT 1 FROM game_vip_consents c JOIN game_character_roots v ON v.account_id=c.account_id AND v.world_id=c.world_id WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid AND c.consent=2)";
 
-const GENERAL_STATS_SQL: &str = "SELECT p.level,p.total_experience,b.magic_level,b.fist_level,b.club_level,b.sword_level,b.axe_level,b.distance_level,b.shielding_level,b.fishing_level,b.stamina_minutes,b.offline_pool_s,b.vocation,l.health,l.mana, \
- EXISTS (SELECT 1 FROM game_character_promotions WHERE character_id=p.character_id) AS promoted \
+const GENERAL_STATS_SQL: &str = "SELECT p.level,p.total_experience,b.magic_level,b.fist_level,b.club_level,b.sword_level,b.axe_level,b.distance_level,b.shielding_level,b.fishing_level,b.stamina_minutes,b.offline_pool_s,b.vocation,l.health,l.mana \
  FROM game_character_progression_state p JOIN game_character_build_state b ON b.character_id=p.character_id \
  LEFT JOIN game_character_last_positions l ON l.character_id=p.character_id WHERE p.character_id=encode($1,'hex')::uuid";
 
@@ -114,7 +113,7 @@ impl DurabilityRoot {
                  ORDER BY k.committed_at DESC,k.death_occurrence_id DESC OFFSET $3 LIMIT $4",
             )
             .bind(fence.character_id.as_bytes().as_slice())
-            .bind(HISTORY_WINDOW_MS)
+            .bind(PVP_KILL_HISTORY_WINDOW_MS)
             .bind(i64::from(page.offset))
             .bind(i64::from(page.limit))
             .fetch_all(&mut *tx).await?;
@@ -193,7 +192,6 @@ impl DurabilityRoot {
                 .bind(viewer.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
             if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
             let id = target.as_bytes().to_vec();
-            let window = now_unix_ms.saturating_sub(HISTORY_WINDOW_MS);
             let (offset, limit) = (i64::from(page.offset), i64::from(page.limit));
             let mut extension = TabExtension::default();
             let view = match tab {
@@ -210,19 +208,7 @@ impl DurabilityRoot {
                         _ => None,
                     };
                     let vocation: String = row.try_get("vocation")?;
-                    let vocation = if row.try_get("promoted")? {
-                        match vocation.as_str() {
-                            "druid" => "elder_druid",
-                            "sorcerer" => "master_sorcerer",
-                            "knight" => "elite_knight",
-                            "paladin" => "royal_paladin",
-                            "monk" => "exalted_monk",
-                            stored => stored,
-                        }
-                    } else {
-                        &vocation
-                    };
-                    extension.vocation_id = Some(vocation_id(vocation)
+                    extension.vocation_id = Some(vocation_id(&vocation)
                         .ok_or_else(|| sqlx::Error::Decode("stored cyclopedia vocation".into()))?);
                     TabView::GeneralStats(GeneralStats {
                         experience: narrow(row.try_get::<i64, _>("total_experience")?)?,
@@ -235,6 +221,7 @@ impl DurabilityRoot {
                     })
                 }
                 CharacterTab::RecentDeaths => {
+                    let window = now_unix_ms.saturating_sub(HISTORY_WINDOW_MS);
                     let rows = sqlx::query(DEATHS_SQL).bind(&id).bind(window).bind(now_unix_ms).bind(offset).bind(limit).fetch_all(&mut *tx).await?;
                     let mut entries = Vec::with_capacity(rows.len());
                     let mut details = Vec::with_capacity(rows.len());
@@ -263,6 +250,7 @@ impl DurabilityRoot {
                     TabView::RecentDeaths(entries)
                 }
                 CharacterTab::RecentPvpKills => {
+                    let window = now_unix_ms.saturating_sub(PVP_KILL_HISTORY_WINDOW_MS);
                     let rows = sqlx::query(KILLS_SQL).bind(&id).bind(window).bind(now_unix_ms).bind(offset).bind(limit).fetch_all(&mut *tx).await?;
                     let mut entries = Vec::with_capacity(rows.len());
                     for row in rows {

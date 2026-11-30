@@ -313,11 +313,16 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             .map_or(0, |entry| entry.0);
         return Ok(());
     }
-    let visuals = if selected {
+    let mut visuals = if selected {
         authority.observe_creature_visuals(session.creature_visual_revision)
     } else {
         Vec::new()
     };
+    let visual_cursor = visuals.last().map(|entry| entry.0);
+    visuals.retain(|(_, kind)| {
+        !matches!(kind, crate::map::facts::CreatureVisualKind::MeleeDamage { target, .. }
+            if *target != session.actor)
+    });
     let effects = if selected {
         authority
             .observe_current_actor_movement_effects(
@@ -335,6 +340,9 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         Vec::new()
     };
     if effects.is_empty() && visuals.is_empty() && speech.is_empty() {
+        if let Some(cursor) = visual_cursor {
+            session.creature_visual_revision = cursor;
+        }
         return Ok(());
     }
     let Some(native_floor) = authority
@@ -365,7 +373,6 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     };
 
     let effect_cursor = effects.last().map(|entry| entry.0);
-    let visual_cursor = visuals.last().map(|entry| entry.0);
     {
         let mut pending: Vec<_> = effects
             .into_iter()
@@ -425,6 +432,47 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                             },
                         })
                     }
+                    CreatureVisualKind::MeleeDamage {
+                        position,
+                        attacker,
+                        target,
+                        applied,
+                    } if super::outbound::movement_effect_visible(observer, position) => {
+                        let entity_ref = |actor: ExactActorRef| {
+                            oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                                identity: actor.placement_identity(),
+                                generation: actor.actor_local_generation(),
+                            }
+                        };
+                        let attacker = entity_ref(attacker);
+                        let visible_attacker = channel
+                            .entities
+                            .iter()
+                            .any(|entry| {
+                                entry.identity == attacker.identity
+                                    && entry.generation == attacker.generation
+                            })
+                            .then_some(attacker);
+                        Some(wire::PresentationEvent {
+                            decision_ordinal: 1,
+                            emission_ordinal: 1,
+                            kind: wire::PresentationEventKind::ValueText {
+                                kind: wire::PresentationValueKind::DamageReceived,
+                                position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                                    x: i32::from(position.x),
+                                    y: i32::from(position.y),
+                                    floor: cue_floor(position.floor)?,
+                                },
+                                target: entity_ref(target),
+                                attacker: visible_attacker,
+                                primary: wire::PresentationValue {
+                                    value: u64::from(applied.get()),
+                                    color: wire::PresentationColor::Red,
+                                },
+                                secondary: None,
+                            },
+                        })
+                    }
                     _ => None,
                 }
             })
@@ -445,12 +493,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             } else {
                 wire::encode_presentation_batch(&events)
             }
-            .map_err(|error| {
-                command::disconnected(
-                    "native_cues.refresh.encode_batch",
-                    format_args!("{error:?}"),
-                )
-            })?;
+            .map_err(|error| ServeEnd::failure("native_presentation_encode", error))?;
             let revision = session
                 .admitted
                 .continuity
@@ -474,18 +517,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 },
                 &payload,
             )
-            .map_err(|error| {
-                command::disconnected(
-                    "native_cues.refresh.encode_delta",
-                    format_args!("{error:?}"),
-                )
-            })?;
-            write_frame(stream, &frame).await.map_err(|error| {
-                command::disconnected(
-                    "native_cues.refresh.write_delta",
-                    format_args!("{:?}", error.kind()),
-                )
-            })?;
+            .map_err(|error| ServeEnd::failure("native_presentation_frame_encode", error))?;
+            write_frame(stream, &frame)
+                .await
+                .map_err(|error| ServeEnd::failure("native_presentation_write", error.kind()))?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.admitted.continuity.presentation_revision = revision;

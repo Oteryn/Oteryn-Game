@@ -125,7 +125,7 @@ impl DurabilityRoot {
         &self,
         operation: [u8; 16],
     ) -> Result<bool, StoreDurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -165,7 +165,7 @@ impl DurabilityRoot {
         &self,
         delivery_id: [u8; 16],
     ) -> Result<Option<StoreClaimSource>, StoreDurabilityError> {
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.issue_command_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let source = claim_source_in_transaction(&mut tx, delivery_id).await?;
             commit_semantic_read(tx, deadline).await?;
@@ -181,7 +181,7 @@ impl DurabilityRoot {
         account: String,
         entitlement: String,
     ) -> Result<(), StoreDurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -208,7 +208,7 @@ impl DurabilityRoot {
         world: [u8; 16],
         entitlement: String,
     ) -> Result<Option<([u8; 16], [u8; 16], [u8; 16])>, StoreDurabilityError> {
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

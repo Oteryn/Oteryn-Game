@@ -204,6 +204,8 @@ pub struct LoopContainer {
 pub struct LoopGroundItem {
     /// A committed creature-death corpse uses native cell and content-pin axes.
     pub native_corpse: bool,
+    /// Receipt-proven player corpse with the death cell's map binding.
+    pub player_corpse: bool,
     /// Authenticated costless native callback MINT, including explicit Lua timers.
     /// This is representation DATA; no custody or pickup authority is granted.
     pub source_native_ground: bool,
@@ -1423,9 +1425,20 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         )
         .await?
     };
+    // A fragile quest item still passes the ordinary Ground target checks.
+    // The drop receipt retires it atomically without publishing an intact floor item.
+    let shatters = matches!(source, SourceKind::Main | SourceKind::Nested { .. })
+        && matches!(target, Target::Ground(_))
+        && quantity == 1
+        && height == 0
+        && definition.family == "Item"
+        && oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
+            &definition.production_key,
+            &definition.revision_ref,
+        );
     let fresh = partial;
     let topup = count - rest;
-    let placed = rest > 0;
+    let placed = rest > 0 && !shatters;
 
     let transaction_id = new_uuid(tx).await?;
     let event_id = new_uuid(tx).await?;
@@ -2469,7 +2482,7 @@ impl DurabilityRoot {
                                 i.minted_transaction_id::text, \
                                 g.runtime_scope_ownership_generation::text, g.spatial_position, \
                                 g.corpse_ref, g.map_revision, g.content_revision, \
-                                g.native_room_placement_context, g.stack_ordinal, cr.item_instance_id IS NOT NULL AS native_corpse, (sa.transaction_id IS NOT NULL) AS source_native_ground, game_item_plain_corpse_source(i.item_instance_id) AS source_plain_corpse, \
+                                g.native_room_placement_context, g.stack_ordinal, cr.item_instance_id IS NOT NULL AS native_corpse, COALESCE(cr.loot_table_family='PlayerDeath',false) AS player_corpse, (sa.transaction_id IS NOT NULL) AS source_native_ground, game_item_plain_corpse_source(i.item_instance_id) AS source_plain_corpse, \
                                 CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_movement,fl.blocks_movement) END AS field_blocks_movement, \
                                 CASE WHEN ef.transaction_id IS NOT NULL THEN false WHEN fl.expires_at_unix_ms IS NOT NULL OR fc.item_instance_id IS NOT NULL OR (fl.definition_production_key='oteryn:item.tibia.i2126' AND (fl.definition_family,fl.definition_production_key,fl.definition_revision)=(i.definition_family,i.definition_production_key,i.definition_revision_ref)) THEN COALESCE(fc.blocks_projectile,fl.blocks_projectile) END AS field_blocks_projectile \
                            FROM game_item_ground_locations g \
@@ -2501,7 +2514,7 @@ impl DurabilityRoot {
                     )
                     .bind(world.as_bytes().as_slice())
                     .bind(channel.map(|id| id.to_vec()))
-                    .bind(ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + 1)
+                    .bind(ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + super::item_mint::KOSHEI_REMAINS_HEADROOM + 1)
                     .bind(scope_kind).bind(instance.map(|id| id.to_vec()))
                     // Decode before collecting: retaining every raw PgRow also retains its
                     // WP3 wire and column-offset reservations until the root budget is full.
@@ -2513,6 +2526,7 @@ impl DurabilityRoot {
                             .ok_or(DurabilityError::InvalidStoredState)?;
                         Ok(LoopGroundItem {
                             native_corpse: row.try_get("native_corpse")?,
+                            player_corpse: row.try_get("player_corpse")?,
                             source_native_ground: row.try_get("source_native_ground")?,
                             source_plain_corpse: row.try_get("source_plain_corpse")?,
                             field_collision:row.try_get::<Option<bool>,_>("field_blocks_movement")?.zip(row.try_get("field_blocks_projectile")?),
@@ -2552,7 +2566,7 @@ impl DurabilityRoot {
                     // Keep the bounded Ground read fail-closed, including pending map pickups.
                     // A MINT uses the same positive Ground INSERT ordinal as a loop drop;
                     // never substitute the base placement ordinal or invent a missing one.
-                    let bound = usize::try_from(ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX)
+                    let bound = usize::try_from(ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + super::item_mint::KOSHEI_REMAINS_HEADROOM)
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
                     if rows.len() > bound {
                         return Err(DurabilityError::InvalidStoredState);

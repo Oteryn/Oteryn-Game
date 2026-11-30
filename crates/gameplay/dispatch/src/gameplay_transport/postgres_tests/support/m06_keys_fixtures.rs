@@ -56,9 +56,17 @@ fn authored_door_action(x: u16, y: u16, floor: i8, appearance: u16) -> TestResul
 }
 
 pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
+    scenario_inner(source, None)
+}
+
+pub(super) fn holder_contention(action: u16) -> TestResult {
+    scenario_inner(None, Some(action))
+}
+
+fn scenario_inner(source: Option<(u16, u16, i8, u16, u16)>, holder_contention: Option<u16>) -> TestResult {
     run(async |admin| {
         let (door_x, door_y, door_floor, door_appearance, key_action) =
-            source.unwrap_or((6, 0, -7, 1628, 4321));
+            source.unwrap_or((6, 0, -7, 1628, holder_contention.unwrap_or(4321)));
         let level_gate = key_action == 1050;
         let door_action = if let Some((x, y, floor, _, action)) = source {
             let authored = authored_door_action(x, y, floor, door_appearance)?;
@@ -69,7 +77,7 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
             );
             authored
         } else {
-            Some(4321)
+            Some(key_action)
         };
         let harness =
             Harness::create_with_admission_seed(admin, "m06_keys", !level_gate, false).await?;
@@ -130,6 +138,14 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
             ),
         );
         let mut data = oteryn_world_bundle::bundle::read(&bytes)?;
+        if source.is_none() {
+            let sector = data.sectors.first_mut().ok_or("fixture sector")?;
+            let mut approach = sector.tiles.iter().find(|tile| tile.x == 7)
+                .ok_or("approach tile")?.clone();
+            approach.x += 1;
+            approach.items.truncate(1);
+            sector.tiles.push(approach);
+        }
         if level_gate {
             let tiles = &mut data.sectors.first_mut().ok_or("door sector")?.tiles;
             let mut next_door = tiles.iter().find(|tile| tile.x == 6)
@@ -261,7 +277,7 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
             .initialize_pinned_test_position(
                 deps.actor,
                 MovementLocalPosition {
-                    x: i32::from(door_x + 1),
+                    x: i32::from(door_x + if source.is_none() { 2 } else { 1 }),
                     y: i32::from(door_y),
                     floor: -i16::from(door_floor),
                 },
@@ -452,12 +468,26 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
         };
         assert_eq!(appearance()?, door_appearance);
         let payload = encode_item_use_intent(&intent(station.clone())).map_err(debug)?;
+        if holder_contention.is_some() {
+            let result = super::item_craft_fixtures::exchange_key_under_holder_contention(
+                &owner, admitted, &payload, reference(key_item).ok_or("key reference")?,
+            ).await?;
+            assert_eq!(result, UseDisposition::Committed);
+            assert_eq!(map.facts().doors().revision(placement_key), 1);
+            assert!(map.enterable(station_pos));
+            assert_eq!(appearance()?, door_appearance + 2);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let (next, result, _) =
             super::item_craft_fixtures::exchange(&owner, admitted, 1, &payload, reference(wrong_key))
                 .await?;
+        // From two tiles away the wire owner walks one tile before trying the key.
         assert_eq!(result, UseDisposition::KeyMismatch);
         assert_eq!(map.facts().doors().revision(placement_key), 0);
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
         let (next, result, replay) =
             super::item_craft_fixtures::exchange(&owner, next, 2, &payload, reference(key_item)).await?;
         assert_eq!(result, UseDisposition::Committed);
@@ -497,7 +527,7 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
         assert_eq!(inventory.key_action(id(72)), Some(key_action + 1));
         station.expected_revision = 1;
         let payload = encode_item_use_intent(&intent(station.clone())).map_err(debug)?;
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
         let (next, result, _) =
             super::item_craft_fixtures::exchange(&owner, next, 3, &payload, reference(key_item)).await?;
         assert_eq!(result, UseDisposition::Committed);
@@ -508,12 +538,12 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
         station.expected_revision = 2;
         let payload =
             oteryn_protocol_oteryn::world_object::encode_use_intent(&station).map_err(debug)?;
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN;
         let (next, result, _) =
             super::item_craft_fixtures::exchange(&owner, next, 4, &payload, None).await?;
         assert_eq!(result, UseDisposition::Locked);
         let payload = encode_item_use_intent(&intent(station)).map_err(debug)?;
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
         let (_, result, _) =
             super::item_craft_fixtures::exchange(&owner, next, 5, &payload, reference(key_item)).await?;
         assert_eq!(result, UseDisposition::Committed);

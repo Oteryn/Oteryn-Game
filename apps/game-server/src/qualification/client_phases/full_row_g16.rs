@@ -105,29 +105,30 @@ async fn wall(client: &mut DevClientSession) -> TestResult<daily::DailyRewardWal
 }
 
 fn write_capture(
-    client: &DevClientSession,
+    session_id: &[u8; 16],
     character: &[u8; 16],
-    capture: &oteryn_dev_client::WireCapture,
+    server: &[u8],
+    commands: &[u8],
 ) -> TestResult {
     use sha2::{Digest, Sha256};
     use std::io::Write;
-    if capture.overflowed || capture.server.is_empty() || capture.client.is_empty() {
+    const MAX_STREAM_BYTES: usize = 64 * 1024 * 1024;
+    if [server, commands].iter().any(|bytes| bytes.is_empty() || bytes.len() > MAX_STREAM_BYTES) {
         return Err("G16 missing or oversized wire transcript".into());
     }
     let dir = required("G16_CAPTURE_DIR")?;
     let run_id = required("G16_CAPTURE_RUN")?;
-    let session_id = client.join_snapshot().game_session_id;
     let mut file = std::fs::File::create_new(Path::new(&dir).join("journey.bin"))?;
     let header = format!("{run_id}\n");
-    let size = u32::try_from(capture.server.len())?.to_le_bytes();
+    let size = u32::try_from(server.len())?.to_le_bytes();
     let mut digest = Sha256::new();
     for bytes in [
         header.as_bytes(),
-        session_id.as_bytes(),
+        session_id,
         character,
         &size,
-        &capture.server,
-        &capture.client,
+        server,
+        commands,
     ] {
         file.write_all(bytes)?;
         digest.update(bytes);
@@ -135,7 +136,7 @@ fn write_capture(
     file.sync_all()?;
     evidence(&format!(
         "G16_CAPTURE run={run_id} session={} character={} sha256={}",
-        uuid_text(session_id.as_bytes()),
+        uuid_text(session_id),
         uuid_text(character),
         digest
             .finalize()
@@ -367,12 +368,8 @@ async fn walk_once(
     let mut planned = tile(client.world_spatial().actor_position)?;
     for &direction in path {
         planned = destination(world, planned, direction).ok_or("G16 invalid route step")?;
-        let step_wait_ms = harness_support::route_step(client, direction, planned).await?;
+        harness_support::route_step_expected(client, direction, planned).await?;
         check_publications(client, capacity)?;
-        verdict::Harness::global().progress("walk");
-        if step_wait_ms > 0 {
-            tokio::time::sleep(Duration::from_millis(u64::from(step_wait_ms))).await;
-        }
     }
     Ok(())
 }
@@ -752,10 +749,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let capture = std::sync::Arc::new(std::sync::Mutex::new(
-        oteryn_dev_client::WireCapture::default(),
-    ));
-    let mut client = connect_character_recorded(clients, 0x7a, 0, Some(capture.clone())).await?;
+    // G16 qualifies local shrine commands 738 and 354. Remote access has its own row.
+    let capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
+        .iter()
+        .copied()
+        .filter(|id| *id != daily::CAPABILITY_DAILY_REWARD_ACCESS_V1)
+        .collect::<Vec<_>>();
+    let capture = oteryn_dev_client::WireCapture::default();
+    wait_character_released(clients, 0).await?;
+    let mut client = connect_released_character_with_options(
+        clients, 0x7a, 0, &capabilities, Some(capture.clone()), None,
+    ).await?;
     let session_id = client.join_snapshot().game_session_id;
     let baseline = collateral(clients).await?;
     let mut capacity = capacity_at_admission(&client, clients, &baseline).await?;
@@ -764,11 +768,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let closed = verdict::observe(close_and_check(&mut client, clients.url, capacity)).await;
     let (data, claimed) = outcome?;
     closed?;
-    {
-        let capture = capture.lock().map_err(|_| "G16 capture lock poisoned")?;
-        write_capture(&client, &clients.characters[0], &capture)?;
-    }
-    let mut fresh = connect_character(clients, 0x7b, 0).await?;
+    drop(client);
+    let (server, commands) = capture.finish().await?;
+    write_capture(session_id.as_bytes(), &clients.characters[0], &server, &commands)?;
+    let mut fresh = connect_released_character_with_options(
+        clients, 0x7b, 0, &capabilities, None, None,
+    ).await?;
     let fresh_baseline = collateral(clients).await?;
     if fresh_baseline != baseline {
         return Err("G16 durable inventory, bank, or prey state changed".into());

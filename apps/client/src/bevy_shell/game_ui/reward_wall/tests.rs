@@ -367,8 +367,32 @@ fn reward_wall_store_buttons_request_filtered_catalogues() -> TestResult {
 
 #[test]
 fn reward_reset_clock_uses_the_matching_server_save_notice() -> TestResult {
+    reward_wall_server_countdown(false)
+}
+
+#[test]
+fn review_3557_remote_reward_wall_refreshes_from_server_countdown() -> TestResult {
+    reward_wall_server_countdown(true)
+}
+
+fn reward_wall_server_countdown(remote: bool) -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
-    outbox.bevy_reward_wall(panel());
+    let mut wall = panel();
+    wall.access_selected = remote;
+    let mut details = wall.details.take().ok_or("reward details")?;
+    // The absolute boundary is useless to a client with a skewed wall clock.
+    details.next_reset_at = remote.then_some(1);
+    assert!(oteryn_client_ui::daily_reward::request_details(&mut wall).is_some());
+    assert!(oteryn_client_ui::daily_reward::apply_details(
+        &mut wall,
+        &oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: details.encode()?,
+        },
+    ));
+    outbox.bevy_reward_wall(wall.clone());
     app.update();
     for (sequence, epoch) in [(1, 41), (2, 42)] {
         outbox.push(vec![oteryn_session::SessionEvent::ServerSaveCountdown(
@@ -388,13 +412,17 @@ fn reward_reset_clock_uses_the_matching_server_save_notice() -> TestResult {
             epoch == 42
         );
     }
+    assert!(
+        commands.try_recv().is_err(),
+        "no refresh before the countdown expires"
+    );
     app.insert_resource(bevy::time::TimeUpdateStrategy::ManualInstant(
         std::time::Instant::now() + std::time::Duration::from_secs(181),
     ));
     app.update();
     assert!(!texts(&mut app).contains("Reward resets in"));
     assert!(matches!(commands.try_recv()?, PlayCommand::DailyReward(_)));
-    outbox.bevy_reward_wall(panel());
+    outbox.bevy_reward_wall(wall);
     app.update();
     assert!(
         commands.try_recv().is_err(),
@@ -425,6 +453,15 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
     let owner = app.world().non_send::<HostOwner>();
     assert!(!owner.play.as_ref().ok_or("play")?.link.store_panel().open);
     Ok(())
+}
+
+#[path = "tests/access.rs"]
+mod access;
+
+#[test]
+fn cgap_0032_daily_reward() -> Result<(), Box<dyn std::error::Error>> {
+    reward_wall_collect_guard().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0032-daily-reward", "retired", &[32, 33])
 }
 
 #[test]
@@ -551,7 +588,12 @@ async fn replay_g16() -> TestResult {
     outbox.store_initialize(session.is_selected(154), false);
     outbox.store_tokens_initialize(session.is_selected(cosmetic_tokens::CAPABILITY));
     read_g16_balance(&mut app, &mut commands, &outbox, &mut session, 0).await?;
-    outbox.daily_reward_initialize(session.is_selected(capability));
+    let access_selected = session.is_selected(daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1);
+    assert!(
+        !access_selected,
+        "G16 requires the local shrine command path"
+    );
+    outbox.daily_reward_initialize(session.is_selected(capability), access_selected);
     app.world_mut().non_send_mut::<HostOwner>().route_input(
         &[NormalizedInputEvent::Key {
             code: KeyCode::new(7)?,
