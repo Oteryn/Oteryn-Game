@@ -5,10 +5,8 @@ impl PresentationCache {
         assets.index.get(u32::from(appearance)).map(|item| item.container)
     }
 
-    pub(super) fn prepare_item(&mut self, item: &oteryn_session::ItemEntry) {
-        let Some(key) = oteryn_client_ui::item_appearance::atlas_key(item) else {
-            return;
-        };
+    pub(super) fn prepare_item(&mut self, key: (u16, u32, u32)) {
+        let (appearance_id, count, sub_type) = key;
         if self.items.contains_key(&key) {
             return;
         }
@@ -16,10 +14,10 @@ impl PresentationCache {
             let mut assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
             let Assets { index, sheets } = &mut *assets;
             let mut placement = oteryn_client_assets::Placement::at(0, 0, 0);
-            placement.count = item.count.get();
-            placement.sub_type = item.sub_type;
+            placement.count = count;
+            placement.sub_type = sub_type;
             let entry = index
-                .resolve(sheets, u32::from(item.appearance_id), placement)
+                .resolve(sheets, u32::from(appearance_id), placement)
                 .ok()?;
             entry
                 .cells
@@ -45,9 +43,9 @@ impl PresentationCache {
         self.items.insert(key, draws);
     }
 
-    pub(super) fn item(&self, item: &oteryn_session::ItemEntry) -> Option<&[Draw]> {
+    pub(super) fn item(&self, key: (u16, u32, u32)) -> Option<&[Draw]> {
         self.items
-            .get(&oteryn_client_ui::item_appearance::atlas_key(item)?)
+            .get(&key)
             .filter(|draws| !draws.is_empty())
             .map(Vec::as_slice)
     }

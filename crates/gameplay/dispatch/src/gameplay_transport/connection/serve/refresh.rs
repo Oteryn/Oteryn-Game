@@ -17,7 +17,11 @@ where
         authority.cast_refresh(session.admitted).await;
     }
     let changed = authority
-        .tick_vitals(session.actor, session.admitted.game_session_id)
+        .tick_vitals(
+            session.actor,
+            session.admitted.game_session_id,
+            &session.admitted.continuity,
+        )
         .await;
     if let Some(catalog) = &mut session.spell_catalog {
         catalog
@@ -35,35 +39,48 @@ where
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
     cooldowns::refresh(stream, authority, session).await?;
-    let Some((to, value)) = current
-        .filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        })
-        .or(changed.filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        }))
-    else {
-        return Ok(());
-    };
-    let Some((delta_sequence, delta)) = vitals_delta(
-        session.generation,
-        session.sequence,
-        session.admitted.continuity.vitals_revision,
-        to,
-        &value,
-    ) else {
-        return Err(command::disconnected("refresh.serene.vitals_delta", "none"));
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if let Err(error) = write_frame(stream, &delta).await {
-        return Err(command::disconnected(
-            "refresh.serene.write_vitals",
-            format_args!("{:?}", error.kind()),
-        ));
+    let sent = session.admitted.continuity.vitals_revision;
+    let mut observations = authority
+        .hit_vitals_after(session.actor, session.admitted.game_session_id, sent)
+        .await;
+    if let Some(latest) = current
+        .filter(|(revision, _)| *revision > sent)
+        .or(changed.filter(|(revision, _)| *revision > sent))
+        && observations
+            .back()
+            .is_none_or(|(revision, _)| *revision < latest.0)
+    {
+        observations.push_back(latest);
     }
-    session.admitted.continuity.vitals_revision = to;
-    inventory_capacity::reread_after_vitals(session, &value);
+    for (to, value) in observations {
+        if to <= session.admitted.continuity.vitals_revision {
+            continue;
+        }
+        // A captured hit can precede actor retirement. Check after the awaited
+        // observations and before sending the next revision.
+        if !authority
+            .vitals_publication_current(session.actor, session.admitted)
+            .await
+        {
+            break;
+        }
+        let Some((delta_sequence, delta)) = vitals_delta(
+            session.generation,
+            session.sequence,
+            session.admitted.continuity.vitals_revision,
+            to,
+            &value,
+        ) else {
+            return Err(command::disconnected("refresh.serene.vitals_delta", "none"));
+        };
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &delta)
+            .await
+            .map_err(|error| command::disconnected("refresh.serene.write_vitals", error.kind()))?;
+        session.admitted.continuity.vitals_revision = to;
+        inventory_capacity::reread_after_vitals(session, &value);
+    }
     Ok(())
 }
 
@@ -88,28 +105,35 @@ where
             state.version(),
         )
         .await;
+    let progressed = state.progressed(&observation);
     let changed = state
         .refresh(&mut session.admitted.continuity.quest_log, observation)
         .map_err(|error| {
             command::disconnected("refresh.quest_log.refresh_state", format_args!("{error:?}"))
         })?;
-    let Some(domain) = changed else {
-        return Ok(());
-    };
-    let Some((delta_sequence, frame)) =
-        quest_log_delta(session.generation, session.sequence, &domain)
-    else {
-        return Err(command::disconnected("refresh.quest_log.delta", "none"));
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if let Err(error) = write_frame(stream, &frame).await {
-        return Err(command::disconnected(
-            "refresh.quest_log.write_delta",
-            format_args!("{:?}", error.kind()),
-        ));
+    if let Some(domain) = changed {
+        let (delta_sequence, frame) =
+            quest_log_delta(session.generation, session.sequence, &domain)
+                .ok_or(ServeEnd::Disconnected)?;
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|error| ServeEnd::failure("quest_log_delta_write", error.kind()))?;
     }
-    Ok(())
+    if !progressed {
+        return Ok(());
+    }
+    zones_nologout_transport::emit_message(
+        stream,
+        &mut session.admitted,
+        &mut session.sequence,
+        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+            "Your questlog has been updated.".into(),
+        ),
+    )
+    .await
+    .ok_or(ServeEnd::Disconnected)
 }
 
 pub(super) async fn chat<S, A>(
@@ -540,13 +564,17 @@ where
             ));
         }
     }
-    if (in_fight || published) && let Some(at_us) = authority.qualification_combat_time() {
+    if (in_fight || published)
+        && let Some(at_us) = authority.qualification_combat_time()
+    {
         let trace = super::super::diagnostic_connection_trace()
             .map(crate::gameplay_transport::format_connection_trace)
             .unwrap_or_default();
         eprintln!(
             "QUALIFICATION_COMBAT_PUBLICATION session={} at_us={at_us} in_fight={in_fight} published={published} server_sequence={} trace={trace} source={}:{}",
-            crate::gameplay_transport::format_connection_trace(*session.admitted.game_session_id.as_bytes()),
+            crate::gameplay_transport::format_connection_trace(
+                *session.admitted.game_session_id.as_bytes()
+            ),
             session.sequence,
             file!(),
             line!(),
@@ -699,10 +727,10 @@ where
 {
     sounds(stream, authority, session).await?;
     *step = "inventory_pending";
-    let inventory_refresh_pending = session
-        .item_view
-        .as_ref()
-        .is_some_and(|view| view.inventory_refresh_pending);
+    let item_deadline_epoch = authority.item_deadline_epoch();
+    let inventory_refresh_pending = session.item_view.as_ref().is_some_and(|view| {
+        view.inventory_refresh_pending || view.item_deadline_epoch != item_deadline_epoch
+    });
     super::native_cues::refresh(stream, authority, session).await?;
     if let Some(view) = session.item_view.as_mut()
         && inventory_refresh_pending
@@ -720,6 +748,8 @@ where
         .ok_or_else(|| {
             command::disconnected("refresh.visibility_inner.container_refresh", "none")
         })?;
+        // The refresh retains its pending flag if the inventory projection is unavailable.
+        view.item_deadline_epoch = item_deadline_epoch;
     }
     *step = "newhaven_inventory";
     refresh_newhaven_inventory(
@@ -834,6 +864,7 @@ where
                     session.sequence,
                     view,
                     items,
+                    true,
                 )
                 .await;
                 session.admitted.continuity.item_view = items.continuity();
@@ -1002,9 +1033,8 @@ where
         })?;
     }
     if !events.is_empty() {
-        let payload = wire::encode_presentation_batch(&events).map_err(|error| {
-            command::disconnected("refresh.sounds.encode_batch", format_args!("{error:?}"))
-        })?;
+        let payload = wire::encode_presentation_batch(&events)
+            .map_err(|error| ServeEnd::failure("sound_presentation_encode", error))?;
         let revision = session
             .admitted
             .continuity
@@ -1024,15 +1054,10 @@ where
             wire::DELTA_TYPE_WORLD_PRESENTATION_BATCH_V1,
             &payload,
         )
-        .map_err(|error| {
-            command::disconnected("refresh.sounds.encode_delta", format_args!("{error:?}"))
-        })?;
-        write_frame(stream, &frame).await.map_err(|error| {
-            command::disconnected(
-                "refresh.sounds.write_delta",
-                format_args!("{:?}", error.kind()),
-            )
-        })?;
+        .map_err(|error| ServeEnd::failure("sound_presentation_frame_encode", error))?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|error| ServeEnd::failure("sound_presentation_write", error.kind()))?;
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.admitted.continuity.presentation_revision = revision;

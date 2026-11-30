@@ -1073,7 +1073,17 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         .map_err(|e| e.to_string())?;
     let loaded = super::super::loader::load_embedded_quest_state("npc-legacy")
         .map_err(|e| format!("{e:?}"))?;
-    let expected_loaded_legacy = expected_legacy;
+    let mut expected_loaded_legacy = expected_legacy;
+    let forgotten = "oteryn:quest.forgotten_knowledge_quest";
+    assert!(expected_loaded_legacy.remove(forgotten));
+    let before_bindings = super::super::loader::lower_embedded_quest_state("npc-legacy")
+        .map_err(|e| format!("{e:?}"))?;
+    let (hash, _) = &before_bindings.catalogue().npc_legacy[forgotten];
+    assert!(
+        loaded.catalogue().predecessors[forgotten]
+            .iter()
+            .any(|prior| &prior.hash == hash)
+    );
     assert_eq!(
         loaded
             .catalogue()
@@ -1420,6 +1430,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         .map_err(|e| e.to_string())?;
     let loaded = super::super::loader::load_embedded_quest_state("npc-legacy")
         .map_err(|e| format!("{e:?}"))?;
+    let mut expected_loaded_legacy = std::collections::BTreeSet::from(EXPECTED_LEGACY_QUESTS);
+    assert!(expected_loaded_legacy.remove("oteryn:quest.forgotten_knowledge_quest"));
     assert_eq!(
         loaded
             .catalogue()
@@ -1427,7 +1439,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .keys()
             .map(String::as_str)
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from(EXPECTED_LEGACY_QUESTS)
+        expected_loaded_legacy
     );
     assert!(
         !loaded

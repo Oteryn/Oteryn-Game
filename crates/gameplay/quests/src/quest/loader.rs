@@ -202,7 +202,10 @@ pub fn load_embedded_quest_state(
     let bindings = super::authored_bindings::embedded::load().map_err(QuestLoadError::Json)?;
     let mut lowered = admit_native_bindings(lowered, bindings.as_ref())?;
     super::published_quest_pins::retain_authored_predecessors(&mut lowered.catalogue);
+    super::reward_callbacks::retain_cyclops_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
+    super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
     Ok(lowered)
 }
 
@@ -907,6 +910,48 @@ mod tests {
     }
 
     #[test]
+    fn explorer_poetry_saves_can_start_memory_stone() -> Result<(), String> {
+        let loaded =
+            load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let prefix = "oteryn:quest-progress/quest/u7_6/explorer_society/";
+        let line = format!("{prefix}quest_line");
+        let poetry = format!("{prefix}the_elven_poetry");
+        let memory = format!("{prefix}the_memory_stone");
+        let callbacks = crate::quest::world_callbacks::load_for(catalogue)?;
+
+        for npc in ["angus", "mortimer"] {
+            let start = format!("oteryn:quest-reward/explorer-society/{npc}/memory-stone-start");
+            let transition = catalogue.transition(&start).ok_or(&start)?;
+            crate::quest::admission_binding::validate_resolved_world(
+                catalogue, transition, false, &callbacks,
+            )?;
+            // Completed field-course saves may predate shared quest-line writes.
+            for saved_line in [0, 8, 38] {
+                let saved = BTreeMap::from([(line.clone(), saved_line), (poetry.clone(), 38)]);
+                let changes = catalogue
+                    .evaluate(transition, &saved, 0)
+                    .map_err(|error| format!("{npc}, saved quest line {saved_line}: {error:?}"))?;
+                for track in [&line, &memory] {
+                    assert_eq!(
+                        changes
+                            .iter()
+                            .find(|change| &change.track == track)
+                            .map(|c| c.after),
+                        Some(39)
+                    );
+                }
+            }
+            for (saved_line, poetry_stage) in [(8, 37), (39, 38)] {
+                let saved =
+                    BTreeMap::from([(line.clone(), saved_line), (poetry.clone(), poetry_stage)]);
+                assert!(catalogue.evaluate(transition, &saved, 0).is_err());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn quest_parity_explorer_tools_and_portals_bind_exact_assets() -> Result<(), String> {
         use crate::quest::world_callbacks::{self, Position, Trigger};
 
@@ -1046,6 +1091,7 @@ mod tests {
             crate::quest::world_callbacks::EMBEDDED,
             // QMECH source cohorts retain their separate registration owners.
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
@@ -1069,6 +1115,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/postman.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-chests.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-lizard-sanctuary.json"),
+            include_str!("../../../../../content/quests/world-callbacks/qc-twenty-miles.json"),
             include_str!("../../../../../content/quests/world-callbacks/qm48-mammoth.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
@@ -1181,6 +1228,13 @@ mod tests {
             "engitem-ice-seal-2-2",
             "goblin-merchant-elevator-lower",
             "goblin-merchant-elevator-upper",
+            "koshei-amulet",
+            "koshei-statue-33276-32444",
+            "koshei-statue-33278-32450",
+            "koshei-statue-33281-32442",
+            "koshei-statue-33284-32450",
+            "koshei-statue-33286-32444",
+            "koshei-sundial",
             "last-creep-native-blightwalker",
             "last-creep-native-carniphila",
             "last-creep-native-exit",
@@ -1246,10 +1300,11 @@ mod tests {
             "worldchg-m31/hive_outpost/survey",
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
+            "worldchg-m31/lumberjack/clearing",
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81);
+        assert_eq!(expected.len() - before_qmech_native, 81 + 8);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",
