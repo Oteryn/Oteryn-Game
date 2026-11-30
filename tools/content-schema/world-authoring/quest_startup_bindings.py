@@ -70,6 +70,32 @@ ADDITIONAL_ACTIONS = (
     *(("teleport.lua", "TeleportAction", aid, "action") for aid in (64120, 64121)),
 )
 
+DREFIA_SPECS = (
+    *(("item.lua", "ItemAction", action, "action") for action in (
+        4530, 4532, 4534, 4535, 4536, 4541, 4542, *range(4630, 4650),
+        4651, 4652, 4653, 4654, 4661, *range(4663, 4670),
+    )),
+    ("item.lua", "ItemUnique", 4663, "unique"),
+    ("lever.lua", "LeverAction", 4650, "action"),
+    ("tile.lua", "TileAction", 4662, "action"),
+)
+
+# When the donor stamps all three tile layers, bind the object the player
+# interacts with in the retained map (heater, vessel, altar or fire).
+DREFIA_TILE_TARGETS = {
+    4631: {(33022, 32329, 10): 19161, (33023, 32329, 10): 19162},
+    4634: {(33029, 32421, 11): 19092, (33030, 32421, 11): 19093,
+           (33029, 32422, 11): 19094, (33030, 32422, 11): 19095},
+    4635: {(32995, 32417, 11): 3521, (32996, 32417, 11): 3532,
+           (32996, 32425, 11): 3525, (32996, 32426, 11): 3531,
+           (33000, 32425, 11): 3525, (33000, 32426, 11): 3531,
+           (33000, 32417, 11): 3521, (33001, 32417, 11): 3522},
+    4637: {(32983, 32376, 11): 19113, (32983, 32377, 11): 19113},
+    4638: {(32993, 32401, 11): 3526, (32994, 32401, 11): 3522},
+    4644: {(x, y, 10): 18615 for x in (33036, 33037, 33039, 33040)
+           for y in (32439, 32440)} | {(33042, 32439, 10): 18618},
+}
+
 TIBIA_TALES_SPECS = (
     *(("item.lua", "ItemAction", action, "action") for action in range(4207, 4224)),
     ("item.lua", "ItemAction", 25018, "action"),
@@ -77,7 +103,7 @@ TIBIA_TALES_SPECS = (
 )
 
 
-def capture(source, specs=(*SPECS, *ADDITIONAL_ACTIONS), *, include_tibia_tales=False):
+def capture(source, specs=(*SPECS, *ADDITIONAL_ACTIONS, *DREFIA_SPECS), *, include_tibia_tales=False):
     sys.path.insert(0, str(ROOT / "tools/content-schema/quest-authoring"))
     import lua_tables
 
@@ -151,6 +177,7 @@ def capture(source, specs=(*SPECS, *ADDITIONAL_ACTIONS), *, include_tibia_tales=
                 # False selectors target the existing source ground or door.
                 item = (
                     group["itemId"]
+                    or DREFIA_TILE_TARGETS.get(selector, {}).get(tuple(cell))
                     or level_door
                     or (key_door[1] if key_door is not None else None)
                     or {

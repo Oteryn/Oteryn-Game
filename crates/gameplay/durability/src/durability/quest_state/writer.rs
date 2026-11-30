@@ -2055,7 +2055,23 @@ impl DurabilityRoot {
                     if let (Some(callback),Some(admission),Some(tuple))=(&reward_callback,*reward_admission,reward_tuple)
                         && !super::super::reward_claim_mint::quest::apply(&mut tx,tuple,(&reward_root,&recovery),&node,fence,&request,callback,admission,reward_achievement.as_ref(),&catalogue,stored_state.is_none()).await?
                     { tx.rollback().await?;return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
-                    if let Some(world) = &callback
+                    // Draw after the locked stage and authority checks. The same receipt
+                    // records a miss, so replay never gets another roll for this cause.
+                    let chance_missed = if let Some(chance) = callback.as_ref().and_then(|c| c.effects.reward_chance.as_ref()) {
+                        let draw: i32 = sqlx::query_scalar("SELECT (1 + floor(random() * $1::integer))::integer")
+                            .bind(i32::from(chance.denominator))
+                            .fetch_one(&mut *tx).await?;
+                        !chance.wins(draw)
+                    } else {
+                        false
+                    };
+                    if chance_missed {
+                        for change in &mut changes {
+                            change.after = change.before;
+                        }
+                    }
+                    if !chance_missed
+                        && let Some(world) = &callback
                         && world.item_reward.is_none()
                         && (world.state_operations.is_empty() || world.effects.item_reward_cooldown.is_some())
                         && !world.storage.iter().any(|storage| storage.add.is_some())
@@ -2217,7 +2233,7 @@ impl DurabilityRoot {
                         let keys: Vec<_> = world.achievements.iter().map(String::as_str).collect();
                         super::super::account_achievement::grant_missing(&mut tx, fence.character_id, &keys, "oteryn:quest-world-reward", &occurrence).await?;
                     }
-                    let completes = catalogue.completes_after_claim_sets(transition, &stored, &changes);
+                    let completes = !chance_missed && catalogue.completes_after_claim_sets(transition, &stored, &changes);
                     if completes {
                         use oteryn_gameplay_quests::quest::shared_world_progress as shared;
                         use oteryn_gameplay_world_change::counter::CounterKind as K;
@@ -2354,7 +2370,8 @@ impl DurabilityRoot {
                     if let Some(input)=&flame {
                         super::rotten_flame::record(&mut tx,fence,input,&binding).await?;
                     }
-                    for change in &changes {
+                    // Miss receipts retain the checked values for replay and feedback.
+                    for change in changes.iter().filter(|_| !chance_missed) {
                         let written = sqlx::query(
                             "INSERT INTO game_character_quest_tracks(character_id, track_key, \
                                quest_key, value, committed_character_revision) \

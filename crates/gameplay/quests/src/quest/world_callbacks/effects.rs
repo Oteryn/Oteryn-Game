@@ -87,6 +87,32 @@ pub struct ItemDisguiseRequirement {
     pub condition: String,
 }
 
+/// Roll once per admitted use. A miss leaves the reward and progress pending.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RewardChance {
+    pub numerator: u16,
+    pub denominator: u16,
+    pub success_effect: u16,
+    pub retry_effect: u16,
+    pub success_speech: String,
+    pub retry_speech: String,
+}
+
+impl RewardChance {
+    pub fn wins(&self, draw: i32) -> bool {
+        (1..=i32::from(self.numerator)).contains(&draw)
+    }
+
+    pub fn feedback(&self, changes: &[super::super::QuestTrackChange]) -> (&str, u16) {
+        if changes.iter().any(|change| change.before != change.after) {
+            (&self.success_speech, self.success_effect)
+        } else {
+            (&self.retry_speech, self.retry_effect)
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
@@ -116,6 +142,8 @@ pub struct CallbackEffects {
     pub mount_reward: Option<MountReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward: Option<super::super::reward_callbacks::ItemReward>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_chance: Option<RewardChance>,
     /// Draw one item after proving which mount pool the character can use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mount_filtered_rewards: Option<super::super::reward_callbacks::MountFilteredRewards>,
@@ -693,7 +721,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || callback.is_read_only()
             || (!callback.offerings.is_empty() && !paid_craft)
             || callback.item_on_target.as_ref().is_some_and(|input| {
-                input.reusable || input.replacement.is_some() || input.target_replacement.is_some()
+                (input.reusable && !(input.selected_instance && callback.requires_world_admission))
+                    || input.replacement.is_some()
+                    || input.target_replacement.is_some()
             })
             || !callback.has_state()
             || (!callback.has_repeating_clock()
@@ -739,15 +769,16 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
-    if effects.player_speech.as_ref().is_some_and(|text| {
-        callback.actor_kind != ActorKind::Player
-            || text.is_empty()
-            // CHAT0-RL-01: 255 Unicode scalars, each at most four UTF-8 bytes.
-            || text.len() > 1_020
-            || text.chars().count() > 255
-            || text.trim() != text.as_str()
-            || text.chars().any(char::is_control)
-    }) {
+    if effects
+        .player_speech
+        .as_ref()
+        .is_some_and(|text| callback.actor_kind != ActorKind::Player || !valid_player_speech(text))
+    {
+        return false;
+    }
+    if let Some(chance) = &effects.reward_chance
+        && !valid_reward_chance(callback, chance)
+    {
         return false;
     }
     if effects
@@ -1601,6 +1632,183 @@ mod phase_tests {
         }))?;
         let encoded = serde_json::to_value(encounter)?;
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
+        Ok(())
+    }
+}
+
+fn valid_player_speech(text: &str) -> bool {
+    !text.is_empty()
+        // CHAT0-RL-01: 255 Unicode scalars, each at most four UTF-8 bytes.
+        && text.len() <= 1_020
+        && text.chars().count() <= 255
+        && text.trim() == text
+        && !text.chars().any(char::is_control)
+}
+
+fn valid_reward_chance(callback: &Callback, chance: &RewardChance) -> bool {
+    // Only a personal, once-only item grant and its storage writes may be
+    // rolled. Miss receipts can therefore skip all mutable callback effects.
+    let effects = &*callback.effects;
+    chance.numerator > 0
+        && chance.numerator < chance.denominator
+        && chance.success_effect != 0
+        && chance.retry_effect != 0
+        && valid_player_speech(&chance.success_speech)
+        && valid_player_speech(&chance.retry_speech)
+        && effects.item_reward.is_some()
+        && *effects
+            == (CallbackEffects {
+                item_reward: effects.item_reward.clone(),
+                reward_chance: effects.reward_chance.clone(),
+                ..CallbackEffects::default()
+            })
+        && callback.item_reward.is_none()
+        && callback.requires_world_admission
+        && callback.trigger == Trigger::Use
+        && callback.actor_kind == ActorKind::Player
+        && !callback.reversible
+        && !callback.opening_only
+        && callback.lever.is_none()
+        && callback.passages.is_empty()
+        && callback.teleport.is_none()
+        && callback.remote_teleport.is_none()
+        && callback.disguise.is_none()
+        && callback.offerings.is_empty()
+        && callback.item_on_target.is_none()
+        && callback.operation_count() == 0
+        && callback.native_rule.is_none()
+        && callback.world_change.is_none()
+        && callback.experience.is_none()
+        && callback.success_message.is_none()
+        && !callback.completes
+        && callback.monk_reward.is_none()
+        && callback.achievements.is_empty()
+        && callback.storage.iter().all(|state| {
+            !state.read_only
+                && !state.increment
+                && !state.at_least
+                && state.set_if.is_none()
+                && state.add.is_none()
+        })
+        && callback
+            .storage
+            .iter()
+            .any(|state| !state.preserve && !(state.minimum..=state.maximum).contains(&state.set))
+}
+
+#[cfg(test)]
+mod probability_tests {
+    use super::*;
+
+    #[test]
+    fn drefia_amphora_is_admitted_as_a_fenced_world_callback() -> Result<(), String> {
+        let callbacks = super::super::load()?;
+        let amphora = callbacks
+            .iter()
+            .find(|callback| callback.key == "oteryn:quest-callback/gravedigger-amphora")
+            .ok_or("missing amphora callback")?;
+        assert!(amphora.requires_world_admission);
+        assert!(amphora.item_reward().is_some());
+        let chance = amphora
+            .effects
+            .reward_chance
+            .as_ref()
+            .ok_or("missing odds")?;
+        assert_eq!((chance.numerator, chance.denominator), (1, 30));
+        assert_eq!((1..=30).filter(|&draw| chance.wins(draw)).count(), 1);
+        assert!(!chance.wins(0));
+        assert!(!chance.wins(31));
+
+        let mut invalid = amphora.clone();
+        invalid.requires_world_admission = false;
+        assert!(!valid_reward_chance(&invalid, chance));
+        invalid.requires_world_admission = true;
+        invalid.completes = true;
+        assert!(!valid_reward_chance(&invalid, chance));
+        Ok(())
+    }
+
+    #[test]
+    fn drefia_heart_progress_is_available_to_omrabas() -> Result<(), String> {
+        let loaded = crate::quest::loader::load_embedded_quest_state("drefia-test")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let callbacks = super::super::load()?;
+        let amphora = callbacks
+            .iter()
+            .find(|callback| callback.key == "oteryn:quest-callback/gravedigger-amphora")
+            .ok_or("amphora")?;
+        let [accepted, found] = amphora.storage.as_slice() else {
+            return Err("amphora guards".to_owned());
+        };
+        let transition = catalogue
+            .transition(&amphora.key)
+            .ok_or("search transition")?;
+        assert_eq!(
+            catalogue.evaluate(transition, &Default::default(), 0),
+            Err(crate::quest::QuestRefusal::StageMismatch)
+        );
+        let stored = std::collections::BTreeMap::from([(accepted.track.clone(), accepted.set)]);
+        let changes = catalogue
+            .evaluate(transition, &stored, 0)
+            .map_err(|error| format!("{error:?}"))?;
+        let hand_in = "oteryn:quest-reward/gravedigger-of-drefia/mission07";
+        let return_heart = catalogue
+            .transition(hand_in)
+            .ok_or("heart hand-in transition")?;
+        assert_eq!(
+            catalogue.evaluate(return_heart, &stored, 0),
+            Err(crate::quest::QuestRefusal::StageMismatch)
+        );
+        let success = changes
+            .into_iter()
+            .map(|change| (change.track, change.after))
+            .collect();
+        assert!(catalogue.evaluate(return_heart, &success, 0).is_ok());
+        assert_eq!(success.get(&found.track), Some(&found.set));
+        Ok(())
+    }
+
+    #[test]
+    fn drefia_registered_progress_reaches_the_final_reward() -> Result<(), String> {
+        let loaded = crate::quest::loader::load_embedded_quest_state("drefia-test")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let quest = "oteryn:quest.the_gravedigger_of_drefia_quest";
+        let mut stages: Vec<_> = catalogue
+            .transitions
+            .values()
+            .filter(|stage| {
+                stage.quest == quest
+                    && (stage
+                        .key
+                        .starts_with("oteryn:quest-reward/gravedigger-of-drefia/")
+                        || stage.key.starts_with("oteryn:quest-callback/gravedigger-")
+                        || stage.key == "oteryn:quest-death/gravedigger-necromancer-servant")
+            })
+            .collect();
+        let mut stored = std::collections::BTreeMap::new();
+        let finish = "oteryn:quest-reward/gravedigger-of-drefia/mission76";
+        loop {
+            let Some((index, changes)) = stages.iter().enumerate().find_map(|(index, stage)| {
+                catalogue
+                    .evaluate(stage, &stored, 0)
+                    .ok()
+                    .map(|changes| (index, changes))
+            }) else {
+                return Err(format!("Drefia progression stopped at {stored:?}"));
+            };
+            let stage = stages.remove(index);
+            if stage.key == finish {
+                assert!(stage.completes);
+                break;
+            }
+            stored.extend(
+                changes
+                    .into_iter()
+                    .map(|change| (change.track, change.after)),
+            );
+        }
         Ok(())
     }
 }
