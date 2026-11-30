@@ -11,10 +11,10 @@ fn rule(id: u32) -> &'static NoveltyRule {
 }
 
 #[test]
-fn source_catalogue_closes_fifteen_supported_items() {
+fn source_catalogue_closes_sixteen_supported_items() {
     let rules = rules().expect("valid captured source");
-    assert_eq!(rules.len(), 10);
-    assert_eq!(rules.iter().map(|r| r.item_ids.len()).sum::<usize>(), 15);
+    assert_eq!(rules.len(), 11);
+    assert_eq!(rules.iter().map(|r| r.item_ids.len()).sum::<usize>(), 16);
     for wrong in [
         "",
         "oteryn:item.tibia.i0",
@@ -24,6 +24,20 @@ fn source_catalogue_closes_fifteen_supported_items() {
         assert!(!is_novelty(wrong));
     }
     assert!(select(rule(6572), 6573, |_, _| Some(0)).is_none());
+}
+
+#[test]
+fn secret_service_kit_selects_source_colours_duration_and_consumption() {
+    let kit = rule(397);
+    let selected = select(kit, 397, |_, _| Some(0)).expect("disguise");
+    assert!(kit.carried_disguise());
+    assert!(selected.consume_source);
+    assert!(selected.output.is_none());
+    assert!(!is_ground_action("oteryn:item.tibia.i397"));
+    let costume = selected.effects.costume.expect("costume");
+    assert_eq!(costume.look_type, 137);
+    assert_eq!(costume.colours, Some([113, 120, 114, 132]));
+    assert_eq!(costume.duration_ms, 20_000);
 }
 
 #[test]

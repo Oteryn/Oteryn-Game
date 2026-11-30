@@ -115,6 +115,10 @@
       "sha256": "0d6615155766a3ccd21a5ba8519a687dcca1ff5314ed57d07600dbe021c863f0"
     },
     {
+      "path": "data-global/scripts/quests/secret_service/actions_amazon_disguise_kit.lua",
+      "sha256": "24aa58e62baf1753c1c21a5590b1de4a17b60fc183b1cf3442f64c1c57acd9c7"
+    },
+    {
       "path": "data/items/items.xml",
       "sha256": "8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
     },
@@ -597,6 +601,30 @@
     }
   ],
   "rules": [
+    {
+      "item_ids": [
+        397
+      ],
+      "donor": "data-global/scripts/quests/secret_service/actions_amazon_disguise_kit.lua:1-14",
+      "kind": "costume",
+      "costumes": [
+        {
+          "monster": "amazon",
+          "look_type": 137,
+          "colours": [
+            113,
+            120,
+            114,
+            132
+          ],
+          "donor": "data-global/scripts/quests/secret_service/actions_amazon_disguise_kit.lua:3"
+        }
+      ],
+      "duration_ms": 20000,
+      "cues": [],
+      "speech": "You disguise yourself as a beautiful amazon!",
+      "effect_ids": []
+    },
     {
       "item_ids": [
         653

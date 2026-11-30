@@ -41,22 +41,35 @@ pub fn stage_item_costume(
     duration_ms: u32,
     now_ms: u64,
 ) -> Result<PlayerSpellState, SpellCastDisposition> {
+    stage_timed_outfit(state, look_type, duration_ms, now_ms, None)
+}
+
+pub fn stage_timed_outfit(
+    state: &PlayerSpellState,
+    look_type: u32,
+    duration_ms: u32,
+    now_ms: u64,
+    selection: Option<oteryn_gameplay_domain::domain::appearance::AppearanceSelection<String>>,
+) -> Result<PlayerSpellState, SpellCastDisposition> {
     if state.health == 0 || look_type == 0 || duration_ms == 0 {
         return rejected();
     }
     let mut next = state.clone();
-    apply_definition(
-        &mut next,
-        definition(
-            "item.temporary.costume",
-            ConditionValues::Outfit {
-                look_type,
-                duration_ms,
-            },
-        )?,
-        now_ms,
-        0,
+    let definition = definition(
+        "item.temporary.costume",
+        ConditionValues::Outfit {
+            look_type,
+            duration_ms,
+        },
     )?;
+    let definition = if let Some(selection) = selection {
+        definition
+            .with_appearance(selection)
+            .ok_or(SpellCastDisposition::Rejected)?
+    } else {
+        definition
+    };
+    apply_definition(&mut next, definition, now_ms, 0)?;
     next.advance_batch_revision()?;
     Ok(next)
 }
@@ -154,6 +167,22 @@ mod tests {
         assert!(stage_item_costume(&state, 0, 1, 0).is_err());
         assert!(stage_item_costume(&state, 924, 0, 0).is_err());
     }
+    #[test]
+    fn timed_outfit_projects_source_colours_until_the_deadline() {
+        let selection = oteryn_gameplay_domain::domain::appearance::AppearanceSelection {
+            outfit_key: "oteryn:outfit.source.canary.look137".into(),
+            colours: [113, 120, 114, 132],
+            addons: 0,
+            mount_key: None,
+        };
+        let next = stage_timed_outfit(&player(), 137, 20_000, 1, Some(selection.clone()))
+            .expect("coloured costume");
+        assert_eq!(next.conditions.outfit_at(20_000_999), Some(137));
+        assert_eq!(next.conditions.appearance_at(20_000_999), Some(&selection));
+        assert_eq!(next.conditions.appearance_at(20_001_000), None);
+        assert_eq!(next.conditions.outfit_at(20_001_000), None);
+    }
+
     #[test]
     fn rocket_health_loss_retains_lethal_floor_and_clears_lifecycle_conditions() {
         let mut state = player();

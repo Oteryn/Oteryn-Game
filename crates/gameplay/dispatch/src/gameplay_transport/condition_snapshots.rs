@@ -190,26 +190,17 @@ pub async fn prepare_current_player_in_transaction(
                 .owned_conditions()
                 .outfit_at(now_us)
                 .ok_or(Error::Unqualified)?;
-            let qualified = content
+            let selection = crate::domain::appearance::AppearanceSelection {
+                outfit_key: key.clone(),
+                colours: *colours,
+                addons: *addons,
+                mount_key: mount.clone(),
+            };
+            if !content
                 .spell_appearances()
-                .and_then(|p| {
-                    p.for_selection(
-                        look,
-                        &crate::domain::appearance::AppearanceSelection {
-                            outfit_key: key.clone(),
-                            colours: *colours,
-                            addons: *addons,
-                            mount_key: mount.clone(),
-                        },
-                    )
-                })
-                .ok_or(Error::Unqualified)?;
-            let selected = qualified.selection();
-            if qualified.source_digest() != content.source_digest()
-                || selected.outfit_key != *key
-                || selected.colours != *colours
-                || selected.addons != *addons
-                || selected.mount_key != *mount
+                .and_then(|registry| registry.for_selection(look, &selection))
+                .is_some_and(|member| member.source_digest() == content.source_digest())
+                && !super::quest_disguise::qualified_carried_disguise(content, look, &selection)
             {
                 return Err(Error::Unqualified);
             }
