@@ -29,6 +29,7 @@ pub use runner::{RaidRunAction, RaidRunCursor, RaidRunStep};
 pub use schedule::{Firing, FiringState, RaidAction, RaidSchedule, RaidTransition};
 
 pub const CHECK_INTERVAL_MS: i64 = 60_000;
+pub const AREA_WARNING_LEAD_MS: i64 = 60 * 60 * 1_000;
 // RAIDS-GLOBAL 2026-11-01: 239 reconciled records. The bounded catalogue
 // capacity covers the full source set, including explicitly inactive identities.
 pub const MAX_CANDIDATES: usize = 512;

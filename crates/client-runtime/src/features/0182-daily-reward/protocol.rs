@@ -1,4 +1,9 @@
 //! Typed one-click daily reward v2 commands and bounded reply decoding.
+use daily_reward::{
+    CAPABILITY_DAILY_REWARD_ACCESS_V1, CAPABILITY_DAILY_REWARD_V2, COMMAND_TYPE_DAILY_REWARD_CLAIM,
+    COMMAND_TYPE_DAILY_REWARD_QUERY, COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM,
+    COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY, DailyRewardWall,
+};
 pub use oteryn_session::{CommandStatus, daily_reward};
 use oteryn_session::{Session, SessionError, SessionStream};
 
@@ -6,11 +11,14 @@ use oteryn_session::{Session, SessionError, SessionStream};
 pub enum DailyRewardCommand {
     Query,
     Claim,
+    RemoteClaim,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DailyRewardReply {
     Wall(daily_reward::DailyRewardWall),
     Result(daily_reward::DailyRewardResult),
+    RemoteWall(DailyRewardWall, daily_reward::DailyRewardAccess),
+    RemoteResult(daily_reward::DailyRewardResult),
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DailyRewardResponse {
@@ -24,27 +32,36 @@ pub async fn send<S: SessionStream>(
 ) -> Result<DailyRewardResponse, SessionError> {
     // Opening the wall also attempts the server-owned shrine interaction. The
     // server checks reach and generation; a refused USE still permits viewing.
-    if *command == DailyRewardCommand::Query
-        && session.is_selected(daily_reward::CAPABILITY_DAILY_REWARD_V2)
-    {
+    if *command == DailyRewardCommand::Query && session.is_selected(CAPABILITY_DAILY_REWARD_V2) {
         session
             .use_object(b"oteryn:placement/daily-reward-shrine", 0)
             .await?;
     }
-    let command_type = match command {
-        DailyRewardCommand::Query => daily_reward::COMMAND_TYPE_DAILY_REWARD_QUERY,
-        DailyRewardCommand::Claim => daily_reward::COMMAND_TYPE_DAILY_REWARD_CLAIM,
+    let (capability, kind) = match command {
+        DailyRewardCommand::Query if session.is_selected(CAPABILITY_DAILY_REWARD_ACCESS_V1) => (
+            CAPABILITY_DAILY_REWARD_ACCESS_V1,
+            COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY,
+        ),
+        DailyRewardCommand::Query => (CAPABILITY_DAILY_REWARD_V2, COMMAND_TYPE_DAILY_REWARD_QUERY),
+        DailyRewardCommand::Claim => (CAPABILITY_DAILY_REWARD_V2, COMMAND_TYPE_DAILY_REWARD_CLAIM),
+        DailyRewardCommand::RemoteClaim => (
+            CAPABILITY_DAILY_REWARD_ACCESS_V1,
+            COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM,
+        ),
     };
-    let result = session
-        .gated_command(daily_reward::CAPABILITY_DAILY_REWARD_V2, command_type, &[])
-        .await?;
+    let result = session.gated_command(capability, kind, &[]).await?;
     let reply = (matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) || (*command == DailyRewardCommand::Claim && !result.payload.is_empty()))
-    .then(|| match command {
-        DailyRewardCommand::Query => decode_wall(&result.payload).map(DailyRewardReply::Wall),
-        DailyRewardCommand::Claim => decode_result(&result.payload).map(DailyRewardReply::Result),
+    ) || (*command != DailyRewardCommand::Query && !result.payload.is_empty()))
+    .then(|| {
+        if kind == COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY {
+            let (wall, access) = DailyRewardWall::decode_remote(&result.payload)
+                .map_err(|_| SessionError::SessionUnusable)?;
+            Ok(DailyRewardReply::RemoteWall(wall, access))
+        } else {
+            decode_reply(*command, &result.payload)
+        }
     })
     .transpose()?;
     Ok(DailyRewardResponse {
@@ -65,58 +82,17 @@ fn varint(bytes: &[u8], at: &mut usize) -> Result<u64, SessionError> {
     }
     Err(SessionError::SessionUnusable)
 }
-fn decode_wall(bytes: &[u8]) -> Result<daily_reward::DailyRewardWall, SessionError> {
-    if bytes.len() > daily_reward::MAX_DAILY_REWARD_VIEW_BYTES {
-        return Err(SessionError::SessionUnusable);
-    }
-    let mut at = 0;
-    let mut values = [None; 5];
-    while at < bytes.len() {
-        let key = varint(bytes, &mut at)?;
-        if key & 7 != 0 || !(1..=5).contains(&(key >> 3)) {
-            return Err(SessionError::SessionUnusable);
-        }
-        let slot = &mut values[(key >> 3) as usize - 1];
-        if slot.is_some() {
-            return Err(SessionError::SessionUnusable);
-        }
-        *slot = Some(varint(bytes, &mut at)?);
-    }
-    let [
-        Some(day),
-        Some(streak),
-        Some(jokers),
-        Some(claimed),
-        Some(enabled),
-    ] = values
-    else {
-        return Err(SessionError::SessionUnusable);
-    };
-    let wall = daily_reward::DailyRewardWall {
-        lane_day: u8::try_from(day).map_err(|_| SessionError::SessionUnusable)?,
-        streak: u32::try_from(streak).map_err(|_| SessionError::SessionUnusable)?,
-        jokers: u8::try_from(jokers).map_err(|_| SessionError::SessionUnusable)?,
-        claimed: bool_value(claimed)?,
-        claim_enabled: bool_value(enabled)?,
-    };
-    wall.encode().map_err(|_| SessionError::SessionUnusable)?;
-    Ok(wall)
-}
 /// Decodes the command-specific server payload using the bounded v2 contract.
 pub fn decode_reply(
     command: DailyRewardCommand,
     bytes: &[u8],
 ) -> Result<DailyRewardReply, SessionError> {
     match command {
-        DailyRewardCommand::Query => decode_wall(bytes).map(DailyRewardReply::Wall),
+        DailyRewardCommand::Query => DailyRewardWall::decode(bytes)
+            .map(DailyRewardReply::Wall)
+            .map_err(|_| SessionError::SessionUnusable),
         DailyRewardCommand::Claim => decode_result(bytes).map(DailyRewardReply::Result),
-    }
-}
-fn bool_value(value: u64) -> Result<bool, SessionError> {
-    match value {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(SessionError::SessionUnusable),
+        DailyRewardCommand::RemoteClaim => decode_result(bytes).map(DailyRewardReply::RemoteResult),
     }
 }
 fn decode_result(bytes: &[u8]) -> Result<daily_reward::DailyRewardResult, SessionError> {
