@@ -176,6 +176,8 @@ pub struct CallbackEffects {
     pub item_presence: Option<ItemPresence>,
     pub encounter: Option<Encounter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_ritual: Option<super::SharedRitual>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_trial: Option<SharedTrial>,
 }
 
@@ -551,6 +553,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if let Some(ritual) = &effects.shared_ritual {
+        return super::shared_ritual::valid(callback, ritual);
+    }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
         encounter.phase.is_some_and(|phase| {

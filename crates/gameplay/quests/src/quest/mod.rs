@@ -495,6 +495,7 @@ impl QuestStateCatalogue {
                 && !transition.completes
                 && !dreamer_fire_bug::shared_transition(&transition)
                 && !dreamer_carrot::shared_transition(&transition)
+                && !world_callbacks::shared_ritual::registered_transition(&transition)
                 && !world_callbacks::shared_offerings::registered_transition(&transition)
                 && !(((transition.key == "oteryn:quest-transition/worldchange/benevola/handover"
                     && transition.quest == "oteryn:quest/worldchange/benevola")
@@ -954,6 +955,8 @@ fn definition_hash(
             // Offering receipts change custody and Channel state, without a quest-state write.
             transition.quest == quest
                 && !world_callbacks::shared_offerings::registered_transition(transition)
+            && !(transition.effects.is_empty()
+                    && world_callbacks::shared_ritual::registered_transition(transition))
         })
         .collect();
     out.extend_from_slice(&u32::try_from(owned.len()).unwrap_or(u32::MAX).to_be_bytes());

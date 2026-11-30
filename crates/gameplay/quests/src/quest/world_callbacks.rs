@@ -83,6 +83,8 @@ mod questpc7_compat;
 mod scripted_teleport_tests;
 #[cfg(test)]
 mod selected_tool_tests;
+pub(super) mod shared_ritual;
+pub use shared_ritual::{RitualWave, SharedRitual};
 pub mod shared_offerings;
 mod shared_trial;
 #[cfg(test)]
@@ -851,6 +853,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/hot-cuisine-books.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/ice-islands-ritual.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/ice-islands-seals.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1290,7 +1295,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && ((!callback.has_state_writes() && callback.shared_encounter_offering().is_none())
+                && ((!callback.has_state_writes() && callback.shared_encounter_offering().is_none()
+                    && callback.effects.shared_ritual.is_none())
                     || callback.native_rule.is_some()))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use
