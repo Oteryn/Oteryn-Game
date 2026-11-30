@@ -84,6 +84,14 @@ fn nrwicked_paid_lever_reserves_an_empty_staging_pad() -> TestResult {
 }
 
 #[test]
+fn nrwicked_reserved_start_allows_a_valid_saved_login() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_case(admin, "nrwicked_reserved_start", FORGE, Scenario::ReservedStart)
+}
+
+#[test]
 fn nrwicked_reconnect_grace_retains_the_fight_until_expiry() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -169,6 +177,7 @@ enum Scenario {
     FireDeadline,
     AdmissionAckLost,
     ReservedPad,
+    ReservedStart,
     PaidBeforePublication,
     PaidAfterPublication,
     StaleCharge,
@@ -660,7 +669,7 @@ async fn two_player_encounter(
         .map_err(debug)?;
     let other = runtime.commit_fresh_session(reservation).map_err(debug)?;
     runtime.initialize_pinned_test_position(other, MovementLocalPosition {
-        x: i32::from(STAGING.x) + i32::from(matches!(case, Scenario::ReservedPad)),
+        x: i32::from(STAGING.x) + i32::from(matches!(case, Scenario::ReservedPad | Scenario::ReservedStart)),
         y: i32::from(STAGING.y) + 1, floor: 14,
     }).map_err(debug)?;
     runtime
@@ -812,7 +821,7 @@ async fn two_player_encounter(
     let use_lever = owner.use_object(first, UseCommand {
         game_session_id: session, command_id: 1, item_fence: Some(fence.item_fence()),
     }, WorldObjectTarget { placement: lever_placement.clone(), expected_revision: 0 });
-    let outcome = if matches!(case, Scenario::ReservedPad) {
+    let outcome = if matches!(case, Scenario::ReservedPad | Scenario::ReservedStart) {
         use crate::gameplay_transport::quest_callbacks::SOURCE_BOSS_PAID;
         let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
         let using_lever = SOURCE_BOSS_PAID.scope(barrier.clone(), use_lever);
@@ -831,36 +840,60 @@ async fn two_player_encounter(
             let pad = MovementLocalPosition {
                 x: i32::from(STAGING.x), y: i32::from(STAGING.y) + 1, floor: 14,
             };
-            let outside = runtime.respawn_position();
+            let outside = MovementLocalPosition {
+                x: i32::from(ARENA_EXIT.x), y: i32::from(ARENA_EXIT.y), floor: 14,
+            };
             assert!(!owner.staff_relocate(&mut runtime, other, other_session, pad, false));
             assert!(!owner.staff_relocate(&mut runtime, other, other_session, ARENA_ENTRY, false));
             assert!(!owner.staff_relocate(&mut runtime, other, other_session, ARENA_ENTRY, true));
             assert!(!owner.staff_relocate(&mut runtime, first, session, outside, true));
-            for (saved_cell, seed) in [(pad, 200), (ARENA_ENTRY, 201)] {
-                use crate::durability::character_last_position::{
-                    LastPositionCell, LastPositionKey, LastPositionRecord, StoredLastPosition,
-                };
-                use crate::gameplay_transport::last_position::AdmissionPosition;
-                let login = crate::foundation::GameSessionId::decode(&id(seed)).map_err(debug)?;
+
+            use crate::durability::character_last_position::{
+                LastPositionCell, LastPositionKey, LastPositionRecord, StoredLastPosition,
+            };
+            use crate::gameplay_transport::last_position::AdmissionPosition;
+            let pin = runtime.content_pin();
+            let (frame, map, server) = (
+                pin.frame_binding_digest(), runtime.map_revision_digest(), pin.server_artifact_digest(),
+            );
+            let saved = |cell: MovementLocalPosition| AdmissionPosition::Stored(StoredLastPosition {
+                record: LastPositionRecord {
+                    world_id: owner.world_id,
+                    cell: LastPositionCell { x: cell.x, y: cell.y, floor: cell.floor },
+                    coordinate_frame_digest: frame,
+                    map_revision_digest: map,
+                    server_artifact_digest: server,
+                    vitals: None,
+                    rest: None,
+                },
+                key: LastPositionKey { character_lease_generation: 1, write_sequence: 1 },
+            });
+            let reserved_start = matches!(case, Scenario::ReservedStart);
+            assert_eq!(owner.states.quest_callbacks.source_boss_reserves_position(runtime.respawn_position()), reserved_start);
+            if reserved_start {
+                let login = crate::foundation::GameSessionId::decode(&id(200)).map_err(debug)?;
                 let reservation = runtime.reserve_fresh_session(login).map_err(debug)?;
                 let newcomer = runtime.commit_fresh_session(reservation).map_err(debug)?;
-                let pin = runtime.content_pin();
-                let saved = AdmissionPosition::Stored(StoredLastPosition {
-                    record: LastPositionRecord {
-                        world_id: owner.world_id,
-                        cell: LastPositionCell { x: saved_cell.x, y: saved_cell.y, floor: saved_cell.floor },
-                        coordinate_frame_digest: pin.frame_binding_digest(),
-                        map_revision_digest: runtime.map_revision_digest(),
-                        server_artifact_digest: pin.server_artifact_digest(),
-                        vitals: None,
-                        rest: None,
-                    },
-                    key: LastPositionKey { character_lease_generation: 1, write_sequence: 1 },
-                });
-                owner.initialize_admitted_position(&mut runtime, newcomer, login, &saved)
+                let blocked = MovementLocalPosition { floor: outside.floor + 1, ..outside };
+                for placement in [AdmissionPosition::FirstLogin, saved(blocked)] {
+                    assert!(owner.initialize_admitted_position(&mut runtime, newcomer, login, &placement)
+                        .await.is_err(), "the only fallback is the reserved start");
+                    assert!(runtime.read_actor_position(newcomer).is_err(),
+                        "a refused entry must leave the actor unpositioned");
+                }
+                owner.initialize_admitted_position(&mut runtime, newcomer, login, &saved(outside))
                     .await.map_err(debug)?;
-                let landed = runtime.read_actor_position(newcomer).map_err(debug)?.position();
-                assert_ne!(landed, saved_cell, "first entry must avoid the paid reservation");
+                assert_eq!(runtime.read_actor_position(newcomer).map_err(debug)?.position(), outside);
+            } else {
+                for (saved_cell, seed) in [(pad, 200), (ARENA_ENTRY, 201)] {
+                    let login = crate::foundation::GameSessionId::decode(&id(seed)).map_err(debug)?;
+                    let reservation = runtime.reserve_fresh_session(login).map_err(debug)?;
+                    let newcomer = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                    owner.initialize_admitted_position(&mut runtime, newcomer, login, &saved(saved_cell))
+                        .await.map_err(debug)?;
+                    let landed = runtime.read_actor_position(newcomer).map_err(debug)?.position();
+                    assert_ne!(landed, saved_cell, "first entry must avoid the paid reservation");
+                }
             }
         }
         barrier.1.notify_one();
