@@ -1129,7 +1129,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        if durable && callback.effects.encounter.is_some() {
+        let shared_offering = callback.shared_encounter_offering().is_some();
+        if shared_offering {
+            let ready = self.prepare_encounter_offering(
+                runtime,
+                map,
+                callback,
+                key,
+                expected_revision,
+                session,
+            );
+            if ready != UseDisposition::Committed {
+                return ready;
+            }
+        }
+        if durable && callback.effects.encounter.is_some() && !shared_offering {
             let preflight = self.execute_quest_encounter(
                 runtime,
                 states,
@@ -1272,6 +1286,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 party: party_context,
             };
             let context = if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {
+                let recovering_offering = shared_offering
+                    && pending
+                        .get(&session)
+                        .is_some_and(|record| record.cause == cause && record.context.is_some());
                 let record = pending.entry(session).or_insert(Pending {
                     actor,
                     session,
@@ -1301,11 +1319,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     record.context.get_or_insert(context).clone(),
                     record.selected_tool.clone(),
                     record.paid_arrivals.clone(),
+                    recovering_offering,
                 )
             } else {
                 return UseDisposition::Rejected;
             };
-            let (context, selected_tool, paid_arrivals) = context;
+            let (context, selected_tool, paid_arrivals, recovering_offering) = context;
             let context = if let Some((source, intent)) = selected_tool {
                 let Some(context) = context.with_selected_tool(source, intent) else {
                     return UseDisposition::Rejected;
@@ -1488,6 +1507,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.project_mead_blackout(runtime,states,actor,command,&committed.changes,map);
                     }
                     self.apply_committed_quest_copy(session, fresh, committed);
+                    if shared_offering {
+                        if fresh || recovering_offering {
+                            self.publish_encounter_offering(runtime, map, key, expected_revision, &states.owner_wake);
+                        }
+                        if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {
+                            pending.remove(&session);
+                        }
+                        return UseDisposition::Committed;
+                    }
                     if callback.effects.encounter.is_some()
                         && !self.refresh_grizzly_kill_snapshot_in_turn(runtime, session)
                     {

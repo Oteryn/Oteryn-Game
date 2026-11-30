@@ -82,6 +82,7 @@ mod questpc7_compat;
 mod scripted_teleport_tests;
 #[cfg(test)]
 mod selected_tool_tests;
+pub mod shared_offerings;
 #[cfg(test)]
 mod solid_repair_tests;
 mod solid_repairs;
@@ -854,6 +855,7 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/m07-too-hot-columns.json"
     ))?);
     callbacks.extend(parse(arbaziloth::DOCUMENT)?);
+    callbacks.extend(parse(shared_offerings::DOCUMENT)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
     ))?);
@@ -1161,6 +1163,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .iter()
                 .any(|r| r.ground.is_some())
                 && !callback.has_personal_state())
+            || !shared_offerings::valid(callback)
             || !effects::valid(callback)
             || !state_operations::valid(callback)
             || !solid_repairs::valid(callback)
@@ -1193,7 +1196,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     .world_requirements
                     .iter()
                     .any(|r| r.ground.is_some()))
-                && (!callback.has_state_writes()
+                && ((!callback.has_state_writes() && callback.shared_encounter_offering().is_none())
                     || callback.native_rule.is_some()))
             || (callback.opening_only
                 && (callback.trigger != Trigger::Use

@@ -208,7 +208,7 @@ impl PendingCallbacks {
             .lock()
             .ok()?
             .iter()
-            .map(|pending| pending.next_due_us())
+            .filter_map(|pending| pending.next_due_us())
             .min()
     }
 }
@@ -799,6 +799,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::gameplay_transport::item_ref_admission::NativeItemWeights(n)
                     .with_wheel(self.premium_coordinator)
             });
+            let shared_offering = self.callback_content().iter().any(|callback| {
+                callback.key == pending.callback && callback.shared_encounter_offering().is_some()
+            });
             let admission = self
                 .callback_content()
                 .iter()
@@ -857,6 +860,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if flame.as_ref().and_then(|input|input.no_change()).is_some()=>UseDisposition::Committed,
                 Ok(_) | Err(_) => UseDisposition::Rejected,
             };
+            let offering_publication =
+                if disposition == UseDisposition::Committed && shared_offering {
+                    let Some(map) = self.bundle_map() else {
+                        return false;
+                    };
+                    Some((
+                        map,
+                        self.runtime.lock().await,
+                        self.states.spell_states.lock().await,
+                    ))
+                } else {
+                    None
+                };
             if self
                 .states
                 .command_ingress
@@ -865,10 +881,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return false;
             }
+            if let Some((map, runtime, states)) = offering_publication {
+                self.publish_encounter_offering(
+                    &runtime,
+                    map,
+                    pending.key,
+                    pending.revision,
+                    &states.owner_wake,
+                );
+            }
             let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
                 return false;
             };
-            if disposition == UseDisposition::Committed {
+            if shared_offering {
+                records.remove(&pending.session);
+            } else if disposition == UseDisposition::Committed {
                 if let Some(record) = records.get_mut(&pending.session) {
                     record.ingress_settled = true;
                 }
@@ -1655,7 +1682,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
-            if scene_items.is_some() || VampireCoffinKind::for_callback(&callback.key).is_some() {
+            if scene_items.is_some() || callback.shared_encounter_offering().is_some() || VampireCoffinKind::for_callback(&callback.key).is_some() {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let mut scene_publication = None;
