@@ -787,6 +787,7 @@ impl ContentActivationController {
                     && spite
                         .as_ref()
                         .is_none_or(|closure| !closure.implements(hook))
+                    && (creature, hook) != ("oteryn:creature.lord_retro", "LordRetroMonsterDeath")
             })
         {
             return Err(R::SourceHookUnavailable);

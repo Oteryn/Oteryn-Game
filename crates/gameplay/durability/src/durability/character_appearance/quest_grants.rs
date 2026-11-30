@@ -138,7 +138,7 @@ impl crate::durability::DurabilityRoot {
         death: crate::foundation::CreatureDeathOccurrenceKey,
         outfit: &str,
         recipients: &[crate::durability::account_achievement::BossDeathAchievementRecipient],
-        native: &NativeGameplayState,
+        native: Option<&NativeGameplayState>,
     ) -> Result<(), DurabilityError> {
         use crate::durability::{
             account_achievement::{boss_earning_account, qualify_boss_recipient},
@@ -153,17 +153,20 @@ impl crate::durability::DurabilityRoot {
             addons: 0,
             sex: None,
         };
-        if !outfit_compatible(native, &reward) {
+        // Lord Retro also enters through the source-qualified Crystal death owner.
+        if (native.is_none() && outfit != "oteryn:outfit.formal_dress")
+            || native.is_some_and(|native| !outfit_compatible(native, &reward))
+        {
             return Err(DurabilityError::InvalidStoredState);
         }
         let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut recipients = recipients.to_vec();
         recipients.sort_unstable_by_key(|recipient| *recipient.character_id.as_bytes());
-        let mut context = (native, reward);
+        let mut context = reward;
         self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
-                let (native, reward) = context;
+                let reward = context;
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 assert_recovery_fence(&mut tx, &recovery).await?;
                 lock_admission_relations(&mut tx).await?;
@@ -183,7 +186,7 @@ impl crate::durability::DurabilityRoot {
                 }
                 let occurrence = death.native_bytes();
                 for character in accounts.into_values() {
-                    grant_content_outfit(&mut tx, character, &occurrence, reward, native).await?;
+                    grant_qualified_outfit_targets(&mut tx, character, &occurrence, reward, true).await?;
                 }
                 commit_semantic_transaction(tx, deadline).await
             })

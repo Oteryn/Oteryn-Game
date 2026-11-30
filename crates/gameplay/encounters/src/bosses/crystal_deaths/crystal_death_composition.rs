@@ -4,6 +4,11 @@ use crate::bosses::rum_barrel::native_death::{
     RumBarrelCarrierExt, RumBarrelDeathLedger, RumBarrelDeathResult,
 };
 use crate::content::{ProjectV2AuthoringProfile, ProjectV2SourceIdentityBinding, WorldProject};
+use crate::durability::DurabilityRoot;
+use crate::durability::DurabilityError;
+use crate::durability::account_achievement::BossDeathAchievementRecipient;
+use crate::durability::character_authority::ReconciledCharacterAuthority;
+use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
 #[cfg(test)]
 use oteryn_gameplay_encounters::bosses::crystal_deaths::native_fixtures::CrystalRouterFixtureExt;
@@ -11,12 +16,12 @@ use oteryn_gameplay_encounters::bosses::herald_of_fire::crystal_herald_quest::He
 use oteryn_gameplay_entities::ChannelRuntimeV1;
 #[cfg(test)]
 use oteryn_gameplay_foundation::foundation::ChannelId;
-use oteryn_gameplay_foundation::foundation::ExactActorRef;
 use oteryn_gameplay_foundation::foundation::GameSessionId;
 use oteryn_gameplay_foundation::foundation::RuntimeScopeRefV1;
 use oteryn_gameplay_foundation::foundation::RuntimeWorkStamp;
 use oteryn_gameplay_foundation::foundation::ScopeOwnershipGeneration;
 use oteryn_gameplay_foundation::foundation::ScopeRuntimeFence;
+use oteryn_gameplay_foundation::foundation::ExactActorRef;
 pub mod speech {
     include!("crystal_death_composition/speech.rs");
 }
@@ -50,10 +55,72 @@ pub enum CrystalDeathApplied {
     RumBarrel(RumBarrelDeathResult),
     WeakSpotSpeech { recipient_lines: usize },
     MapBindingRequired { actor: ExactActorRef },
+    OutfitGrant(DeathOutfitGrant),
     DurableOwnerRequired(&'static str),
     ServerDrawRequired,
     Unrelated,
 }
+
+#[derive(Clone, Debug)]
+pub struct DeathOutfitGrant {
+    death: oteryn_gameplay_entities::CreatureDeathOccurrenceKey,
+    outfit: &'static str,
+    recipients: Vec<BossDeathAchievementRecipient>,
+}
+
+pub fn death_outfit_key(creature: &str) -> Option<&'static str> {
+    match creature {
+        "oteryn:creature.lord_retro" => Some("oteryn:outfit.formal_dress"),
+        "oteryn:creature.magma_bubble" => Some("oteryn:outfit.fire_fighter"),
+        _ => None,
+    }
+}
+
+impl DeathOutfitGrant {
+    /// Capture the authored callback and direct Player damage from the physical owner
+    /// while the projected actor and the contributing sessions are still present.
+    pub fn capture(
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+    ) -> Result<Option<Self>, CarrierError> {
+        let view = runtime.borrow_combat_death();
+        let Some(outfit) = std::str::from_utf8(view.creature_target_identity(actor)?).ok().and_then(death_outfit_key) else {
+            return Ok(None);
+        };
+        let (death, _) = view.projected_death(actor)?;
+        let recipients = runtime
+            .all_source_player_damage_shares(actor)?
+            .into_iter()
+            .filter_map(|share| {
+                let (session, lease) = runtime.present_player_lease(share.actor).ok()?;
+                if share.total == 0 || lease.character_id() != share.character {
+                    return None;
+                }
+                Some(BossDeathAchievementRecipient {
+                    character_id: crate::domain::CharacterId::from_bytes(*share.character.as_bytes()).ok()?,
+                    session,
+                    lease_generation: lease.generation(),
+                })
+            })
+            .collect();
+        Ok(Some(Self {
+            death,
+            outfit,
+            recipients,
+        }))
+    }
+
+    pub async fn commit(
+        &self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        native: Option<&crate::content::native_gameplay::NativeGameplayState>,
+    ) -> Result<(), DurabilityError> {
+        root.grant_native_death_outfit(authority, node, self.death, self.outfit, &self.recipients, native).await
+    }
+}
+
 impl QualifiedCrystalDeaths {
     /// Called by the native boot owner from the actual captured, selected imported project.
     /// Artifact pin only fences a qualification already proved by exact typed profile+binding
@@ -224,9 +291,14 @@ impl QualifiedCrystalDeaths {
                 .publish(runtime, actor, listeners)
                 .map(|recipient_lines| CrystalDeathApplied::WeakSpotSpeech { recipient_lines })
                 .map_err(CrystalDeathCompositionError::Speech),
-            "oteryn:creature.lord_retro" => Ok(CrystalDeathApplied::DurableOwnerRequired(
-                "Character outfit entitlement owning writer (Lord Retro 1460 and 1461)",
-            )),
+            "oteryn:creature.lord_retro" => {
+                DeathOutfitGrant::capture(runtime, actor)
+                    .map_err(CrystalDeathCompositionError::Owner)?
+                    .map(CrystalDeathApplied::OutfitGrant)
+                    .ok_or(CrystalDeathCompositionError::Source(
+                        "outfit callback source changed",
+                    ))
+            }
             "oteryn:creature.herald_of_fire" => Ok(CrystalDeathApplied::DurableOwnerRequired(
                 "QuestState writer and qualified permanent-portal Map binding",
             )),
@@ -1144,4 +1216,40 @@ mod herald_actual_source_tests {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn death_outfit_requires_exact_lord_retro_identity_and_committed_projection() -> Result<(), String>
+{
+    const CREATURE: &str = "oteryn:creature.lord_retro";
+    let mut id = [0; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    let world = oteryn_gameplay_foundation::foundation::WorldId::decode(&id)
+        .map_err(|error| format!("{error:?}"))?;
+    let mut runtime = oteryn_gameplay_encounters::bosses::crystal_deaths::native_fixtures::crystal_death_router_fixture(world);
+    let at = oteryn_gameplay_entities::MovementLocalPosition {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
+    let unrelated =
+        runtime.crystal_router_fixture_actor("oteryn:creature.lord_retro_extra", 10, at);
+    assert!(matches!(
+        DeathOutfitGrant::capture(&mut runtime, unrelated),
+        Ok(None)
+    ));
+    let actor = runtime.crystal_router_fixture_actor(CREATURE, 10, at);
+    assert!(matches!(
+        DeathOutfitGrant::capture(&mut runtime, actor),
+        Err(CarrierError::CommittedLethalUnavailable)
+    ));
+    runtime.crystal_router_fixture_project_death(actor, CREATURE, 10);
+    let grant = DeathOutfitGrant::capture(&mut runtime, actor)
+        .map_err(|error| format!("{error:?}"))?
+        .ok_or("Lord Retro outfit callback missing")?;
+    assert_eq!(grant.outfit, "oteryn:outfit.formal_dress");
+    assert!(grant.recipients.is_empty());
+    Ok(())
 }

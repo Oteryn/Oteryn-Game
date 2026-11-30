@@ -1,7 +1,9 @@
 //! Source-specific physical-death consumer using the existing Character QuestState owner.
 //! No runtime/party cache or inbox is a durable quest writer.
 use crate::durability::quest_state::QuestTransitionOutcome;
-use oteryn_gameplay_encounters::bosses::crystal_deaths::crystal_death_composition::QualifiedCrystalDeaths;
+use oteryn_gameplay_encounters::bosses::crystal_deaths::crystal_death_composition::{
+    CrystalDeathApplied, QualifiedCrystalDeaths,
+};
 use oteryn_gameplay_encounters::bosses::herald_of_fire::crystal_herald_quest::HeraldQuestError;
 use oteryn_gameplay_foundation::foundation::{
     ExactActorRef, GameSessionId, RuntimeWorkStamp, ScopeRuntimeFence,
@@ -92,6 +94,7 @@ impl HeraldDeathContext<'_, '_, '_> {
 pub struct CrystalDeathQuestOutcome {
     pub projected: oteryn_gameplay_encounters::bosses::crystal_deaths::crystal_death_composition::CrystalProjectedDeath,
     pub herald: Option<Result<Option<QuestTransitionOutcome>, HeraldQuestError>>,
+    pub outfits: Option<Result<(), crate::durability::DurabilityError>>,
 }
 impl HeraldDeathContext<'_, '_, '_> {
     /// Canonical async owner entry: actual sealed projection, native callback routing,
@@ -145,6 +148,15 @@ impl HeraldDeathContext<'_, '_, '_> {
         } else {
             None
         };
-        Ok(CrystalDeathQuestOutcome { projected, herald })
+        let outfits = if let Ok(CrystalDeathApplied::OutfitGrant(grant)) = &projected.callback {
+            Some(grant.commit(self.root, self.character, self.holder, None).await)
+        } else {
+            None
+        };
+        Ok(CrystalDeathQuestOutcome {
+            projected,
+            herald,
+            outfits,
+        })
     }
 }
