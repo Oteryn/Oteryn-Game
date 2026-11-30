@@ -5,6 +5,10 @@ use crate::bevy_shell::{
     owner::{HostOwner, Phase},
     ui::Skins,
 };
+use crate::play::feature_local_minimap::{
+    input::{AtlasFlag, AtlasFlagIcon},
+    state::Marker,
+};
 use bevy::{
     prelude::*,
     text::{EditableText, TextCursorStyle},
@@ -15,7 +19,7 @@ use oteryn_client_ui_bevy as source;
 
 #[derive(Resource, Default)]
 struct State {
-    flags: Vec<(u16, u16, u8, String)>,
+    flags: Vec<AtlasFlag>,
     hidden_flags: u8,
     surface: bool,
     chosen_surface: Option<bool>,
@@ -481,22 +485,23 @@ fn project(
             66 + (400 - h * num / den) / 2,
         );
         for (x, y, icon, name) in &state.flags {
-            if state.hidden_flags & (1 << icon) != 0 {
+            let (filter, symbol, color) = flag_style(*icon);
+            if state.hidden_flags & (1 << filter) != 0 {
                 continue;
             }
-            let symbol = match icon {
-                4 => "✚",
-                5 => "×",
-                _ => "■",
-            };
-            let color = [
-                Color::srgb(1., 0., 0.),
-                Color::srgb(0., 0., 1.),
-                Color::srgb(0., 1., 0.),
-                Color::srgb(1., 1., 0.),
-                Color::srgb(1., 0., 0.),
-                Color::srgb(1., 0., 0.),
-            ][usize::from(*icon)];
+            let left = (ox + u32::from(x - left) * num / den) as f32;
+            let top = (oy + u32::from(y - top) * num / den) as f32;
+            if let AtlasFlagIcon::Local(id) = *icon {
+                super::satellite_map::spawn_local_marker(
+                    &mut commands,
+                    canvas,
+                    &skins,
+                    [left, top],
+                    id,
+                    name,
+                );
+                continue;
+            }
             commands
                 .spawn((
                     ChildOf(canvas),
@@ -506,8 +511,8 @@ fn project(
                     ),
                     Node {
                         position_type: PositionType::Absolute,
-                        left: px((ox + u32::from(x - left) * num / den) as f32),
-                        top: px((oy + u32::from(y - top) * num / den) as f32),
+                        left: px(left),
+                        top: px(top),
                         ..default()
                     },
                 ))
@@ -540,5 +545,23 @@ fn project(
     state.root = Some(root);
     state.snapshot = Some(panel);
 }
+fn flag_style(icon: AtlasFlagIcon) -> (u8, &'static str, Color) {
+    match icon {
+        AtlasFlagIcon::Quest => (4, "✚", Color::srgb(1., 0., 0.)),
+        AtlasFlagIcon::Personal => (5, "×", Color::srgb(1., 0., 0.)),
+        AtlasFlagIcon::Local(id) => {
+            // The four legacy filters still group additional local icons under Tick.
+            let filter = if id < 4 { id } else { 0 };
+            let symbol = if id == 12 { "☠" } else { "■" };
+            let color = Marker::ICONS
+                .get(usize::from(id))
+                .map_or(Color::srgb(1., 0., 0.), |icon| {
+                    super::minimap::palette_color(icon.palette)
+                });
+            (filter, symbol, color)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

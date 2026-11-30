@@ -229,7 +229,7 @@ async fn refresh_finished_raid() -> Result<(), Error> {
     ready(&link).await?;
     assert_eq!(
         link.feature_form_view(form).text,
-        "Raid schedule\r\nNo raid scheduled\r\nRaid schedule updated",
+        "Raid schedule\r\nraid:badger | Completed\r\nCommitted steps: 3 | Active creatures: 2\r\nRaid schedule updated",
     );
     drop(link);
     task.await?;
@@ -307,7 +307,7 @@ fn pc03_raid_schedule_scenario() -> Result<(), Error> {
                     )
                     .await
                     .checked()?;
-                    assert_eq!(link.raid_schedule_panel().summary, "No raid scheduled");
+                    assert_eq!(link.raid_schedule_panel().summary, "No recorded raid firing");
                     send(
                         &link,
                         &exchanges,

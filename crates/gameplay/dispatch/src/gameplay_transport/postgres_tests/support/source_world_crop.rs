@@ -198,12 +198,24 @@ pub(super) fn compiled_step_passage(
     })
 }
 
-fn compile_regions(
+pub(super) fn compile_regions(
     minimum: crate::map::overlay::TilePos,
     maximum: crate::map::overlay::TilePos,
     start: crate::map::overlay::TilePos,
     native: &crate::content::native_gameplay::NativeGameplayState,
     is_route_geometry: impl Fn(&oteryn_world_bundle_compiler::compile::Diagnostic) -> bool,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    compile_regions_with_items(minimum, maximum, start, is_route_geometry, |key| {
+        crate::map::boot::native_item_definition(Some(native), key)
+    })
+}
+
+pub(super) fn compile_regions_with_items(
+    minimum: crate::map::overlay::TilePos,
+    maximum: crate::map::overlay::TilePos,
+    start: crate::map::overlay::TilePos,
+    is_route_geometry: impl Fn(&oteryn_world_bundle_compiler::compile::Diagnostic) -> bool,
+    item: impl Fn(&str) -> Option<crate::map::facts::ItemDefinition>,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     use oteryn_world_bundle_compiler::{compile, project};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -260,7 +272,7 @@ fn compile_regions(
         },
         crate::foundation::WorldId::decode(&id(42)).map_err(debug)?,
         crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
-        |key| crate::map::boot::native_item_definition(Some(native), key),
+        item,
     )
     .map_err(debug)
 }

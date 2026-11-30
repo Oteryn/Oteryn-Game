@@ -210,3 +210,25 @@ async fn exercise_picker() -> Result<(), Error> {
     );
     Ok(())
 }
+
+#[test]
+fn dismissing_channel_lock_errors_refreshes_all_statuses() -> Result<(), Error> {
+    for lock in [SwitchLock::Combat, SwitchLock::Trade, SwitchLock::ValueTransaction,
+        SwitchLock::Event, SwitchLock::Transition, SwitchLock::Checkpoint, SwitchLock::NoLogout] {
+        let (link, mut commands, outbox) = play_channel();
+        {
+            let mut mailbox = crate::play::mailbox::lock(&outbox.0);
+            let panel = &mut mailbox.channel_switch;
+            panel.selected = true;
+            panel.open = true;
+            panel.status = Some(SwitchStatus { lock, cooldown_left_ms: 0 });
+            panel.error = Some(format!("{lock:?}"));
+        }
+        link.channel_switch_back();
+        let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err("expected a channel status query".into());
+        };
+        assert_eq!(command.kind, channel_switch::COMMAND_TYPE_CHANNEL_SWITCH_STATUS);
+    }
+    Ok(())
+}

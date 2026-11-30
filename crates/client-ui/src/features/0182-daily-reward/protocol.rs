@@ -57,12 +57,8 @@ pub fn apply_result(panel: &mut DailyRewardPanel, response: &DailyRewardResponse
         }
         Some(DailyRewardReply::Result(result) | DailyRewardReply::RemoteResult(result)) => {
             let remote = matches!(response.reply, Some(DailyRewardReply::RemoteResult(_)));
-            if remote
-                && result.disposition == 1
-                && panel.wall.is_some_and(|wall| !wall.claimed)
-                && let Some(access) = &mut panel.access
-            {
-                access.instant_access_tokens = access.instant_access_tokens.saturating_sub(1);
+            if remote && result.disposition == 1 && panel.wall.is_some_and(|wall| !wall.claimed) {
+                panel.access = None;
             }
             if matches!(result.disposition, 1 | 2)
                 && let Some(wall) = &mut panel.wall

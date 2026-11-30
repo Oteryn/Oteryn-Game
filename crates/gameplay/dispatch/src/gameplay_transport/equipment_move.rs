@@ -210,7 +210,7 @@ pub(super) async fn read_current_equipment(
     game_session_id: GameSessionId,
 ) -> Option<character_equipment::EquipmentSnapshot> {
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::DurabilityError;
+    use crate::durability::{DurabilityError, SqlxFailureClass};
     let retry = super::AdmissionRetryBudget::for_command(admission.root);
     let store = FreshAdmissionStore::from_root(admission.root.clone());
     // Join snapshots interleave these reads for multiple admitted players.
@@ -221,7 +221,11 @@ pub(super) async fn read_current_equipment(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    DurabilityError::RootUnavailable => Unavailable,
+                    DurabilityError::RootUnavailable
+                    | DurabilityError::RootPassDeadlineExceeded
+                    | DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                        Unavailable
+                    }
                     _ => Rejected,
                 })
         })
@@ -262,7 +266,7 @@ pub(super) async fn read_equipment_within(
     digest: [u8; 32],
 ) -> Option<character_equipment::EquipmentSnapshot> {
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::DurabilityError;
+    use crate::durability::{DurabilityError, SqlxFailureClass};
     let read = retry
         .retry_unavailable(async || {
             admission
@@ -271,7 +275,9 @@ pub(super) async fn read_equipment_within(
                 .await
                 .map_err(|error| match error {
                     character_equipment::EquipmentError::Durability(
-                        DurabilityError::RootUnavailable,
+                        DurabilityError::RootUnavailable
+                        | DurabilityError::RootPassDeadlineExceeded
+                        | DurabilityError::Database(SqlxFailureClass::RetryableStatement),
                     ) => Unavailable,
                     _ => Rejected,
                 })

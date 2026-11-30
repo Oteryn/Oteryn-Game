@@ -565,3 +565,59 @@ fn area_view_and_separator_change_the_rendered_map_pixels() -> Result<(), Box<dy
     assert!(compared > 0);
     Ok(())
 }
+
+#[test]
+fn atlas_flag_style_handles_skull_and_unknown_icon_ids() {
+    assert_eq!(
+        flag_style(AtlasFlagIcon::Local(12)),
+        (0, "☠", Color::srgb_u8(255, 255, 204))
+    );
+    assert_eq!(
+        flag_style(AtlasFlagIcon::Local(u8::MAX)),
+        (0, "■", Color::srgb(1., 0., 0.))
+    );
+    assert_eq!(flag_style(AtlasFlagIcon::Local(4)).1, "■");
+    assert_eq!(flag_style(AtlasFlagIcon::Quest).1, "✚");
+}
+
+#[test]
+fn cyclopedia_map_renders_shared_local_marker_shapes_and_palettes()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cyclopedia_map::geometry as wire;
+    let (mut app, mut rx, outbox) = ready()?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let view = &mut owner.play.as_mut().ok_or("play")?.view;
+        for (x, label, id) in [
+            (32070, "Skull", 12),
+            (32085, "Red north", 14),
+            (32100, "Red south", 15),
+        ] {
+            view.edit_minimap_marker((x, 31012, 6), label.into(), id)?;
+        }
+    }
+    press(&mut app, Kind::Atlas(6))?;
+    let cmd = feature(&mut rx)?;
+    reply(
+        &outbox,
+        &cmd,
+        wire::encode_reply(&wire::Reply::Geometry(wire::GeometryPage {
+            area: 1,
+            floor: 6,
+            page: 0,
+            next: None,
+            total: 1,
+            bounds: [32064, 30994, 32113, 31043],
+            runs: vec![wire::Run {
+                y: 31012,
+                begin: 32080,
+                end: 32083,
+                subarea: 1,
+            }],
+        }))
+        .map_err(|e| format!("{e:?}"))?,
+    );
+    app.update();
+    super::super::satellite_map::tests::assert_local_marker_shapes(&mut app);
+    Ok(())
+}
