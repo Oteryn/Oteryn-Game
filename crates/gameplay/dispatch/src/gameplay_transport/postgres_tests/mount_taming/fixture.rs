@@ -29,7 +29,12 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(native.source_digest().as_slice())
         .bind(active.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-    let room = pin.qualified_room().clone();
+    let mut room = pin.qualified_room().clone();
+    if matches!(cases, Cases::Construction) {
+        let map = construction::machine_map(world, channel, index)?;
+        let cells = map.movement_cells(room.movement_cells())?;
+        room = super::super::rust_lottery_fixtures::bundle_action_room(&room, &map, world, &cells)?;
+    }
     let food_key = "oteryn:item.tibia.i5907";
     let potion_key = "oteryn:item.tibia.i12306";
     let bag_key = "oteryn:item.tibia.i2854";
@@ -76,9 +81,13 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         pin.activation_sequence(),
         pin.identity().server_artifact_digest(),
         pin.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
+        room.frame_binding().digest(),
         room.map_revision_digest(),
-        (0, 0, 0),
+        if matches!(cases, Cases::Construction) {
+            (6, 0, 7)
+        } else {
+            (0, 0, 0)
+        },
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         world,
@@ -151,6 +160,9 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     }
     .build();
     owner.active_generation = Some(active);
+    if matches!(cases, Cases::Construction) {
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+    }
     // Carried-item refining uses active content and inventory, so the shared owner's
     // default empty rooms suffice without opening any source-World or combat gate.
     // In the past, so the owner clock already stands well after the swing clock's origin.

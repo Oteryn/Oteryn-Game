@@ -1,7 +1,63 @@
-//! Source construction items are ordinary self-USE, without a creature/map target.
+//! The key and oil use the current base-map machines.
 use super::*;
 use crate::domain::appearance::{AccountUnlocks, AppearanceContent, EarnedCosmetics, UnlockFact};
-use oteryn_protocol_oteryn::world_object::{UseTarget, encode_item_use_intent};
+use crate::map::boot::{BootPins, BundleWorld, boot, tests::bundle_with_item_ids};
+use crate::map::facts::ItemDefinition;
+use crate::map::overlay::{TilePos, map_revision};
+use crate::map::view::placement_key;
+use oteryn_protocol_oteryn::world_object::{
+    MapUseTarget, UseTarget, WorldObjectTarget, encode_item_use_intent,
+};
+
+const TIN_LIZZARD: &str = "oteryn:item.tibia.i12319";
+const UNIWHEEL: &str = "oteryn:item.tibia.i12800";
+const START: TilePos = TilePos {
+    x: 6,
+    y: 0,
+    floor: -7,
+};
+
+pub(super) fn machine_map(
+    world: WorldId,
+    channel: ChannelId,
+    index: &ItemDefinitionIndex,
+) -> TestResult<BundleWorld> {
+    let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+    let (bytes, bundle) = bundle_with_item_ids(
+        (
+            TIN_LIZZARD,
+            reference(TIN_LIZZARD)
+                .ok_or("tin lizzard definition")?
+                .get()
+                - 1,
+        ),
+        (
+            UNIWHEEL,
+            reference(UNIWHEEL).ok_or("uniwheel definition")?.get() - 1,
+        ),
+    );
+    let base = crate::map::load(&bytes, &bundle).map_err(debug)?;
+    boot(
+        &bytes,
+        &BootPins {
+            map_revision: map_revision(&base),
+            bundle,
+            start: START,
+        },
+        world,
+        channel,
+        |key| {
+            Some(ItemDefinition {
+                reference: reference(key)?,
+                solid: Some(false),
+                blocks_projectile: false,
+                pickupable: false,
+                door: false,
+            })
+        },
+    )
+    .map_err(debug)
+}
 
 pub(super) async fn run(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -21,9 +77,17 @@ pub(super) async fn run(
         .iter()
         .filter(|rule| rule.target_item_key.is_some() && rule.single_item_use())
     {
-        assert_eq!(
-            rule.target_item_key.as_deref(),
-            Some(rule.item_key.as_str())
+        let pos = match rule.target_item_key.as_deref() {
+            Some(TIN_LIZZARD) => START,
+            Some(UNIWHEEL) => TilePos { x: 7, ..START },
+            target => return Err(format!("unexpected machine {target:?}").into()),
+        };
+        let map = owner.bundle_map().ok_or("machine map")?;
+        let mut placement = map.overlay.base().digest().to_vec();
+        placement.extend_from_slice(
+            &placement_key(pos, 1)
+                .ok_or("machine placement")?
+                .to_be_bytes(),
         );
         let definition = index
             .definition_ref(
@@ -37,7 +101,10 @@ pub(super) async fn run(
         let payload = encode_item_use_intent(&UseIntent {
             target: UseTarget::ItemByDefinition(definition),
             use_with: None,
-            use_with_map_item: None,
+            use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
+                placement,
+                expected_revision: 0,
+            })),
             use_with_position: None,
         })
         .map_err(debug)?;
@@ -62,6 +129,7 @@ pub(super) async fn run(
             .remove_test_actor(target)
             .map_err(debug)?;
         let command = retained.continuity.next_command_id;
+        super::super::super::mount_taming::test_draw::set(0);
         let (results, next) =
             wire::exchange(owner, retained, std::slice::from_ref(&payload)).await?;
         assert_eq!(results, [UseDisposition::Committed], "{}", rule.mount_key);

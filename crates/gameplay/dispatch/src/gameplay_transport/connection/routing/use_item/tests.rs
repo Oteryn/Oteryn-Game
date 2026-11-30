@@ -439,3 +439,254 @@ fn use_rejection_frame_round_trips() -> Result<(), String> {
 fn cube_unknown_write_closes_without_acknowledging_use() -> Result<(), String> {
     run_wire_case(Failure::CubeWriteUnknown, None)
 }
+
+#[test]
+fn world_machine_taming_dispatch() -> Result<(), String> {
+    let run = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(drive_world_machine_taming())
+                .map_err(|error| error.to_string())
+        })
+        .map_err(|error| error.to_string())?;
+    run.join()
+        .unwrap_or_else(|failure| std::panic::resume_unwind(failure))
+}
+
+async fn drive_world_machine_taming() -> Result<(), Box<dyn Error>> {
+    use crate::content::item_ref::ItemDefinitionIndex;
+    use crate::map::boot::{BootPins, boot, tests::bundle_with_item_ids};
+    use crate::map::facts::ItemDefinition;
+    use crate::map::overlay::{TilePos, map_revision};
+    use crate::map::view::placement_key;
+    use transport::world_map::MapViewSource;
+
+    struct Machine<'a> {
+        map: &'a crate::map::boot::BundleWorld,
+        index: &'a ItemDefinitionIndex,
+        actor_tile: TilePos,
+        calls: Cell<u32>,
+    }
+
+    impl FreshAdmissionAuthority for Machine<'_> {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn player_trade_item_available(
+            &self,
+            _: ExactActorRef,
+            _: UseCommand,
+            _: Option<ItemKey>,
+        ) -> Option<bool> {
+            Some(true)
+        }
+
+        async fn tame_mount(
+            &self,
+            _: ExactActorRef,
+            _: UseCommand,
+            intent: UseIntent,
+            _: Option<ItemKey>,
+            _: Option<ItemKey>,
+            _: bool,
+        ) -> Result<Option<UseOutcome>, ()> {
+            self.calls.set(self.calls.get() + 1);
+            let facts = self.map.facts().pinned();
+            let map = MapViewSource {
+                overlay: self.map.overlay(),
+                facts: &facts,
+                content_generation: [0x5c; 32],
+                reset_epoch: 0,
+            };
+            let disposition = if let (
+                UseTarget::ItemByDefinition(reference),
+                Some(MapUseTarget::Object(target)),
+            ) = (intent.target, intent.use_with_map_item)
+                && let Some((source, _)) = self.index.definition_at(reference)
+            {
+                match transport::mount_taming::world_item_rule(
+                    source,
+                    self.index,
+                    &map,
+                    self.actor_tile,
+                    &target,
+                ) {
+                    Ok(Some(target)) => {
+                        assert_ne!(
+                            target.receipt_identity(id(6)),
+                            target.receipt_identity(id(7))
+                        );
+                        assert_eq!(target.rule.chance, 61);
+                        assert_eq!(target.rule.decide(0), 0);
+                        assert!(
+                            target
+                                .rule
+                                .effects(target.rule.decide(u64::MAX))
+                                .is_some_and(|(consume, remove, _)| consume && !remove)
+                        );
+                        if source == "oteryn:item.tibia.i12801" {
+                            let draw = u64::MAX / 4 * 3;
+                            assert!(
+                                target
+                                    .rule
+                                    .effects(target.rule.decide(draw))
+                                    .is_some_and(|(consume, remove, _)| !consume && !remove)
+                            );
+                        }
+                        UseDisposition::Committed
+                    }
+                    Ok(None) => UseDisposition::NothingToUse,
+                    Err(disposition) => disposition,
+                }
+            } else {
+                UseDisposition::NothingToUse
+            };
+            Ok(Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            }))
+        }
+    }
+
+    let world_id = WorldId::decode(&id(1))?;
+    let channel_id = ChannelId::decode(&id(2))?;
+    let tin_lizzard = "oteryn:item.tibia.i12319";
+    let uniwheel = "oteryn:item.tibia.i12800";
+    let keys = br#"{
+        "schema":"OTERYN_NATIVE_ITEM_KEYS/v1",
+        "records":[
+            ["oteryn:item.tibia.i12305","definition-r1"],
+            ["oteryn:item.tibia.i12319","definition-r1"],
+            ["oteryn:item.tibia.i12800","definition-r1"],
+            ["oteryn:item.tibia.i12801","definition-r1"]
+        ]
+    }"#;
+    let index = ItemDefinitionIndex::decode(keys).map_err(|err| format!("{err:?}"))?;
+    let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+    let (bytes, pins) = bundle_with_item_ids(
+        (
+            tin_lizzard,
+            reference(tin_lizzard)
+                .ok_or("tin lizzard definition")?
+                .get()
+                - 1,
+        ),
+        (
+            uniwheel,
+            reference(uniwheel).ok_or("uniwheel definition")?.get() - 1,
+        ),
+    );
+    let base = crate::map::load(&bytes, &pins).map_err(|err| format!("{err:?}"))?;
+    let start = TilePos {
+        x: 6,
+        y: 0,
+        floor: -7,
+    };
+    let map = boot(
+        &bytes,
+        &BootPins {
+            map_revision: map_revision(&base),
+            bundle: pins,
+            start,
+        },
+        world_id,
+        channel_id,
+        |key| {
+            Some(ItemDefinition {
+                reference: reference(key)?,
+                solid: Some(false),
+                blocks_projectile: false,
+                pickupable: false,
+                door: false,
+            })
+        },
+    )
+    .map_err(|err| format!("{err:?}"))?;
+    let actor = ExactActorRef::transport_fixture(world_id, channel_id);
+    let capabilities = [
+        CAPABILITY_ITEM_VIEW_MOVE_V1,
+        CAPABILITY_ITEM_USE_V1,
+        CAPABILITY_WORLD_INTERACTION_V1,
+        CAPABILITY_WORLD_MAP_VIEW_V1,
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    ];
+    let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &capabilities)
+        .ok_or("capability selection")?;
+    let mut admitted = AdmittedSession {
+        game_session_id: GameSessionId::decode(&id(3))?,
+        world_id,
+        channel_id,
+        runtime_actor: Some(actor),
+        first_entry: FirstEntryOutcome::Positioned,
+        controller: None,
+        continuity: SessionContinuity {
+            selected_capabilities: selected,
+            ..SessionContinuity::FRESH
+        },
+        item_fence: None,
+    };
+    let tin_key = "oteryn:item.tibia.i12305";
+    let oil = "oteryn:item.tibia.i12801";
+    for (source, x, actor_x, revision, expected) in [
+        (tin_key, 6, 6, 0, UseDisposition::Committed),
+        (oil, 7, 6, 0, UseDisposition::Committed),
+        (tin_key, 7, 6, 0, UseDisposition::NothingToUse),
+        (oil, 7, 6, 1, UseDisposition::StaleState),
+        (oil, 7, 5, 0, UseDisposition::TooFar),
+    ] {
+        let pos = TilePos { x, ..start };
+        let mut placement = map.overlay().base().digest().to_vec();
+        placement.extend_from_slice(
+            &placement_key(pos, 1)
+                .ok_or("machine placement")?
+                .to_be_bytes(),
+        );
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::ItemByDefinition(reference(source).ok_or("tool definition")?),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
+                placement,
+                expected_revision: revision,
+            })),
+            use_with_position: None,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        let authority = Machine {
+            map: &map,
+            index: &index,
+            actor_tile: TilePos {
+                x: actor_x,
+                ..start
+            },
+            calls: Cell::new(0),
+        };
+        let dispatch = route(
+            &authority,
+            actor,
+            &mut admitted,
+            ClientCommandView {
+                command_id: 1,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            },
+            &mut None,
+            &mut None,
+            &None,
+        )
+        .await;
+        assert_eq!(authority.calls.get(), 1, "dispatch must reach taming");
+        let Some(Dispatch::Use(use_outcome)) = dispatch else {
+            return Err("missing USE outcome".into());
+        };
+        assert_eq!(use_outcome.disposition, expected, "{source} at {pos:?}");
+    }
+    Ok(())
+}

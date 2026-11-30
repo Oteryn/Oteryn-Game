@@ -164,6 +164,10 @@ fn admitted(
             id: 15,
             requires: &[4],
         },
+        OfferedCapability {
+            id: oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            requires: &[],
+        },
     ];
     Ok(AdmittedSession {
         game_session_id: session,
@@ -173,7 +177,7 @@ fn admitted(
         first_entry: FirstEntryOutcome::Positioned,
         controller: None,
         continuity: SessionContinuity {
-            selected_capabilities: SelectedCapabilities::select(&offered, &[4, 6, 14, 15])
+            selected_capabilities: SelectedCapabilities::select(&offered, &[4, 6, 11, 14, 15])
                 .ok_or("caps")?,
             ..SessionContinuity::FRESH
         },

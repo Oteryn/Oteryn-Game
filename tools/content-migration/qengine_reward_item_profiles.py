@@ -1034,17 +1034,29 @@ def taming_custody(root):
         for path in (root / "content/world/objects").glob("objects-*.json")
         for row in json.loads(path.read_bytes())["records"]
     }
+    placements = json.loads((root / "content/world/placements/index.json").read_bytes())
+    palette = {
+        row["source_item_id"]: row["key"]
+        for row in placements["palette"]
+        if not row.get("provisional")
+    }
     by_source = {row["item_key"]: row for row in rules if row.get("target_item_key")}
     for source_id, target_id in ((12305, 12319), (12801, 12800)):
         key = f"oteryn:item.tibia.i{source_id}"
+        target = f"oteryn:item.tibia.i{target_id}"
         admission = profiles[key]
         rule = by_source[key]
         if (
             not admission["materializable"]
             or admission["stack_class"] != "NonStackable"
             or "CharacterInventory" not in admission["legal_destinations"]
+            or rule["target_item_key"] != target
             or objects.get(f"oteryn:world-object.tibia.i{target_id}") != target_id
+            or palette.get(target_id) != target
             or rule.get("required_items")
+            or not rule["break_item"]
+            or not 0 < rule["chance"] < 100
+            or not any(failure["action"] == 2 for failure in rule["failures"])
         ):
             raise ValueError(f"QENGINE_TAMING_ITEM_CUSTODY:{source_id}")
     return json.dumps(rules, ensure_ascii=False, indent=2) + "\n"
