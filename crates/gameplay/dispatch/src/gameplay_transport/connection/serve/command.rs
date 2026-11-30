@@ -97,9 +97,10 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) => {
             session.sequence += 1; // begin checked the successor before encoding the replay.
             session.admitted.continuity.server_sequence = session.sequence;
-            if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::Disconnected);
-            }
+            write_frame(stream, &frame).await.map_err(|error| {
+                ServeEnd::failure("command_replay_write", error.kind())
+                    .for_command(command.command_id)
+            })?;
             return Ok(());
         }
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
@@ -121,9 +122,10 @@ where
         session.sequence = session
             .sequence
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| CommandFailure::new("throttled_result", "ServerSequenceExhausted"))?;
         session.admitted.continuity.server_sequence = session.sequence;
-        let result = result::encode(session, command, &mut dispatch)?;
+        let result = result::encode(session, command, &mut dispatch)
+            .map_err(|end| end.in_phase("command_result"))?;
         return outbound::finish(
             stream,
             authority,
@@ -138,7 +140,8 @@ where
                 training_logged_out: false,
             },
         )
-        .await;
+        .await
+        .map_err(|end| end.in_phase("command_output"));
     }
     // Read/coalesce only before the input permit and before any equipment writer starts.
     let replaced = super::hotkey_equip::replaced(
@@ -148,7 +151,8 @@ where
         command,
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
-    .await?;
+    .await
+    .map_err(|end| end.in_phase("hotkey_coalesce"))?;
     let mut input_permit = authority
         .enter_input(session.admitted.game_session_id)
         .await;
@@ -192,12 +196,13 @@ where
             .command_selected(command.command_type)
     {
         return super::house_transfer::execute(stream, authority, session, command, input_permit)
-            .await;
+            .await
+            .map_err(|end| end.in_phase("house_transfer"));
     }
     if input_permit.is_none() && session.reconcile_original_bank {
         // No current input grant: do not run money work, and do not falsely terminate an
         // accepted original command whose retained Bank status has not been classified.
-        return Err(ServeEnd::Disconnected);
+        return Err(CommandFailure::new("retained_bank", "InputPermitUnavailable").into());
     }
     let retained_bank = if input_permit.is_some() && session.reconcile_original_bank {
         let outcome = authority
@@ -215,7 +220,7 @@ where
                 "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return Err(ServeEnd::Disconnected);
+            return Err(CommandFailure::new("retained_bank", "CommitOutcomeUnknown").into());
         }
         session.reconcile_original_bank = false;
         outcome
@@ -312,10 +317,9 @@ where
     } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
         match route::step(authority, session, command, arrived_while_buffered).await {
             route::StepAction::Wait(due) => {
-                session
-                    .commands
-                    .buffer_step(command)
-                    .ok_or(ServeEnd::Disconnected)?;
+                session.commands.buffer_step(command).ok_or_else(|| {
+                    CommandFailure::new("step_buffer", "CommandLedgerUnavailable")
+                })?;
                 // Pacing throttled this input; the buffered original is charged only once.
                 session
                     .integrity
@@ -334,7 +338,9 @@ where
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
-        route::execute(stream, authority, session, command, &mut outcome).await?
+        route::execute(stream, authority, session, command, &mut outcome)
+            .await
+            .map_err(|end| end.in_phase("command_route"))?
     };
     if let Dispatch::Training(result) = &dispatch
         && matches!(result.disposition, 1 | 2)
@@ -360,7 +366,9 @@ where
         // Pacing waits must not hold shutdown's player-input permit. The walk takes one
         // permit per actual step, and the original action reacquires one before its retry.
         drop(input_permit.take());
-        let walked = Box::pin(autowalk::walk(stream, authority, session, command, target)).await?;
+        let walked = Box::pin(autowalk::walk(stream, authority, session, command, target))
+            .await
+            .map_err(|end| end.in_phase("autowalk"))?;
         input_permit = authority
             .enter_input(session.admitted.game_session_id)
             .await;
@@ -380,7 +388,8 @@ where
                     command,
                     &mut outcome,
                 ))
-                .await?;
+                .await
+                .map_err(|end| end.in_phase("autowalk_redispatch"))?;
             }
             autowalk::WalkOutcome::Arrived | autowalk::WalkOutcome::Cancelled => {}
             autowalk::WalkOutcome::NoPath => no_path = true,
@@ -404,15 +413,20 @@ where
             .quest_callback_unresolved(session.admitted.game_session_id)
             .await
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(CommandFailure::new("quest_callback", "CommitOutcomeUnknown").into());
     }
-    dispatch = bank_inventory(authority, session, dispatch).await?;
+    dispatch = bank_inventory(authority, session, dispatch)
+        .await
+        .map_err(|end| end.in_phase("bank_inventory"))?;
     drop(input_permit);
-    if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
-        return Err(ServeEnd::Disconnected);
-    }
-    if matches!(dispatch, Dispatch::Vip(None)) {
-        return Err(ServeEnd::Disconnected);
+    let unresolved = match dispatch {
+        Dispatch::Appearance(None) => Some("appearance_change"),
+        Dispatch::House(None) => Some("house"),
+        Dispatch::Vip(None) => Some("vip"),
+        _ => None,
+    };
+    if let Some(stage) = unresolved {
+        return Err(CommandFailure::new(stage, "OwnerOutcomeUnavailable").into());
     }
     let cast_revision = match &dispatch {
         Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {
@@ -425,10 +439,11 @@ where
         session.cooldowns.as_ref(),
         &mut session.admitted.continuity,
         cast_revision,
-    )?;
+    )
+    .map_err(|end| end.for_command(command.command_id))?;
     session.sequence = session.admitted.continuity.server_sequence;
     let Some(result_sequence) = session.sequence.checked_add(1) else {
-        return Err(ServeEnd::Disconnected);
+        return Err(CommandFailure::new("command_result", "ServerSequenceExhausted").into());
     };
     session.sequence = result_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
@@ -443,6 +458,11 @@ where
     {
         let mut refusal = match command.command_type {
             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => Dispatch::Step(StepOutcome::rejected(), 0),
+            oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT => Dispatch::ItemMove(
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+                Vec::new(),
+                None,
+            ),
             oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
                 Dispatch::Use(UseOutcome::rejected())
             }
@@ -465,10 +485,11 @@ where
                 Dispatch::Reply(status, payload)
             }),
         };
-        result::encode(session, command, &mut refusal)?
+        result::encode(session, command, &mut refusal)
     } else {
-        result::encode(session, command, &mut dispatch)?
-    };
+        result::encode(session, command, &mut dispatch)
+    }
+    .map_err(|end| end.in_phase("command_result"))?;
     outbound::finish(
         stream,
         authority,
@@ -478,7 +499,8 @@ where
         (cooldown_frames, result),
         outcome,
     )
-    .await?;
+    .await
+    .map_err(|end| end.in_phase("command_output"))?;
     if no_path {
         use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
         tutorial_notices_transport::emit_notice(
@@ -604,7 +626,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
                 "event=command_guard_failed phase=input_guard guard={guard} error={error:?} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return Err(ServeEnd::Disconnected);
+            return Err(ServeEnd::failure(guard, error).for_command(command.command_id));
         }
     };
     operator_event(&format!(

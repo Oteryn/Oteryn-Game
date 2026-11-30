@@ -1,7 +1,7 @@
 //! Selected quest tools retain a live target through the fenced value commit.
 use super::{
     ComposedFreshAdmission,
-    connection::{UseCommand, UseOutcome},
+    connection::{UseCommand, UseOutcome, UseOwnerError},
     item_ref_admission::NativeItemWeights,
     item_view::ItemKey,
 };
@@ -33,7 +33,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
         corpse: Option<[u8; 16]>,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, UseOwnerError> {
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
         };
@@ -58,17 +58,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         };
-        if let Some(matches) = self
-            .root
-            .reconcile_quest_carried_use(
-                self.character,
-                item_fence.character_id,
-                command_ref,
-                encoded.clone(),
-            )
-            .await
-            .map_err(|_| ())?
-        {
+        // This is a historical read. A cancelled SQL statement cannot have
+        // applied the current USE, so retry it with the original binding.
+        let receipt = UseOwnerError::read(self.root, async || {
+            self.root
+                .reconcile_quest_carried_use(
+                    self.character,
+                    item_fence.character_id,
+                    command_ref,
+                    encoded.clone(),
+                )
+                .await
+                .map_err(UseOwnerError::CarriedQuestReceipt)
+        })
+        .await?;
+        if let Some(matches) = receipt {
             return Ok(Some(outcome(if matches {
                 UseDisposition::Committed
             } else {

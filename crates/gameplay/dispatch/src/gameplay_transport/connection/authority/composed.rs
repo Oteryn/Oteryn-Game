@@ -183,7 +183,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         id: u64,
         kind: u32,
         payload: &[u8],
-    ) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+    ) -> Result<
+        (crate::foundation::CommandStatus, Vec<u8>),
+        crate::gameplay_transport::connection::CommandFailure,
+    > {
         self.boss_activity_wire(admitted, id, kind, payload).await
     }
     async fn settle_activity_connection(
@@ -1252,7 +1255,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         source: Option<item_view::ItemKey>,
         item_target: Option<item_view::ItemKey>,
         visible: bool,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::connection::UseOwnerError> {
         self.tame_mount_impl(actor, command, intent, source, item_target, visible)
             .await
     }
@@ -1400,14 +1403,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
         source: Option<item_view::ItemKey>,
         target: Option<item_view::ItemKey>,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::connection::UseOwnerError> {
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
             && intent.use_with_position.is_none()
         {
             return self
                 .use_carried_item_disguise(actor, command, &intent, source)
-                .await;
+                .await
+                .map_err(Into::into);
         }
         let corpse = match target {
             Some(item_view::ItemKey::Instance(id)) if intent.use_with_map_item.is_some() => {
@@ -1423,6 +1427,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         self.use_carried_quest_item_with_target(actor, command, &intent, source, target)
             .await
+            .map_err(Into::into)
     }
 
     async fn use_event_item(
@@ -1432,7 +1437,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
         source: Option<item_view::ItemKey>,
         visible_target: bool,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::connection::UseOwnerError> {
         if matches!(
             command.item_fence.map(|fence| fence.runtime_scope),
             Some(crate::foundation::RuntimeScopeRefV1::Instance { .. })
@@ -1451,7 +1456,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             }
             return self
                 .use_house_event_item(actor, command, &intent, source)
-                .await;
+                .await
+                .map_err(Into::into);
         }
         if let Some(outcome) = self
             .use_bundle_dropdown(
@@ -1494,6 +1500,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         self.use_event_item_impl(actor, command, intent, source, visible_target)
             .await
+            .map_err(Into::into)
     }
 
     async fn use_consume_transform(
