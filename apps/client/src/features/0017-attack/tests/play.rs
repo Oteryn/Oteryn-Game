@@ -689,6 +689,7 @@ impl crate::play::Outbox {
         party: oteryn_session::EntityRef,
         guild: oteryn_session::EntityRef,
         summon: oteryn_session::EntityRef,
+        unknown_guild: oteryn_session::EntityRef,
     ) {
         use oteryn_client_runtime::{cui3::battle_metadata::PlayerMetadata, party_skull::PartyIcon};
         use oteryn_session::EntityKind;
@@ -705,7 +706,7 @@ impl crate::play::Outbox {
                 PlayerMetadata {
                     entity: row.entity,
                     vocation: None,
-                    same_guild: Some(row.entity == guild),
+                    same_guild: (row.entity != unknown_guild).then_some(row.entity == guild),
                 },
             );
         }

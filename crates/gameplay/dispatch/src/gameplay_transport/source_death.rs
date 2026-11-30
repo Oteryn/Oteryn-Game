@@ -541,6 +541,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?
         {
             let event = &begin.events()[index];
+            if event.name() == crate::content::bosses::activity_template::library::DEATH_CALLBACK
+                && states.native_callbacks.ghulosh_death(
+                    runtime,
+                    room,
+                    &begin,
+                    notice.enqueued_at_us().ok_or(())?,
+                )?
+            {
+                runtime
+                    .acknowledge_source_creature_death_event(&begin, event)
+                    .map_err(|_| ())?;
+                continue;
+            }
             if let Some(action) = &states.source_death_action {
                 if !action.current_for(runtime) {
                     return Err(());
@@ -633,15 +646,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.source_death_action = None;
             states.source_death_action_ready = false;
         }
-        let refused = attack
+        let queued_drop = attack.kills().has_source_drop(&begin);
+        // The Ghulosh activity installs this vector only on its transient
+        // helpers. Keep their completed death evidence for the corpse owner,
+        // then let the next helper use the freed physical slot.
+        let finish = if begin.events().iter().any(|event| {
+            event.name() == crate::content::bosses::activity_template::library::DEATH_CALLBACK
+        }) {
+            ChannelRuntimeV1::finish_source_creature_death_task_and_retire
+        } else {
+            ChannelRuntimeV1::finish_source_creature_death_task
+        };
+        let mut refused = attack
             .kills()
             .source_drop_refusal(runtime, &begin)?
             .is_some();
+        if !queued_drop
+            && !refused
+            && begin.has_reward_damage_credit()
+            && begin.definition_key()
+                == crate::content::bosses::activity_template::library::CONCENTRATED_DEATH
+            && matches!(
+                runtime
+                    .borrow_combat_death()
+                    .top_damage_contributor(begin.actor()),
+                Ok(oteryn_gameplay_entities::carrier::TopDamagePrincipal::Gone)
+            )
+        {
+            // The beam had no live reward principal. A retired exact session cannot
+            // return to this ledger entry, so finish without a reward or corpse MINT.
+            refused = true;
+        }
         // A rowless corpse needs the closed uncredited physical port. Do not
         // discard its only completion capability before that pending work is
         // retained; ordinary credited entries retain it in their existing queue.
         // An original terminal reward refusal instead finishes without a MINT.
-        if !attack.kills().has_source_drop(&begin)
+        if !queued_drop
             && !refused
             && native
                 .reward_table()
@@ -673,9 +713,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime
                 .pin_uncredited_source_corpse_projection(&begin)
                 .map_err(|_| ())?;
-            let completed = runtime
-                .finish_source_creature_death_task(&begin)
-                .map_err(|_| ())?;
+            let completed = finish(runtime, &begin).map_err(|_| ())?;
             let mut pending = PendingSourceCorpse::new(completed, request);
             if let Some(source) = rotten_loot {
                 pending = pending.with_rotten_loot(source);
@@ -687,9 +725,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .clear_bakragore_death_loot(&begin)?;
             return Ok(true);
         }
-        let completed = runtime
-            .finish_source_creature_death_task(&begin)
-            .map_err(|_| ())?;
+        let completed = finish(runtime, &begin).map_err(|_| ())?;
         attack.kills().complete_source_drop(runtime, &completed)?;
         if refused {
             runtime.unpin_corpse_projection(begin.actor());

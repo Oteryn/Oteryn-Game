@@ -3,8 +3,9 @@ mod prepared;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 pub use prepared::{
-    PreparedCreatureTileRead, PreparedSpellTileRead, ReadCreatureTile, prepare_creature_tile_read,
-    prepare_spell_tile_read, read_prepared_creature_tile_in_transaction,
+    PreparedCreatureTileRead, PreparedSpellTileRead, ReadCreatureTile,
+    observe_prepared_creature_tile, prepare_creature_tile_read, prepare_spell_tile_read,
+    read_prepared_creature_tile_in_transaction,
 };
 
 /// Borrow the actual WorldObject owner; implementations preserve its scope/content checks.

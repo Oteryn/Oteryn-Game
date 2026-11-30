@@ -64,7 +64,7 @@ fn house_idle_rechecks_staff_and_account_closure() -> Result<(), String> {
                         let mut integrity = integrity::Integrity::default();
                         let result = tokio::time::timeout(Duration::from_secs(6), serve(
                             &mut server, admitted, &authority, &authority, &mut messages,
-                            IDLE_LIVENESS, &mut integrity, false,
+                            Join { policy: IDLE_LIVENESS, integrity: &mut integrity, require_session_binding: false, deadline: None, repaired_io: None },
                         )).await;
                         assert!(result.is_ok(), "House failed to recheck authority: staff={staff}");
                         assert!(matches!(result, Ok(Err(end)) if matches!(*end, ConnectionEnd::AdmittedThenDisconnected(_))));
@@ -519,9 +519,13 @@ fn house_store_claim_retry_keeps_serving_during_map_read_failure() -> Result<(),
                 &authority,
                 &authority,
                 &mut messages,
-                IDLE_LIVENESS,
-                &mut integrity::Integrity::default(),
-                false,
+                Join {
+                    policy: IDLE_LIVENESS,
+                    integrity: &mut integrity::Integrity::default(),
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                },
             )
             .await;
             drop(server);
@@ -586,6 +590,98 @@ fn house_store_claim_retry_keeps_serving_during_map_read_failure() -> Result<(),
         .map_err(|e| e.to_string())?;
         result?;
         assert_eq!(authority.map_reads.get(), 1);
+        Ok(())
+    })
+}
+
+struct DelayedNameAuthority {
+    snapshot_observed: Cell<bool>,
+}
+
+impl FreshAdmissionAuthority for DelayedNameAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn observe_projected_entities(
+        &self,
+        actor: ExactActorRef,
+        selected: SelectedCapabilities,
+    ) -> Result<crate::gameplay_transport::world_spatial::ChannelEntities, AdmissionRefusal> {
+        use crate::gameplay_transport::world_spatial::{
+            ChannelEntities, ChannelEntity, VisibleKind,
+        };
+        use oteryn_protocol_oteryn::entity_names::{
+            CAPABILITY_WORLD_SPATIAL_ENTITIES_V2, EntityDisplayName,
+        };
+        let names = selected.contains(CAPABILITY_WORLD_SPATIAL_ENTITIES_V2);
+        if names && self.snapshot_observed.replace(true) {
+            std::future::pending::<()>().await;
+        }
+        let identity = actor.placement_identity();
+        Ok(ChannelEntities {
+            content_generation: [1; 32],
+            observer: identity,
+            entities: vec![ChannelEntity {
+                identity,
+                generation: actor.actor_local_generation(),
+                revision: if names { 1 } else { 2 },
+                kind: VisibleKind::Player,
+                position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+                direction: StepDirection::East,
+                health_percent: 100,
+                display_name: names
+                    .then(|| EntityDisplayName::new("Resident").ok())
+                    .flatten(),
+                source_icons: Default::default(),
+                motion: None,
+            }],
+            lights: Default::default(),
+            observed_at_ms: 0,
+        })
+    }
+}
+
+#[test]
+fn committed_house_step_publishes_while_entity_names_are_pending() -> Result<(), String> {
+    run_command_test(|| async {
+        let (mut admitted, actor) = command_fixture(&[
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
+        ])?;
+        let owner = DelayedNameAuthority {
+            snapshot_observed: Cell::new(false),
+        };
+        let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        let mut sink = tokio::io::sink();
+        let moved = WorldSpatialObservation {
+            content_generation: [1; 32],
+            actor_position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                x: 101,
+                y: 100,
+                floor: 7,
+            },
+        };
+        let before = admitted.continuity.spatial_revision;
+        {
+            let mut publication =
+                std::pin::pin!(state.spatial(&mut sink, &owner, &mut admitted, false, Some(moved)));
+            let result = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(publication.as_mut(), cx))
+            })
+            .await;
+            assert!(matches!(result, std::task::Poll::Ready(Ok(()))));
+        }
+        assert_eq!(admitted.continuity.spatial_revision, before + 1);
         Ok(())
     })
 }

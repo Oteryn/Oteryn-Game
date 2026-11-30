@@ -108,6 +108,27 @@ pub async fn read_prepared_creature_tile_in_transaction(
     })
 }
 
+/// Read the same qualified tile from a detached snapshot without custody locks.
+pub async fn observe_prepared_creature_tile(
+    observation: &mut crate::durability::spell_item_transaction::SpellItemScopeObservation<'_, '_>,
+    prepared: &PreparedCreatureTileRead,
+) -> Result<ReadCreatureTile, NativeWorldReadError<std::convert::Infallible>> {
+    if !observation.matches(prepared.scope, prepared.generation) {
+        return Err(NativeWorldReadError::AuthorityMismatch);
+    }
+    let items = observation
+        .read_tile(&prepared.target)
+        .await
+        .map_err(NativeWorldReadError::Items)?;
+    if prepared.tile.is_none() && !items.items.is_empty() {
+        return Err(NativeWorldReadError::MissingTileMetadata);
+    }
+    Ok(ReadCreatureTile {
+        prepared: prepared.clone(),
+        items,
+    })
+}
+
 /// Read data for a sight probe, qualified under the live map owners. SQL can
 /// resolve initialization receipts and ground rows after those owners unlock.
 pub struct PreparedSpellTileRead<'room> {
