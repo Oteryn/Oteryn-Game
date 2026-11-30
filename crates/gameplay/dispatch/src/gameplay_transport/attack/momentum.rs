@@ -55,6 +55,23 @@ pub(super) fn amplification_ppm(boots_tier: u8) -> i64 {
 }
 
 impl ChannelAttackStates {
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn tick_momentum(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        who: (ExactActorRef, GameSessionId),
+        now: SemanticTimeMicros,
+        outside_protection_zone: bool,
+        roll: impl FnOnce(u64) -> Option<i64>,
+    ) {
+        if let Some(trial) =
+            self.prepare_momentum(runtime, states, who, now, outside_protection_zone, roll)
+        {
+            self.commit_momentum(runtime, states, who, now, trial);
+        }
+    }
+
     /// Keep the attack cadence locally. Only a winning trial that can shorten a
     /// live cooldown needs the spell writer lane.
     pub(in crate::gameplay_transport) fn prepare_momentum(

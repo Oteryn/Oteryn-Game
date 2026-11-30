@@ -116,6 +116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         advance_momentum: bool,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
         let mut permit = None;
+        let mut staged_generation = None;
         let mut advance_momentum = advance_momentum;
         loop {
             {
@@ -128,7 +129,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
                 let mut state = attack.combat_state(actor, game_session_id, now);
                 state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
-                if !advance_momentum {
+                if !advance_momentum
+                    || staged_generation.is_some_and(|generation| {
+                        !states.current_cooldown_transport(actor, game_session_id, generation)
+                    })
+                {
                     return Some(state);
                 }
                 let outside_protection_zone = state.in_fight
@@ -157,6 +162,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     attack.commit_momentum(&runtime, &mut states, who, now, trial);
                     return Some(state);
                 }
+                staged_generation =
+                    Some(states.cooldown_transport_generation(actor, game_session_id));
             }
             // A winning trial may have gone stale while the writer was busy.
             // Recheck session, gear, fight status and cooldowns under the owner.

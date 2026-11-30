@@ -172,8 +172,15 @@ impl ChannelSpellStates {
         session: GameSessionId,
         generation: u64,
     ) -> bool {
-        let current = self
-            .cooldown_generations
+        generation == self.cooldown_transport_generation(actor, session)
+    }
+
+    pub(super) fn cooldown_transport_generation(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> u64 {
+        self.cooldown_generations
             .get(&actor.placement_identity())
             .filter(|(held_actor, held_session, _)| {
                 *held_actor == actor && *held_session == session
@@ -181,8 +188,7 @@ impl ChannelSpellStates {
             .map_or(
                 super::connection::SessionContinuity::FRESH.connection_generation,
                 |(_, _, generation)| *generation,
-            );
-        generation == current
+            )
     }
 
     pub(super) fn subscribe_cooldowns(

@@ -84,9 +84,9 @@ impl Fixture {
             .attack
             .combat_state(owner.player, owner.session, at(now))
             .in_fight;
-        if let Some(trial) = owner.attack.prepare_momentum(
+        owner.attack.tick_momentum(
             &owner.runtime,
-            &self.spells,
+            &mut self.spells,
             (owner.player, owner.session),
             at(now),
             true,
@@ -94,15 +94,7 @@ impl Fixture {
                 self.roll_count.set(self.roll_count.get() + 1);
                 seeded_roll(root, owner.player, tick)
             },
-        ) {
-            owner.attack.commit_momentum(
-                &owner.runtime,
-                &mut self.spells,
-                (owner.player, owner.session),
-                at(now),
-                trial,
-            );
-        }
+        );
         in_fight
     }
 
