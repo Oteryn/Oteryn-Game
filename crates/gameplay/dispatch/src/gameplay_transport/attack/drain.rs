@@ -1253,6 +1253,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 };
+                states
+                    .sounds
+                    .record_damage(&runtime, entry.actor, target, result);
                 if result.applied
                     && result.health_after > 0
                     && selected
@@ -2028,6 +2031,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let health_before = target.vitals().health;
         let mut after_equipment = |magnitude: u32, kind: crate::player_lethal::PlayerHitKind| {
             use crate::content::ReferenceResistanceKind as Kind;
             use crate::player_lethal::PlayerHitKind;
@@ -2152,6 +2156,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(true) => {
+                if hit.weapon.ranged.is_none()
+                    && let Some(health_after) = states
+                        .get(runtime, hit.target, target_session)
+                        .map(|target| target.vitals().health)
+                {
+                    states.sounds.record_damage(
+                        runtime,
+                        hit.actor,
+                        hit.target,
+                        crate::foundation::OwnerDamageResult {
+                            applied: true,
+                            health_before: i64::from(health_before),
+                            health_after: i64::from(health_after),
+                        },
+                    );
+                }
                 finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
                 true
             }

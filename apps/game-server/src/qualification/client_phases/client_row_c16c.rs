@@ -6,21 +6,7 @@ use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 const SELLER: &str = "oteryn:npc.alexander";
 
 async fn place_buyer(clients: &SeamClients<'_>, at: TilePos, purpose: &str) -> TestResult {
-    wait_character_released(clients, C16C_CHARACTER).await?;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let updated = sqlx::query(
-        "UPDATE game_character_last_positions
-         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
-         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
-    )
-    .bind(i32::from(at.x))
-    .bind(i32::from(at.y))
-    .bind(-i16::from(at.floor))
-    .bind(clients.characters[C16C_CHARACTER].as_slice())
-    .bind(clients.world.as_slice())
-    .execute(&mut db)
-    .await?;
-    if updated.rows_affected() != 1 {
+    if !character_prep::place_released_character(clients, C16C_CHARACTER, at).await? {
         return Err("C16c fixture needs a saved position for the released buyer".into());
     }
     evidence(&format!(

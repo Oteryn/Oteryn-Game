@@ -1453,7 +1453,8 @@ where
 {
     #[cfg(test)]
     super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
-    let end = Box::pin(serve_admitted_actor(stream, admitted, authority, policy)).await;
+    let serving = Box::pin(serve_admitted_actor(stream, admitted, authority, policy));
+    let end = crate::durability::with_holder_session(serving).await;
     let ended = match end {
         ConnectionEnd::AdmittedThenClosed(current, _)
         | ConnectionEnd::AdmittedThenDisconnected(current)
@@ -1632,10 +1633,16 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     sequence: u64,
     view: &mut SessionMapView,
     items: &mut SessionItemView,
+    background: bool,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
-    match authority.observe_world_map(actor, view, items).await? {
-        // The position delta already describes a committed STEP. Leave the map
-        // cursor in place for the next visibility refresh if its read timed out.
+    let observation = if background {
+        authority
+            .observe_background_world_map(actor, view, items)
+            .await
+    } else {
+        authority.observe_world_map(actor, view, items).await
+    };
+    match observation? {
         Ok(None) | Err(MapViewError::HolderBusy) => Some(None),
         Ok(Some(MapUpdate::Delta(delta))) => {
             let (sequence, frame) = item_view_delta(generation, sequence, &delta)?;
@@ -1831,7 +1838,7 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
 /// prepared or sent reports `SESSION_JOIN_UNAVAILABLE` once before the transport closes, at
 /// `generation` (0 before the client was told it was admitted). A slow or failed write changes
 /// nothing: the end stays the same.
-async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
+pub(super) async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
     let _ = tokio::time::timeout(
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(

@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[3]
 PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
 ROW = re.compile(
-    r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\n\s*)*(?:verdict::indexed\("([A-Za-z0-9]+\.(?:full|client))"'
+    r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\n\s*)*(?:verdict::indexed\(\s*"([A-Za-z0-9]+\.(?:full|client))"'
     r'|(\w+::\w+)\(clients\))'
 )
 # These older indexed call sites invoke their reporters directly.
@@ -56,7 +56,10 @@ def selected_rows(batch):
     }
     if len(rows) != len(re.findall(r"e2e_row_selected\(\d+\)", source)):
         raise RuntimeError("unmapped row selector")
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    scenarios = {scenario for index, scenario in rows.items() if index in selected}
+    if "C20c.full" in scenarios:
+        scenarios.add("C20c.client")
+    return scenarios, set(rows.values())
 
 
 def read_verdicts(log):
@@ -169,6 +172,32 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     return None
 
 
+def c20c_replay_cause(captures, started_ns, server):
+    if server != [("e2e_all", "PASS")]:
+        return "server-failed"
+    if started_ns is None:
+        return "replay-not-run"
+    names = ("c20c-death-protection.bin", "c20c-expected.txt",
+             "c20c-binding.txt", "c20c-replay.log")
+    for name in names:
+        path = captures / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return "capture-missing"
+        if not info.st_size:
+            return "capture-missing"
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns <= started_ns:
+            return "capture-stale"
+    output = (captures / names[-1]).read_text(errors="replace")
+    counts = re.findall(r"^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored\b",
+                        output, re.MULTILINE)
+    test = "play::tests::feature_local_death_respawn::replays_real_death_protection_receipt"
+    if counts != [("1", "0")] or output.splitlines().count(f"test {test} ... ok") != 1:
+        return "replay-not-run"
+    return None
+
+
 def main(log, batch, validate=False, started=None):
     try:
         selected, registered = selected_rows(batch)
@@ -188,8 +217,20 @@ def main(log, batch, validate=False, started=None):
     started_ns = started.stat().st_mtime_ns if started and capture_dir else None
     captures = Path(capture_dir or ".")
     targets = replay_targets()
-    failed = False
+    failed = "C20c.full" in selected and server_rows["C20c.full"] != [("e2e_all", "PASS")]
     for scenario in rows:
+        # C20c's stage verifies the binding and executes the exact replay before
+        # reporting PASS. Publish that result in the format the Cloud summary consumes.
+        if scenario == "C20c.client":
+            cause = c20c_replay_cause(captures, started_ns, server_rows[scenario])
+            verdict = "FAIL" if cause else "PASS"
+            detail = f" cause={cause} root={scenario}/replay" if cause else ""
+            print(
+                f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
+                f"seconds=0.000 evidence=replay:replays_real_death_protection_receipt{detail}"
+            )
+            failed |= cause is not None
+            continue
         row = scenario.removesuffix(".client")
         module = f"e2e_{row.lower()}"
         matches = targets.get(row.lower(), [])

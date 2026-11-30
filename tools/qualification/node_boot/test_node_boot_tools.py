@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
 from pathlib import Path
+import hashlib
 import importlib.util
 import json
 import os
@@ -48,6 +49,159 @@ def bash(script, env=None, cwd=None):
 
 
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
+
+
+class C20cReplayTests(unittest.TestCase):
+    def test_c20c_operation_is_disjoint_from_other_bootstrap_intents(self):
+        own = re.search(r"^readonly C20C_PVP_OPERATION=(\S+)$", RUN_TEXT, re.M)
+        self.assertIsNotNone(own)
+        for name in ("INTENT_OPERATIONS", "PVP_INTENT_OPERATIONS"):
+            shared = re.search(rf"^readonly {name}=\(([^)]*)\)$", RUN_TEXT, re.M)
+            self.assertIsNotNone(shared)
+            self.assertNotIn(own[1], shared[1].split())
+
+    def test_c20c_replay_requires_the_selected_packet_and_one_native_test(self):
+        with tempfile.TemporaryDirectory() as temp:
+            capture = Path(temp, "capture")
+            capture.mkdir()
+            fake = Path(temp, "cargo")
+            fake.write_text(
+                "#!/bin/sh\n"
+                "test -s \"$E2E_ALL_CAPTURE_DIR/c20c-death-protection.bin\" || exit 1\n"
+                "printf 'test play::tests::feature_local_death_respawn::replays_real_death_protection_receipt ... ok\\n'\n"
+                "printf 'test result: ok. %s passed; 0 failed; 0 ignored;\\n' \"$REPLAY_COUNT\"\n"
+            )
+            fake.chmod(0o755)
+            (capture / "seam.log").touch()
+            (capture / "c20c-death-protection.bin").write_bytes(b"wire")
+            (capture / "c20c-expected.txt").write_text("expected")
+
+            def run(batch, count):
+                return bash(
+                    'source "$REPLAY_HELPER"; c20c_replay "$CAPTURE"',
+                    env={
+                        "PATH": f'{temp}:{os.environ["PATH"]}',
+                        "REPLAY_HELPER": str(HERE / "c20c.sh"),
+                        "CAPTURE": str(capture),
+                        "REPLAY_COUNT": str(count),
+                        "NODE_BOOT_E2E_ONLY": "rows",
+                        "OTERYN_E2E_ROW_BATCH": batch,
+                    },
+                )
+
+            missing = run("111:1", 1)
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("selected-packet-verification-missing", missing.stdout)
+            binding = (
+                "session=01934f10-7c04-7024-805b-3b1122334424 command=7 sequence=41 "
+                f"frame_sha256={hashlib.sha256(b'wire').hexdigest()} "
+                f"expected_sha256={hashlib.sha256(b'expected').hexdigest()}"
+            )
+            (capture / "c20c-binding.txt").write_text(binding)
+            (capture / "seam.log").write_text(
+                f"SEAM_EVIDENCE C20c_CHECK packet-and-fresh-admission PASS {binding}\n"
+            )
+            (capture / "c20c-death-protection.bin").write_bytes(b"old wire")
+            stale = run("111:1", 1)
+            self.assertEqual(stale.returncode, 1)
+            self.assertIn("capture-binding-mismatch", stale.stdout)
+            (capture / "c20c-death-protection.bin").write_bytes(b"wire")
+            skipped = run("110:1", 1)
+            self.assertEqual(skipped.returncode, 0)
+            self.assertEqual(skipped.stdout, "")
+            zero = run("110:2", 0)
+            self.assertEqual(zero.returncode, 1)
+            self.assertIn("native-client-replay-not-executed", zero.stdout)
+            for batch in ["111:1", "000110:02", "306:1", "all"]:
+                with self.subTest(batch=batch):
+                    (capture / "c20c-replay.log").unlink()
+                    passed = run(batch, 1)
+                    self.assertEqual(passed.returncode, 0, passed.stderr)
+                    self.assertIn("scenario=C20c.client status=PASS", passed.stdout)
+                    self.assertIn("1 passed", (capture / "c20c-replay.log").read_text())
+
+    def c20c_artifacts(self, temp):
+        capture = Path(temp, "capture")
+        capture.mkdir()
+        marker = Path(temp, "start")
+        marker.touch()
+        marker_ns = marker.stat().st_mtime_ns
+        for name, content in {
+            "c20c-death-protection.bin": "test wire probe",
+            "c20c-expected.txt": "test expected probe",
+            "c20c-binding.txt": "test binding probe",
+            "c20c-replay.log": (
+                "test play::tests::feature_local_death_respawn::replays_real_death_protection_receipt ... ok\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored;\n"
+            ),
+        }.items():
+            path = capture / name
+            path.write_text(content)
+            os.utime(path, ns=(marker_ns + 1, marker_ns + 1))
+        return capture, marker
+
+    def test_c20c_full_requires_the_full_result_and_its_client_replay(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "stage.log")
+            capture, marker = self.c20c_artifacts(temp)
+            for full, client, status in [("PASS", "PASS", 0), ("FAIL", "PASS", 1),
+                                         ("PASS", "CAPTURED", 1)]:
+                with self.subTest(full=full, client=client):
+                    log.write_text(
+                        f"SEAM_EVIDENCE e2e_all scenario=C20c.full status={full}\n"
+                        f"SEAM_EVIDENCE e2e_all scenario=C20c.client status={client}\n"
+                    )
+                    result = subprocess.run(
+                        [sys.executable, str(HERE / "client_replay.py"), "--started", str(marker), str(log)],
+                        env={**os.environ, "OTERYN_E2E_ROW_BATCH": "306:1",
+                             "E2E_ALL_CAPTURE_DIR": str(capture)},
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                    self.assertIn("evidence=replay:replays_real_death_protection_receipt", result.stdout)
+
+    def test_c20c_cloud_verdict_requires_the_verified_stage_result(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "stage.log")
+            capture, marker = self.c20c_artifacts(temp)
+            for stage_status, outcome, suffix in [
+                ("CAPTURED", 1, "cause=server-failed"),
+                ("PASS", 0, "evidence=replay:replays_real_death_protection_receipt"),
+            ]:
+                with self.subTest(stage_status=stage_status):
+                    log.write_text(
+                        f"SEAM_EVIDENCE e2e_all scenario=C20c.client status={stage_status}\n"
+                    )
+                    result = subprocess.run(
+                        [sys.executable, str(HERE / "client_replay.py"), "--started", str(marker), str(log)],
+                        env={**os.environ, "OTERYN_E2E_ROW_BATCH": "111:1",
+                             "E2E_ALL_CAPTURE_DIR": str(capture)},
+                        text=True,
+                        capture_output=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, outcome, result.stderr)
+                    self.assertIn(suffix, result.stdout)
+
+    def test_c20c_full_summary_requires_paired_client_verdict(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "stage.log")
+            for client in ("", "PASS", "FAIL"):
+                with self.subTest(client=client):
+                    replay = ("SEAM_EVIDENCE e2e_all scenario=C20c.client "
+                              f"status={client} seconds=0.000 "
+                              "evidence=replay:replays_real_death_protection_receipt\n") if client else ""
+                    log.write_text(
+                        "SEAM_EVIDENCE e2e_all scenario=C20c.full status=PASS\n"
+                        + replay + "NODE_BOOT_RESULT=NODE_BOOT_PASS\n"
+                    )
+                    result = subprocess.run(
+                        ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
+                        capture_output=True, text=True, check=True,
+                    )
+                    verdict = ("C20c.full|PASS|" if client == "PASS" else
+                               "C20c.full|FAIL|paired-client-replay-failed")
+                    self.assertIn(verdict, result.stdout.splitlines())
 
 
 class ClassARowWiringTests(unittest.TestCase):
@@ -103,11 +257,17 @@ class ClassARowWiringTests(unittest.TestCase):
             self.assertEqual(accounts[int(indices[row][0])], f'NODE_BOOT_{row}_ACCOUNT_ID')
         self.assertLess(world.index('client_row_c16c::run_packet'),
                         world.index('client_row_w10::run_packet'))
-        self.assertIn('clients.characters[C16C_CHARACTER]',
+        self.assertIn('place_released_character(clients, C16C_CHARACTER, at)',
                       (self.phases / 'client_row_c16c.rs').read_text())
+        placement = (self.phases / 'character_prep.rs').read_text()
+        placement = placement.split('async fn place_released_character(', 1)[1].split(
+            'pub(super) fn declare_seeded', 1
+        )[0]
+        self.assertIn('wait_character_released(clients, index)', placement)
+        self.assertIn('.bind(clients.characters[index].as_slice())', placement)
         for row in ('client_row_w10.rs', 'full_row_w10.rs'):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
-        self.assertIn('"$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" "$G35_ACCOUNT")', RUN_TEXT)
+        self.assertIn('"$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G35_ACCOUNT")', RUN_TEXT)
         self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
 
 class KnobTests(unittest.TestCase):
@@ -358,20 +518,25 @@ WORK=.
 
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
+        fixtures += section("readonly INTENT_OPERATIONS=", "readonly INTERPRETATION=")
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 16), ('W11.full', 17)):
+        for w11_rows, count in (('', 37), ('W11.full', 38)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
-                              + fixtures + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
+                              + fixtures
+                              + f'[[ ${{#INTENT_OPERATIONS[@]}} == {38} ]]\n'
+                              + f'[[ ${{#INTENT_NAMES[@]}} == {38} ]]\n'
+                              + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 accounts = result.stdout.splitlines()
                 self.assertEqual(len(accounts), count)
                 self.assertEqual(len(set(accounts)), count)
+                self.assertEqual(accounts[11], "01934f10-7c00-7000-8000-00000000000e")
 
 
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)
-    WORLD_SELECTION = section('node_boot_row_selection() {', '# A kept or reused stack')
+    WORLD_SELECTION = section('node_boot_row_selection() {', 'if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi')
 
     def run_guard(self, temp, mode, extra=''):
         guard = self.GUARD.group(0) if self.GUARD else 'echo GUARD_MISSING; exit 99\n'
@@ -394,12 +559,12 @@ class ReuseTests(unittest.TestCase):
             ''') + self.WORLD_SELECTION + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
         return bash(script)
 
-    def save_state(self, temp, batch='0:15'):
+    def save_state(self, temp, batch='0:15', groups='rows'):
         script = textwrap.dedent(f'''\
             set -Eeuo pipefail
             REUSE_STATE={temp}/state.env
             NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; STACK_KEPT=0
-            NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH={batch}
+            NODE_BOOT_E2E_ONLY={groups}; OTERYN_E2E_ROW_BATCH={batch}
             GAME_SOURCE={HERE.parents[2]}
             blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             PVP_GAME_PORT=17182
@@ -501,12 +666,11 @@ class ReuseTests(unittest.TestCase):
             self.assertIn('reason=kept_stack_missing_premium_activation', rows.stdout)
             w10 = self.run_guard(temp, 1, f'{without_activation}; OTERYN_E2E_ROW_BATCH=193:1')
             self.assertEqual(w10.returncode, 0, w10.stdout + w10.stderr)
-            for mode, groups in ((1, 'f6'), ('teardown', 'rows')):
-                result = self.run_guard(
-                    temp, mode, f'{without_activation}; NODE_BOOT_E2E_ONLY={groups}'
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(self.run_guard(temp, 'teardown', without_activation).returncode, 0)
             self.assertEqual(self.run_guard(temp, 1).returncode, 0)
+            self.assertEqual(self.save_state(temp, groups='f6').returncode, 0)
+            result = self.run_guard(temp, 1, f'{without_activation}; NODE_BOOT_E2E_ONLY=f6')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
@@ -850,6 +1014,31 @@ class PgObserveTests(unittest.TestCase):
 
 
 class CloudRunSummaryTests(unittest.TestCase):
+    def test_cloud_uses_first_eligible_work_parent(self):
+        cloud = (HERE / "cloud_run.sh").read_text()
+        helper = cloud[cloud.index("select_work_parent()"):cloud.index("summarize()")]
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp, "work")
+            work.mkdir()
+            alias = Path(temp, "alias")
+            alias.symlink_to(work, target_is_directory=True)
+            foreign = Path(temp, "foreign")
+            foreign.mkdir()
+            command = helper + textwrap.dedent("""
+                stat() {
+                    if [[ "${@: -1}" == "$foreign" ]]; then
+                        printf '424242\n'
+                    else
+                        printf '0\n'
+                    fi
+                }
+                foreign="$1/foreign"
+                select_work_parent /srv "$1/missing" "$foreign" "$1/alias" /tmp
+                """)
+            result = subprocess.run(["bash", "-c", command, "test", temp],
+                                    check=True, capture_output=True, text=True)
+            self.assertEqual(result.stdout.strip(), str(work.resolve()))
+
     def test_qualification_shared_logout_has_explicit_fixture_retry_path(self):
         world = HERE.parents[2] / 'apps/game-server/src/qualification/client_phases/world.rs'
         source = world.read_text()
@@ -1041,6 +1230,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                 'SEAM_EVIDENCE e2e_all scenario=S18.client status=FAIL seconds=0.000 evidence=replay:e2e_s18 cause=replay-not-run root=S18.client/replay\n'
                 'SEAM_EVIDENCE e2e_capture scenario=N07d.client status=CAPTURED\n'
                 'SEAM_EVIDENCE e2e_all scenario=N07d.client status=PASS seconds=0.000 evidence=replay:e2e_n07d\n'
+                'SEAM_EVIDENCE e2e_server scenario=C20c.client status=FAIL cause=transport\n'
+                'SEAM_EVIDENCE e2e_all scenario=C20c.client status=PASS seconds=0.000 evidence=replay:replays_real_death_protection_receipt\n'
                 'NODE_BOOT_RESULT=NODE_BOOT_PASS\n'
             )
             result = subprocess.run(
@@ -1049,7 +1240,8 @@ class CloudRunSummaryTests(unittest.TestCase):
             )
             self.assertEqual(result.stdout.splitlines(), [
                 'CLOUD_RUN group=rows result=NODE_BOOT_FAIL seconds=0',
-                'ROWS-BEGIN', 'S18.client|FAIL|replay-not-run', 'N07d.client|PASS|', 'ROWS-END',
+                'ROWS-BEGIN', 'S18.client|FAIL|replay-not-run', 'N07d.client|PASS|',
+                'C20c.client|FAIL|server-failed', 'ROWS-END',
             ])
 
     def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):

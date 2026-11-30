@@ -9,9 +9,38 @@ import uuid
 
 
 PROFILES = (
-    "c16c-sorcerer", "druid", "explorer", "g35-knight", "i12", "knight", "knight-underlevel",
-    "levitate", "magic-rope", "monk", "paladin", "premium", "sorcerer", "w10-primal",
+    "c05-exiva",
+    "c10-sorcerer",
+    "c11-knight",
+    "c11-unassigned",
+    "c12-monk",
+    "c16c-sorcerer",
+    "c20c-gold",
+    "c20c-knight",
+    "c20c-sorcerer",
+    "druid",
+    "explorer",
+    "f5-c13",
+    "f5-c17a",
+    "f5-c17c",
+    "f5-c17d",
+    "f5-c18a",
+    "i12",
+    "knight",
+    "knight-underlevel",
+    "levitate",
+    "magic-rope",
+    "monk",
+    "paladin",
+    "premium",
+    "s08-knight",
+    "s08-sorcerer",
+    "s13-party",
+    "sorcerer",
+    "w10-primal",
+    "g35-knight",
     "w11-boss-chains",
+    "w20b-light",
 )
 CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")
 SPAWNED = re.compile(rb"spawned [0-9a-f]{32} [0-9]+\n")
@@ -121,6 +150,16 @@ def inspect_forge(socket_path, session):
     return census
 
 
+def arm_taming_draw(socket_path, session, command):
+    identifier = uuid.UUID(session)
+    if identifier.version != 7 or str(identifier) != session or not 0 < command < 2**64:
+        raise ValueError("invalid qualification taming draw request")
+    answer = bytes(_request(socket_path, f"qualify-taming-draw {session} {command}\n", 64))
+    if answer != b"armed\n":
+        raise RuntimeError(f"node refused qualification taming draw: {answer[:64]!r}")
+    return "armed"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True)
@@ -129,6 +168,7 @@ if __name__ == "__main__":
     group.add_argument("--profile", choices=PROFILES)
     group.add_argument("--spawn", metavar="CREATURE_KEY")
     group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
+    group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")
     group.add_argument("--inspect-damage", metavar="TARGET")
     group.add_argument("--inspect-forge", action="store_true")
     args = parser.parse_args()
@@ -136,6 +176,8 @@ if __name__ == "__main__":
         print(spawn(args.socket, args.session, args.spawn))
     elif args.spawn_forge is not None:
         print(spawn_forge(args.socket, args.session, args.spawn_forge))
+    elif args.taming_draw is not None:
+        print(arm_taming_draw(args.socket, args.session, args.taming_draw))
     elif args.inspect_damage is not None:
         print(inspect_damage(args.socket, args.session, args.inspect_damage))
     elif args.inspect_forge:

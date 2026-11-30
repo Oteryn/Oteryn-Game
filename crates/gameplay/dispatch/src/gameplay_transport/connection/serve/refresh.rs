@@ -753,6 +753,7 @@ where
                     session.sequence,
                     view,
                     items,
+                    true,
                 )
                 .await;
                 session.admitted.continuity.item_view = items.continuity();

@@ -68,6 +68,8 @@ pub mod pvp_expert;
 pub mod raid_schedule;
 #[path = "features/0039-timed-item/mod.rs"]
 pub mod timed_item;
+#[path = "features/0668-title-selection-refusal/protocol.rs"]
+pub mod title_selection_refusal;
 #[path = "features/0054-training/mod.rs"]
 pub mod training;
 

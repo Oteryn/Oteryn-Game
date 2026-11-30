@@ -238,6 +238,14 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     connect_session_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES).await
 }
 
+/// Use the ordinary admission and session with a narrower advertised capability set.
+pub async fn connect_session_with_capabilities(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES).await
+}
+
 /// Admit a session with an explicit supported set for qualification.
 pub async fn connect_session_with_capabilities(
     request: JoinRequest<'_>,

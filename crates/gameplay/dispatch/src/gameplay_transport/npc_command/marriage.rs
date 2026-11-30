@@ -160,12 +160,26 @@ pub(super) async fn replay(
         command.game_session_id,
         CommandId::new(command.command_id).ok()?,
     );
-    match admission
-        .root
-        .reconcile_npc_marriage(admission.character, fence.character_id, reference)
-        .await
-    {
-        Ok(Some(receipt)) => {
+    let mut attempted = false;
+    let receipt = crate::gameplay_transport::loop_move::projection_read(
+        admission.root,
+        async || {
+            if attempted {
+                crate::gameplay_transport::transport_diagnostic(
+                    "npc_talk Retry substep=marriage_receipt reason=holder_busy",
+                );
+            }
+            attempted = true;
+            admission
+                .root
+                .reconcile_npc_marriage(admission.character, fence.character_id, reference)
+                .await
+        },
+        crate::gameplay_transport::root_holder_busy,
+    )
+    .await;
+    match receipt {
+        Some(Some(receipt)) => {
             if let Some(intent) = intent {
                 if intent.text.len() > oteryn_protocol_oteryn::npc_service::MAX_TALK_TEXT_BYTES
                     || receipt.wire_binding
@@ -191,11 +205,16 @@ pub(super) async fn replay(
                 ))
             }
         }
-        Ok(None) => None,
-        Err(_) => Some(NpcTalkOutcome {
-            unknown: true,
-            ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
-        }),
+        Some(None) => None,
+        None => {
+            crate::gameplay_transport::transport_diagnostic(
+                "npc_talk reconciliation unavailable substep=marriage_receipt",
+            );
+            Some(NpcTalkOutcome {
+                unknown: true,
+                ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+            })
+        }
     }
 }
 

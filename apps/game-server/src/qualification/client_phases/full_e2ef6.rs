@@ -14,13 +14,15 @@ fn bundle_route(
     from: TilePos,
     goal: impl Fn(TilePos) -> bool,
 ) -> Option<Vec<StepDirection>> {
-    find_route(from, goal, |at, direction| destination(world, at, direction))
-        .inspect_err(|explored| {
-            evidence(&format!(
-                "f6_route_unreachable from={from:?} explored_tiles={explored}"
-            ));
-        })
-        .ok()
+    find_route(from, goal, |at, direction| {
+        destination(world, at, direction)
+    })
+    .inspect_err(|explored| {
+        evidence(&format!(
+            "f6_route_unreachable from={from:?} explored_tiles={explored}"
+        ));
+    })
+    .ok()
 }
 
 async fn travel_to_bundle_spawn(
@@ -116,6 +118,27 @@ impl Row {
     }
 }
 
+pub(super) async fn run_blessing_death(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) {
+    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[
+        character_release_need(clients, 0),
+        character_release_need(clients, 1),
+    ]);
+    let watch = consumption.0.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(1500),
+            "blessing consumption journey deadline; remaining actions unproven",
+            blessing_death(&mut consumption, clients, world, spawns, npcs),
+        )
+        .await;
+    finish_blessing_row(consumption, result);
+}
+
 pub(super) async fn run_starter(clients: &SeamClients<'_>) {
     let mut starter = Row::new("C19a", STARTER).needs(&[character_release_need(clients, 1)]);
     let watch = starter.0.watch();
@@ -162,17 +185,6 @@ pub(super) async fn run(
 
     run_blessing_services(clients, world, spawns, npcs).await;
 
-    let mut consumption = Row::new("C20c", BLESSING_DEATH).needs(&[character_release_need(clients, 0), character_release_need(clients, 1)]);
-    let watch = consumption.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(1500),
-            "blessing consumption journey deadline; remaining actions unproven",
-            blessing_death(&mut consumption, clients, world, spawns, npcs),
-        )
-        .await;
-    finish_blessing_row(consumption, result);
-
     let mut resting = Row::new("P10", RESTING_BONUSES).needs(&[character_release_need(clients, 1)]);
     let watch = resting.0.watch();
     let result = watch
@@ -193,7 +205,10 @@ pub(super) async fn run_blessing_services(
 ) {
     // Purchase qualification precedes consumption: Character 0 must retain its
     // never-aggressed low-level Adventurer eligibility for both protected deaths.
-    let mut services = Row::new("P16", BLESSING_SERVICES).needs(&[character_release_need(clients, 1), character_release_need(clients, 0)]);
+    let mut services = Row::new("P16", BLESSING_SERVICES).needs(&[
+        character_release_need(clients, 1),
+        character_release_need(clients, 0),
+    ]);
     let watch = services.0.watch();
     let result = watch
         .bound(
@@ -212,22 +227,35 @@ async fn first_vocation_rows(
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
     use verdict::Need::Row as After;
-    character_prep::declare_seeded("S16a", "unassigned-level-1-zero-xp-birth", "first vocation and earned level progression");
+    character_prep::declare_seeded(
+        "S16a",
+        "unassigned-level-1-zero-xp-birth",
+        "first vocation and earned level progression",
+    );
     let scope = async {
         let dedicated = character_prep::dedicated_named_character(
-            clients, "NODE_BOOT_C11_UNASSIGNED_ACCOUNT", Some("First Vocation Candidate"),
-        ).await?;
+            clients,
+            "NODE_BOOT_C11_UNASSIGNED_ACCOUNT",
+            Some("First Vocation Candidate"),
+        )
+        .await?;
         dedicated.replace_slot(clients, 1)
-    }.await;
+    }
+    .await;
     let (accounts, characters) = match scope {
         Ok(scope) => scope,
         Err(error) => {
             Row::new("S16a", VOCATION).finish(Err(error));
-            Row::new("C20a", EXPERIENCE_LOSS).finish(Err("S16a dedicated birth unavailable".into()));
+            Row::new("C20a", EXPERIENCE_LOSS)
+                .finish(Err("S16a dedicated birth unavailable".into()));
             return;
         }
     };
-    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
     let mut vocation = Row::new("S16a", VOCATION).needs(&[character_release_need(clients, 1)]);
     let watch = vocation.0.watch();
     let result = watch
@@ -240,7 +268,8 @@ async fn first_vocation_rows(
     vocation.finish(result);
 
     // Promotion starts from the knight the first-vocation row produces.
-    let mut loss = Row::new("C20a", EXPERIENCE_LOSS).needs(&[character_release_need(clients, 1), After("S16a")]);
+    let mut loss = Row::new("C20a", EXPERIENCE_LOSS)
+        .needs(&[character_release_need(clients, 1), After("S16a")]);
     let watch = loss.0.watch();
     let result = watch
         .bound(
@@ -253,7 +282,6 @@ async fn first_vocation_rows(
         Ok(Some(source)) => finish_missing_receipt(loss, source),
         other => loss.finish(other.map(|_| ())),
     }
-
 }
 
 // P10 owns its connection and never borrows the fixture-provisioned character.
@@ -1083,7 +1111,7 @@ fn progress_frame(payload: &[u8], vocation_selected: bool) -> TestResult<(u64, u
     Ok((xp, level))
 }
 
-async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
+pub(super) async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
     use oteryn_protocol_oteryn::cyclopedia_character as wire;
     let reply = client
         .session_mut()
@@ -1487,7 +1515,7 @@ fn blessing_frame(payload: &[u8]) -> TestResult<Vec<String>> {
     Ok(keys)
 }
 
-async fn blessings(client: &mut DevClientSession) -> TestResult<Vec<String>> {
+pub(super) async fn blessings(client: &mut DevClientSession) -> TestResult<Vec<String>> {
     blessing_frame(&tab(client, 6).await?)
 }
 
@@ -2214,6 +2242,8 @@ const PILGRIMAGE: &[(&str, &str, &str)] = &[
     ),
 ];
 
+// https://www.tibiawiki.com.br/wiki/Blessings
+// https://www.tibiawiki.com.br/wiki/Twist_of_Fate
 fn blessing_price(level: u32, key: &str) -> u64 {
     let level = u64::from(level);
     if key == TWIST.2 {
@@ -2364,6 +2394,31 @@ async fn duplicate_blessing(
     Ok(())
 }
 
+pub(super) async fn assert_durable_blessing_readback(
+    clients: &SeamClients<'_>,
+    index: usize,
+    expected: &[String],
+    build: (u64, u32),
+) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (experience, level, held): (i64, i64, Vec<String>) = sqlx::query_as(
+        "SELECT total_experience, level,
+                ARRAY(SELECT blessing_key FROM game_character_blessings
+                      WHERE character_id=p.character_id ORDER BY blessing_key LIMIT 10)
+           FROM game_character_progression_state p
+          WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if (u64::try_from(experience)?, u32::try_from(level)?) != build || held != expected {
+        return Err(format!(
+            "durable blessing readback differs: expected={expected:?}/{build:?} held={held:?} experience={experience} level={level}"
+        ).into());
+    }
+    Ok(())
+}
+
 async fn saved_blessings(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
@@ -2378,10 +2433,11 @@ async fn saved_blessings(
             .ok_or("fresh blessing admission inventory absent")?,
     );
     let previous = client.join_snapshot().game_session_id;
-    logout(client).await?;
+    harness_support::asserted_logout(client, clients.url).await?;
     *client = connect_character(clients, tag, index).await?;
     let observed = blessings(client).await?;
     let saved = progress(client).await?;
+    assert_durable_blessing_readback(clients, index, expected, build).await?;
     if client.join_snapshot().game_session_id == previous || observed != expected || saved != build
     {
         return Err(format!("fresh admission blessing/build mismatch: expected={expected:?}/{build:?} observed={observed:?}/{saved:?}").into());
@@ -2395,6 +2451,104 @@ async fn saved_blessings(
     Ok(())
 }
 
+/// Keep the idle client answering wire probes while its peer prepares or walks.
+pub(super) async fn while_keeping_alive<T>(
+    idle: &mut DevClientSession,
+    action: impl Future<Output = TestResult<T>>,
+) -> TestResult<T> {
+    tokio::pin!(action);
+    loop {
+        tokio::select! {
+            result = &mut action => return result,
+            status = idle.service_liveness(Duration::from_millis(250)) => status?,
+        }
+    }
+}
+
+/// Follow the planned path once, pacing each advance by the accepted STEP receipt.
+pub(super) async fn walk_once(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &direction in path {
+        let wait = harness_support::route_step(client, world, direction).await?;
+        verdict::Harness::global().progress("walk");
+        client
+            .service_liveness(Duration::from_millis(u64::from(wait)))
+            .await?;
+        client.take_events();
+    }
+    Ok(())
+}
+
+/// Plan once around spawn cells and the wolf pack near the blessing route.
+pub(super) fn spawn_clear_route(
+    world: &BundleWorld,
+    from: TilePos,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    goal: impl Fn(TilePos) -> bool,
+) -> Option<Vec<StepDirection>> {
+    const WOLF_CLEARANCE: i16 = 5;
+    let mut occupied = BTreeSet::new();
+    for source in &spawns.sources {
+        for point in &source.points {
+            let clearance = if spawns
+                .creatures
+                .get(point.creature as usize)
+                .is_some_and(|creature| creature.key == "oteryn:creature.wolf")
+            {
+                WOLF_CLEARANCE
+            } else {
+                0
+            };
+            for dx in -clearance..=clearance {
+                for dy in -clearance..=clearance {
+                    if let Some((x, y)) = point
+                        .x
+                        .checked_add_signed(dx)
+                        .zip(point.y.checked_add_signed(dy))
+                    {
+                        occupied.insert((source.floor, x, y));
+                    }
+                }
+            }
+        }
+    }
+    find_route(from, goal, |at, direction| {
+        destination(world, at, direction)
+            .filter(|next| !occupied.contains(&(next.floor, next.x, next.y)))
+    })
+    .ok()
+}
+
+pub(super) fn pvp_victim_site(
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    at: TilePos,
+) -> bool {
+    world
+        .base()
+        .tile(at.x, at.y, at.floor)
+        .is_some_and(|tile| !tile.protection_zone())
+        && spawns.sources.iter().all(|source| {
+            source.floor != at.floor
+                || source
+                    .points
+                    .iter()
+                    .all(|point| at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) > 10)
+        })
+}
+
+pub(super) fn pvp_attacker_site(world: &BundleWorld, target: TilePos, at: TilePos) -> bool {
+    at.floor == target.floor
+        && at.x.abs_diff(target.x) + at.y.abs_diff(target.y) == 1
+        && world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone())
+}
+
 // Find an ordinary walkable PvP site away from every authored creature spawn.
 // Actual visibility and ATTACK results still decide whether it can be used.
 async fn pvp_meet(
@@ -2402,39 +2556,39 @@ async fn pvp_meet(
     attacker: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    strict: bool,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    victim.session_mut().attack_target(None).await?;
-    attacker.session_mut().attack_target(None).await?;
-    let path = bundle_route(world, tile(victim.world_spatial().actor_position)?, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.protection_zone())
-            && spawns.sources.iter().all(|source| {
-                source.floor != at.floor
-                    || source
-                        .points
-                        .iter()
-                        .all(|point| at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) > 10)
-            })
-    })
+    if !strict {
+        victim.session_mut().attack_target(None).await?;
+        attacker.session_mut().attack_target(None).await?;
+    }
+    let victim_goal = |at| pvp_victim_site(world, spawns, at);
+    let start = tile(victim.world_spatial().actor_position)?;
+    let path = if strict {
+        spawn_clear_route(world, start, spawns, victim_goal)
+    } else {
+        bundle_route(world, start, victim_goal)
+    }
     .ok_or("PvP player route blocked: no reachable non-PZ tile clear of creature spawns")?;
-    walk(victim, world, &path).await?;
+    if strict {
+        while_keeping_alive(attacker, walk_once(victim, world, &path)).await?;
+    } else {
+        walk(victim, world, &path).await?;
+    }
     let target = tile(victim.world_spatial().actor_position)?;
-    let path = bundle_route(
-        world,
-        tile(attacker.world_spatial().actor_position)?,
-        |at| {
-            at.floor == target.floor
-                && at.x.abs_diff(target.x) + at.y.abs_diff(target.y) == 1
-                && world
-                    .base()
-                    .tile(at.x, at.y, at.floor)
-                    .is_some_and(|tile| !tile.protection_zone())
-        },
-    )
+    let attacker_goal = |at| pvp_attacker_site(world, target, at);
+    let start = tile(attacker.world_spatial().actor_position)?;
+    let path = if strict {
+        spawn_clear_route(world, start, spawns, attacker_goal)
+    } else {
+        bundle_route(world, start, attacker_goal)
+    }
     .ok_or("PvP player route blocked: no adjacent non-PZ attacker tile")?;
-    walk(attacker, world, &path).await?;
+    if strict {
+        while_keeping_alive(victim, walk_once(attacker, world, &path)).await?;
+    } else {
+        walk(attacker, world, &path).await?;
+    }
     let identity = *victim
         .world_entities()
         .ok_or("victim visibility absent")?
@@ -2460,8 +2614,18 @@ async fn observed_pvp_death(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<((u64, u32), (u64, u32))> {
+    drive_pvp_death(victim, attacker, world, spawns, false).await
+}
+
+pub(super) async fn drive_pvp_death(
+    victim: &mut DevClientSession,
+    attacker: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    require_first_attack: bool,
+) -> TestResult<((u64, u32), (u64, u32))> {
     use oteryn_protocol_oteryn::{attack, pvp_expert as wire};
-    let target = pvp_meet(victim, attacker, world, spawns).await?;
+    let target = pvp_meet(victim, attacker, world, spawns, require_first_attack).await?;
     let view = attacker
         .world_entities()
         .ok_or("PvP attacker visibility missing")?;
@@ -2471,7 +2635,11 @@ async fn observed_pvp_death(
         .ok_or("PvP own attacker actor absent")?
         .entity;
     let before = progress(victim).await?;
-    let history = death_frame(&tab(victim, 2).await?)?;
+    let history = if require_first_attack {
+        client_row_c20c::recent_deaths(victim).await?
+    } else {
+        death_frame(&tab(victim, 2).await?)?
+    };
     let home = world
         .base()
         .subareas
@@ -2501,6 +2669,17 @@ async fn observed_pvp_death(
         },
         expert: wire::ExpertMode::RedFist,
     };
+    if require_first_attack {
+        let snapshot = attacker
+            .session_mut()
+            .gated_snapshot(wire::STATE_DOMAIN_EXPERT_FIGHT_MODES)
+            .ok_or("C20c initial expert modes snapshot missing")?;
+        let initial = wire::decode_expert_fight_modes(&snapshot.payload)
+            .map_err(|error| format!("C20c initial expert modes malformed: {error:?}"))?;
+        if initial == modes {
+            return Err("C20c requested expert state already held before the command".into());
+        }
+    }
     let reply = attacker
         .session_mut()
         .gated_command(
@@ -2516,32 +2695,73 @@ async fn observed_pvp_death(
     {
         return Err(format!("PvP expert controls unavailable/refused: {reply:?}").into());
     }
-    loop {
-        let delta = attacker
-            .session_mut()
-            .read_gated_delta(wire::STATE_DOMAIN_EXPERT_FIGHT_MODES, 1)
-            .await?;
-        if delta.server_sequence <= reply.server_sequence {
-            continue;
+    let observe_modes = async {
+        loop {
+            let delta = attacker
+                .session_mut()
+                .read_gated_delta(wire::STATE_DOMAIN_EXPERT_FIGHT_MODES, 1)
+                .await?;
+            if delta.server_sequence <= reply.server_sequence {
+                continue;
+            }
+            let actual = wire::decode_expert_fight_modes(&delta.payload)
+                .map_err(|error| format!("expert frame: {error:?}"))?;
+            if actual != modes {
+                return Err(format!(
+                    "PvP world prerequisite blocked: RedFist/secure-off not served: {actual:?}"
+                )
+                .into());
+            }
+            break;
         }
-        let actual = wire::decode_expert_fight_modes(&delta.payload)
-            .map_err(|error| format!("expert frame: {error:?}"))?;
-        if actual != modes {
-            return Err(format!(
-                "PvP world prerequisite blocked: RedFist/secure-off not served: {actual:?}"
-            )
-            .into());
-        }
-        break;
+        TestResult::Ok(())
+    };
+    if require_first_attack {
+        while_keeping_alive(victim, async {
+            tokio::time::timeout(Duration::from_secs(12), observe_modes)
+                .await
+                .map_err(|_| "C20c accepted expert modes were never served")?
+        })
+        .await?;
+        verdict::Harness::global().progress("pvp-modes");
+    } else {
+        observe_modes.await?;
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     let mut damaged = false;
     let mut player_hit = false;
-    let mut last_attack = String::new();
+    if require_first_attack
+        && attacker
+            .session_mut()
+            .combat_state()
+            .is_none_or(|state| state.target.is_some())
+    {
+        return Err("C20c attacker must start without a combat target".into());
+    }
+    let attack = attacker.session_mut().attack_target(Some(&target)).await?;
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != attack::AttackIntentDisposition::Ok
+    {
+        return Err(format!("first PvP attack refused: {attack:?}").into());
+    }
+    if require_first_attack {
+        let target_deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+        while attacker
+            .session_mut()
+            .combat_state()
+            .is_none_or(|state| state.target != Some(target))
+        {
+            if tokio::time::Instant::now() >= target_deadline {
+                return Err("C20c accepted first attack did not select the exact victim".into());
+            }
+            attacker.service_liveness(Duration::from_millis(50)).await?;
+        }
+        verdict::Harness::global().progress("pvp-target");
+    }
+    let mut lowest_health = hp;
+    let mut first_hp_loss = None;
+    let mut first_damage_value = None;
     loop {
-        let attack = attacker.session_mut().attack_target(Some(&target)).await?;
-        last_attack.clear();
-        last_attack.push_str(&format!("{attack:?}"));
         victim.service_liveness(Duration::from_millis(50)).await?;
         attacker.service_liveness(Duration::from_millis(50)).await?;
         if victim.world_entities().is_some_and(|view| {
@@ -2553,6 +2773,11 @@ async fn observed_pvp_death(
         for event in victim.take_events() {
             match event {
                 SessionEvent::ActorVitals(delta) => {
+                    if require_first_attack && delta.value.health < lowest_health {
+                        first_hp_loss.get_or_insert(u64::from(hp - delta.value.health));
+                        lowest_health = delta.value.health;
+                        verdict::Harness::global().progress("pvp-damage");
+                    }
                     damaged |= attack.status == CommandStatus::Accepted
                         && attack.disposition == attack::AttackIntentDisposition::Ok
                         && delta.value.health < hp;
@@ -2578,12 +2803,31 @@ async fn observed_pvp_death(
                                 )
                                 .into());
                             }
-                            player_hit = true;
+                            if require_first_attack {
+                                first_damage_value.get_or_insert(primary.value);
+                            } else {
+                                player_hit = true;
+                            }
                         }
                     }
                 }
                 _ => {}
             }
+        }
+        if require_first_attack
+            && !player_hit
+            && let (Some(hp_loss), Some(damage)) = (first_hp_loss, first_damage_value)
+        {
+            if hp_loss != damage {
+                return Err(format!(
+                    "C20c first attributed damage differs from the victim HP delta: damage={damage} hp_loss={hp_loss}"
+                )
+                .into());
+            }
+            player_hit = true;
+            evidence(&format!(
+                "C20c_CHECK first-pvp-damage PASS hp_loss={hp_loss}"
+            ));
         }
         attacker.take_events();
         if damaged
@@ -2595,16 +2839,34 @@ async fn observed_pvp_death(
         {
             break;
         }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("PvP player prerequisite/encounter blocked: required both level>=8, Open policy, legal damage and lethal hit; incoming_damage={damaged} matching_player_damage_frame={player_hit} last={last_attack} victim_build={before:?}").into());
+        if tokio::time::Instant::now() >= deadline
+            || (require_first_attack
+                && !player_hit
+                && tokio::time::Instant::now() + Duration::from_secs(120) >= deadline)
+        {
+            return Err(format!("PvP player prerequisite/encounter blocked: required both level>=8, Open policy, legal damage and lethal hit; incoming_damage={damaged} matching_player_damage_frame={player_hit} hp_loss={first_hp_loss:?} damage_value={first_damage_value:?} last={attack:?} victim_build={before:?}").into());
         }
     }
-    attacker.session_mut().attack_target(None).await?;
-    let latest = death_frame(&tab(victim, 2).await?)?;
+    if !require_first_attack {
+        attacker.session_mut().attack_target(None).await?;
+    }
+    let latest = if require_first_attack {
+        client_row_c20c::recent_deaths(victim).await?
+    } else {
+        death_frame(&tab(victim, 2).await?)?
+    };
+    let expected_cause = if require_first_attack {
+        format!("Died at Level {} by Arena One", before.1)
+    } else {
+        format!("Died at Level {}", before.1)
+    };
+    // The RecentDeaths request uses a 50-entry first page.
+    let history_tail = &history[..history.len().min(49)];
     if latest.first() == history.first()
         || latest
             .first()
-            .is_none_or(|(_, cause)| cause != &format!("Died at Level {}", before.1))
+            .is_none_or(|(_, cause)| cause != &expected_cause)
+        || latest.get(1..) != Some(history_tail)
     {
         return Err(format!(
             "PvP respawn lacks new matching native history: before={history:?} after={latest:?}"

@@ -523,18 +523,25 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .await?,
             ),
             GemBuildCommand::Wheel(request) => GemBuildOutcome::Wheel(Box::new(
-                slot.commit_wheel_with_admission(
-                    self.root,
-                    self.character,
-                    self.holder,
-                    fence,
-                    *request,
-                    std::sync::Arc::clone(ruleset),
-                    crate::durability::character_wheel::WheelChangeFacts { at_temple },
-                    gate,
-                    &admit,
-                )
-                .await?,
+                budget
+                    .retry_borrowing_holder(
+                        async || {
+                            slot.commit_wheel_with_admission(
+                                self.root,
+                                self.character,
+                                self.holder,
+                                fence,
+                                *request,
+                                std::sync::Arc::clone(ruleset),
+                                crate::durability::character_wheel::WheelChangeFacts { at_temple },
+                                gate,
+                                &admit,
+                            )
+                            .await
+                        },
+                        super::progression_holder_busy,
+                    )
+                    .await?,
             )),
         };
         // Reload current committed rows, including on receipt replay after a lost acknowledgement.

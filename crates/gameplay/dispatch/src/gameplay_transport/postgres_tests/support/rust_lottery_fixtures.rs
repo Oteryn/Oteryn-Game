@@ -430,6 +430,10 @@ async fn exchange_selected_source(
             }
         }
     });
+    let stop = oteryn_foundation::CancellationToken::new();
+    let mut deadline_sweep = std::pin::pin!(crate::durability::DurabilityRoot::with_background_holder(
+        owner.run_source_owner_cycles(&stop)
+    ));
     tokio::time::timeout(
         std::time::Duration::from_secs(30),
         std::future::poll_fn(|context| {

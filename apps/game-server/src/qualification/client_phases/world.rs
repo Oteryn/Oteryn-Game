@@ -8,6 +8,9 @@ use std::path::Path;
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
 
+#[path = "full_e2ef6.rs"]
+mod full_e2ef6;
+
 #[path = "general_stats.rs"]
 mod general_stats;
 
@@ -1160,6 +1163,11 @@ async fn extra_world_fixtures(
         .map_err(|_| "dedicated World fixture count".into())
 }
 
+async fn run_c20c(clients: &SeamClients<'_>) -> TestResult {
+    client_row_c20c::run_packet(clients).await;
+    release_row_characters(clients).await
+}
+
 pub(super) async fn journeys(
     clients: &SeamClients<'_>,
     packet_clients: &SeamClients<'_>,
@@ -1181,6 +1189,21 @@ pub(super) async fn journeys(
         started.elapsed().as_millis()
     ));
     let groups = verdict::Groups::from_env()?;
+    let batch = std::env::var("OTERYN_E2E_ROW_BATCH").ok();
+    if groups.only("rows") && e2e_row_batch(batch.as_deref()) == Some((111, 1)) {
+        // C20c admits its own two characters in the separate Open PvP World.
+        verdict::indexed("C20c.client", run_c20c(packet_clients)).await;
+        return Ok(());
+    }
+    if groups.only("rows") && e2e_row_batch(batch.as_deref()) == Some((306, 1)) {
+        verdict::indexed("C20c.client", run_c20c(packet_clients)).await;
+        verdict::indexed(
+            "C20c.full",
+            client_row_c20c::run_full(clients, world, &metadata),
+        )
+        .await;
+        return Ok(());
+    }
     // The required core keeps its ordinary pair; packet journeys own a separate pair.
     let mut client = connect_world(clients, 0x70).await?;
     let entered_at = tile(client.world_spatial().actor_position)?;
@@ -1988,10 +2011,15 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(111) {
-                verdict::indexed("C20c.client", async {
-                    client_row_c20c::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
+                verdict::indexed("C20c.client", run_c20c(clients)).await;
+            } else if batch_selects_c20c_full(batch.as_deref()) {
+                verdict::indexed("C20c.client", run_c20c(clients)).await;
+            }
+            if e2e_row_selected(306) {
+                verdict::indexed(
+                    "C20c.full",
+                    client_row_c20c::run_full(clients, world, &metadata),
+                )
                 .await;
             }
             if e2e_row_selected(229) {
@@ -3604,6 +3632,21 @@ pub(super) async fn connect_character(
 }
 
 async fn connect_character_with_capabilities(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    supported_capabilities: &[u32],
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_with_capabilities(
+        clients,
+        tag,
+        index,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+    )
+    .await
+}
+
+pub(super) async fn connect_character_with_capabilities(
     clients: &SeamClients<'_>,
     tag: u8,
     index: usize,

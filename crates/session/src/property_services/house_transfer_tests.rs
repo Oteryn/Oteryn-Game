@@ -130,6 +130,7 @@ fn pc04_house_transfer_handoff_restarts_the_command_namespace() -> Result<(), Bo
                         );
                         assert!(scope.is_some());
                     }
+                    assert!(session.raw_world_entity_deltas().is_empty());
                     assert_eq!(session.next_command_id, 1);
                     assert_eq!(session.last_server_sequence, if exit { 0 } else { 1 });
                 }

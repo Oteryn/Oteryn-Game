@@ -13,7 +13,9 @@ use oteryn_protocol_oteryn::npc_service::{
     STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
 };
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
-use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::world_spatial::{
+    STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, StepDirection, StepDisposition,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::{
     DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, EntityKind, EntityRef,
     WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
@@ -195,6 +197,48 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Observe the first reply for a planned route step. The exact route cannot detour.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    direction: StepDirection,
+) -> TestResult<u32> {
+    let from = super::tile(client.world_spatial().actor_position)?;
+    let expected =
+        super::destination(world, from, direction).ok_or("planned step has no landing")?;
+    let outcome = client.step(direction).await?;
+    let observed = super::tile(client.world_spatial().actor_position)?;
+    if outcome.status == CommandStatus::Accepted
+        && outcome.disposition == StepDisposition::Moved
+        && outcome.world_spatial_delta.is_some()
+        && observed == expected
+    {
+        return Ok(outcome.step_wait_ms);
+    }
+    super::evidence(&format!(
+        "ROUTE_STEP from={from:?} expected={expected:?} observed={observed:?} reply={outcome:?}"
+    ));
+    if outcome.disposition == StepDisposition::Blocked {
+        let entities = client
+            .world_entities()
+            .ok_or("blocked step has no entity view")?;
+        let occupants = entities.iter().filter(|entity| {
+            &entity.entity.identity != entities.own_identity()
+                && matches!(
+                    entity.kind,
+                    EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                )
+                && super::tile(entity.position).ok() == Some(expected)
+        });
+        let occupant = route_occupant(observed == from, occupants.map(|entity| entity.entity))?;
+        return Err(format!("planned step blocked by {occupant:?} at {expected:?}").into());
+    }
+    Err(format!(
+        "first planned step {direction:?} from={from:?} did not land at {expected:?}: {outcome:?}"
+    )
+    .into())
 }
 
 /// A publication the row explicitly permits once in the logout tail.

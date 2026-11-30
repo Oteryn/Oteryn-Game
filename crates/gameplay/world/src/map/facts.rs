@@ -1298,7 +1298,17 @@ fn palette_facts(
             entry.key != CURSED_CRYSTAL_STAIR
                 && !walkable_floor_change(&entry.key)
                 && !terrain_floor(entry)
+                && !terrain_allows_item_passage(entry)
+                && !nonsolid_transition_layer(entry)
+                && !matches!(
+                    entry.key.as_str(),
+                    "oteryn:item.tibia.i28142"
+                        | "oteryn:item.tibia.i28144"
+                        | "oteryn:item.tibia.i28891"
+                )
         });
+        let appearance = u32::from(facts.appearance_id);
+        let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
         door = palette_door(&entry.key, appearance, closed, item);
     }
     let level = super::door_registry::level_door_of(closed);
@@ -1356,9 +1366,13 @@ fn palette_door(
     let Some(definition) = item(&open_key) else {
         return PaletteDoor::Sealed;
     };
-    // Qualified facts only: an item the profile does not describe reads `solid: None` and
-    // blocks projectiles, and must not pass as a walkable open doorway.
-    if definition.solid != Some(false) || definition.blocks_projectile {
+    if (definition.solid != Some(false) || definition.blocks_projectile)
+        && !oteryn_world_bundle::crystal_item_collision::for_key(&open_key).is_some_and(|source| {
+            source.door
+                && definition.solid == Some(source.solid)
+                && definition.blocks_projectile == source.blocks_projectile
+        })
+    {
         return PaletteDoor::Sealed;
     }
     let face = |appearance, default_solid| {

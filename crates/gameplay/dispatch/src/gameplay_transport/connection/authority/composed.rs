@@ -779,7 +779,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         view: &mut world_map::SessionMapView,
         items: &mut item_view::SessionItemView,
     ) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
-        bundle_map_position::observe(self, actor, view, items).await
+        bundle_map_position::observe(self, actor, view, items, false).await
+    }
+
+    async fn observe_background_world_map(
+        &self,
+        actor: ExactActorRef,
+        view: &mut world_map::SessionMapView,
+        items: &mut item_view::SessionItemView,
+    ) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
+        bundle_map_position::observe(self, actor, view, items, true).await
     }
 
     async fn observe(&self, actor: ExactActorRef) -> Option<WorldSpatialObservation> {
@@ -980,6 +989,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             house_capacity_v2,
         )
         .await
+    }
+
+    async fn observe_requested_container(
+        &self,
+        actor: ExactActorRef,
+        fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+        target: item_view::ItemKey,
+        house_capacity_v2: bool,
+    ) -> Option<container_view::ContainerObservation> {
+        loop_move::observe_requested_container(self, actor, fence, target, house_capacity_v2).await
     }
 
     /// VIS-3: the Channel's players, live creatures and (NPC-LOAD-1) NPC actors, read in one
@@ -1963,14 +1982,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes> {
-        AdmissionRetryBudget::for_command(self.root)
-            .retry_unavailable(async || {
-                self.observe_expert_fight_modes(actor, session)
-                    .await
-                    .ok_or(AdmissionRefusal::Unavailable)
-            })
-            .await
-            .ok()
+        self.observe_expert_fight_modes(actor, session).await
     }
 
     async fn observe_combat_state(
@@ -2021,6 +2033,24 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
+        Some(permit)
+    }
+
+    async fn enter_logout_input(
+        &self,
+        session: GameSessionId,
+    ) -> Option<input_gate::InputPermit<'_>> {
+        let permit = self.states.input_gate.enter().await?;
+        let budget = AdmissionRetryBudget::for_foreground_root(&session, self.root).ok()?;
+        budget
+            .retry_unavailable(|| async {
+                Box::pin(self.reconcile_quest_callbacks(session))
+                    .await
+                    .then_some(())
+                    .ok_or(AdmissionRefusal::Unavailable)
+            })
+            .await
+            .ok()?;
         Some(permit)
     }
 

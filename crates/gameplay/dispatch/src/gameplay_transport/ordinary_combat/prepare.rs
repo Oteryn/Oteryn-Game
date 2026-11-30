@@ -243,7 +243,7 @@ pub(super) async fn prepare_inner(
         return Err(SpellCastDisposition::TargetIllegal);
     }
     let caster = owned
-        .caster(
+        .caster_for_admission(
             &before,
             spell,
             content,
@@ -447,6 +447,7 @@ async fn prepare_spatial(
                 .map(|c| c.actor)
                 .or_else(|| {
                     (held_target_profile
+                        || rune_target == Some(held)
                         || matches!(
                             spell.carrier,
                             crate::spell::Carrier::Rune { item: 3165, .. }
@@ -634,6 +635,13 @@ async fn prepare_spatial(
             p,
             read_tile(tx, authority, room, runtime, objects, p).await?,
         );
+    }
+    for p in visual_tiles {
+        if let Some((tile, _)) =
+            super::super::read_projectile_tile(tx, authority, room, runtime, objects, p).await?
+        {
+            tiles.insert(p, tile);
+        }
     }
     let caster_tile = tiles
         .get(&caster_position)

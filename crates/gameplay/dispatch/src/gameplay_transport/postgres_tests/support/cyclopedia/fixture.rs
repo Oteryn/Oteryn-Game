@@ -382,6 +382,17 @@ pub(in super::super) async fn exchange_frame(
     Ok(frame)
 }
 
+pub(in super::super) async fn exchange_result_body(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<Vec<u8>> {
+    let frame = exchange_frame(owner, admitted, id, kind, payload).await?;
+    Ok(decode_wire_envelope(&frame).map_err(debug)?.payload().to_vec())
+}
+
 pub(in super::super) async fn exchange_inventory(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,

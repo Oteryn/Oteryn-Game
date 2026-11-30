@@ -101,6 +101,16 @@ where
             .map_err(|error| ServeEnd::failure("spell_vitals_write", error.kind()))?;
         session.admitted.continuity.vitals_revision = to;
     }
+    if outcome.disposition == SpellCastDisposition::Rejected {
+        tutorial_notices_transport::emit(
+            stream,
+            authority,
+            &mut session.admitted,
+            &mut session.sequence,
+        )
+        .await
+        .ok_or(ServeEnd::Disconnected)?;
+    }
     Ok(())
 }
 
@@ -138,6 +148,7 @@ where
             session.sequence,
             view,
             items,
+            false,
         )
         .await;
         session.admitted.continuity.item_view = items.continuity();

@@ -321,6 +321,13 @@ pub trait FreshAdmissionAuthority {
         async { Some(InputPermit::ungated()) }
     }
 
+    fn enter_logout_input(
+        &self,
+        session: GameSessionId,
+    ) -> impl Future<Output = Option<InputPermit<'_>>> {
+        self.enter_input(session)
+    }
+
     /// The capabilities this server offers at fresh admission (CAP-NEG-1). Production offers
     /// the registry's offered set; tests inject theirs.
     fn offered_capabilities(&self) -> &'static [OfferedCapability] {
@@ -1275,6 +1282,17 @@ pub trait FreshAdmissionAuthority {
         self.observe_container(actor, fence, target)
     }
 
+    /// A container observation requested by a client command.
+    fn observe_requested_container(
+        &self,
+        actor: ExactActorRef,
+        fence: Option<CurrentCharacterItemFence>,
+        target: ItemKey,
+        house_capacity_v2: bool,
+    ) -> impl Future<Output = Option<ContainerObservation>> {
+        self.observe_container_with_house_capacity(actor, fence, target, house_capacity_v2)
+    }
+
     /// Current observer-relative icons. Unavailable facts produce no update.
     fn observe_party_icons(
         &self,
@@ -1937,6 +1955,15 @@ pub trait FreshAdmissionAuthority {
         _items: &mut SessionItemView,
     ) -> impl Future<Output = Option<Result<Option<MapUpdate>, MapViewError>>> {
         async { None }
+    }
+
+    fn observe_background_world_map(
+        &self,
+        actor: ExactActorRef,
+        view: &mut SessionMapView,
+        items: &mut SessionItemView,
+    ) -> impl Future<Output = Option<Result<Option<MapUpdate>, MapViewError>>> {
+        self.observe_world_map(actor, view, items)
     }
 
     /// ATTACK-1b: run the Channel's due auto-attack swings, every [`COMBAT_REFRESH`] while the

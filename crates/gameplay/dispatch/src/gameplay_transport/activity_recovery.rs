@@ -40,20 +40,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
-        // The ingress receipt is idempotent. A cancelled SQL statement or a lost
-        // commit acknowledgement can retry with the original transport and fences.
-        let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
+        // Re-prove the same transport/fences on every idempotent attempt, retaining
+        // the distinction between a transient holder failure and a lost fence.
+        let budget =
+            super::AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)?;
+        let handoffs = ActivityHandoffOwner::new(self.root.clone());
+        let mut attempted = false;
         budget
-            .retry_command_guard(async || {
-                ActivityHandoffOwner::new(self.root.clone())
-                    .note_transfer_input(self.holder, fence, controller.transport)
-                    .await
-                    .map_err(|error| match error {
-                        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-                        | DurabilityError::CommitOutcomeUnknown => DurabilityError::RootUnavailable,
-                        _ => error,
-                    })
-            })
+            .retry_borrowing_holder(
+                async || {
+                    if attempted {
+                        super::transport_diagnostic(
+                            "activity_transfer_input Retry substep=durable_guard reason=holder_busy",
+                        );
+                    }
+                    attempted = true;
+                    handoffs.note_transfer_input(self.holder, fence, controller.transport).await
+                },
+                |error| super::root_holder_busy(error)
+                    || matches!(error, DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+                        | DurabilityError::CommitOutcomeUnknown),
+            )
             .await
     }
 

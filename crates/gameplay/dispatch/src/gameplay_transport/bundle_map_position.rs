@@ -103,6 +103,7 @@ pub(super) async fn observe(
     actor: ExactActorRef,
     view: &mut world_map::SessionMapView,
     items: &mut item_view::SessionItemView,
+    background: bool,
 ) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
     // The view reads the same Ground owner as field casts, retirement and
     // expiry. Resolve an uncertain writer and serialize cache rebuilds before
@@ -128,11 +129,15 @@ pub(super) async fn observe(
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
     let ground = match tokio::time::timeout_at(
         deadline,
-        loop_move::loop_ground_projection(admission, at.map.overlay.base(), index),
+        loop_move::loop_ground_projection(admission, at.map.overlay.base(), index, background),
     )
     .await
     {
         Ok(Ok(ground)) => ground,
+        Ok(Err(loop_move::GroundProjectionError::Busy)) | Err(_) if background => {
+            super::transport_diagnostic("world_map refresh deferred reason=holder_busy");
+            return Some(Ok(None));
+        }
         Ok(Err(loop_move::GroundProjectionError::Busy)) | Err(_) => {
             return Some(Err(world_map::MapViewError::HolderBusy));
         }

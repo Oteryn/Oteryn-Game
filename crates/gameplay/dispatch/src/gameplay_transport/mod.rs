@@ -137,6 +137,8 @@ mod monster_profile_cycle;
 )]
 mod monster_quest_death;
 mod mount_taming;
+#[cfg(feature = "qualification-taming")]
+pub use mount_taming::arm_qualification_taming_draw;
 mod native_activity;
 mod native_activity_return;
 mod native_claim_reward;
@@ -1230,7 +1232,7 @@ impl FenceHolders {
 /// One attempt of a terminal release.
 enum ReleaseAttempt {
     /// A step before the durable transaction had no outcome; nothing was sent.
-    Retry,
+    Retry(&'static str),
     /// The transaction's outcome, or its settle, is unknown: the fence and the kill mark stay.
     Unknown,
     /// The release settled.
@@ -1315,10 +1317,9 @@ fn achievement_earned(
     )
 }
 
-/// Crystal `src/creatures/players/achievement/player_achievement.cpp:27-42` sends this
-/// advance text only for newly unlocked achievements (line 38 has no name quotes).
+/// Tibia Global achievement status text: https://tibia.fandom.com/wiki/Achievements
 fn achievement_notification_text(name: &str) -> String {
-    format!("Congratulations! You earned the achievement {name}.")
+    format!("Congratulations! You earned the achievement \"{name}\".")
 }
 
 fn achievement_notification(notice: &connection::EarnedNotice) -> Option<String> {
@@ -1405,6 +1406,50 @@ fn operator_event(line: &str) {
         let _ = CORPSE_DECAY_EVENTS.try_with(|events| events.send(line.to_owned()));
     }
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
+}
+
+fn transport_diagnostic(detail: &str) {
+    use oteryn_error_codes::{Level, Line};
+    let trace = connection::diagnostic_connection_trace().map(format_connection_trace);
+    let mut line =
+        Line::new(Level::Warn, "gameplay_transport", "transport_diagnostic").detail(detail);
+    if let Some(trace) = trace.as_deref() {
+        line = line.trace(trace);
+    }
+    oteryn_error_codes::emit("oteryn-game-server", &line);
+}
+
+fn protection_window(
+    kind: &'static str,
+    started_owner_us: u64,
+    started_unix_ms: u64,
+    duration_us: u64,
+) {
+    log_monster_target_protection_start(kind, started_owner_us);
+    let expires_owner_us = started_owner_us.saturating_add(duration_us);
+    let expires_unix_ms = started_unix_ms.saturating_add(duration_us / 1000);
+    transport_diagnostic(&format!(
+        "monster_target_protection kind={kind} started_owner_us={started_owner_us} expires_owner_us={expires_owner_us} started_unix_ms={started_unix_ms} expires_unix_ms={expires_unix_ms}"
+    ));
+}
+
+fn log_monster_target_protection_start(kind: &'static str, started_owner_us: u64) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let Some(trace) = connection::diagnostic_connection_trace() else {
+        return;
+    };
+    let trace = format_connection_trace(trace);
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(
+            Level::Info,
+            "gameplay_transport",
+            "monster_target_protection_started",
+        )
+        .trace(&trace)
+        .field("kind", FieldValue::Token(kind))
+        .field("started_owner_us", FieldValue::U64(started_owner_us)),
+    );
 }
 
 fn format_connection_trace(trace: [u8; 16]) -> String {
@@ -1609,6 +1654,14 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// (NODEBOOT-1). Any other retry after a return starts no earlier than
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
+        self.retries_unavailable_with(refusal, || {}).await
+    }
+
+    async fn retries_unavailable_with(
+        &self,
+        refusal: AdmissionRefusal,
+        on_retry: impl FnOnce(),
+    ) -> bool {
         let now = tokio::time::Instant::now();
         if refusal != AdmissionRefusal::Unavailable || now + self.backoff >= self.deadline {
             // A given-up owner holds no later owner back.
@@ -1617,6 +1670,7 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             return false;
         }
+        on_retry();
         self.wait_before_retry(now, now + self.backoff).await;
         true
     }
@@ -1659,16 +1713,49 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// busy holder) under [`Self::retries_unavailable`]; any other refusal is final (DEFLAKE-3).
     async fn retry_unavailable<T>(
         &self,
+        step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
+    ) -> Result<T, AdmissionRefusal> {
+        self.retry_unavailable_at(None, step).await
+    }
+
+    async fn retry_unavailable_at<T>(
+        &self,
+        stage: Option<&'static str>,
         mut step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
     ) -> Result<T, AdmissionRefusal> {
+        let mut wait = stage.and_then(|stage| logout::LogoutFenceWait::for_budget(stage, self));
         loop {
-            match step().await {
-                Ok(value) => return Ok(value),
+            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
+                Ok(value) => {
+                    logout::LogoutFenceWait::recovered(wait);
+                    return Ok(value);
+                }
                 Err(refusal) => {
-                    if !self.retries_unavailable(refusal).await {
+                    if !logout::LogoutFenceWait::retry(&mut wait, self, refusal, false).await {
                         return Err(refusal);
                     }
                 }
+            }
+        }
+    }
+
+    /// Retries errors that prove the operation could not acquire a holder.
+    async fn retry_borrowing_holder<T, E>(
+        &self,
+        mut step: impl AsyncFnMut() -> Result<T, E>,
+        busy: impl Fn(&E) -> bool,
+    ) -> Result<T, E> {
+        loop {
+            match step().await {
+                Err(error) if busy(&error) => {
+                    if !self
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(error);
+                    }
+                }
+                result => return result,
             }
         }
     }
@@ -1679,20 +1766,30 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
+        let mut wait = logout::LogoutFenceWait::for_budget("command_guard", self);
         loop {
-            match step().await {
+            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
                 Err(
                     error @ (crate::durability::DurabilityError::RootUnavailable
                     | crate::durability::DurabilityError::RootPassDeadlineExceeded),
                 ) => {
-                    if !self
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await
+                    if !logout::LogoutFenceWait::retry(
+                        &mut wait,
+                        self,
+                        AdmissionRefusal::Unavailable,
+                        false,
+                    )
+                    .await
                     {
                         return Err(error);
                     }
                 }
-                result => return result,
+                result => {
+                    if result.is_ok() {
+                        logout::LogoutFenceWait::recovered(wait);
+                    }
+                    return result;
+                }
             }
         }
     }

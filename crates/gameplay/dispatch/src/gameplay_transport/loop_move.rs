@@ -634,6 +634,15 @@ struct CaskCollisionPin {
     cache_epoch: u64,
 }
 
+fn map_item_holder_busy(error: &crate::durability::map_item_mint::MapItemMintError) -> bool {
+    matches!(
+        error,
+        crate::durability::map_item_mint::MapItemMintError::Unavailable(
+            crate::durability::DurabilityError::RootUnavailable
+        )
+    )
+}
+
 /// The Channel's loop Ground overlay, read once after each change. A leaf lock, never held
 /// across an await.
 #[derive(Debug, Default)]
@@ -764,6 +773,7 @@ pub(super) enum GroundProjectionError {
 async fn projection_read<T, E, F, Fut>(
     mut read: F,
     busy: impl Fn(&E) -> bool,
+    background: bool,
 ) -> Result<T, GroundProjectionError>
 where
     F: FnMut() -> Fut,
@@ -773,6 +783,9 @@ where
         loop {
             match read().await {
                 Ok(value) => return Ok(value),
+                Err(error) if background && busy(&error) => {
+                    return Err(GroundProjectionError::Busy);
+                }
                 Err(error) if busy(&error) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await
                 }
@@ -822,14 +835,18 @@ pub(super) async fn reconcile_cask_collision(
         pin
     };
     let retired = projection_read(
-        || {
-            admission.root.read_retired_map_cask_placements(
-                world_id,
-                channel_id,
-                pin.bundle,
-                pin.reset_epoch,
-                base.entry_count(),
-            )
+        admission.root,
+        async || {
+            admission
+                .root
+                .read_retired_map_cask_placements(
+                    world_id,
+                    channel_id,
+                    pin.bundle,
+                    pin.reset_epoch,
+                    base.entry_count(),
+                )
+                .await
         },
         |error| {
             matches!(
@@ -866,13 +883,14 @@ pub async fn loop_ground(
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
-    loop_ground_projection(admission, base, index).await.ok()
+    loop_ground_projection(admission, base, index, false).await.ok()
 }
 
 pub(super) async fn loop_ground_projection(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
+    background: bool,
 ) -> Result<Arc<LoopGroundOverlay>, GroundProjectionError> {
     use GroundProjectionError::Unavailable;
     let (scope, field_pin) = {
@@ -913,6 +931,7 @@ pub(super) async fn loop_ground_projection(
                     | crate::durability::DurabilityError::RootPassDeadlineExceeded
             )
         },
+        background,
     )
     .await?;
     let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -939,6 +958,7 @@ pub(super) async fn loop_ground_projection(
                     )
                 )
             },
+            background,
         )
         .await?
     } else {
@@ -1034,15 +1054,20 @@ pub(super) async fn committed_loop_move(
     };
     let command_id = CommandId::new(command.command_id).ok()?;
     let command = CommandRef::new(command.game_session_id, command_id);
-    let replay = super::AdmissionRetryBudget::for_command(admission.root)
-        .retry_command_guard(async || {
+    let replay = super::item_move::retry_receipt(
+        admission.root,
+        command.game_session_id(),
+        "loop_receipt",
+        async || {
             admission
                 .root
                 .read_item_loop_move_receipt(admission.character, fence.character_id, command)
                 .await
-        })
-        .await
-        .ok()?;
+        },
+        super::root_holder_busy,
+    )
+    .await
+    .ok()?;
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, fence.character_id, command).await
@@ -1401,37 +1426,61 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 .await
         }
         // Capability 510: the placed entry takes the requested slot in the same transaction.
-        Ok(None) => match request.slot {
-            Some(slot) => {
-                admission
-                    .root
-                    .commit_item_loop_move_to_slot(
-                        &permit,
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-                        loop_request,
-                        slot,
-                    )
-                    .await
-            }
-            None => {
-                admission
-                    .root
-                    .commit_item_loop_move(
-                        &permit,
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-                        loop_request,
-                    )
-                    .await
-            }
-        },
+        Ok(None) => {
+            let budget = match super::AdmissionRetryBudget::for_foreground_root(
+                &command.game_session_id,
+                admission.root,
+            ) {
+                Ok(budget) => budget,
+                Err(_) => return LoopMoveResult::Unknown,
+            };
+            let weights = NativeItemWeights(native).with_wheel(admission.premium_coordinator);
+            let mut attempted = false;
+            budget
+                .retry_borrowing_holder(
+                    async || {
+                        if attempted {
+                            super::transport_diagnostic(
+                                "item_move Retry substep=ordinary_commit reason=holder_busy",
+                            );
+                        }
+                        attempted = true;
+                        match request.slot {
+                            Some(slot) => {
+                                admission
+                                    .root
+                                    .commit_item_loop_move_to_slot(
+                                        &permit,
+                                        admission.character,
+                                        admission.holder,
+                                        &fence,
+                                        command_ref,
+                                        &weights,
+                                        loop_request.clone(),
+                                        slot,
+                                    )
+                                    .await
+                            }
+                            None => {
+                                admission
+                                    .root
+                                    .commit_item_loop_move(
+                                        &permit,
+                                        admission.character,
+                                        admission.holder,
+                                        &fence,
+                                        command_ref,
+                                        &weights,
+                                        loop_request.clone(),
+                                    )
+                                    .await
+                            }
+                        }
+                    },
+                    super::root_holder_busy,
+                )
+                .await
+        }
         Err(error) => Err(error),
     };
     #[cfg(test)]
@@ -1508,7 +1557,10 @@ pub(super) async fn move_loop_item_with_house_capacity(
     match committed {
         Ok(Ok(_receipt)) => LoopMoveResult::Committed,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
-        Err(_) => LoopMoveResult::Unknown,
+        Err(_) => {
+            super::transport_diagnostic("item_move outcome unknown substep=commit");
+            LoopMoveResult::Unknown
+        }
     }
 }
 
@@ -1786,8 +1838,27 @@ pub(super) async fn observe_container_with_house_capacity(
             fence,
             target,
             house_capacity_v2,
+            false,
         ))
         .await
+}
+
+pub(super) async fn observe_requested_container(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: Option<CurrentCharacterItemFence>,
+    target: ItemKey,
+    house_capacity_v2: bool,
+) -> Option<ContainerObservation> {
+    observe_container_with_house_capacity_inner(
+        admission,
+        actor,
+        fence,
+        target,
+        house_capacity_v2,
+        true,
+    )
+    .await
 }
 
 async fn observe_container_with_house_capacity_inner(
@@ -1796,6 +1867,7 @@ async fn observe_container_with_house_capacity_inner(
     fence: Option<CurrentCharacterItemFence>,
     target: ItemKey,
     house_capacity_v2: bool,
+    requested: bool,
 ) -> Option<ContainerObservation> {
     let named_house = if let Some(current) = fence.filter(|current| {
         matches!(
@@ -1842,11 +1914,31 @@ async fn observe_container_with_house_capacity_inner(
         admission.active_generation,
     )?;
     let native = admission.active_generation?.native_gameplay()?;
-    let carried = admission
-        .root
-        .read_item_loop_container(admission.character, fence.character_id, container)
-        .await
-        .ok()?;
+    let read_carried = async || {
+        admission
+            .root
+            .read_item_loop_container(admission.character, fence.character_id, container)
+            .await
+    };
+    let carried = if requested {
+        let mut attempted = false;
+        projection_read(
+            admission.root,
+            async || {
+                if attempted {
+                    super::transport_diagnostic(
+                        "container_view Retry substep=carried_container_read reason=holder_busy",
+                    );
+                }
+                attempted = true;
+                read_carried().await
+            },
+            super::root_holder_busy,
+        )
+        .await?
+    } else {
+        read_carried().await.ok()?
+    };
     let is_carried = carried.is_some();
     let mut browse_parent = None;
     let (read, reachable) = if let Some(read) = carried {
@@ -2175,6 +2267,7 @@ mod tests {
                         std::future::ready(if attempt < 3 { Err(true) } else { Ok(42) })
                     },
                     |temporary| *temporary,
+                    false,
                 )
                 .await;
                 assert_eq!(result, Ok(42));
@@ -2186,6 +2279,7 @@ mod tests {
                         std::future::ready(Err::<u8, _>(false))
                     },
                     |temporary| *temporary,
+                    false,
                 )
                 .await;
                 assert_eq!(result, Err(GroundProjectionError::Unavailable));

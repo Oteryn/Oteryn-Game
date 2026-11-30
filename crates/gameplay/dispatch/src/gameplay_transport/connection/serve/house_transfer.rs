@@ -371,7 +371,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut permit = if limited {
                 None
             } else {
-                authority.enter_input(admitted.game_session_id).await
+                super::command::enter_command_input(authority, admitted, command).await?
             };
             let guard_deferred = permit.is_some()
                 && !super::command::guards(authority, &mut admitted, command).await?;
@@ -426,7 +426,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     if decode_logout_intent(command.payload).is_err() {
                         Dispatch::Unregistered
                     } else {
-                        let outcome = queue.logout(stream, authority, admitted).await?;
+                        let outcome = queue
+                            .logout(stream, authority, admitted, command.command_id)
+                            .await?;
                         second_logout = outcome.second;
                         lost_while_logging_out = outcome.lost;
                         outcome.dispatch

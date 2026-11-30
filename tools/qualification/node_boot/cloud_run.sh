@@ -54,7 +54,11 @@ summarize() {
       reason = (cause != "" ? cause : evidence)
       if (tolower(reason) ~ /password|postgres:\/\/|postgresql:\/\/|secret|token|key=/) reason = ""
       gsub(/\|/, "_", reason)
-      printf "%s|%s|%s\n", row, verdict, reason
+      if (row == "C20c") {
+        c20c_full_count++
+        c20c_full = verdict
+        c20c_full_reason = reason
+      } else printf "%s|%s|%s\n", row, verdict, reason
     }
     $1 == "SEAM_EVIDENCE" && $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ {
       row = substr($3, 10)
@@ -63,6 +67,7 @@ summarize() {
         seen[row] = 1
         order[++total] = row
       }
+      if ($2 == "e2e_server" && $4 == "status=FAIL") server_failed[row] = 1
       if ($2 == "e2e_all" && $4 ~ /^status=(PASS|FAIL)$/ && $5 ~ /^seconds=/ &&
           $6 ~ /^evidence=replay:[[:alnum:]_]+$/) {
         count[row]++
@@ -71,17 +76,27 @@ summarize() {
       }
     }
     END {
+      if (c20c_full_count > 0) {
+        client = "C20c.client"
+        if (c20c_full_count != 1) print "C20c.full|FAIL|ambiguous-full-verdict"
+        else if (c20c_full != "PASS") printf "C20c.full|FAIL|%s\n", c20c_full_reason
+        else if (server_failed[client] || count[client] != 1 || status[client] != "PASS")
+          print "C20c.full|FAIL|paired-client-replay-failed"
+        else print "C20c.full|PASS|"
+      }
       for (i = 1; i <= total; i++) {
         row = order[i]
-        if (count[row] == 1) printf "%s|%s|%s\n", row, status[row], client_reason[row]
+        if (server_failed[row]) printf "%s|FAIL|server-failed\n", row
+        else if (count[row] == 1) printf "%s|%s|%s\n", row, status[row], client_reason[row]
         else printf "%s|FAIL|replay-not-run\n", row
       }
     }' < "$log") || return 1
 
-  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.client\|FAIL\|' <<< "$rows"; then
+  grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true
+
+  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.(client|full)\|FAIL\|' <<< "$rows"; then
     result=NODE_BOOT_FAIL
   fi
-  grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true
   printf 'CLOUD_RUN group=%s result=%s seconds=%s\nROWS-BEGIN\n' "$group" "$result" "$seconds"
   [[ -z "$rows" ]] || printf '%s\n' "$rows"
   printf 'ROWS-END\n'
