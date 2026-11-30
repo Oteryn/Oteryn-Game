@@ -50,7 +50,7 @@ async fn send(
 }
 
 async fn eligible_client(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
-    use super::full_row_p20::{approach_npc, talk};
+    use super::client_row_p20::{approach_npc, talk};
     let dedicated =
         character_prep::dedicated_character(clients, "NODE_BOOT_C11_KNIGHT_ACCOUNT").await?;
     let scope = dedicated.clients(clients);
@@ -80,10 +80,10 @@ async fn eligible_client(clients: &SeamClients<'_>) -> TestResult<DevClientSessi
         "oteryn:npc.king_tibianus",
     )
     .await?;
-    if talk(&mut client, king, "hi").await?.is_empty()
-        || talk(&mut client, king, "promotion").await?
+    if talk(&mut client, king, "hi").await?.1.is_empty()
+        || talk(&mut client, king, "promotion").await?.1
             != ["Do you want to be promoted for 20000 gold coins?"]
-        || talk(&mut client, king, "yes").await? != ["You are now promoted."]
+        || talk(&mut client, king, "yes").await?.1 != ["You are now promoted."]
     {
         return Err("P07 live Knight promotion did not confirm purchase".into());
     }
