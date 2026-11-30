@@ -234,8 +234,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
-    property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+    property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -593,5 +593,16 @@ mod action_bar_cooldown_tests {
     fn action_bar_item_cooldown_query_is_supported_and_gated() {
         assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&463));
         assert!(gated_routes().any(|(id, commands, _)| id == 463 && commands.contains(&6147)));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn default_admission_capabilities_are_strictly_ordered() {
+    for pair in CLIENT_SUPPORTED_CAPABILITIES.windows(2) {
+        assert!(
+            pair[0] < pair[1],
+            "invalid advertised capability order: {pair:?}"
+        );
     }
 }
