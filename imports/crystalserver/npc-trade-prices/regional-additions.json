@@ -1,0 +1,24 @@
+{
+  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+  "services": {
+    "oteryn:service.trade.captain_max_calassa": {
+      "npc": "oteryn:npc.captain_max_calassa",
+      "source_path": "data-global/npc/captain_max_calassa.lua",
+      "source_sha256": "5f033e9539e78ac35ca67b5418f65b96e179c22f26f61a0e1e387a6851745be0",
+      "offers": [
+        {
+          "item": "oteryn:item.tibia.i5460",
+          "direction": "BuyFromPlayer",
+          "price": 5000,
+          "line": 74,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=12029&oldid=416338",
+            "https://www.tibiawiki.com.br/index.php?curid=6457&oldid=380769",
+            "English TibiaWiki archive page 8317 (Helmet of the Deep), 2025-12-08T18:47:01Z, npcvalue and sellto",
+            "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/captain_max_calassa.lua#L76"
+          ]
+        }
+      ]
+    }
+  }
+}

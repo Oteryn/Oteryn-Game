@@ -409,6 +409,24 @@
         }
       ]
     },
+    "oteryn:service.trade.captain_max_calassa": {
+      "source_path": "data-global/npc/captain_max_calassa.lua",
+      "source_sha256": "5f033e9539e78ac35ca67b5418f65b96e179c22f26f61a0e1e387a6851745be0",
+      "source_lines": [
+        74
+      ],
+      "offers": [
+        {
+          "direction": "BuyFromPlayer",
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i5460",
+            "revision": "definition-r1"
+          },
+          "unit_price": 5000
+        }
+      ]
+    },
     "oteryn:service.trade.chuckles": {
       "source_path": "data-global/npc/chuckles.lua",
       "source_sha256": "c84f66e6c98759db1fb23ac058349205cf7871ef1e6969d133d77eac3c5903d6",
