@@ -466,6 +466,22 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
+    def test_pvp_seeding_finishes_with_a_fixture_account(self):
+        source = function('seed_mp_accounts').split("<<'PY_MP_SEED'\n", 1)[1]
+        program = source.split('\nPY_MP_SEED', 1)[0]
+        with tempfile.TemporaryDirectory() as temporary:
+            work = Path(temporary)
+            secrets = work / 'portal' / 'secrets'
+            secrets.mkdir(parents=True)
+            (secrets / 'env.json').write_text('{}')
+            (work / 'identity.json').write_text(json.dumps({'portal_binary': '/bin/true'}))
+            result = subprocess.run(
+                [sys.executable, '-c', program, temporary, 'world',
+                 '01934f10-7c00-7000-8000-000000000016'],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_all_groups_disable_the_unprovisioned_world_event_exporter(self):
         with tempfile.TemporaryDirectory() as work:
             pin = Path(work, 'pin.json')
