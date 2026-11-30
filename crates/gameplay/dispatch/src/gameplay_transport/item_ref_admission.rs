@@ -363,6 +363,9 @@ pub(super) async fn take_corpse_entry(
         ),
         None => None,
     };
+    let weights = NativeItemWeights(native)
+        .for_pickup(admission, fence.game_session_id)
+        .await;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the TRANSFER is a
     // key-33 writer. `None` is retryable with no side effect while the lane is fenced.
     let Some(permit) = admission.spell_lane_permit().await else {
@@ -414,9 +417,7 @@ pub(super) async fn take_corpse_entry(
     let request = ItemTransferRequest {
         command: crate::foundation::CommandRef::new(command.game_session_id, command_id),
         source_item_instance_id: entry_id,
-        weight_generation_digest: NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator)
-            .generation_digest(),
+        weight_generation_digest: weights.generation_digest(),
         destination: ItemTransferDestination::MainBackpack,
         item,
         backpack,
@@ -431,7 +432,7 @@ pub(super) async fn take_corpse_entry(
             admission.holder,
             fence,
             request,
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &weights,
         )
         .await?;
     Ok(admission
@@ -442,7 +443,7 @@ pub(super) async fn take_corpse_entry(
             admission.holder,
             fence,
             &mut candidate,
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &weights,
         )
         .await?)
 }
