@@ -124,9 +124,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if let Some(request) = clock.pending.clone() {
-            // Leave the pending request visible while storage is busy. The spell
-            // lane serializes checkpoints, but observation needs only the map.
-            drop(clocks);
             if self
                 .root
                 .checkpoint_imbuements_in_scope(
@@ -141,15 +138,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return false;
             }
-            let mut clocks = self.states.timed_items.imbuements.lock().await;
-            let Some(clock) = clocks.get_mut(&session).filter(|clock| {
-                clock
-                    .pending
-                    .as_ref()
-                    .is_some_and(|pending| pending.transaction_id == request.transaction_id)
-            }) else {
-                return false;
-            };
             // Replay is resolved before accepting a new baseline. Failure time is paused;
             // a successful but unacknowledged write cannot consume a second interval.
             clock.observed = observed;
@@ -163,12 +151,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             clock.pending = None;
-            clock.at_ms = now;
         } else {
             clock.observed = observed;
-            clock.at_ms = now;
-            drop(clocks);
         }
+        clock.at_ms = now;
+        drop(clocks);
         if !has_combat_effects {
             return true;
         }

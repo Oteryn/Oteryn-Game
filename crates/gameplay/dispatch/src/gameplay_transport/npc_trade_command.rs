@@ -427,15 +427,6 @@ pub(super) async fn trade(
         coins,
         backpack,
     };
-    let weights = if hireling.is_none() && request.cause.side == npc_trade::NpcTradeSide::Buy {
-        Some(
-            super::item_ref_admission::NativeItemWeights(native)
-                .for_capacity(admission, &[session])
-                .await,
-        )
-    } else {
-        None
-    };
     let yasir_position = {
         // An offer selected before the backpack read can already be stale.
         let runtime = admission.runtime.lock().await;
@@ -500,7 +491,9 @@ pub(super) async fn trade(
                 sell_all,
             )
             .await
-    } else if let Some(weights) = weights {
+    } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
+        let weights = super::item_ref_admission::NativeItemWeights(native)
+            .with_wheel(admission.premium_coordinator);
         admission
             .root
             .commit_npc_shop_buy(

@@ -1,5 +1,5 @@
 use super::super::item_ref_admission::NativeItemWeights;
-use super::*;
+use super::{preflight::TradeStorageRetry, *};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -65,7 +65,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
         let (permit, runtime) = loop {
-            let permit = self.spell_lane_permit().await?;
+            let Some(permit) = self.spell_lane_permit().await else {
+                return Some(ResultCode::PartnerBusy.into());
+            };
             let runtime = self.runtime.lock().await;
             let staged = self
                 .states
@@ -179,7 +181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let lives = self.trade_lives(&record)?;
                 let check = super::preflight::read_retry_detailed(self.root, async || {
                     match self.trade_pair(&permit, &runtime, &lives, command).await {
-                        Ok(_) => {}
+                        Ok(()) => {}
                         Err(CheckError::Unavailable) => return Err(CheckError::Unavailable),
                         Err(CheckError::Refused(reason)) => {
                             return Ok(Some(Err(CommandOutcome::from(reason))));
@@ -450,105 +452,122 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let lives = self.trade_lives(&record)?;
         let side = usize::from(record.sessions[1] == admitted.game_session_id);
+        if !lives[side].matches_admitted(&admitted) {
+            return Some(ResultCode::Stale.into());
+        }
         let may_transfer = record.accepts[side].is_none()
             && record.accepts[1 - side].is_some()
             && record.staged.is_none();
         drop(runtime);
         let preflight = super::preflight::read_retry_detailed(self.root, async || {
-            let runtime = self.runtime.lock().await;
-            if record.binding != runtime.binding()
-                || record.digest != runtime.content_pin().server_artifact_digest()
-            {
-                return Err(ResultCode::Stale.into());
-            }
-            let (positions, door_revision) =
-                self.trade_pair(permit, &runtime, &lives, command).await?;
-            drop(runtime);
-            let fences = self.trade_fences(&lives).await?;
-            self.trade_unchanged(&record, fences).await?;
-            let pair = record.pair.ok_or(ResultCode::Stale)?;
-            let native = self
-                .active_generation
-                .and_then(|g| g.native_gameplay())
-                .ok_or_else(|| {
-                    CheckError::Caused(CommandOutcome::rejected("native_gameplay_missing"))
-                })?;
-            let weights = NativeItemWeights(native)
-                .for_capacity(self, &record.sessions)
-                .await;
-            let leaves = self
-                .root
-                .preflight_player_trade(
-                    self.character,
-                    self.holder,
-                    fences,
-                    record.commands,
-                    [
-                        record.items[0].ok_or(ResultCode::Stale)?,
-                        record.items[1].ok_or(ResultCode::Stale)?,
-                    ],
-                    record.digest,
-                    &weights,
-                )
-                .await
-                .map_err(CheckError::from)?
-                .map_err(CheckError::from)?;
-            if record.offers != leaves.clone().map(Some) {
-                return Err(ResultCode::Stale.into());
-            }
-            // This is still read-only preparation. Retain the same command budget
-            // through the transfer's final read, before accepting or freezing anything.
-            // Transient read contention retries; other errors/missing progression retain
-            // their existing fail-closed outcome after this preflight returns.
-            let progression = if may_transfer {
-                use crate::durability::character_progression::CharacterProgressionError;
-                Some(
-                    match self
-                        .root
-                        .read_character_progression(self.character, fences[side].character_id)
-                        .await
-                    {
-                        Err(CharacterProgressionError::Unavailable(error))
-                            if matches!(
-                                error,
-                                crate::durability::DurabilityError::RootUnavailable
-                                    | crate::durability::DurabilityError::Database(
-                                        crate::durability::SqlxFailureClass::RetryableStatement
-                                    )
-                            ) =>
+            let (sight, fences, clear) = self
+                .trade_accept_sight(permit, &record, &lives, command)
+                .await?;
+            let prepared = if clear {
+                self.trade_unchanged(&record, fences).await?;
+                let pair = record.pair.ok_or(ResultCode::Stale)?;
+                let native = self
+                    .active_generation
+                    .and_then(|g| g.native_gameplay())
+                    .ok_or_else(|| {
+                        CheckError::Caused(CommandOutcome::rejected("native_gameplay_missing"))
+                    })?;
+                let weights = NativeItemWeights(native)
+                    .for_player_trade(self, &record.sessions)
+                    .await;
+                let leaves = self
+                    .root
+                    .preflight_player_trade(
+                        self.character,
+                        self.holder,
+                        fences,
+                        record.commands,
+                        [
+                            record.items[0].ok_or(ResultCode::Stale)?,
+                            record.items[1].ok_or(ResultCode::Stale)?,
+                        ],
+                        record.digest,
+                        &weights,
+                    )
+                    .await
+                    .map_err(CheckError::from)?
+                    .map_err(CheckError::from)?;
+                if record.offers != leaves.clone().map(Some) {
+                    return Err(ResultCode::Stale.into());
+                }
+                // This is still read-only preparation. Retain the same command budget
+                // through the transfer's final read, before accepting or freezing anything.
+                // Transient read contention retries; other errors/missing progression retain
+                // their existing fail-closed outcome after this preflight returns.
+                let progression = if may_transfer {
+                    use crate::durability::character_progression::CharacterProgressionError;
+                    Some(
+                        match self
+                            .root
+                            .read_character_progression(self.character, fences[side].character_id)
+                            .await
                         {
-                            return Err(CheckError::from(error));
-                        }
-                        result => result,
-                    },
-                )
+                            Err(CharacterProgressionError::Unavailable(error))
+                                if matches!(
+                                    error,
+                                    crate::durability::DurabilityError::RootUnavailable
+                                        | crate::durability::DurabilityError::Database(
+                                            crate::durability::SqlxFailureClass::RetryableStatement
+                                        )
+                                ) =>
+                            {
+                                return Err(CheckError::from(error));
+                            }
+                            result => result,
+                        },
+                    )
+                } else {
+                    None
+                };
+                Some((leaves, pair, progression, weights))
             } else {
                 None
             };
             let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
-            let current = self.trade_lives(&record).ok_or(ResultCode::Stale)?;
-            if record.binding != runtime.binding()
-                || record.digest != runtime.content_pin().server_artifact_digest()
-                || current.iter().zip(&lives).any(|(now, then)| {
-                    now.actor != then.actor || now.admitted.item_fence != then.admitted.item_fence
-                })
-            {
+            let states = self
+                .states
+                .spell_states
+                .try_lock()
+                .map_err(|_| CheckError::Unavailable)?;
+            let objects = self.door.try_lock().map_err(|_| CheckError::Unavailable)?;
+            let current = self
+                .states
+                .player_trades
+                .0
+                .lock()
+                .map_err(|_| CheckError::Caused(CommandOutcome::rejected("book_poisoned")))?
+                .matches_accept_snapshot(&record, &lives);
+            if !current {
                 return Err(ResultCode::Stale.into());
             }
-            if self.trade_pair_live(&runtime, &states, &current)? != positions
-                || self.door.lock().await.revision() != door_revision
-            {
-                // Movement and local door changes can invalidate the previous sight proof.
-                // Re-read it within the same foreground command budget.
+            if self.trade_accept_proof(&runtime, &states, &objects, &record, &lives)? != sight {
+                // Any movement or local door change invalidates the ray read.
                 return Err(CheckError::Unavailable);
             }
-            drop(states);
-            Ok((fences, leaves, pair, progression, weights, runtime))
+            let (leaves, pair, progression, weights) = prepared.ok_or(ResultCode::TooFar)?;
+            Ok((
+                fences,
+                leaves,
+                pair,
+                progression,
+                weights,
+                runtime,
+                states,
+                objects,
+            ))
         })
         .await;
-        let (fences, leaves, pair, progression, weights, runtime) = match preflight {
+        let (fences, leaves, pair, progression, weights, runtime, states, objects) = match preflight
+        {
             Ok(v) => v,
+            Err(reason) if reason.cause == "retry_budget_exhausted" => {
+                return Some(ResultCode::PartnerBusy.into());
+            }
             Err(reason) => {
                 self.states
                     .player_trades
@@ -571,15 +590,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command,
             leaf: leaves[side].clone(),
         };
-        let accepted = match record.lifecycle.accept(side, &pair, command, self.owner_now().get() / 1000) {
-            Ok(accepted) => accepted,
-            Err(reason) => return Some(reason.into()),
-        };
+        let accepted =
+            match record
+                .lifecycle
+                .accept(side, &pair, command, self.owner_now().get() / 1000)
+            {
+                Ok(accepted) => accepted,
+                Err(reason) => return Some(reason.into()),
+            };
         match accepted {
             Accept::First => {
                 // Installed only in CommandIngress::terminalize's mutation closure.
                 record.staged = Some((side, participant));
-                if !self.publish_trade_accept(&prior, &record)? {
+                if !self.publish_trade_accept(&prior, &record, &lives)? {
                     return Some(ResultCode::Stale.into());
                 }
                 Some(ResultCode::Accepted.into())
@@ -615,22 +638,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 record.accepts[side] = Some(request.participants[1].clone());
                 record.request = Some(request.clone());
-                if !self.publish_trade_accept(&prior, &record)? {
+                if !self.publish_trade_accept(&prior, &record, &lives)? {
                     return Some(ResultCode::Stale.into());
                 }
                 // Freeze in the owner before the first storage await. Cancellation leaves
                 // both actor indexes and the identical request available to the lane resolver.
+                drop(objects);
+                drop(states);
                 drop(runtime);
-                let verdict = self
-                    .root
-                    .exchange_player_trade(
-                        permit,
-                        self.character,
-                        self.holder,
-                        [fences[1 - side], fences[side]],
-                        &weights,
-                        request,
-                    )
+                let verdict = TradeStorageRetry::new(self.root)
+                    .ok()?
+                    .run(|| {
+                        self.root.exchange_player_trade(
+                            permit,
+                            self.character,
+                            self.holder,
+                            [fences[1 - side], fences[side]],
+                            &weights,
+                            request.clone(),
+                        )
+                    })
                     .await;
                 let verdict = verdict.ok()?;
                 let outcome = match &verdict {
@@ -642,20 +669,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
-    fn publish_trade_accept(&self, prior: &Record, accepted: &Record) -> Option<bool> {
+    fn publish_trade_accept(
+        &self,
+        prior: &Record,
+        accepted: &Record,
+        lives: &[Live; 2],
+    ) -> Option<bool> {
         let mut book = self.states.player_trades.0.lock().ok()?;
-        if !book.record_ref(prior.sessions[0]).is_some_and(|current| {
-            current.sessions == prior.sessions
-                && current.commands == prior.commands
-                && current.id == prior.id
-                && current.accepts == prior.accepts
-                && current.staged == prior.staged
-                && current.request.is_none()
-        }) {
+        if !book.matches_accept_snapshot(prior, lives) {
             return Some(false);
         }
-        book.publish(accepted)?;
-        Some(true)
+        Some(book.publish(accepted).is_some())
     }
 
     fn trade_verdict(
@@ -696,9 +720,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(request) = record.request.clone() else {
             return Err(DurabilityError::Unavailable);
         };
-        let verdict = match self
-            .root
-            .reconcile_player_trade(self.character, request.clone())
+        let budget = TradeStorageRetry::new(self.root)?;
+        let verdict = match budget
+            .run(|| {
+                self.root
+                    .reconcile_player_trade(self.character, request.clone())
+            })
             .await
         {
             Ok(Ok(TradeReceipt::Absent)) => {
@@ -706,48 +733,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(DurabilityError::Unavailable);
                 };
                 let mut fences = request.participants.each_ref().map(|p| p.accepted);
+                let store = super::super::FreshAdmissionStore::from_root(self.root.clone());
                 for fence in &mut fences {
-                    if let Ok((current, _)) =
-                        super::super::FreshAdmissionStore::from_root(self.root.clone())
-                            .current_session_at(fence.game_session_id)
-                            .await
-                        && let Some(current) = super::super::item_fence_of(current)
-                    {
-                        *fence = current;
+                    let session = fence.game_session_id;
+                    match budget.run(|| store.current_session_at(session)).await {
+                        Ok((current, _)) => {
+                            if let Some(current) = super::super::item_fence_of(current) {
+                                *fence = current;
+                            }
+                        }
+                        Err(error) if TradeStorageRetry::retryable(&error) => return Err(error),
+                        // The fenced writer settles absence or invalid session state.
+                        Err(_) => {}
                     }
                 }
                 let weights = NativeItemWeights(native)
-                    .for_capacity(self, &record.sessions)
+                    .for_player_trade(self, &record.sessions)
                     .await;
-                let still_legal = {
-                    let runtime = self.runtime.lock().await;
-                    let states = self.states.spell_states.lock().await;
-                    runtime.binding() == record.binding
-                        && runtime.content_pin().server_artifact_digest() == record.digest
-                        && self.trade_lives(&record).is_some_and(|lives| {
-                            fences.iter().all(|fence| lives.iter().any(|live| {
-                                live.admitted.item_fence == Some(*fence)
-                            })) && self.trade_pair_live(&runtime, &states, &lives).is_ok()
-                        })
-                };
-                if still_legal {
-                    self.root
-                        .exchange_player_trade(
+                // Acceptance already checked the live pair. Once frozen, only a
+                // durable receipt or the fenced writer may settle this exchange.
+                budget
+                    .run(|| {
+                        self.root.exchange_player_trade(
                             permit,
                             self.character,
                             self.holder,
                             fences,
                             &weights,
-                            request,
+                            request.clone(),
                         )
-                        .await
-                } else {
-                    Ok(Err(Refusal::Stale))
-                }
+                    })
+                    .await
             }
             outcome => outcome,
         };
-        let code = self.trade_verdict(&record, verdict?).ok_or(DurabilityError::Unavailable)?;
+        let code = self
+            .trade_verdict(&record, verdict?)
+            .ok_or(DurabilityError::Unavailable)?;
         let command = record.request.as_ref().map(|r| r.participants[1].command);
         command
             .and_then(|command| self.states.command_ingress.complete_trade(command, code))

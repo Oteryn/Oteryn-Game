@@ -129,6 +129,18 @@ struct Live {
     inventory_changed: bool,
     rate: Rate,
 }
+impl Live {
+    fn matches_admitted(&self, admitted: &AdmittedSession) -> bool {
+        Some(self.actor) == admitted.runtime_actor
+            && self.admitted.game_session_id == admitted.game_session_id
+            && self.admitted.item_fence == admitted.item_fence
+            && self.admitted.controller == admitted.controller
+            && self.admitted.continuity.connection_generation
+                == admitted.continuity.connection_generation
+            && self.admitted.continuity.selected_capabilities
+                == admitted.continuity.selected_capabilities
+    }
+}
 #[derive(Default, Clone)]
 struct Rate {
     window_ms: u64,
@@ -198,6 +210,18 @@ impl Book {
     }
     fn record(&self, session: GameSessionId) -> Option<Record> {
         self.record_ref(session).cloned()
+    }
+    fn matches_accept_snapshot(&self, prior: &Record, lives: &[Live; 2]) -> bool {
+        self.record_ref(prior.sessions[0]).is_some_and(|current| {
+            current.sessions == prior.sessions
+                && current.commands == prior.commands
+                && current.id == prior.id
+                && current.accepts == prior.accepts
+                && current.staged == prior.staged
+                && current.request.is_none()
+        }) && lives.iter().all(|then| {
+            self.live.get(&then.admitted.game_session_id).is_some_and(|now| now.matches_admitted(&then.admitted))
+        })
     }
     fn publish(&mut self, record: &Record) -> Option<()> {
         if record

@@ -60,9 +60,7 @@ pub(super) async fn execute(
     };
     let reachable;
     if intent.action != StashAction::Browse {
-        let weights = NativeItemWeights(native)
-            .for_capacity(admission, &[command.game_session_id])
-            .await;
+        let weights = NativeItemWeights(native).with_wheel(admission.premium_coordinator);
         let previous = retry
             .retry_command_guard(async || {
                 admission

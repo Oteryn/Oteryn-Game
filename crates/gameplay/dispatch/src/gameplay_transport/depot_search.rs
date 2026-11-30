@@ -111,9 +111,6 @@ pub(super) async fn execute(
         // This is intentionally one balance/revision, so the operation keeps the
         // stash owner's immutable replay receipt and all-or-nothing capacity checks.
         let key = format!("oteryn:item.tibia.i{client_id}");
-        let weights = NativeItemWeights(native)
-            .for_capacity(owner, &[admitted.game_session_id])
-            .await;
         let row = owner
             .root
             .read_stash_definition(owner.character, fence.character_id, &key)
@@ -134,7 +131,7 @@ pub(super) async fn execute(
                         owner.holder,
                         fence,
                         CommandRef::new(admitted.game_session_id, command_id),
-                        &weights,
+                        &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
                         client_id,
                         all,
                     )
@@ -184,7 +181,7 @@ pub(super) async fn execute(
                     access_refusal: None,
                 },
                 native,
-                &weights,
+                &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
                 false,
             )
             .await;

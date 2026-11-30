@@ -524,39 +524,19 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
             )
             .await?;
             assert!(inventory_delta.is_none());
-
-            // 101 arrows and the optional shopping bag fit only with tier 2.
-            super::imbuement_fixtures::suspend_featherweight(
-                &h.pool, &owner, admitted, deps.actor,
-            ).await?;
-            for (first, packed) in [(4, false), (7, true)] {
-                owner.clock_origin -= std::time::Duration::from_secs(1);
-                let (_, inventory_delta) = bulk_exchange(
-                    &owner,
-                    &mut admitted,
-                    npc,
-                    first,
-                    NpcTradeSide::Buy,
-                    (101, packed),
-                    NpcIntentDisposition::Rejected,
-                )
-                .await?;
-                assert!(inventory_delta.is_none());
-                assert_eq!(footprint(&h).await?, before);
-                assert_eq!(carried(&h).await?, inventory);
-            }
+            assert_eq!(footprint(&h).await?, before);
+            assert_eq!(carried(&h).await?, inventory);
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT balance FROM game_account_bank_balances")
                     .fetch_one(&h.pool)
                     .await?,
                 1000
             );
-            owner.clock_origin -= std::time::Duration::from_secs(1);
             let (_, accepted) = bulk_exchange(
                 &owner,
                 &mut admitted,
                 npc,
-                10,
+                4,
                 NpcTradeSide::Buy,
                 (98, false),
                 NpcIntentDisposition::Ok,

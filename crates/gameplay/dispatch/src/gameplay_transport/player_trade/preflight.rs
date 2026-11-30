@@ -31,3 +31,45 @@ pub(super) async fn read_retry_detailed<T>(
         Err(_) => Err(CommandOutcome::budget_exhausted()),
     }
 }
+
+/// Keep the exact request available across transient holder and PostgreSQL contention.
+pub(super) struct TradeStorageRetry<'root>(super::super::AdmissionRetryBudget<'root>);
+
+impl<'root> TradeStorageRetry<'root> {
+    pub(super) fn new(
+        root: &'root crate::durability::DurabilityRoot,
+    ) -> Result<Self, crate::durability::DurabilityError> {
+        super::super::AdmissionRetryBudget::for_foreground_command(root).map(Self)
+    }
+
+    pub(super) fn retryable(error: &crate::durability::DurabilityError) -> bool {
+        use crate::durability::{DurabilityError, SqlxFailureClass};
+        matches!(
+            error,
+            DurabilityError::RootUnavailable
+                | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+        )
+    }
+
+    pub(super) async fn run<T: Send, F>(
+        &self,
+        mut step: impl FnMut() -> F + Send,
+    ) -> Result<T, crate::durability::DurabilityError>
+    where
+        F: std::future::Future<Output = Result<T, crate::durability::DurabilityError>> + Send,
+    {
+        use super::super::connection::AdmissionRefusal;
+
+        loop {
+            let result = step().await;
+            if !result.as_ref().is_err_and(Self::retryable)
+                || !self
+                    .0
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return result;
+            }
+        }
+    }
+}

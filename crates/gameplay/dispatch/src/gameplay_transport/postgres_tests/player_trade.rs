@@ -28,3 +28,17 @@ fn player_trade_postgres_counter_look_and_accept_retain_foreground_priority() ->
 fn player_trade_postgres_frozen_nested_contents_wire_inspection_and_swap() -> TestResult {
     run_scenario_with_read_priority(false, false, false, true, false)
 }
+
+#[test]
+fn player_trade_postgres_accept_rechecks_range_after_admission_lock() -> TestResult {
+    super::player_trade_fixtures::run_trade_read_case(
+        super::player_trade_fixtures::TradeReadCase::AcceptDuringAdmissionLock,
+    )
+}
+
+#[test]
+fn player_trade_postgres_recovery_settles_frozen_exchange_after_movement() -> TestResult {
+    super::player_trade_fixtures::run_trade_read_case(
+        super::player_trade_fixtures::TradeReadCase::RecoverAfterMovement,
+    )
+}
