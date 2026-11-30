@@ -130,12 +130,27 @@ fn personal_expiry(replay: bool, three_offers: bool) -> TestResult {
 
 #[test]
 fn market_postgres_personal_expiry_batch_reaches_history() -> TestResult {
-    scenario_with_personal_expiries(false)
+    scenario_with_personal_expiries(false, 3, 0)
 }
 
 #[test]
 fn market_postgres_personal_expiry_locked_book_still_shows_placement_cap() -> TestResult {
-    scenario_with_personal_expiries(true)
+    scenario_with_personal_expiries(true, crate::durability::market::MAX_OPEN_OFFERS, 0)
+}
+
+#[test]
+fn market_postgres_item_heavy_expiry_reaches_my_offers() -> TestResult {
+    scenario_with_personal_expiries(true, crate::durability::market::MAX_OPEN_OFFERS, 20)
+}
+
+#[test]
+fn market_postgres_item_heavy_expiry_reaches_my_history() -> TestResult {
+    scenario_with_personal_expiries(false, crate::durability::market::MAX_OPEN_OFFERS, 20)
+}
+
+#[test]
+fn market_postgres_maximum_item_expiry_reaches_my_history() -> TestResult {
+    scenario_with_personal_expiries(false, 1, crate::durability::market::MAX_TOUCHED_ITEMS)
 }
 
 #[test]

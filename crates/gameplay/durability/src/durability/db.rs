@@ -2014,6 +2014,13 @@ pub struct IssuedSemanticPass {
 }
 
 impl IssuedSemanticPass {
+    /// Give one atomic Market expiry time for the deferred custody checks at
+    /// the supported escrow item limit.
+    pub(super) fn with_market_expiry_budget(mut self) -> Self {
+        self.deadline = TokioInstant::now() + Duration::from_secs(5);
+        self
+    }
+
     pub async fn run<T, F>(self, operation: F) -> Result<T, DurabilityError>
     where
         T: Send,

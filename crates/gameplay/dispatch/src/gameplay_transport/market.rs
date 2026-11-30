@@ -135,7 +135,7 @@ pub(super) async fn execute(
     }
     let statistics = matches!(query, Some(Query::Statistics { .. }));
     let actor = admitted.runtime_actor?;
-    let _permit = owner.spell_lane_permit().await?;
+    let permit = owner.spell_lane_permit().await?;
     let (town, mut definition, native) = {
         let mut runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
@@ -186,13 +186,14 @@ pub(super) async fn execute(
     if request.action >= 5 && crate::durability::bank::fee_payer_is_junior(fence.character_id) {
         return refusal(13);
     }
-    // History settles the caller's due offers in the fenced query.
-    if request.action != 4
-        && owner
-            .root
-            .advance_market(owner.character, owner.holder, admitted.world_id)
-            .await
-            .is_err()
+    if matches!(request.action, 3 | 4) {
+        // Personal reads settle retained escrow without holding the Channel spell lane.
+        drop(permit);
+    } else if owner
+        .root
+        .advance_market(owner.character, owner.holder, admitted.world_id)
+        .await
+        .is_err()
     {
         // The requested trade has not started; background market work can retry later.
         return refusal(9);

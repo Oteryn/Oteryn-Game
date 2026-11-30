@@ -1,10 +1,12 @@
 //! Native Market transaction adapter. All SQL mutations go through 0191's definer.
 use super::*;
+use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use crate::durability::character_progression::assert_market_item_fence;
 use crate::durability::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, bound_periodic_lock_wait, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
@@ -139,14 +141,21 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
+        let world = fence.runtime_scope.world_id();
+        let personal = matches!(request.action, 3 | 4);
+        let pass = if personal {
+            self.expire_personal_offers(&recovery, node, fence).await?;
+            self.issue_ready_semantic_pass().await?
+        } else {
+            self.try_issue_semantic_pass()?
+        };
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        pass.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            assert_market_item_fence(&mut tx,&fence,&node).await?.map_err(|_|invalid())?;
-            let expiry_owner = matches!(request.action, 3 | 4).then_some(fence.character_id);
-            advance_jobs(&mut tx, fence.runtime_scope.world_id(), expiry_owner).await?;
+            assert_market_query_fence(&mut tx, &recovery, &fence, &node).await?;
+            if !personal {
+                advance_jobs(&mut tx, world).await?;
+            }
             let rows = if request.action == 8 {
                 sqlx::query("SELECT offer_id::text,world_id::text,definition_key,definition_revision,side,account_id::text,character_id::text,piece_price::text,amount,remaining,anonymous,created_at_us,expires_at_us,state,ended_as,escrow_gold::text,held_credit_gold::text,matching_pending,NULL::integer AS history_amount FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid LIMIT 1")
                     .bind(request.offer.as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_all(&mut *tx).await?
@@ -171,6 +180,81 @@ impl DurabilityRoot {
             Ok(offers)
         })).await
     }
+
+    async fn expire_personal_offers(
+        &self,
+        recovery: &CharacterRecoveryFenceV1,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<()> {
+        let world = fence.runtime_scope.world_id();
+        let mut context = (recovery, node);
+        // One statement fixes the cutoff. Each selected offer gets its own
+        // transaction budget, including escrow delivery and deferred checks.
+        let offers: Vec<String> = self
+            .try_issue_semantic_pass()?
+            .run_with_context(&mut context, move |holder, deadline, (recovery, node)| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_market_query_fence(&mut tx, recovery, &fence, node).await?;
+                    let offers = sqlx::query_scalar(
+                        "SELECT offer_id::text FROM game_market_offers
+                         WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
+                           AND state=1 AND expires_at_us<=floor(extract(epoch FROM statement_timestamp())*1000000)::bigint
+                         ORDER BY expires_at_us,offer_id LIMIT 100",
+                    )
+                    .bind(world.as_bytes().as_slice())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(offers)
+                })
+            })
+            .await?;
+
+        for offer in offers {
+            let offer = uuid_text(&offer)?;
+            self.issue_ready_semantic_pass()
+                .await?
+                .with_market_expiry_budget()
+                .run_with_context(&mut context, move |holder, deadline, (recovery, node)| {
+                    Box::pin(async move {
+                        let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                        assert_market_query_fence(&mut tx, recovery, &fence, node).await?;
+                        // The definer owns the book lock. A busy book leaves the
+                        // offer open for another pass without undoing earlier expiries.
+                        bound_periodic_lock_wait(&mut tx).await?;
+                        match expire_offer(&mut tx, world, offer).await {
+                            Ok(()) => commit_semantic_transaction(tx, deadline).await,
+                            Err(sqlx::Error::Database(error))
+                                if error.code().as_deref() == Some("55P03") =>
+                            {
+                                tx.rollback().await?;
+                                Ok(())
+                            }
+                            Err(error) => Err(error.into()),
+                        }
+                    })
+                })
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+async fn assert_market_query_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    recovery: &CharacterRecoveryFenceV1,
+    fence: &CurrentCharacterItemFence,
+    node: &NodeIncarnationProof,
+) -> Result<()> {
+    assert_recovery_fence(tx, recovery).await?;
+    lock_admission_relations(tx).await?;
+    assert_market_item_fence(tx, fence, node)
+        .await?
+        .map_err(|_| invalid())?;
+    Ok(())
 }
 
 /// Crystal bounds the item book at 700 offers per side and My Offers at
@@ -190,25 +274,9 @@ fn visible_offset(action: u8, page: u32) -> Option<i64> {
 async fn advance_jobs(
     tx: &mut Transaction<'_, Postgres>,
     world: crate::foundation::WorldId,
-    expiry_owner: Option<CharacterId>,
 ) -> Result<bool> {
-    let rows = if let Some(character) = expiry_owner {
-        // The selection's statement timestamp fixes the cutoff for the entire personal batch.
-        sqlx::query(
-            "SELECT offer_id::text,definition_key,true AS expired FROM game_market_offers
-             WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
-               AND state=1 AND expires_at_us<=floor(extract(epoch FROM statement_timestamp())*1000000)::bigint
-             ORDER BY expires_at_us,offer_id LIMIT 100",
-        )
-        .bind(world.as_bytes().as_slice())
-        .bind(character.as_bytes().as_slice())
-        .fetch_all(&mut **tx)
-        .await?
-    } else {
-        sqlx::query("SELECT o.offer_id::text,o.state,o.definition_key,o.matching_pending,o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint AS expired FROM game_market_offers o LEFT JOIN game_account_bank_balances b ON b.account_id=o.account_id AND b.world_id=o.world_id WHERE o.world_id=encode($1,'hex')::uuid AND ((o.state=1 AND o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint) OR (o.state=5 AND NOT EXISTS(SELECT 1 FROM game_market_operations attempted WHERE attempted.occurrence=decode('0102','hex')||uuid_send(o.offer_id)||decode('03','hex')||int8send(floor(extract(epoch FROM clock_timestamp())/86400)::bigint)) AND (o.held_credit_gold+coalesce(b.balance,0)<=9000000000000000 OR EXISTS(SELECT 1 FROM game_item_market_escrow_locations e WHERE e.offer_id=o.offer_id))) OR (o.state=1 AND o.matching_pending)) ORDER BY o.expires_at_us,o.offer_id LIMIT 100")
-            .bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await?
-    };
-    let mut progressed = false;
+    let rows = sqlx::query("SELECT o.offer_id::text,o.state,o.definition_key,o.matching_pending,o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint AS expired FROM game_market_offers o LEFT JOIN game_account_bank_balances b ON b.account_id=o.account_id AND b.world_id=o.world_id WHERE o.world_id=encode($1,'hex')::uuid AND ((o.state=1 AND o.expires_at_us<=floor(extract(epoch FROM clock_timestamp())*1000000)::bigint) OR (o.state=5 AND NOT EXISTS(SELECT 1 FROM game_market_operations attempted WHERE attempted.occurrence=decode('0102','hex')||uuid_send(o.offer_id)||decode('03','hex')||int8send(floor(extract(epoch FROM clock_timestamp())/86400)::bigint)) AND (o.held_credit_gold+coalesce(b.balance,0)<=9000000000000000 OR EXISTS(SELECT 1 FROM game_item_market_escrow_locations e WHERE e.offer_id=o.offer_id))) OR (o.state=1 AND o.matching_pending)) ORDER BY o.expires_at_us,o.offer_id LIMIT 100")
+        .bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
     for row in rows {
         let offer = uuid_text(row.try_get("offer_id")?)?;
         let book=sqlx::query("SELECT 1 FROM game_market_books WHERE world_id=encode($1,'hex')::uuid AND definition_key=$2 FOR UPDATE SKIP LOCKED")
@@ -248,13 +316,10 @@ async fn advance_jobs(
             .fetch_one(&mut **tx)
             .await?;
         if before != after {
-            progressed = true;
-            if expiry_owner.is_none() {
-                break;
-            }
+            return Ok(true);
         }
     }
-    Ok(progressed)
+    Ok(false)
 }
 
 /// Expires one offer through the same atomic writer as cancellation. Crystal
@@ -263,7 +328,7 @@ async fn expire_offer(
     tx: &mut Transaction<'_, Postgres>,
     world: crate::foundation::WorldId,
     offer: [u8; 16],
-) -> Result<()> {
+) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT game_market_write(encode($1,'hex')::uuid,NULL,NULL,NULL,NULL,NULL,game_market_identity(encode($2,'hex')::uuid,'expire'),4::smallint,encode($2,'hex')::uuid,NULL,NULL,NULL,NULL,NULL,NULL,NULL,sha256($2),NULL)")
         .bind(world.as_bytes().as_slice())
         .bind(offer.as_slice())
@@ -293,7 +358,7 @@ impl DurabilityRoot {
             let current=sqlx::query("SELECT 1 FROM game_runtime_scope_assignments WHERE world_id=encode($1,'hex')::uuid AND scope_kind=1 AND holder_node_id=encode($2,'hex')::uuid AND holder_registration_revision=$3::text::numeric AND state=1 ORDER BY scope_key LIMIT 1 FOR SHARE")
                 .bind(world.as_bytes().as_slice()).bind(fact.node_id().as_bytes().as_slice()).bind(fact.registration_revision().to_string()).fetch_optional(&mut *tx).await?;
             if current.is_none() {return Err(DurabilityError::Unavailable);}
-            let progress=advance_jobs(&mut tx,world,None).await?;
+            let progress=advance_jobs(&mut tx,world).await?;
             commit_semantic_transaction(tx,deadline).await?;
             Ok(progress)
         })).await
@@ -362,11 +427,11 @@ mod tests {
                     tx.commit().await?;
                     let mut tx = h.pool.begin().await?;
                     let world = crate::foundation::WorldId::decode(&id(WORLD))?;
-                    assert!(advance_jobs(&mut tx, world, None).await?);
+                    assert!(advance_jobs(&mut tx, world).await?);
                     let pending: bool = sqlx::query_scalar("SELECT matching_pending FROM game_market_offers WHERE offer_id=encode($1,'hex')::uuid")
                         .bind(id(72).as_slice()).fetch_one(&mut *tx).await?;
                     assert!(!pending, "a receipted held-credit retry starved the later job");
-                    assert!(!advance_jobs(&mut tx, world, None).await?, "an already receipted retry is not progress");
+                    assert!(!advance_jobs(&mut tx, world).await?, "an already receipted retry is not progress");
                     tx.rollback().await?;
                     h.cleanup().await
                 })
