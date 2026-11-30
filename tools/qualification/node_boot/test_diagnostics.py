@@ -754,19 +754,14 @@ class KnownFailRowsTests(unittest.TestCase):
         script = "\n".join(
             (
                 "set -Eeuo pipefail",
-                "WORK=$1; VARS=/dev/null; GAME_SOURCE=$2",
-                "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=rows",
-                "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
-                "declare -A STATUS=(); ORDER=()",
-                "evidence() { :; }; start_runtime_diagnostics() { :; }",
-                "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                "WORK=$1; OTERYN_E2E_ROW_BATCH=$2; NODE_BOOT_E2E_ONLY=rows",
+                "NODE_BOOT_WORLD=1",
+                "declare -A STATUS=([seam_stages]=PASS)",
                 helpers,
                 function("node_boot_required_rows"),
-                "w19a_rows() { :; }",
-                "s04c_replays() { :; }",
-                'node_log="$WORK/node.log"; failed_node_log="$WORK/failed.log"',
-                function("stage"),
-                "stage seam_stages -- printf '%s\\n' \"$4\"",
+                function("require_s04c_rows"),
+                "printf '%s\\n' \"$3\" >\"$WORK/stage.log\"",
+                'require_s04c_rows seam_stages "$WORK/stage.log"',
                 'echo "verdict=${STATUS[seam_stages]}"',
             )
         )
@@ -779,7 +774,9 @@ class KnownFailRowsTests(unittest.TestCase):
             ("all", "", "FAIL(rows)"),
             ("all", world_chat, "FAIL(rows)"),
             ("203:1", "", "FAIL(rows)"),
-            ("203:1", "e2e_all scenario=S04c.client status=PASS", "PASS"),
+            ("203:1", "e2e_all scenario=S04c.client status=PASS", "FAIL(rows)"),
+            ("203:1", "e2e_all scenario=S04c.client status=PASS seconds=0.000 "
+             "evidence=replay:e2e_s04c_public_channels_and_mute_replay", "PASS"),
             ("41:1", "", "PASS"),
         )
         with tempfile.TemporaryDirectory() as work:
@@ -792,7 +789,6 @@ class KnownFailRowsTests(unittest.TestCase):
                             script,
                             "required-row-verdicts",
                             work,
-                            Path(__file__).resolve().parents[3],
                             batch,
                             log,
                         ],

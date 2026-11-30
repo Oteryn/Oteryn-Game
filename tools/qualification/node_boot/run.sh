@@ -227,6 +227,7 @@ else:
         # Indices passed to e2e_row_selected in the Rust journeys.
         rows = {
             "g35": ((267, "G35.full"),),
+            "town_extension": ((103, "C16c.client"), (110, "C20b.client"), (230, "C20b.full")),
             "w11": ((22, "W11.full"),),
             "w19a": ((12, "W19a.full"), (216, "W19a.client")),
         }[mode]
@@ -241,12 +242,10 @@ NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
 case "$NODE_BOOT_WORLD_PROFILE" in
   # Real Thais/town outskirts and the default-start and seller regions.
   town)
-    WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt");125,124"
-    selected_groups="${NODE_BOOT_E2E_ONLY:-}"
-    case ",${selected_groups//[[:space:]]/}," in
-      # Alexander for C16c and Eremo for C20b.
-      ,,|*,rows,*) WORLD_REGIONS+=";131,122;130,124" ;;
-    esac
+    WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt")"
+    if [[ -n "$(node_boot_row_selection town_extension)" ]]; then
+      WORLD_REGIONS+=";125,124;131,122;130,124"
+    fi
     ;;
   quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
   *) blocked invalid_world_profile ;;
@@ -1272,7 +1271,7 @@ PY_RUNTIME_DIAGNOSTICS
   fi
 }
 # Scenario ids of the e2e rows with the given status in a stage log, one per line.
-stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p; s/.*e2e_all scenario=([^ ]+\.client) status=$2 seconds=[^ ]+ evidence=replay:[^ ]+.*/\1/p; /status=FAIL/ s/.*e2e_all scenario=([^ ]+\.client) status=$2( |$).*/\1/p" "$1" | sort -u; }
+stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p; s/.*e2e_all scenario=([^ ]+\.client) status=$2 seconds=[^ ]+ evidence=replay:[^ ]+.*/\1/p; /status=CAPTURED/ s/.*e2e_(all|capture) scenario=([^ ]+\.client) status=$2( |$).*/\2/p; /status=FAIL/ s/.*e2e_all scenario=([^ ]+\.client) status=$2( |$).*/\1/p" "$1" | sort -u; }
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
@@ -1344,7 +1343,7 @@ s04c_replays() {
       continue
     fi
     grep -E "^test $test_name [.][.][.] ok$|^test result: ok[.] 1 passed;" "$replay_log"
-    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS evidence=replay:%s capture=%s log=%s\n' "$row" "$test_name" "$root" "$replay_log"
+    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS seconds=0.000 evidence=replay:%s capture=%s log=%s\n' "$row" "$test_name" "$root" "$replay_log"
   done < <(node_boot_required_rows)
   return "$status"
 }
@@ -1371,6 +1370,19 @@ row_capture_directory() {
     return 1
   fi
   printf '%s\n' "$requested"
+}
+
+require_s04c_rows() {
+  local name=$1 log=$2 row
+  [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
+  while IFS= read -r row; do
+    if ! stage_rows "$log" PASS | grep -Fx "$row" >/dev/null; then
+      if [[ ${STATUS[$name]} == PASS ]]; then
+        STATUS[$name]="FAIL(rows)"
+      fi
+      echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=PASS"
+    fi
+  done < <(node_boot_required_rows)
 }
 
 stage() { # name prerequisite... -- function
@@ -1460,21 +1472,15 @@ stage() { # name prerequisite... -- function
       for row in $w19a; do
         case "$row" in W19a.full) expected=PASS ;; W19a.client) expected=CAPTURED ;; esac
         if ! stage_rows "$WORK/stage-$name.log" "$expected" | grep -Fx "$row" >/dev/null; then
-          STATUS[$name]="FAIL(rows)"
+          if [[ ${STATUS[$name]} == PASS ]]; then
+            STATUS[$name]="FAIL(rows)"
+          fi
           echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=$expected"
         fi
       done
     fi
-    if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]]; then
-      local row required_rows
-      required_rows="$(node_boot_required_rows)"
-      for row in $required_rows; do
-        # S04c.full must open World successfully through the live CHAT command.
-        if ! stage_rows "$WORK/stage-$name.log" PASS | grep -Fx "$row" >/dev/null; then
-          STATUS[$name]="FAIL(rows)"
-          echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=PASS"
-        fi
-      done
+    if [[ "$name" == seam_stages ]]; then
+      require_s04c_rows "$name" "$WORK/stage-$name.log"
     fi
     if grep -q 'e2e_all scenario=.* status=FAIL' "$WORK/stage-$name.log"; then
       echo "--- session close events behind failed e2e rows"
@@ -1900,9 +1906,9 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_env+=("NODE_BOOT_C06_CASTER_ACCOUNT=$C06_CASTER_ACCOUNT")
     test_env+=("NODE_BOOT_C06_PEER_ACCOUNT=$C06_PEER_ACCOUNT" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"
       "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C12_MONK_ACCOUNT,$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT")
-    test_env+=("NODE_BOOT_E03_CLIENT_ACCOUNT=$E03_CLIENT_ACCOUNT")
-    test_env+=("NODE_BOOT_I08_ACCOUNT=$I08_ACCOUNT" "NODE_BOOT_I08_CAPTURE_DIR=$WORK")
-    test_env+=("NODE_BOOT_I17C_ACCOUNT=$I17C_ACCOUNT")
+    test_env+=("NODE_BOOT_E03_CLIENT_ACCOUNT=${E03_CLIENT_ACCOUNT:-}")
+    test_env+=("NODE_BOOT_I08_ACCOUNT=${I08_ACCOUNT:-}" "NODE_BOOT_I08_CAPTURE_DIR=$WORK")
+    test_env+=("NODE_BOOT_I17C_ACCOUNT=${I17C_ACCOUNT:-}")
     test_env+=("NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
     test_env+=("NODE_BOOT_W18_ACCOUNT=$W18_ACCOUNT")
     test_env+=("NODE_BOOT_C01_ACCOUNT=$C01_ACCOUNT" "NODE_BOOT_C20D_ACCOUNT=$C20D_ACCOUNT" "NODE_BOOT_C19B_ACCOUNT=$C19B_ACCOUNT")

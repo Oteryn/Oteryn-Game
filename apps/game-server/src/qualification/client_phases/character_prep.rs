@@ -3,15 +3,6 @@
 //! re-admit to read the durable state through the ordinary player path.
 use super::*;
 
-pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) -> TestResult {
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        "premium".to_owned(),
-    )
-    .await?;
-    Ok(())
-}
 
 /// Fixture placement for an explicitly released character in the disposable world.
 pub(super) async fn place_released_character(

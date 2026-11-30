@@ -8,6 +8,7 @@ import time
 import uuid
 
 
+NAMED_ITEM = re.compile(r"item-([1-9][0-9]{0,9})-(?:[1-9]|1[0-9]|20)")
 PROFILES = (
     "house-g01",
     "house-g01-build",

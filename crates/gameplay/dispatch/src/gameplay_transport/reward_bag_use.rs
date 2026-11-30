@@ -51,7 +51,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
         else {
-            super::operator_event("event=reward_bag_use_unconfirmed reason=receipt_read_unavailable");
+            super::operator_event(
+                "event=reward_bag_use_unconfirmed reason=receipt_read_unavailable",
+            );
             return Err(());
         };
         if matches!(historical, Some(EventContainerReplaySource::InstanceTagged)) {
@@ -124,8 +126,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let ItemKey::Instance(id) = item else {
             return None;
         };
-        self.use_reward_bag_request(actor, command, id, [REWARD_BAG_INSTANCE_INTENT_TAG, id.as_slice()].concat())
-            .await
+        self.use_reward_bag_request(
+            actor,
+            command,
+            id,
+            [REWARD_BAG_INSTANCE_INTENT_TAG, id.as_slice()].concat(),
+        )
+        .await
     }
 
     async fn reward_bag_inventory(
@@ -204,7 +211,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Ok(Some(result))) => return craft_outcome(result),
             Ok(Ok(None)) => {}
             _ => {
-                super::operator_event("event=reward_bag_use_unconfirmed reason=craft_probe_unavailable");
+                super::operator_event(
+                    "event=reward_bag_use_unconfirmed reason=craft_probe_unavailable",
+                );
                 return Some(None);
             }
         }
@@ -256,13 +265,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _ground_change =
             super::loop_move::GroundChange(drop.as_ref().map(|_| &self.states.loop_ground));
         let result = if let Some(drop) = &drop {
-            self.root.craft_blue_present(
-                (&permit, self.character, self.holder), fence, request, native, &content, drop,
-            ).await
+            self.root
+                .craft_blue_present(
+                    (&permit, self.character, self.holder),
+                    fence,
+                    request,
+                    native,
+                    &content,
+                    drop,
+                )
+                .await
         } else {
-            self.root.craft_item(
-                &permit, self.character, self.holder, fence, request, native, &content, false,
-            ).await
+            self.root
+                .craft_item(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request,
+                    native,
+                    &content,
+                    false,
+                )
+                .await
         };
         match result {
             Ok(Some(result)) => craft_outcome(result),

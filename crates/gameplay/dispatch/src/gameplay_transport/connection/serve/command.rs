@@ -730,9 +730,13 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
-            let result = observe_guard(command.command_type, "house_transfer_input", retry_command_guard(logout_deadline, || {
-                authority.house_transfer_input(admitted_for_guard)
-            }))
+            let result = observe_guard(
+                command.command_type,
+                "house_transfer_input",
+                retry_command_guard(logout_deadline, || {
+                    authority.house_transfer_input(admitted_for_guard)
+                }),
+            )
             .await;
             if pending == Some(true) && result.is_ok() {
                 admitted.continuity.house_input_pending = Some(false);
@@ -751,9 +755,13 @@ async fn input_guards<A: FreshAdmissionAuthority>(
                         .command_selected(command.command_type))
                 .then(|| tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW)
             });
-            observe_guard(command.command_type, "activity_transfer_input", retry_command_guard(activity_deadline, || {
-                authority.activity_transfer_input(*admitted)
-            }))
+            observe_guard(
+                command.command_type,
+                "activity_transfer_input",
+                retry_command_guard(activity_deadline, || {
+                    authority.activity_transfer_input(*admitted)
+                }),
+            )
             .await
             .err()
             .map(|error| ("activity_transfer_input", error))

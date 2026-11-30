@@ -9,11 +9,21 @@ from pathlib import Path
 from summer_ground import APPEARANCES_SHA256, ROOT, ground_records, read_appearances
 
 sys.path.insert(0, str(ROOT / "tools/content-schema/native-gameplay"))
-from build_crystal_item_collision import load_source
 from build_source_world import fields, policies
 
 SHARD = ROOT / "content/world/terrain/terrain-09000-09476.json"
 PLACEMENTS = ROOT / "content/world/placements/index.json"
+DONOR_DIGESTS = {
+    "appearances.dat": "17a72b30b5c3c9ca8c1283cfb2febd2a93a145ff8ab66916f7a412d0f1dee5a1",
+    "items.xml": "8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509",
+}
+
+
+def load_source(source, name):
+    raw = (source / name).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != DONOR_DIGESTS[name]:
+        raise ValueError(f"Crystal source digest: {name}")
+    return raw
 
 
 def regenerate(source, check):
@@ -44,6 +54,7 @@ def regenerate(source, check):
         if shard != SHARD
         for record in json.loads(shard.read_bytes())["records"]
     }
+    covered = []
     retained = []
     for row in index["palette"]:
         identifier = row["source_item_id"]
@@ -63,11 +74,12 @@ def regenerate(source, check):
             continue
         key = f"oteryn:terrain.tibia.i{identifier}"
         row.update(key=key, provisional=False)
+        covered.append(identifier)
         if key not in existing:
             retained.append(identifier)
     records = ground_records(retained, allow_blocking=True)
-    if len(records) != 477 or not any(r["provenance"]["source_item_id"] == 53066 for r in records):
-        raise ValueError(f"Crystal ground catalogue coverage changed: {len(records)}")
+    if len(covered) != 477 or 53066 not in covered:
+        raise ValueError(f"Crystal ground catalogue coverage changed: {len(covered)}")
     for path, document in (
         (SHARD, {"family": "Terrain", "records": records}),
         (PLACEMENTS, index),

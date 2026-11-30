@@ -1,8 +1,6 @@
 //! Boss lever commands compose authored content, native participants and the
 //! shared scope handoff. A client key never supplies an actor, position or grant.
-use super::connection::{
-    AdmittedSession, CommandFailure, ConnectionIdentifiers,
-};
+use super::connection::{AdmittedSession, CommandFailure, ConnectionIdentifiers};
 use super::native_activity::{NativeActivityError, NativeActivityOutcome, boss_room_native_ready};
 use super::{ComposedFreshAdmission, SecureIdentifiers};
 use crate::durability::DurabilityError;

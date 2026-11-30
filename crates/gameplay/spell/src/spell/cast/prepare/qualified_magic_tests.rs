@@ -118,7 +118,9 @@ fn owner_with_equipment(
             (Vocation::Monk, "monk")
         }
         "Annihilation" => (Vocation::Knight, "knight"),
-        _ if spell.vocations.len() == 1 && spell.vocations.contains(&Vocation::Monk) => (Vocation::Monk, "monk"),
+        _ if spell.vocations.len() == 1 && spell.vocations.contains(&Vocation::Monk) => {
+            (Vocation::Monk, "monk")
+        }
         _ => (Vocation::Paladin, "paladin"),
     };
     let mut state = PlayerSpellState::new(

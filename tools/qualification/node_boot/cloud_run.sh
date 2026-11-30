@@ -7,6 +7,27 @@ blocked() {
   exit 2
 }
 
+select_work_parent() {
+  local candidate parent ancestor owner
+  for candidate in "$@"; do
+    [[ -n "$candidate" ]] || continue
+    parent="$(realpath -e -- "$candidate" 2>/dev/null)" || continue
+    [[ -d "$parent" && -w "$parent" && -x "$parent" && "$parent" != /srv && "$parent" != /srv/* ]] || continue
+    ancestor="$parent"
+    while :; do
+      owner="$(stat -c %u -- "$ancestor")" || break
+      [[ "$owner" == 0 || "$owner" == "$EUID" ]] || break
+      if [[ "$ancestor" == / ]]; then
+        printf '%s\n' "$parent"
+        return 0
+      fi
+      ancestor="${ancestor%/*}"
+      ancestor="${ancestor:-/}"
+    done
+  done
+  return 1
+}
+
 summarize() {
   local log=$1 group=$2 seconds=${3:-0} status=${4:-0} result rows row
   result=$(awk '/^NODE_BOOT_RESULT=(NODE_BOOT_[A-Z0-9_]+|BLOCKED)([[:space:]]|$)/ {
@@ -111,7 +132,8 @@ docker info >/dev/null 2>&1 || blocked docker_unavailable
 
 script_dir=$(dirname -- "${BASH_SOURCE[0]}")
 cd -- "$script_dir/../../.." 2>/dev/null || blocked checkout_unavailable
-work_dir=$(mktemp -d /tmp/node-boot-cloud.XXXXXX 2>/dev/null) || blocked work_dir_unavailable
+work_parent="$(select_work_parent "${TMPDIR:-}" /tmp)" || blocked work_dir_unavailable
+work_dir=$(mktemp -d "$work_parent/node-boot-cloud.XXXXXX" 2>/dev/null) || blocked work_dir_unavailable
 printf 'Node boot logs are in %s\n' "$work_dir" >&2
 
 failed=0

@@ -159,7 +159,6 @@ pub(super) async fn run(
     spawns: &oteryn_world_bundle::spawn::Table,
     npcs: &oteryn_world_bundle::npc::Table,
 ) {
-    use verdict::Need::Row as After;
     // Own a connection per row: an error/timeout cannot prevent the next row's verdict.
     let mut temple = Row::new("C20d", TEMPLE).needs(&[character_release_need(clients, 1)]);
     let watch = temple.0.watch();
@@ -172,19 +171,10 @@ pub(super) async fn run(
         .await;
     temple.finish(result);
 
-    let mut vocation = Row::new("S16a", VOCATION).needs(&[character_release_need(clients, 1)]);
-    let watch = vocation.0.watch();
-    let result = watch
-        .bound(
-            Duration::from_secs(420),
-            "Oressa journey deadline; remaining actions unproven",
-            first_vocation(&mut vocation, clients, world, spawns, npcs),
-        )
-        .await;
-    vocation.finish(result);
+    first_vocation_rows(clients, world, spawns, npcs).await;
 
-    let mut resting = Row::new("P10", RESTING_BONUSES).needs(&[character_release_need(clients, 1)]);
-    let watch = resting.0.watch();
+    let mut custody = Row::new("C20b", ITEM_LOSS).needs(&[character_release_need(clients, 1)]);
+    let watch = custody.0.watch();
     let result = watch
         .bound(
             Duration::from_secs(850),
@@ -194,6 +184,26 @@ pub(super) async fn run(
         .await;
     custody.finish(result);
 
+    run_blessing_services(clients, world, spawns, npcs).await;
+
+    let mut resting = Row::new("P10", RESTING_BONUSES).needs(&[character_release_need(clients, 1)]);
+    let watch = resting.0.watch();
+    let result = watch
+        .bound(
+            Duration::from_secs(1800),
+            "P10 resting journey deadline; remaining actions unproven",
+            resting_bonuses(&mut resting, clients, world, spawns),
+        )
+        .await;
+    finish_resting_row(resting, result);
+}
+
+pub(super) async fn run_blessing_services(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    npcs: &oteryn_world_bundle::npc::Table,
+) {
     // Purchase qualification precedes consumption: Character 0 must retain its
     // never-aggressed low-level Adventurer eligibility for both protected deaths.
     let mut services = Row::new("P16", BLESSING_SERVICES).needs(&[
@@ -209,6 +219,7 @@ pub(super) async fn run(
         )
         .await;
     finish_blessing_row(services, result);
+}
 
 async fn first_vocation_rows(
     clients: &SeamClients<'_>,
@@ -250,12 +261,12 @@ async fn first_vocation_rows(
     let watch = vocation.0.watch();
     let result = watch
         .bound(
-            Duration::from_secs(1500),
-            "blessing consumption journey deadline; remaining actions unproven",
-            blessing_death(&mut consumption, clients, world, spawns, npcs),
+            Duration::from_secs(420),
+            "Oressa journey deadline; remaining actions unproven",
+            first_vocation(&mut vocation, clients, world, spawns, npcs),
         )
         .await;
-    finish_blessing_row(consumption, result);
+    vocation.finish(result);
 
     // Promotion starts from the knight the first-vocation row produces.
     let mut loss = Row::new("C20a", EXPERIENCE_LOSS)
@@ -263,9 +274,9 @@ async fn first_vocation_rows(
     let watch = loss.0.watch();
     let result = watch
         .bound(
-            Duration::from_secs(1800),
-            "P10 resting journey deadline; remaining actions unproven",
-            resting_bonuses(&mut resting, clients, world, spawns),
+            Duration::from_secs(1100),
+            "experience-loss journey deadline; remaining actions unproven",
+            experience_loss(&mut loss, clients, world, spawns, npcs),
         )
         .await;
     match result {
@@ -610,9 +621,14 @@ async fn resting_bonuses(
     use oteryn_protocol_oteryn::{rest_status as rest, world_object::UseDisposition};
 
     async fn resting_status(client: &mut DevClientSession) -> TestResult<rest::RestStatus> {
-        let reply = client.session_mut().gated_command(
-            rest::CAPABILITY_REST_STATUS_V1, rest::COMMAND_TYPE_REST_STATUS_QUERY, &[],
-        ).await?;
+        let reply = client
+            .session_mut()
+            .gated_command(
+                rest::CAPABILITY_REST_STATUS_V1,
+                rest::COMMAND_TYPE_REST_STATUS_QUERY,
+                &[],
+            )
+            .await?;
         if reply.status != CommandStatus::Accepted {
             return Err(format!("P10 native rest status refused: {reply:?}").into());
         }
@@ -663,7 +679,9 @@ async fn resting_bonuses(
                 || status.stamina
                 || status.soul
             {
-                return Err(format!("P10 Free resting tier at zero streak differs: {status:?}").into());
+                return Err(
+                    format!("P10 Free resting tier at zero streak differs: {status:?}").into(),
+                );
             }
             Ok(status)
         }
@@ -2171,7 +2189,7 @@ async fn walk_item_loss(
     for &direction in path {
         position = destination(world, position, direction)
             .ok_or("C20b.full planned route has no destination")?;
-        harness_support::route_step(client, direction, position).await?;
+        harness_support::route_step_expected(client, direction, position).await?;
     }
     Ok(())
 }

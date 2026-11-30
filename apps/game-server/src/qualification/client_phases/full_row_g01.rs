@@ -86,7 +86,7 @@ pub(super) async fn fixture_character(
 
 /// Reproduce the post-settlement rows from S7 in the disposable World.
 /// These three rows share the same acquisition receipt and content pin.
-pub(super) async fn prepare_owned_house(clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn seed_settled_house(clients: &SeamClients<'_>) -> TestResult {
     let house = authored_house()?;
     let rent = house["rent_gold"]
         .as_i64()
@@ -146,7 +146,7 @@ pub(super) async fn prepare_owned_house(clients: &SeamClients<'_>) -> TestResult
     Ok(())
 }
 
-pub(super) const HOUSE: &str = "oteryn:content.house.upper_swamp_lane_4";
+
 const AUCTION: &str = "01934f10-7c04-7021-805b-3b1122334491";
 
 async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
@@ -268,7 +268,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         characters: &characters,
         ..*clients
     };
-    prepare_owned_house(clients).await?;
+    seed_settled_house(clients).await?;
     let mut client = connect_character(clients, 0xc1, 0).await?;
     if !client.selected_capabilities().contains(&49) {
         return Err("step=admit observed=house-capability-not-selected".into());

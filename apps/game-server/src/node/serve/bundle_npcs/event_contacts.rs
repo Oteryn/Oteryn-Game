@@ -93,7 +93,11 @@ impl EventContacts {
     }
 
     pub(super) fn set_active(&mut self, active: bool) {
-        for contact in self.contacts.iter_mut().filter(|contact| contact.event == EVENT) {
+        for contact in self
+            .contacts
+            .iter_mut()
+            .filter(|contact| contact.event == EVENT)
+        {
             contact.active = active;
         }
     }

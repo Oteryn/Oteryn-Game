@@ -65,14 +65,21 @@ def selected_rows(batch):
     return scenarios, set(rows.values())
 
 
+S04C_ROWS = {"S04c.full", "S04c.client"}
+S04C_REPLAY = "evidence=replay:qualification::client_world::client_row_s04c::e2e_s04c_public_channels_and_mute_replay "
+
+
 def read_verdicts(log):
     verdicts = {}
     for line in log.read_text(errors="replace").splitlines():
         if match := SERVER_ROW.match(line):
             kind, scenario, status = match.groups()
-            if kind == "e2e_capture" and (not scenario.endswith(".client") or status != "CAPTURED"):
+            captures = scenario.endswith(".client") or scenario in S04C_ROWS
+            if kind == "e2e_capture" and (not captures or status != "CAPTURED"):
                 continue
-            if status == "CAPTURED" and not scenario.endswith(".client"):
+            if status == "CAPTURED" and not captures:
+                continue
+            if scenario in S04C_ROWS and status == "PASS" and S04C_REPLAY in line:
                 continue
             verdicts.setdefault(scenario, []).append((kind, status))
     return verdicts
@@ -254,6 +261,9 @@ def main(log, batch, validate=False, started=None):
     targets = replay_targets()
     failed = "C20c.full" in selected and server_rows["C20c.full"] != [("e2e_all", "PASS")]
     for scenario in rows:
+        if scenario == "S04c.client":
+            # The stage validates S04c's manifest and runs its two-session replay.
+            continue
         # C20c's stage verifies the binding and executes the exact replay before
         # reporting PASS. Publish that result in the format the Cloud summary consumes.
         if scenario == "C20c.client":

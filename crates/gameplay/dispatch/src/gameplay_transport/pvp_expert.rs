@@ -47,11 +47,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content_digest: [u8; 32],
     ) -> Result<Option<(WorldPvpType, bool, u64)>, DurabilityError> {
         let fence = if let Some(budget) = budget {
-            budget.retry_borrowing_holder(
-                async || tokio::time::timeout_at(budget.deadline, self.current_quest_fence_durable(session))
-                    .await.map_err(|_| DurabilityError::RootPassDeadlineExceeded)?,
-                super::root_holder_busy,
-            ).await?
+            budget
+                .retry_borrowing_holder(
+                    async || {
+                        tokio::time::timeout_at(
+                            budget.deadline,
+                            self.current_quest_fence_durable(session),
+                        )
+                        .await
+                        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?
+                    },
+                    super::root_holder_busy,
+                )
+                .await?
         } else {
             self.root.read_command_gameplay_fence(self.character, session).await
                 .map_err(|error| match error {
@@ -59,7 +67,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     _ => DurabilityError::Unavailable,
                 })?
         };
-        let Some(fence) = fence else { return Ok(None); };
+        let Some(fence) = fence else {
+            return Ok(None);
+        };
         let command = CommandRef::new(
             session,
             CommandId::new(command_id).map_err(|_| DurabilityError::Unavailable)?,
@@ -67,10 +77,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Each checkout gets the same FIFO budget. The second pass reasserts the
         // item fence in SQL, so a busy checkout can retry without redoing the first pass.
         let pass = if let Some(budget) = budget {
-            budget.retry_borrowing_holder(
-                async || self.root.try_issue_semantic_pass_by(budget.deadline),
-                super::root_holder_busy,
-            ).await?
+            budget
+                .retry_borrowing_holder(
+                    async || self.root.try_issue_semantic_pass_by(budget.deadline),
+                    super::root_holder_busy,
+                )
+                .await?
         } else {
             self.root.issue_command_semantic_pass().await?
         };
@@ -143,8 +155,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| DurabilityError::Unavailable)?;
         if states.get(&runtime, actor, session).is_none()
             || !states.current_cooldown_transport(actor, session, generation)
-            || !runtime.player_control_facts(actor, session).is_ok_and(|facts| facts.control_loss.is_none()) {
-
+            || !runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+        {
             return Ok(reject_expert_modes("session_stale"));
         }
         if runtime.content_pin().server_artifact_digest() != content_digest {

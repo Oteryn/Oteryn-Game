@@ -19,7 +19,6 @@ mod full_e2ef6;
 #[path = "general_stats.rs"]
 mod general_stats;
 
-pub(super) mod harness_support;
 use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
@@ -60,8 +59,6 @@ include!("client_row_c18a_mount.rs");
 include!("client_row_c18b_mount.rs");
 include!("client_row_c20a_mount.rs");
 include!("client_row_c20b_mount.rs");
-#[path = "full_e2ef6.rs"]
-mod full_e2ef6;
 include!("client_row_c20c_mount.rs");
 include!("client_row_c20d_mount.rs");
 include!("client_row_e01_mount.rs");
@@ -3425,8 +3422,12 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(306) {
-                full_e2ef20::greet_ten(clients, world, &metadata.npcs).await;
+            if e2e_row_selected(307) {
+                verdict::indexed("NPCGREETING.full", async {
+                    full_e2ef20::greet_ten(clients, world, &metadata.npcs).await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
         }
         for index in 0..clients.accounts.len() {
@@ -3712,17 +3713,10 @@ pub(super) async fn connect_character_with_capabilities(
     index: usize,
     supported_capabilities: &[u32],
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    connect_character_recording(
-        clients,
-        tag,
-        index,
-        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
-        None,
-    )
-    .await
+    connect_character_with_admission_frames(clients, tag, index, supported_capabilities, None).await
 }
 
-pub(super) async fn connect_character_recording(
+pub(super) async fn connect_character_with_admission_frames(
     clients: &SeamClients<'_>,
     tag: u8,
     index: usize,
@@ -3730,7 +3724,15 @@ pub(super) async fn connect_character_recording(
     frames: Option<&mut Vec<Vec<u8>>>,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
-    connect_released_character_with_options(clients, tag, index, supported_capabilities, None).await
+    connect_released_character_with_options(
+        clients,
+        tag,
+        index,
+        supported_capabilities,
+        None,
+        frames,
+    )
+    .await
 }
 
 /// Use after asserted logout has verified the committed release and TLS close.
@@ -3741,8 +3743,14 @@ async fn connect_released_character_recording(
     capture: Option<oteryn_dev_client::WireCapture>,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     connect_released_character_with_options(
-        clients, tag, index, oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES, capture,
-    ).await
+        clients,
+        tag,
+        index,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+        capture,
+        None,
+    )
+    .await
 }
 
 async fn connect_released_character_with_options(
@@ -3751,6 +3759,7 @@ async fn connect_released_character_with_options(
     index: usize,
     supported_capabilities: &[u32],
     capture: Option<oteryn_dev_client::WireCapture>,
+    frames: Option<&mut Vec<Vec<u8>>>,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
     let (nonce, attempt) = fresh_grant_material(tag)?;
@@ -3767,21 +3776,34 @@ async fn connect_released_character_with_options(
         attempt,
     };
     let token = sign_grant(&grant, now_seconds()?);
-    let client = oteryn_dev_client::connect_session_recording_with_capabilities(
-        oteryn_dev_client::JoinRequest {
-            address: clients.address,
-            server_name: "localhost",
-            root_certificate: clients.certificate,
-            schema_revision: 1,
-            character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
-            admission_material: token.as_bytes(),
-            client_build_id: "oteryn-dev-client/world-qualification",
-            deadline: Duration::from_secs(20),
-        },
-        supported_capabilities,
-        capture,
-    )
-    .await?;
+    let request = oteryn_dev_client::JoinRequest {
+        address: clients.address,
+        server_name: "localhost",
+        root_certificate: clients.certificate,
+        schema_revision: 1,
+        character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
+        admission_material: token.as_bytes(),
+        client_build_id: "oteryn-dev-client/world-qualification",
+        deadline: Duration::from_secs(20),
+    };
+    let client = match frames {
+        Some(frames) => {
+            oteryn_dev_client::connect_session_with_admission_frames(
+                request,
+                supported_capabilities,
+                frames,
+            )
+            .await?
+        }
+        None => {
+            oteryn_dev_client::connect_session_recording_with_capabilities(
+                request,
+                supported_capabilities,
+                capture,
+            )
+            .await?
+        }
+    };
     verdict::Harness::global().progress("admission");
     Ok(client)
 }

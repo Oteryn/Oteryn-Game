@@ -62,7 +62,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Carried quest and taming receipts require different target arms.
             return self
                 .use_quest_tool_object(actor, command, &intent, source)
-                .await.map_err(UseOwnerError::from);
+                .await
+                .map_err(UseOwnerError::from);
         }
         // Object targets did not take the handle route. Preserve their
         // receipt-first replay even when the selected tool was consumed.
@@ -73,7 +74,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ))
         ) && let Some(result) = self
             .use_carried_quest_item(actor, command, &intent, source, None)
-            .await.map_err(UseOwnerError::from)?
+            .await
+            .map_err(UseOwnerError::from)?
         {
             return Ok(Some(result));
         }

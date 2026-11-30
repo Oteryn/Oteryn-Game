@@ -278,7 +278,10 @@ pub(super) async fn observe_item_target(
             |error| {
                 matches!(
                     error,
-                    ItemTransferError::Unavailable(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded)
+                    ItemTransferError::Unavailable(
+                        DurabilityError::RootUnavailable
+                            | DurabilityError::RootPassDeadlineExceeded
+                    )
                 )
             },
         )

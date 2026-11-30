@@ -912,7 +912,9 @@ pub async fn loop_ground(
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
-    loop_ground_projection(admission, base, index, false).await.ok()
+    loop_ground_projection(admission, base, index, false)
+        .await
+        .ok()
 }
 
 pub(super) async fn loop_ground_projection(

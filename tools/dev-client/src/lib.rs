@@ -244,7 +244,8 @@ pub async fn connect_session_recording(
     request: JoinRequest<'_>,
     capture: Option<WireCapture>,
 ) -> Result<DevClientSession, DevClientError> {
-    connect_session_recording_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES, capture).await
+    connect_session_recording_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES, capture)
+        .await
 }
 
 /// Use the ordinary admission and session with a narrower advertised capability set.
@@ -288,7 +289,10 @@ async fn connect_session_inner(
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let session = Session::admit_recording(
-        RecordingStream { inner: stream, capture },
+        RecordingStream {
+            inner: stream,
+            capture,
+        },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,

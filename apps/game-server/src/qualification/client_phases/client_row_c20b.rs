@@ -178,7 +178,7 @@ mod journey {
                 CAPABILITY_DAILY_REWARD_V2 | CAPABILITY_PERSONAL_MAP_MARKS_V1 | CAPABILITY_SERVER_INFO_V1
             )).collect();
         let mut admission_frames = Vec::new();
-        let mut client = super::super::connect_character_recording(
+        let mut client = super::super::connect_character_with_admission_frames(
             clients, 0xcc, 0, &capabilities, Some(&mut admission_frames),
         ).await?;
         let session = client.join_snapshot().game_session_id;
@@ -812,9 +812,14 @@ mod journey {
         world: &BundleWorld,
         direction: StepDirection,
     ) -> TestResult {
-        let from = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, from, direction).ok_or("C20b invalid route step")?;
-        harness_support::route_step(client, direction, expected).await
+        let wait = harness_support::route_step(client, world, direction).await?;
+        verdict::Harness::global().progress("asserted route step");
+        if wait != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(wait)))
+                .await?;
+        }
+        Ok(())
     }
 
     fn fresh_publication(command_boundary: u64, publication: u64) -> bool {

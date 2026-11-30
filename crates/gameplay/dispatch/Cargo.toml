@@ -12,6 +12,7 @@ category = "gameplay"
 release-role = "production"
 
 [features]
+qualification-cast-evidence = ["oteryn-gameplay-spell/qualification-cast-evidence"]
 # Disposable node-boot builds only; absent from production binaries.
 qualification-clock = ["oteryn-gameplay-world/qualification-clock"]
 qualification-taming = []
