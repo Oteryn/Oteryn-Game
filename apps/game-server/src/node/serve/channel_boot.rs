@@ -457,6 +457,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         grimvale_full_moon: false,
         flower_month: false,
         stampede: false,
+        lake_state: Default::default(),
         fire_from_the_earth: false,
         world_counters: false,
         counter_stages: [0; 8],

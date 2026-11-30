@@ -1934,7 +1934,7 @@
       "key": "twisted_waters",
       "title": "Twisted Waters World Change",
       "quest": "oteryn:quest.authored.twisted_waters_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1967,10 +1967,19 @@
           "url": "https://tibia.fandom.com/index.php?curid=55048&oldid=935150"
         }
       ],
-      "reason": "1000 worldcorpse deposits, save transitions and 20-hour personal restriction are known. Deposit debit, lake-state projection and catch eligibility are absent.",
-      "missing_facts": [
-        "1000 worldcorpse deposits, save transitions and 20-hour personal restriction are known. Deposit debit, lake-state projection and catch eligibility are absent."
-      ]
+      "trigger": {
+        "kind": "saved_contribution",
+        "resource": "corpses",
+        "threshold": 1000
+      },
+      "binding": {
+        "source_corpse": 4178,
+        "lake_bounds": [32597, 32642, 32630, 32671, 7],
+        "water_states": [4610, 12561, 12563],
+        "shimmer_swimmer": 12557,
+        "personal_restriction_hours": 20
+      },
+      "reason": "Owned aged corpses contribute to the shared save tally. The saved lake phase controls native water appearance and fishing eligibility, with a 20-hour personal Shimmer Swimmer restriction."
     },
     {
       "key": "warpath",

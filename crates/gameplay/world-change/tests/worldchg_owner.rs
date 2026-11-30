@@ -66,6 +66,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
+            if key == "twisted_waters" {
+                assert!(!is_active(&active, key));
+                active.lake_state = oteryn_gameplay_world_change::contribution::LakeState::Dirty;
+            }
             assert!(is_active(&active, key), "{key}");
         } else {
             assert_eq!(entry["status"], "HELD");
@@ -76,7 +80,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified), (0, 12));
+    assert_eq!((ready, qualified), (0, 13));
     assert_eq!(entries.len(), 43);
     for key in [
         "river_runs_deep",

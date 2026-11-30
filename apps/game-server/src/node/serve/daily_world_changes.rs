@@ -49,6 +49,7 @@ fn map_changes(world: WorldId, changes: &DailyWorldChanges) -> crate::map::daily
         fungus: changes.their_masters_voice,
         grimvale_full_moon: changes.grimvale_full_moon,
         items: changes.items().collect(),
+        lake_state: Some(changes.lake_state),
         trader: changes.oriental_trader.map(|town| town.layer()),
     }
 }

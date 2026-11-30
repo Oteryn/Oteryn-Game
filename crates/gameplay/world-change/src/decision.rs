@@ -72,6 +72,7 @@ impl NativeDecision {
             grimvale_full_moon: self.grimvale_full_moon,
             flower_month: self.flower_month,
             stampede: false,
+            lake_state: Default::default(),
             fire_from_the_earth: false,
             world_counters: false,
             counter_stages: [0; 8],
