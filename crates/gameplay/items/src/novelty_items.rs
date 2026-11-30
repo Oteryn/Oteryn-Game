@@ -33,6 +33,7 @@ pub struct AchievementProgress {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Costume {
+    pub colours: Option<[u16; 4]>,
     pub monster: String,
     pub look_type: u32,
     pub donor: String,
@@ -75,6 +76,8 @@ pub struct NoveltyCue {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct CostumeEffect {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colours: Option<[u16; 4]>,
     pub monster: String,
     pub look_type: u32,
     pub duration_ms: u32,
@@ -277,6 +280,7 @@ pub fn select(
             let costume = &rule.costumes[usize::try_from(index).ok()?];
             effects.costume = Some(CostumeEffect {
                 monster: costume.monster.clone(),
+                colours: costume.colours,
                 look_type: costume.look_type,
                 duration_ms: rule.duration_ms?,
             });
@@ -436,13 +440,24 @@ pub fn house_transform_for_key(key: &str) -> Option<&'static HouseTransformRule>
     house_transforms()?.iter().find(|rule| rule.item_id == id)
 }
 
+impl NoveltyRule {
+    /// Source-coloured disguise kits are activated by direct carried Use.
+    pub fn carried_disguise(&self) -> bool {
+        self.costumes
+            .iter()
+            .any(|costume| costume.colours.is_some())
+    }
+}
+
 pub fn is_ground_action(key: &str) -> bool {
     if feroxa_trap::is_closed(key) {
         return true;
     }
     crate::event_items::is_event_reward(key)
         || house_transform_for_key(key).is_some()
-        || rule_for_key(key).is_some_and(|rule| rule.kind != NoveltyKind::EquippedEffect)
+        || rule_for_key(key).is_some_and(|rule| {
+            rule.kind != NoveltyKind::EquippedEffect && !rule.carried_disguise()
+        })
 }
 
 pub fn select_ground(
@@ -451,7 +466,7 @@ pub fn select_ground(
     ground: GroundEffect,
     mut draw: impl FnMut(u8, u64) -> Option<u64>,
 ) -> Option<NoveltySelection> {
-    if rule.kind == NoveltyKind::EquippedEffect {
+    if rule.kind == NoveltyKind::EquippedEffect || rule.carried_disguise() {
         return None;
     }
     let mut selected = select(rule, item_id, &mut draw)?;
