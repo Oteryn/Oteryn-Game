@@ -10,8 +10,8 @@
 //! 4. Pay Halvar, use the sealed door, then step into an entry forcefield.
 //! 5. Fight each server-spawned opponent and step through each west victory
 //!    portal. The tenth portal must land in the reward room.
-//! 6. The player claims a reward, observes its custody delta, repeats the claim
-//!    and expects AlreadyClaimed without another item, then Leaves successfully.
+//! 6. Step onto the Greenhorn trophy switch, pick up the spawned goblet, and
+//!    leave by the south forcefield.
 //! 7. The player requests Tibiadrome status, attempts Enter, and asserts either
 //!    an applied arena state or the native eligibility refusal without mutation.
 //! 8. The player logs out, obtains a fresh admission, requests both statuses,
@@ -433,33 +433,22 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         1,
     )?;
 
-    let entered = command(&mut client, ArenaAction::Status).await?;
-    check_pit_state(entered, 1)?;
-    journey.pass(4, entered)?;
+    journey.pass(4, "Halvar payment, sealed door, and native entry STEP")?;
 
+    let session_id = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     for pit in 1..=10 {
         defeat_opponent(&mut client, pit).await?;
-        let victory = command(&mut client, ArenaAction::Status).await?;
-        if victory.disposition != ArenaDisposition::Applied
-            || (
-                victory.state.active_rank,
-                victory.state.pit,
-                victory.state.phase,
-            ) != (1, pit, 2)
-        {
-            return Err(format!("W17 pit {pit} kill not credited: {victory:?}").into());
-        }
-        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+        await_native_victory(&mut client, &mut database, character, &session_id, pit).await?;
         cross_victory_portal(&mut client, pit).await?;
         let receipts: Vec<Vec<u8>> = sqlx::query_scalar(
             "SELECT reply FROM game_arena_match_receipts
              WHERE character_id=encode($1,'hex')::uuid AND game_session_id=$2::uuid
-               AND position(convert_to('oteryn:svargrond-native-step:v1','UTF8') IN native_step_binding) = 1
+               AND position(convert_to('oteryn:svargrond-native-step:v1','UTF8') IN native_origin_binding) = 1
                AND (before_state->>'pit')::int=$3
                AND (before_state->>'phase')::int=2 LIMIT 2",
         )
         .bind(character.as_slice())
-        .bind(session)
+        .bind(&session_id)
         .bind(i32::from(pit))
         .fetch_all(&mut database)
         .await?;
@@ -472,10 +461,8 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         };
         let receipt = wire::decode_match_result(receipt)
             .map_err(|error| format!("W17 pit {pit} native portal receipt: {error:?}"))?;
-        let next = command(&mut client, ArenaAction::Status).await?;
         if pit < 10 {
             check_pit(receipt, pit + 1)?;
-            check_pit_state(next, pit + 1)?;
         } else {
             let expected = ArenaState {
                 completed_rank: 1,
@@ -483,34 +470,24 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
                 phase: 3,
                 ..ArenaState::default()
             };
-            if [receipt, next].into_iter().any(|result| {
-                result.disposition != ArenaDisposition::Applied || result.state != expected
-            }) {
-                return Err(format!("W17 final portal did not complete Greenhorn: receipt={receipt:?} status={next:?}").into());
+            if receipt.disposition != ArenaDisposition::Applied || receipt.state != expected {
+                return Err(
+                    format!("W17 final portal did not complete Greenhorn: {receipt:?}").into(),
+                );
             }
         }
         evidence(&format!(
             "W17_PIT pit={pit} credited=true next={:?}",
-            next.state
+            receipt.state
         ));
         verdict::Harness::global().progress("W17 pit credited");
     }
     super::client_row_w17::assert_no_custody_publications(client.take_events())?;
     journey.pass(5, "ten credited Greenhorn opponents")?;
 
-    let claim = ArenaAction::ClaimReward {
-        rank: 1,
-        category: 4,
-        choice: 1,
-    };
-    let claimed = command(&mut client, claim).await?;
-    if claimed.disposition != ArenaDisposition::Applied || claimed.state.claimed_masks != [8, 0, 0]
-    {
-        return Err(format!("W17 bronze goblet claim missing: {claimed:?}").into());
-    }
-    let claim_reply_sequence = client.last_server_sequence();
+    let claim_reply_sequence = pick_up_greenhorn_trophy(&mut client, door, trophy).await?;
     let published_reward =
-        first_inventory_publication(&mut client, "Bronze Goblet claim", claim_reply_sequence)
+        first_inventory_publication(&mut client, "Bronze Goblet pickup", claim_reply_sequence)
             .await?;
     let inventory = &published_reward;
     let items: Vec<_> = inventory
@@ -529,14 +506,9 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("W17 reward also changed unrelated carried items".into());
     }
-    let repeated = command(&mut client, claim).await?;
-    if repeated.disposition != ArenaDisposition::AlreadyClaimed
-        || repeated.state != claimed.state
-        || client.inventory() != Some(&expected_inventory)
-    {
-        return Err(format!("W17 repeat trophy claim mutated custody: {repeated:?}").into());
-    }
-    let left = command(&mut client, ArenaAction::Leave).await?;
+    exit_reward_rooms(&mut client, forcefield).await?;
+    assert_durable_finish(&mut database, character).await?;
+    let left = command(&mut client, ArenaAction::Status).await?;
     if left.disposition != ArenaDisposition::Applied
         || left.state
             != (ArenaState {
@@ -545,9 +517,23 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
                 ..ArenaState::default()
             })
     {
-        return Err(format!("W17 Leave did not preserve completion and claim: {left:?}").into());
+        return Err(
+            format!("W17 south exit did not preserve completion and trophy: {left:?}").into(),
+        );
     }
-    confirm_position(&mut client, ENTRANCE).await?;
+    let reward_custody = super::client_row_w17::durable_custody(&mut database, character).await?;
+    let (trophies, unrelated_custody): (Vec<_>, Vec<_>) = reward_custody
+        .iter()
+        .partition(|item| item["definition"] == "oteryn:item.tibia.i5807");
+    let [trophy_record] = trophies.as_slice() else {
+        return Err("W17 expected exactly one durable Bronze Goblet".into());
+    };
+    if trophy_record["quantity"].as_u64() != Some(1)
+        || trophy_record["lifecycle"].as_u64() != Some(1)
+        || unrelated_custody.into_iter().ne(expected_custody.iter())
+    {
+        return Err("W17 trophy pickup changed unrelated or nested custody".into());
+    }
     journey.pass(6, left)?;
     journey.pass(7, drome_enter)?;
 
@@ -586,40 +572,87 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    assert_position(&fresh, ENTRANCE)?;
+    assert_position(&fresh, REWARD_EXIT_LANDING)?;
+    assert_durable_finish(&mut database, character).await?;
+    if super::client_row_w17::durable_custody(&mut database, character).await? != reward_custody {
+        return Err("W17 PostgreSQL relog changed trophy identity or collateral custody".into());
+    }
+    harness_support::asserted_logout(fresh.session_mut(), clients.url).await?;
+    super::client_row_w17::assert_no_custody_publications(fresh.take_events())?;
+    journey.pass(8, after)
+}
+
+async fn assert_durable_finish(
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult {
     let (completed, rank, pit, phase): (i32, i32, i32, i32) = sqlx::query_as(
         "SELECT (body->>'completed')::int, (body->>'rank')::int,
                 (body->>'pit')::int, (body->>'phase')::int
          FROM game_character_arena_matches WHERE character_id=encode($1,'hex')::uuid",
     )
     .bind(character.as_slice())
-    .fetch_one(&mut database)
+    .fetch_one(database)
     .await?;
     if (completed, rank, pit, phase) != (1, 0, 0, 0) {
-        return Err("W17 PostgreSQL relog lost the completed Greenhorn rank".into());
+        return Err("W17 expected committed idle Greenhorn completion".into());
     }
-    let reward: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT i.definition_production_key, i.quantity
-         FROM game_reward_claim_mint_receipts r JOIN game_item_instances i USING (item_instance_id)
-         JOIN game_item_container_entries e USING (item_instance_id)
-         WHERE r.character_id=encode($1,'hex')::uuid AND e.character_id=r.character_id
-           AND r.claim_production_key='oteryn:reward.svargrond-arena.1.4' AND i.lifecycle=1 LIMIT 2",
-    ).bind(character.as_slice()).fetch_all(&mut database).await?;
-    if reward != [(String::from("oteryn:item.tibia.i5807"), 1)] {
-        return Err(format!(
-            "W17 PostgreSQL relog expected one Bronze Goblet, observed={reward:?}"
+    Ok(())
+}
+
+// A wire Status can itself settle death. Observe the native death receipt before
+// sending any further arena command, and only then attempt the portal STEP.
+async fn await_native_victory(
+    client: &mut DevClientSession,
+    database: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+    session: &str,
+    pit: u8,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let receipts: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT reply FROM game_arena_match_receipts
+             WHERE character_id=encode($1,'hex')::uuid AND game_session_id=$2::uuid
+               AND position(convert_to('oteryn:svargrond-native-death:v1','UTF8') IN native_origin_binding) = 1
+               AND (before_state->>'pit')::int=$3
+               AND (before_state->>'phase')::int=1 LIMIT 2",
         )
-        .into());
+        .bind(character.as_slice())
+        .bind(session)
+        .bind(i32::from(pit))
+        .fetch_all(&mut *database)
+        .await?;
+        match receipts.as_slice() {
+            [receipt] => {
+                let victory = wire::decode_match_result(receipt)
+                    .map_err(|error| format!("W17 pit {pit} native death receipt: {error:?}"))?;
+                if victory.disposition != ArenaDisposition::Applied
+                    || (
+                        victory.state.active_rank,
+                        victory.state.pit,
+                        victory.state.phase,
+                    ) != (1, pit, 2)
+                {
+                    return Err(
+                        format!("W17 pit {pit} native victory did not apply: {victory:?}").into(),
+                    );
+                }
+                return Ok(());
+            }
+            [] if tokio::time::Instant::now() < deadline => {
+                client.service_liveness(Duration::from_millis(25)).await?;
+                super::client_row_w17::assert_no_custody_publications(client.take_events())?;
+            }
+            _ => {
+                return Err(format!(
+                    "W17 pit {pit} expected one native victory receipt, found {}",
+                    receipts.len()
+                )
+                .into());
+            }
+        }
     }
-    let mut durable_relog =
-        super::client_row_w17::durable_custody(&mut database, character).await?;
-    durable_relog.retain(|item| item["definition"] != "oteryn:item.tibia.i5807");
-    if durable_relog != expected_custody {
-        return Err("W17 PostgreSQL relog changed unrelated or nested custody".into());
-    }
-    harness_support::asserted_logout(fresh.session_mut(), clients.url).await?;
-    super::client_row_w17::assert_no_custody_publications(fresh.take_events())?;
-    journey.pass(8, after)
 }
 
 async fn first_inventory_publication(
@@ -664,7 +697,6 @@ async fn first_inventory_publication(
 
 // Global documents the route but omits coordinates. The locations come from
 // Crystal 201189f8, data-global/lib/quests/svargrond_arena.lua:10–114.
-const ENTRANCE: (i32, i32, i32) = (32251, 31098, 6);
 // Global describes Halvar's route and the west victory portals. Exact door and
 // forcefield tiles come from Crystal 201189f8 data-global/world/world.otbm.
 const HALVAR_APPROACH: (i32, i32, i32) = (32230, 31098, 7);
@@ -695,17 +727,6 @@ fn assert_position(client: &DevClientSession, expected: (i32, i32, i32)) -> Test
         return Err(format!("W17 position expected={expected:?} observed={actual:?}").into());
     }
     Ok(())
-}
-
-async fn confirm_position(client: &mut DevClientSession, expected: (i32, i32, i32)) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        match assert_position(client, expected) {
-            Ok(()) => return Ok(()),
-            Err(error) if tokio::time::Instant::now() >= deadline => return Err(error),
-            Err(_) => client.service_liveness(Duration::from_millis(25)).await?,
-        }
-    }
 }
 
 async fn place_at_entrance(clients: &SeamClients<'_>) -> TestResult {
@@ -839,32 +860,7 @@ async fn enter_first_pit(
     ] {
         native_step(client, direction, tile, tile).await?;
     }
-    let (digest, origin) = observed_entry_object(client, ENTRY_DOOR, door_definition)?;
-    let oteryn_protocol_oteryn::world_map::MapOrigin::BaseOrdinal {
-        ordinal,
-        object_revision,
-    } = origin
-    else {
-        return Err("W17 Halvar door has no usable fixed placement".into());
-    };
-    let (x, y, floor) = ENTRY_DOOR;
-    let key = crate::map::view::placement_key(
-        crate::map::overlay::TilePos {
-            x: u16::try_from(x)?,
-            y: u16::try_from(y)?,
-            floor: -i8::try_from(floor)?,
-        },
-        ordinal,
-    )
-    .ok_or("W17 Halvar door has an invalid ordinal")?;
-    let mut placement = digest.to_vec();
-    placement.extend(key.to_be_bytes());
-    let used = client.use_object(&placement, object_revision).await?;
-    if used.status != CommandStatus::Accepted
-        || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-    {
-        return Err(format!("W17 Halvar door at {ENTRY_DOOR:?}: {used:?}").into());
-    }
+    use_sealed_door(client, ENTRY_DOOR, door_definition).await?;
 
     for (direction, tile) in [
         (East, ENTRY_DOOR),
@@ -878,6 +874,40 @@ async fn enter_first_pit(
     }
     observed_entry_object(client, ENTRY_FORCEFIELD, forcefield_definition)?;
     native_step(client, East, ENTRY_FORCEFIELD, pit_position(1)).await
+}
+
+async fn use_sealed_door(
+    client: &mut DevClientSession,
+    position: (i32, i32, i32),
+    door_definition: std::num::NonZeroU32,
+) -> TestResult {
+    let (digest, origin) = observed_entry_object(client, position, door_definition)?;
+    let oteryn_protocol_oteryn::world_map::MapOrigin::BaseOrdinal {
+        ordinal,
+        object_revision,
+    } = origin
+    else {
+        return Err("W17 sealed door has no usable fixed placement".into());
+    };
+    let (x, y, floor) = position;
+    let key = crate::map::view::placement_key(
+        crate::map::overlay::TilePos {
+            x: u16::try_from(x)?,
+            y: u16::try_from(y)?,
+            floor: -i8::try_from(floor)?,
+        },
+        ordinal,
+    )
+    .ok_or("W17 sealed door has an invalid ordinal")?;
+    let mut placement = digest.to_vec();
+    placement.extend(key.to_be_bytes());
+    let used = client.use_object(&placement, object_revision).await?;
+    if used.status != CommandStatus::Accepted
+        || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    {
+        return Err(format!("W17 sealed door at {position:?}: {used:?}").into());
+    }
+    Ok(())
 }
 
 fn observed_entry_object(
@@ -909,6 +939,150 @@ fn observed_entry_object(
         return Err(format!("W17 ambiguous entry object at {position:?}").into());
     }
     Ok((map.header.bundle_digest, item.origin))
+}
+
+// Global defines the bench pickup and south exit. Crystal 201189f8 supplies
+// door_quest.lua (GreenhornDoor), item.lua (UID 3264) and world.otbm (stairs and exit).
+const GREENHORN_DOOR: (i32, i32, i32) = (32227, 31066, 7);
+const TROPHY_SWITCH: (i32, i32, i32) = (32229, 31065, 7);
+const TROPHY_BENCH: (i32, i32, i32) = (32229, 31064, 7);
+const REWARD_EXIT: (i32, i32, i32) = (32222, 31089, 7);
+const REWARD_EXIT_LANDING: (i32, i32, i32) = (32222, 31094, 7);
+
+async fn pick_up_greenhorn_trophy(
+    client: &mut DevClientSession,
+    door: std::num::NonZeroU32,
+    trophy: std::num::NonZeroU32,
+) -> TestResult<u64> {
+    use StepDirection::{East, North};
+    use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::{
+        item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome},
+        world_map::{MapDefinition, MapOrigin},
+    };
+
+    native_step(client, North, (32222, 31079, 6), (32222, 31079, 6)).await?;
+    native_step(client, North, (32222, 31078, 6), (32222, 31077, 7)).await?;
+    for y in (31066..31077).rev() {
+        native_step(client, North, (32222, y, 7), (32222, y, 7)).await?;
+    }
+    for x in 32223..=32226 {
+        native_step(client, East, (x, 31066, 7), (x, 31066, 7)).await?;
+    }
+    use_sealed_door(client, GREENHORN_DOOR, door).await?;
+    for x in 32227..=32229 {
+        native_step(client, East, (x, 31066, 7), (x, 31066, 7)).await?;
+    }
+
+    let is_bench = |position: ActorPosition| {
+        (position.x, position.y, i32::from(position.floor)) == TROPHY_BENCH
+    };
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("W17 trophy bench map absent")?;
+    let bench = map
+        .tiles
+        .iter()
+        .find(|tile| is_bench(tile.position))
+        .ok_or("W17 trophy bench tile absent")?;
+    if bench
+        .items
+        .iter()
+        .any(|item| item.definition == MapDefinition::Item(trophy))
+    {
+        return Err("W17 trophy was on the bench before the switch".into());
+    }
+    super::client_row_w17::assert_no_custody_publications(client.take_events())?;
+    let before = client.last_server_sequence();
+    native_step(client, North, TROPHY_SWITCH, TROPHY_SWITCH).await?;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let handle = loop {
+        let events = client.take_events();
+        let mut found = None;
+        for event in &events {
+            let (sequence, tiles) = match event {
+                SessionEvent::WorldMap(delta) => (delta.server_sequence, &delta.value.tiles),
+                SessionEvent::WorldMapSnapshot(delta) => {
+                    (delta.server_sequence, &delta.value.tiles)
+                }
+                _ => continue,
+            };
+            if sequence <= before {
+                continue;
+            }
+            for tile in tiles.iter().filter(|tile| is_bench(tile.position)) {
+                let items: Vec<_> = tile
+                    .items
+                    .iter()
+                    .filter(|item| item.definition == MapDefinition::Item(trophy))
+                    .collect();
+                let [item] = items.as_slice() else {
+                    return Err(format!(
+                        "W17 expected one trophy in first bench publication: {tile:?}"
+                    )
+                    .into());
+                };
+                let MapOrigin::Handle(handle) = item.origin else {
+                    return Err("W17 bench trophy has no usable item handle".into());
+                };
+                if item.count != 1
+                    || item.sub_type != 0
+                    || found.replace(handle).is_some_and(|old| old != handle)
+                {
+                    return Err(format!("W17 unexpected bench trophy: {item:?}").into());
+                }
+            }
+        }
+        super::client_row_w17::assert_no_custody_publications(events)?;
+        if let Some(handle) = found {
+            break handle;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("W17 trophy switch published no bench trophy".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    };
+    let moved = client
+        .move_item(&ItemMoveIntent {
+            source: handle,
+            destination: ItemMoveDestination::MainBackpack,
+        })
+        .await?;
+    if moved.status != CommandStatus::Accepted || moved.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("W17 bench trophy pickup handle={handle}: {moved:?}").into());
+    }
+    evidence(&format!(
+        "W17_TROPHY_PICKUP handle={handle} command_id={} server_sequence={}",
+        moved.command_id, moved.result_server_sequence
+    ));
+    Ok(moved.result_server_sequence)
+}
+
+async fn exit_reward_rooms(
+    client: &mut DevClientSession,
+    forcefield: std::num::NonZeroU32,
+) -> TestResult {
+    use StepDirection::{South, West};
+
+    native_step(client, South, (32229, 31066, 7), (32229, 31066, 7)).await?;
+    for x in (32222..32229).rev() {
+        native_step(client, West, (x, 31066, 7), (x, 31066, 7)).await?;
+    }
+    for y in 31067..=31077 {
+        native_step(client, South, (32222, y, 7), (32222, y, 7)).await?;
+    }
+    native_step(client, South, (32222, 31078, 7), (32222, 31079, 6)).await?;
+    for y in 31080..=31081 {
+        native_step(client, South, (32222, y, 6), (32222, y, 6)).await?;
+    }
+    native_step(client, South, (32222, 31082, 6), (32222, 31083, 7)).await?;
+    for y in 31084..31089 {
+        native_step(client, South, (32222, y, 7), (32222, y, 7)).await?;
+    }
+    observed_entry_object(client, REWARD_EXIT, forcefield)?;
+    native_step(client, South, REWARD_EXIT, REWARD_EXIT_LANDING).await
 }
 
 async fn cross_victory_portal(client: &mut DevClientSession, pit: u8) -> TestResult {
