@@ -4151,13 +4151,14 @@ def build():
         c for c in authored["callbacks"]
         if c["key"] not in smith_keys and not c["key"].startswith(("oteryn:quest-callback/q115-", "oteryn:quest-callback/authored-q115-"))
     ]
-    authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
+    authored["callbacks"].extend(
+        sorted(q115_dream_warden.world_rows(access, storage), key=lambda callback: callback["key"])
+    )
     # Both pinned Life Ring lever scripts move Tile:getTopCreature() in both states.
     bridge = next(c for c in authored["callbacks"]
                   if c["key"] == "oteryn:quest-callback/authored-life-ring-bridge")
     for relocation in bridge["effects"]["scene"]["relocations"]:
         relocation["occupants"] = "top"
-    authored["callbacks"].sort(key=lambda callback: callback["key"])
     generated[authored_path] = encoded(authored)
     return generated
 

@@ -782,6 +782,11 @@ const DREAM_WARDEN_TRACK_PREFIX: &str = "oteryn:quest-progress/roshamuul/dream-w
 const DREAM_WARDEN_REWARD_PREFIX: &str = "oteryn:quest-reward/q115-";
 const DREAM_WARDEN_ADDON_PREFIX: &str = "oteryn:quest-reward/l8-dream-warden-";
 
+fn restore_dream_warden_addon(callback: &mut RewardCallback) {
+    callback.addon_only = false;
+    callback.requires_outfits.clear();
+}
+
 fn before_dream_warden(document: &mut Document) {
     document
         .tracks
@@ -791,7 +796,7 @@ fn before_dream_warden(document: &mut Document) {
         .retain(|callback| !callback.key.starts_with(DREAM_WARDEN_REWARD_PREFIX));
     for callback in &mut document.callbacks {
         if callback.key.starts_with(DREAM_WARDEN_ADDON_PREFIX) {
-            callback.addon_only = false;
+            restore_dream_warden_addon(callback);
         }
     }
 }
@@ -816,7 +821,7 @@ pub(super) fn retain_dream_warden_predecessors(
         };
         if callback.key.starts_with(DREAM_WARDEN_ADDON_PREFIX) {
             let mut prior = callback.clone();
-            prior.addon_only = false;
+            restore_dream_warden_addon(&mut prior);
             marker.key = reward_rule_key(&prior)?;
             previous.insert(marker.key.clone(), marker);
         }

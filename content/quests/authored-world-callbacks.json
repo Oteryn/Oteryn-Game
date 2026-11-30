@@ -5576,164 +5576,14 @@
       }
     },
     {
-      "key": "oteryn:quest-callback/authored-q115-tea-cup",
-      "quest": "oteryn:quest.roshamuul_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33682,
-          "y": 32264,
-          "floor": -9
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 20186
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/tea-cup",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
-      ],
-      "track_initials": {
-        "oteryn:quest-progress/roshamuul/dream-warden/tea-cup": 0
-      },
-      "item_reward": {
-        "item": "oteryn:item.tibia.i20094",
-        "count": 1,
-        "contents": []
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/authored-q115-tea-leaves",
-      "quest": "oteryn:quest.roshamuul_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33601,
-          "y": 32390,
-          "floor": -7
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 20186
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/tea-leaves",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
-      ],
-      "track_initials": {
-        "oteryn:quest-progress/roshamuul/dream-warden/tea-leaves": 0
-      },
-      "item_reward": {
-        "item": "oteryn:item.tibia.i20190",
-        "count": 1,
-        "contents": []
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/authored-q115-tea-spoon",
-      "quest": "oteryn:quest.roshamuul_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 33663,
-          "y": 32421,
-          "floor": -7
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 20186
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/tea-spoon",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
-      ],
-      "track_initials": {
-        "oteryn:quest-progress/roshamuul/dream-warden/tea-spoon": 0
-      },
-      "item_reward": {
-        "item": "oteryn:item.tibia.i20189",
-        "count": 1,
-        "contents": []
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/authored-q115-spring-water",
+      "key": "oteryn:quest-callback/authored-q115-cistern-entrance",
       "quest": "oteryn:quest.roshamuul_quest",
       "trigger": "step_in",
       "selector": {
         "position": {
-          "x": 33733,
-          "y": 32286,
-          "floor": -6
+          "x": 33666,
+          "y": 32273,
+          "floor": -7
         },
         "unique": null,
         "action": null,
@@ -5745,7 +5595,7 @@
       "teleport": null,
       "storage": [
         {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/spring-water",
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/cistern-entrance",
           "minimum": 0,
           "maximum": 0,
           "set": 1
@@ -5767,7 +5617,52 @@
         "https://www.tibiawiki.com.br/index.php?oldid=428136"
       ],
       "track_initials": {
-        "oteryn:quest-progress/roshamuul/dream-warden/spring-water": 0
+        "oteryn:quest-progress/roshamuul/dream-warden/cistern-entrance": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-cistern-exit",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33676,
+          "y": 32305,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/cistern-exit",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/cistern-exit": 0
       }
     },
     {
@@ -5930,6 +5825,201 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/authored-q115-spring-water",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33733,
+          "y": 32286,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/spring-water",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/spring-water": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-tea-cup",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33682,
+          "y": 32264,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20186
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/tea-cup",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/tea-cup": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20094",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-tea-leaves",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33601,
+          "y": 32390,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20186
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/tea-leaves",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/tea-leaves": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20190",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-q115-tea-spoon",
+      "quest": "oteryn:quest.roshamuul_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33663,
+          "y": 32421,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 20186
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/roshamuul/dream-warden/tea-spoon",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
+        "https://www.tibiawiki.com.br/index.php?oldid=428136"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/roshamuul/dream-warden/tea-spoon": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i20189",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
       "key": "oteryn:quest-callback/authored-q115-trace-1",
       "quest": "oteryn:quest.roshamuul_quest",
       "trigger": "use",
@@ -6077,96 +6167,6 @@
         "item": "oteryn:item.tibia.i20047",
         "count": 1,
         "contents": []
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/authored-q115-cistern-entrance",
-      "quest": "oteryn:quest.roshamuul_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 33666,
-          "y": 32273,
-          "floor": -7
-        },
-        "unique": null,
-        "action": null,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/cistern-entrance",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
-      ],
-      "track_initials": {
-        "oteryn:quest-progress/roshamuul/dream-warden/cistern-entrance": 0
-      }
-    },
-    {
-      "key": "oteryn:quest-callback/authored-q115-cistern-exit",
-      "quest": "oteryn:quest.roshamuul_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 33676,
-          "y": 32305,
-          "floor": -7
-        },
-        "unique": null,
-        "action": null,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": null,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/roshamuul/dream-warden/cistern-exit",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null
-      },
-      "sources": [
-        "oteryn-authored:q115-dream-warden/roshamuul-milestones",
-        "https://www.tibiawiki.com.br/index.php?oldid=428136"
-      ],
-      "track_initials": {
-        "oteryn:quest-progress/roshamuul/dream-warden/cistern-exit": 0
       }
     }
   ]

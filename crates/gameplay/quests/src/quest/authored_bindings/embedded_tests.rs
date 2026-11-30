@@ -736,7 +736,10 @@ mod main_native_contract {
         let mut expected = arena_completion::extend(completion_sets::extend(
             native_kills::extend(before.clone())?,
         )?)?;
+        crate::quest::reward_callbacks::retain_dream_warden_predecessors(&mut expected)?;
+        crate::quest::npc_rules::retain_kilmaresh_predecessor(&mut expected)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
+        crate::quest::targuna_arrival::retain_predecessor(&mut expected);
         assert_eq!(expected.tracks, after.tracks);
         assert_eq!(expected.transitions, after.transitions);
         assert_eq!(expected.hashes, after.hashes);

@@ -1198,7 +1198,10 @@ def main() -> int:
                 ]
             )
         if (ROOT / tool).is_file():
-            run(["python3", tool, "content"])
+            command = ["python3", tool]
+            if not tool.endswith(("/kilmaresh_activity.py", "/kilmaresh_investigation.py")):
+                command.append("content")
+            run(command)
     # Lower the final Quest tree before its kill bindings and container closure
     # are consumed by native qualification. Completion evidence must see the
     # branch-owned chest transitions in the resulting Claim bodies.
