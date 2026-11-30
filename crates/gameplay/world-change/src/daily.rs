@@ -90,7 +90,7 @@ impl OrientalTraderTown {
 }
 
 /// The draws a day takes, in this order, each its own purpose.
-pub const DRAW_PURPOSES: [&str; 11] = [
+pub const DRAW_PURPOSES: [&str; 12] = [
     "thawing",
     "their-masters-voice",
     "oriental-trader",
@@ -100,6 +100,7 @@ pub const DRAW_PURPOSES: [&str; 11] = [
     "fury-gates-active",
     "fury-gates-town",
     "nightmare-isles",
+    "river-runs-deep",
     "nomads-active",
     "nomads-camp",
 ];
@@ -157,6 +158,7 @@ pub struct DailyCandidates {
     pub trader_percent: u8,
     pub stampede_permille: u16,
     pub fire_earth_permille: u16,
+    pub river_permille: u16,
     pub nomads_permille: u16,
     pub down_the_drain_permille: u16,
 }
@@ -192,6 +194,8 @@ pub struct DailyWorldChanges {
     #[serde(default)]
     pub world_counters: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub river_flowing: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swamp_fever: Option<crate::owner::ContributionPhase>,
     /// Absent on days committed before the variant was introduced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -225,6 +229,7 @@ impl DailyWorldChanges {
                 trader_percent: ORIENTAL_TRADER_PERCENT,
                 stampede_permille: 125,
                 fire_earth_permille: 199,
+                river_permille: 269,
                 nomads_permille: 799,
                 down_the_drain_permille: 307,
             },
@@ -249,6 +254,7 @@ impl DailyWorldChanges {
             fury,
             fury_town,
             nightmare,
+            river,
             nomads_active,
             nomads_camp,
         ] = DRAW_PURPOSES;
@@ -269,6 +275,7 @@ impl DailyWorldChanges {
         let fury_exit = FURY_LAYERS[choice(draw(fury_town), 10) as usize];
         let fury_gates = fury_active.then_some(fury_exit);
         let nightmare_isles = NIGHTMARE_LAYERS[choice(draw(nightmare), 3) as usize];
+        let river_flowing = choice(draw(river), 1000) < u64::from(candidates.river_permille);
         let nomads = (reset_epoch != 0
             && (u128::from(draw(nomads_active)) * 1000) >> 64
                 < u128::from(candidates.nomads_permille))
@@ -276,6 +283,7 @@ impl DailyWorldChanges {
         let down_the_drain = (u128::from(draw("down-the-drain")) * 1000) >> 64
             < u128::from(candidates.down_the_drain_permille);
         Self {
+            river_flowing: (reset_epoch != 0).then_some(river_flowing),
             nomads,
             down_the_drain: Some(down_the_drain),
             stampede,
@@ -304,6 +312,7 @@ impl DailyWorldChanges {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(self.river_flowing.map(crate::fishing::river_layer))
             .chain(self.down_the_drain.map(|active| {
                 if active {
                     super::bindings::DRAINED_LAYER
@@ -312,6 +321,16 @@ impl DailyWorldChanges {
                 }
             }))
             .collect()
+    }
+
+    /// Historic decisions have no river field. Project the dry geometry at
+    /// boot while preserving the native binding bytes recorded for those saves.
+    pub fn map_layers(&self) -> Vec<&'static str> {
+        let mut layers = self.layers();
+        if self.reset_epoch != 0 && self.river_flowing.is_none() {
+            layers.push(crate::fishing::river_layer(false));
+        }
+        layers
     }
 
     /// Return choice stays available when the entrance is inactive (W10's343permille).
@@ -444,6 +463,7 @@ mod tests {
                 flower_month: true,
                 stampede: true,
                 fire_from_the_earth: false,
+                river_flowing: Some(false),
                 down_the_drain: Some(false),
                 world_counters: true,
                 swamp_fever: None,

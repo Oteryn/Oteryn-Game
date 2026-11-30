@@ -4,6 +4,7 @@ pub mod content;
 pub mod counter;
 pub mod daily;
 pub mod decision;
+pub mod fishing;
 pub mod owner;
 pub mod rounds;
 pub mod rules;

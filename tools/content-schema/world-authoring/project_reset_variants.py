@@ -39,7 +39,7 @@ def render_layers(document):
     for index, layer in enumerate(document["layers"]):
         lines.append("    {" + ", ".join(
             json.dumps(key) + ": " + json.dumps(layer[key])
-            for key in ("key", "source", "blob") if key in layer
+            for key in ("key", "source", "blob", "successor_appearances") if key in layer
         ) + ', "tiles": [')
         lines.extend(
             "      " + json.dumps(tile, separators=(",", ":")) + ("," if i + 1 < len(layer["tiles"]) else "")
