@@ -1,7 +1,7 @@
 -- Add the cave population to the existing World counter owner.
 ALTER TABLE game_world_change_counters DROP CONSTRAINT game_world_change_counters_change_key_check;
 ALTER TABLE game_world_change_counters ADD CONSTRAINT game_world_change_counters_change_key_check
- CHECK(change_key IN ('deeplings','demon_wars','fire_from_the_earth','hive_born','overhunting','poacher_caves','the_fire_feathered_serpent','the_mage_s_tower','their_masters_voice'));
+ CHECK(change_key IN ('deeplings','demon_wars','fire_from_the_earth','hive_born','nimmersatts_lair','overhunting','poacher_caves','the_fire_feathered_serpent','the_mage_s_tower','their_masters_voice'));
 
 -- Backfill the new row at the committed active epoch. Existing immutable daily decisions
 -- keep their original bindings and only admit the population after the next server save.

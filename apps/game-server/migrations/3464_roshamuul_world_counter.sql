@@ -1,6 +1,6 @@
 ALTER TABLE game_world_change_counters DROP CONSTRAINT game_world_change_counters_change_key_check;
 ALTER TABLE game_world_change_counters ADD CONSTRAINT game_world_change_counters_change_key_check
- CHECK(change_key IN ('deeplings','demon_wars','fire_from_the_earth','hive_born','overhunting','roshamuul','the_fire_feathered_serpent','the_mage_s_tower','their_masters_voice'));
+ CHECK(change_key IN ('deeplings','demon_wars','fire_from_the_earth','hive_born','nimmersatts_lair','overhunting','poacher_caves','roshamuul','the_fire_feathered_serpent','the_mage_s_tower','their_masters_voice'));
 
 INSERT INTO game_world_change_counters(world_id,change_key,reset_epoch,state)
  SELECT world_id,'roshamuul',reset_epoch,
