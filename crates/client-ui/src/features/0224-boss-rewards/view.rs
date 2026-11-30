@@ -13,10 +13,11 @@ pub fn row_text(row: &boss_rewards::RewardRow) -> String {
 pub fn panel_text(panel: &BossRewardsPanel) -> String {
     let mut text = String::from(tr!("Boss rewards\n"));
     if let Some(collection) = &panel.partial_collection {
-        let _ = writeln!(
+        let _ = lwriteln!(
             text,
             "Moved {}. {} remaining.",
-            collection.moved, collection.remaining
+            collection.moved,
+            collection.remaining
         );
     }
     if let Some(page) = &panel.browse {

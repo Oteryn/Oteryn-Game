@@ -1,4 +1,5 @@
 {
+ "Moved {}. {} remaining.": "{} movidos. Restam {}.",
  "+{}.{:02}% XP for each mastered species\r\n": "+{},{:02}% de XP para cada espécie dominada\r\n",
  "Add to Accept List": "Adicionar à lista de aceitos",
  "Add to Skip List": "Adicionar à lista de ignorados",

@@ -101,3 +101,19 @@ fn server_encoded_browse_and_collection_replies_reduce_into_panel_state() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn partial_collection_counts_are_localized() {
+    let panel = BossRewardsPanel {
+        partial_collection: Some(boss_rewards::CollectReply {
+            status: boss_rewards::BossRewardStatus::Ok,
+            moved: 2,
+            remaining: 5,
+        }),
+        ..Default::default()
+    };
+    let text = crate::localization::with_language(crate::localization::Language::Es, || {
+        panel_text(&panel)
+    });
+    assert!(text.contains("Se movieron 2. Quedan 5."), "{text}");
+}

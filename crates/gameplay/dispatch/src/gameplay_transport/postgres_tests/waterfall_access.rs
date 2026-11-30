@@ -90,3 +90,25 @@ fn waterfall_access_steps_preserve_quest_state() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn waterfall_cliff_denies_ghost_swimming_landing() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| {
+            let cliff = super::quest_world_callbacks_fixtures::callback("waterfall-cliff")
+                .map_err(|error| error.to_string())?;
+            super::quest_world_callbacks_fixtures::stateless_scenario(
+                "waterfall-cliff#ghost",
+                cliff.selector.position.ok_or("Waterfall Cliff source")?,
+                cliff.teleport.ok_or("Waterfall Cliff landing")?,
+            )
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Waterfall Cliff ghost scenario panicked")??;
+    Ok(())
+}
