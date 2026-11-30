@@ -7,6 +7,7 @@ pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
+mod step_in_effect;
 pub(super) mod underwater_drown;
 
 pub(super) struct PlayerBundleDoors<'a> {
@@ -462,6 +463,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let _ = self.resolve_cloak_blood_steps(&permit).await;
                 self.resolve_rotten_movement_callbacks(&permit).await;
+                self.apply_personal_step_in_effects(actor, session, snapshot)
+                    .await;
                 super::soul_war_world::committed_step(self, actor, session, origin, snapshot, now)
                     .await;
                 super::primal_callbacks::step_in(self, &permit, actor, session, snapshot, now)

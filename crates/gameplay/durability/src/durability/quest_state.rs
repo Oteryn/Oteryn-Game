@@ -753,6 +753,7 @@ pub mod rotten_flame;
 pub mod soul_war;
 pub mod source_deaths;
 pub mod soul_war_source;
+mod step_in_reuse;
 mod storage;
 mod task_board_use;
 mod terrain_use;
