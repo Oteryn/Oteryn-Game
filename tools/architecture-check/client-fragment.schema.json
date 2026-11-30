@@ -30,7 +30,8 @@
       "enum": [
         "supported",
         "unsupported",
-        "not_applicable"
+        "not_applicable",
+        "retired"
       ]
     },
     "reason": {
@@ -78,6 +79,7 @@
       "items": { "type": "string" }
     },
     "reducer": { "type": "string" },
+    "replacement": { "type": "integer" },
     "test": { "type": "string" },
     "capability": {
       "type": "integer"
@@ -100,6 +102,7 @@
     "entry_owner": {
       "enum": [
         "feature",
+        "native",
         "session"
       ]
     }

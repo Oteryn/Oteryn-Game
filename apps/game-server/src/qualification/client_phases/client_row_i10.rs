@@ -84,7 +84,7 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
-        "house-i10-build".into(),
+        String::from("house-i10-build"),
     )
     .await?;
     logout(&mut client, clients.url).await?;
@@ -109,7 +109,7 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "house-i10".into(),
+        String::from("house-i10"),
     )
     .await?;
     evidence("FIXTURE row=I10.client item=2775 count=1");
@@ -141,29 +141,8 @@ pub(super) async fn walk_to(
     for direction in path {
         let expected =
             destination(world, at, direction).ok_or("I10 invalid authored route step")?;
-        let reply = client.step(direction).await?;
-        use oteryn_protocol_oteryn::world_spatial::StepDisposition;
-        if reply.status != CommandStatus::Accepted || reply.disposition != StepDisposition::Moved {
-            evidence(&format!(
-                "I10_REFUSAL step=walk from={at:?} target={expected:?} reply={reply:?}"
-            ));
-            return Err(format!("I10 route step to {expected:?} refused: {reply:?}").into());
-        }
-        let observed = reply
-            .world_spatial_delta
-            .as_ref()
-            .ok_or("I10 route step has no spatial delta")?;
-        if tile(observed.value.actor_position)? != expected
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            return Err(format!("I10 route step to {expected:?} diverged: {reply:?}").into());
-        }
+        harness_support::route_step_expected(client, direction, expected).await?;
         at = expected;
-        if reply.step_wait_ms != 0 {
-            client
-                .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
-                .await?;
-        }
     }
     if at != target {
         return Err(format!("I10 route ended at {at:?}, expected {target:?}").into());
@@ -392,40 +371,72 @@ async fn capture_refusal(
 }
 
 pub(super) async fn logout(client: &mut DevClientSession, url: &str) -> TestResult {
-    use sqlx::Connection;
-    let mut database = sqlx::PgConnection::connect(url).await?;
-    let session = client.join_snapshot().game_session_id;
-    let reply = client.session_mut().logout().await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("I10 asserted logout refused: {reply:?}").into());
-    }
-    let duplicates = client.take_duplicate_outcomes();
-    if !duplicates.is_empty() {
-        return Err(format!("I10 duplicate outcomes before logout: {duplicates:?}").into());
-    }
-    let released: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-           AND current_transport_ref IS NULL)",
-    )
-    .bind(session.as_bytes().as_slice())
-    .fetch_one(&mut database)
-    .await?;
-    if !released {
-        return Err(
-            format!("I10 logout acknowledged without observable release: {reply:?}").into(),
-        );
-    }
+    harness_support::asserted_logout(client, url).await?;
     Ok(())
 }
 
+pub(super) struct Capture {
+    directory: PathBuf,
+    digest: Sha256,
+    replay: String,
+}
+
+impl Capture {
+    pub(super) fn new(name: &str) -> TestResult<Self> {
+        let directory = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?).join(name);
+        let replay = required("NODE_BOOT_I10_REPLAY_BINARY")?;
+        std::fs::create_dir(&directory)?;
+        Ok(Self {
+            directory,
+            digest: Sha256::new(),
+            replay,
+        })
+    }
+
+    pub(super) async fn outside(&mut self, client: &mut DevClientSession) -> TestResult {
+        let position = client.world_spatial().actor_position;
+        for (key, action) in [
+            ("wrap", wrap::Action::Wrap),
+            ("unwrap", wrap::Action::Unwrap),
+        ] {
+            capture_refusal(
+                client,
+                &self.directory,
+                key,
+                wrap::Request {
+                    action,
+                    item: [0; 16],
+                    expected_revision: 0,
+                    acl_revision: 0,
+                    position: [position.x, position.y, i32::from(position.floor)],
+                },
+                wrap::Refusal::NotInHouse,
+                &mut self.digest,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn stale(
+        &mut self,
+        client: &mut DevClientSession,
+        request: wrap::Request,
+    ) -> TestResult {
+        capture_refusal(
+            client,
+            &self.directory,
+            "refusal",
+            request,
+            wrap::Refusal::Stale,
+            &mut self.digest,
+        )
+        .await
+    }
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let directory = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
-    let directory = directory.join("i10");
-    std::fs::create_dir(&directory)?;
-    let mut digest = Sha256::new();
+    let mut capture = Capture::new("i10")?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
@@ -433,7 +444,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let replay = required("NODE_BOOT_I10_REPLAY_BINARY")?;
     let account = character_prep::dedicated_character(clients, "NODE_BOOT_I10_ACCOUNT").await?;
     let scope = account.clients(clients);
     let mut prepared = prepare(&scope).await?;
@@ -441,35 +451,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     drop(prepared);
 
     let mut client = connect_character(&scope, 0xb2, 0).await?;
-    let position = client.world_spatial().actor_position;
-    let request = wrap::Request {
-        action: wrap::Action::Wrap,
-        item: [0; 16],
-        expected_revision: 0,
-        acl_revision: 0,
-        position: [position.x, position.y, i32::from(position.floor)],
-    };
-    capture_refusal(
-        &mut client,
-        &directory,
-        "wrap",
-        request,
-        wrap::Refusal::NotInHouse,
-        &mut digest,
-    )
-    .await?;
-    capture_refusal(
-        &mut client,
-        &directory,
-        "unwrap",
-        wrap::Request {
-            action: wrap::Action::Unwrap,
-            ..request
-        },
-        wrap::Refusal::NotInHouse,
-        &mut digest,
-    )
-    .await?;
+    capture.outside(&mut client).await?;
 
     enter_house(&mut client, world).await?;
     let kit = furniture(
@@ -483,19 +465,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if current.item != kit.item || current.expected_revision != revision {
         return Err("I10 catalogue did not expose the newly installed chair".into());
     }
-    capture_refusal(
-        &mut client,
-        &directory,
-        "refusal",
-        wrap::Request {
-            // The kit revision predates the committed installation of this same item.
-            expected_revision: kit.expected_revision,
-            ..current
-        },
-        wrap::Refusal::Stale,
-        &mut digest,
-    )
-    .await?;
+    capture
+        .stale(
+            &mut client,
+            wrap::Request {
+                // The kit revision predates the committed installation of this same item.
+                expected_revision: kit.expected_revision,
+                ..current
+            },
+        )
+        .await?;
     if catalogue(&mut client).await? != before_refusal {
         return Err("I10 stale refusal changed the furniture catalogue".into());
     }
@@ -515,17 +494,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("I10 installed furniture or ACL changed across relog".into());
     }
     logout(&mut fresh, scope.url).await?;
-    let digest = digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    evidence(&format!(
-        "I10_CAPTURE directory={} digest={digest}",
-        directory.display()
-    ));
-    let replay_marker = format!("I10_REPLAY_CAPTURE_OK digest={digest}");
-    let output = tokio::task::spawn_blocking(move || {
+    capture.replay().await
+}
+
+impl Capture {
+    pub(super) async fn replay(self) -> TestResult {
+        let Self {
+            directory,
+            digest,
+            replay,
+        } = self;
+        let digest = digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        evidence(&format!(
+            "I10_CAPTURE directory={} digest={digest}",
+            directory.display()
+        ));
+        let replay_marker = format!("I10_REPLAY_CAPTURE_OK digest={digest}");
+        let replay_log = directory.join("replay.log");
+        let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new(replay)
             .args([
                 "play::feature_0207_house_furniture_wrap::protocol::e2e_i10::e2e_i10_replays_wrap_unwrap_and_stale_refusals",
@@ -534,29 +524,34 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 "--nocapture",
             ])
             .env("NODE_BOOT_I10_CAPTURE_DIGEST", &digest)
-            .env("E2E_ALL_CAPTURE_DIR", directory)
+            .env("E2E_ALL_CAPTURE_DIR", &directory)
             .output()
     })
     .await??;
-    let stdout = String::from_utf8(output.stdout)?;
-    if !output.status.success()
-        || !stdout
-            .lines()
-            .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"))
-        || !stdout.lines().any(|line| line == replay_marker)
-    {
-        return Err(format!(
-            "I10 named replay failed: {stdout} {}",
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into());
+        let stdout = String::from_utf8(output.stdout)?;
+        use std::io::Write as _;
+        let mut log = std::fs::File::create_new(replay_log)?;
+        log.write_all(stdout.as_bytes())?;
+        log.write_all(&output.stderr)?;
+        if !output.status.success()
+            || !stdout
+                .lines()
+                .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"))
+            || !stdout.lines().any(|line| line == replay_marker)
+        {
+            return Err(format!(
+                "I10 named replay failed: {stdout} {}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
+        }
+        evidence(&format!(
+            "I10_REPLAY {}",
+            stdout
+                .lines()
+                .find(|line| line.contains("1 passed"))
+                .unwrap_or_default()
+        ));
+        Ok(())
     }
-    evidence(&format!(
-        "I10_REPLAY {}",
-        stdout
-            .lines()
-            .find(|line| line.contains("1 passed"))
-            .unwrap_or_default()
-    ));
-    Ok(())
 }

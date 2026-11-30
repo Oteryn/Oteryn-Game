@@ -4,12 +4,11 @@ use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 
-async fn complete_parent(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
-) -> TestResult {
-    complete_parent_key(owner, admitted, "oteryn:quest.authored.make_believe_quest").await
-}
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
+
+pub(super) const MAKE_BELIEVE_CASE: &str = "questpc7-eligibility-make-believe-high";
+pub(super) const WAYLAND: Position = Position { x: 32960, y: 32075, floor: -6 };
+pub(super) const POCARO: Position = Position { x: 34073, y: 32504, floor: -6 };
 
 pub(super) async fn complete_parent_key(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -49,7 +48,7 @@ pub(super) async fn complete_parent_key(
                 }],
                 completes: true,
                 experience: None,
-        world_change: None,
+                world_change: None,
             }],
         )
         .map_err(debug)?,
@@ -95,6 +94,9 @@ pub(super) async fn exercise(
         .fetch_one(&h.pool)
         .await?;
     eprintln!("QUESTPC7_ELIGIBILITY POSTGRES_STARTED version={version}");
+    if name == MAKE_BELIEVE_CASE {
+        return make_believe_contacts(owner, admitted, h).await;
+    }
     let [elane, wayland] = super::classic_quests_fixtures::install(
         owner,
         admitted,
@@ -104,7 +106,8 @@ pub(super) async fn exercise(
     super::classic_quests_fixtures::talk(owner, admitted, elane, 1300, "hi").await?;
     let before:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     let result =
-        super::qengine_rewards_fixtures::talk(owner, admitted, elane, 1301, "hunter commission").await?;
+        super::qengine_rewards_fixtures::talk(owner, admitted, elane, 1301, "hunter commission")
+            .await?;
     if name.ends_with("no-premium") {
         assert_eq!(
             result,
@@ -122,35 +125,152 @@ pub(super) async fn exercise(
             assert_eq!(level, 1000);
         } else {
             assert!(level < 1000);
-            complete_parent(owner, admitted).await?;
         }
         super::classic_quests_fixtures::talk(owner, admitted, wayland, 1310, "hi").await?;
-        let refused =
-            super::qengine_rewards_fixtures::talk(owner, admitted, wayland, 1311, "illuminated commission")
-                .await?;
-        assert_eq!(
-            refused,
-            NpcIntentDisposition::Rejected,
-            "missing level or parent prerequisite must refuse"
-        );
-        if name.ends_with("high") {
-            complete_parent(owner, admitted).await?;
-            let parent_before:String=sqlx::query_scalar("SELECT completed_character_revision::text FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.authored.make_believe_quest'").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
-            assert_eq!(
-                super::qengine_rewards_fixtures::talk(
-                    owner,
-                    admitted,
-                    wayland,
-                    1312,
-                    "illuminated commission"
+        if name == "questpc7-eligibility-outfit-high" {
+            let parent_exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_character_quest_states
+                 WHERE character_id=encode($1,'hex')::uuid
+                 AND quest_key='oteryn:quest.authored.make_believe_quest')",
+            )
+            .bind(id(41).as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(!parent_exists, "fresh character has no Make Believe state");
+            for command in [1311, 1312] {
+                let menu = super::classic_quests_fixtures::talk(
+                    owner, admitted, wayland, command, "outfit",
                 )
-                .await?,
-                NpcIntentDisposition::Ok
-            );
-            let parent_after:String=sqlx::query_scalar("SELECT completed_character_revision::text FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.authored.make_believe_quest'").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+                .await?
+                .join(" ")
+                .to_ascii_lowercase();
+                for option in ["basic", "insignia", "halo"] {
+                    assert!(
+                        menu.contains(option),
+                        "outfit request {command} missing {option}: {menu}"
+                    );
+                }
+            }
+            let receipts: Vec<String> = sqlx::query_scalar(
+                "SELECT transition_key FROM game_character_quest_receipts
+                 WHERE character_id=encode($1,'hex')::uuid
+                 AND quest_key='oteryn:quest.authored.illuminated_warrior_outfits_quest'",
+            )
+            .bind(id(41).as_slice())
+            .fetch_all(&h.pool)
+            .await?;
             assert_eq!(
-                parent_after, parent_before,
-                "eligibility never rewrites its parent completion fact"
+                receipts,
+                ["oteryn:quest-reward/questpc7-illuminated-intro"],
+                "the second outfit request is read-only"
+            );
+            return Ok(());
+        }
+        let intro =
+            super::qengine_rewards_fixtures::talk(owner, admitted, wayland, 1311, "outfit").await?;
+        if name.ends_with("high") {
+            assert_eq!(
+                intro,
+                NpcIntentDisposition::Ok,
+                "Wayland starts without Make Believe"
+            );
+            // Supply the full commission's payment separately from the boss loot tests.
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role = replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "WITH backpack AS (
+                    SELECT * FROM game_item_container_slots
+                    WHERE character_id=encode($1,'hex')::uuid
+                 ), bags AS (
+                    INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
+                        definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+                    SELECT uuidv7(),world_id,'Item','oteryn:item.tibia.i2854','definition-r1',1,1,uuidv7()
+                    FROM backpack CROSS JOIN generate_series(1,3)
+                    RETURNING item_instance_id,world_id
+                 ), placed AS (
+                    INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,
+                        item_instance_id,placement_ordinal,placed_transaction_id)
+                    SELECT b.character_id,b.world_id,b.item_instance_id,g.item_instance_id,
+                        (SELECT COALESCE(max(e.placement_ordinal),0) FROM game_item_container_entries e
+                         WHERE e.parent_item_instance_id=b.item_instance_id) + row_number() OVER (),uuidv7()
+                    FROM bags g CROSS JOIN backpack b RETURNING item_instance_id
+                 ), inputs AS MATERIALIZED (
+                    SELECT p.item_instance_id AS bag, b.world_id, b.character_id,
+                           uuidv7() AS item, n
+                    FROM (SELECT item_instance_id, row_number() OVER (ORDER BY item_instance_id) AS index FROM placed) p
+                    CROSS JOIN backpack b CROSS JOIN LATERAL generate_series(1, 16 + (p.index < 3)::integer) n
+                 ), minted AS (
+                    INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
+                        definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+                    SELECT item,world_id,'Item','oteryn:item.tibia.i54640','definition-r1',100,1,uuidv7()
+                    FROM inputs RETURNING item_instance_id
+                 )
+                 INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,
+                    item_instance_id,placement_ordinal,placed_transaction_id)
+                 SELECT character_id,world_id,bag,item,n,uuidv7() FROM inputs
+                 JOIN minted ON minted.item_instance_id=inputs.item",
+            ).bind(id(41).as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+            for (command, stage, addon, remaining) in [
+                (1312, "basic", 0, 2500),
+                (1314, "insignia", 1, 1250),
+                (1316, "halo", 2, 0),
+            ] {
+                for (id, words) in [(command, stage), (command + 1, "yes")] {
+                    let result =
+                        super::qengine_rewards_fixtures::talk(owner, admitted, wayland, id, words)
+                            .await?;
+                    assert_eq!(result, NpcIntentDisposition::Ok, "Wayland {stage}: {words}");
+                }
+                let scraps: i64 = sqlx::query_scalar(
+                    "SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances
+                     WHERE definition_production_key='oteryn:item.tibia.i54640' AND lifecycle=1",
+                )
+                .fetch_one(&h.pool)
+                .await?;
+                assert_eq!(
+                    scraps, remaining,
+                    "Wayland {stage} charges its exact scrap price"
+                );
+                let granted: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_account_appearance_unlocks
+                     WHERE unlock_key=$1)",
+                )
+                .bind(format!(
+                    "oteryn:outfit.illuminated_warrior/quest-grant/{addon}"
+                ))
+                .fetch_one(&h.pool)
+                .await?;
+                assert!(
+                    granted,
+                    "Wayland {stage} grants the corresponding appearance"
+                );
+            }
+            let completed: bool = sqlx::query_scalar(
+                "SELECT completed_character_revision IS NOT NULL
+                 FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid
+                 AND quest_key='oteryn:quest.authored.illuminated_warrior_outfits_quest'",
+            )
+            .bind(id(41).as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(completed, "Wayland completes the commission after halo");
+            let parent_exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_character_quest_states
+                 WHERE character_id=encode($1,'hex')::uuid
+                 AND quest_key='oteryn:quest.authored.make_believe_quest')",
+            )
+            .bind(id(41).as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(!parent_exists, "Wayland leaves Make Believe untouched");
+        } else {
+            assert_eq!(
+                intro,
+                NpcIntentDisposition::Rejected,
+                "Wayland retains the level gate"
             );
         }
     }
@@ -161,5 +281,143 @@ pub(super) async fn exercise(
             "denied eligibility creates no quest receipt or progress"
         );
     }
+    Ok(())
+}
+
+async fn make_believe_contacts(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::{
+        BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+    };
+    use crate::gameplay_transport::quest_log::QuestLogObservation;
+    use oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS;
+    use oteryn_protocol_oteryn::npc_service::{
+        CAPABILITY_NPC_SERVICE_V1, COMMAND_TYPE_NPC_TALK_INTENT, MAX_TALK_INTENTS_PER_SECOND,
+        NpcTalkIntent, decode_npc_intent_result, encode_npc_talk_intent,
+    };
+
+    const QUEST: &str = "oteryn:quest.authored.make_believe_quest";
+    const START: &str = "oteryn:quest-reward/make-believe/accept";
+    const READY: &str = "oteryn:quest-reward/make-believe/storehouse-ready";
+    const DEFENCE: &str = "oteryn:quest-reward/make-believe/salgadara-defence";
+    let [wayland, pocaro] = super::classic_quests_fixtures::install_positions(
+        owner,
+        admitted,
+        ["oteryn:npc.wayland_smythers", "oteryn:npc.mayor_pocaro"],
+        [WAYLAND, POCARO],
+    )
+    .await?;
+    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    supported.push(CAPABILITY_NPC_SERVICE_V1);
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+            .ok_or("NPC capability selection")?;
+    let actor = admitted.runtime_actor.ok_or("Make Believe player")?;
+    let session = admitted.game_session_id;
+    let entry = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
+    assert_eq!((entry.x, entry.y, entry.floor), (i32::from(WAYLAND.x) - 1, i32::from(WAYLAND.y), -i16::from(WAYLAND.floor)));
+    let words = [
+        (wayland, "hi"),
+        (wayland, "further"),
+        (wayland, "yes"),
+        (wayland, "infiltration"),
+        (wayland, "yes"),
+        (wayland, "infiltration"),
+        (wayland, "yes"),
+        (wayland, "bye"),
+        (pocaro, "hi"),
+        (pocaro, "help"),
+    ];
+    let commands = words
+        .into_iter()
+        .zip(admitted.continuity.next_command_id..)
+        .map(|((npc_actor, text), id)| {
+            let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                npc_actor,
+                text: text.into(),
+            })
+            .map_err(debug)?;
+            Ok((id, COMMAND_TYPE_NPC_TALK_INTENT, payload))
+        })
+        .collect::<TestResult<_>>()?;
+    let entry_session = *admitted;
+    let mut recovery_cell = None;
+    let replies = super::questl2_fixture::wire_sequence_observed(
+        owner,
+        admitted,
+        commands,
+        async |index, reply| {
+            assert_eq!(
+                decode_npc_intent_result(reply).map_err(debug)?,
+                NpcIntentDisposition::Ok,
+                "Make Believe NPC command {index}",
+            );
+            let receipts = sqlx::query_scalar::<_, String>(
+                "SELECT transition_key FROM game_character_quest_receipts
+                 WHERE quest_key=$1 AND transition_key IN ($2, $3, $4)
+                 ORDER BY committed_character_revision LIMIT 4",
+            )
+            .bind(QUEST)
+            .bind(START)
+            .bind(READY)
+            .bind(DEFENCE)
+            .fetch_all(&h.pool)
+            .await?;
+            let expected: &[&str] = match index {
+                0..=1 => &[],
+                2..=3 => &[START],
+                _ => &[START, READY],
+            };
+            assert_eq!(receipts, expected, "progress after NPC command {index}");
+            let QuestLogObservation::Changed(journal) =
+                owner.quest_log_observation(actor, session, None).await
+            else {
+                return Err("Make Believe journal unavailable".into());
+            };
+            assert_eq!(
+                journal.titles().iter().any(|(_, name)| name == "Make Believe"),
+                !expected.is_empty(),
+                "journal visibility follows mission acceptance",
+            );
+            assert!(journal.copy.quest_state(QUEST).is_none_or(|state| !state.completed));
+            assert_eq!(
+                journal.copy.track_value("oteryn:quest-progress/make-believe/story").unwrap_or(0),
+                i64::try_from(expected.len())?,
+                "the live track stops at the confirmed briefing",
+            );
+            assert_eq!(
+                owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+                recovery_cell.unwrap_or(entry),
+                "the NPC commands do not relocate the player",
+            );
+            if index == 7 {
+                // Also prove Pocaro refuses progression for a character already
+                // near him with a saved briefing, independent of the held passage.
+                for (x, y) in [
+                    (POCARO.x - 1, POCARO.y), (POCARO.x + 1, POCARO.y),
+                    (POCARO.x, POCARO.y - 1), (POCARO.x, POCARO.y + 1),
+                ] {
+                    if super::classic_quests_fixtures::travel(
+                        owner, &entry_session, Position { x, y, floor: POCARO.floor },
+                    ).await.is_ok() {
+                        recovery_cell = Some(owner.runtime.lock().await
+                            .read_actor_position(actor).map_err(debug)?.position());
+                        break;
+                    }
+                }
+                assert!(recovery_cell.is_some(), "Pocaro needs a published approach cell");
+            }
+            if (index + 1).is_multiple_of(MAX_TALK_INTENTS_PER_SECOND as usize) {
+                // Wait for the production admission window to expire.
+                tokio::time::sleep(std::time::Duration::from_micros(RATE_WINDOW_MICROS)).await;
+            }
+            Ok(())
+        },
+    )
+    .await?;
+    assert_eq!(replies.len(), words.len());
     Ok(())
 }

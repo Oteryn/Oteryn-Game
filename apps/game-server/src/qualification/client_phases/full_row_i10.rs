@@ -132,7 +132,7 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
-        "house-i10-build".into(),
+        String::from("house-i10-build"),
     )
     .await?;
     client_row_i10::logout(&mut client, clients.url).await?;
@@ -157,7 +157,7 @@ async fn prepare(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "house-i10".into(),
+        String::from("house-i10"),
     )
     .await?;
     evidence("FIXTURE row=I10.full item=2775 count=1");
@@ -619,6 +619,7 @@ async fn fluid(client: &mut DevClientSession, clients: &SeamClients<'_>) -> Test
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let mut capture = client_row_i10::Capture::new("i10-full")?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
@@ -653,6 +654,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if inventory_item(&client, 2775)?.is_none() {
         return Err("step=admit observed=no-construction-kit".into());
     }
+    capture.outside(&mut client).await?;
     client_row_i10::enter_house(&mut client, world).await?;
     let install = furniture(
         &catalogue(&mut client).await?,
@@ -697,16 +699,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .inventory()
         .cloned()
         .ok_or("step=stale observed=no-inventory")?;
-    let refused = exchange(&mut client, to_wrap).await?;
-    if refused
-        != (
-            CommandStatus::Rejected,
-            wrap::Reply::Refused(wrap::Refusal::Stale),
-        )
-        || catalogue(&mut client).await? != installed
-        || client.inventory() != Some(&before_refusal)
-    {
-        return Err(format!("step=stale observed={refused:?} or state changed").into());
+    capture.stale(&mut client, to_wrap).await?;
+    if catalogue(&mut client).await? != installed || client.inventory() != Some(&before_refusal) {
+        return Err("step=stale changed furniture or inventory".into());
     }
     evidence("I10_CHECK step=furniture-cycle status=PASS");
     client_row_i10::exit_house(&mut client).await?;
@@ -736,7 +731,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if inventory_item(&fresh, 2874)?.is_none_or(|vial| vial.sub_type != 0) {
         return Err("step=fresh-admission observed=vial-not-empty".into());
     }
-    client_row_i10::logout(&mut fresh, clients.url).await
+    client_row_i10::logout(&mut fresh, clients.url).await?;
+    capture.replay().await
 }
 
 #[cfg(test)]

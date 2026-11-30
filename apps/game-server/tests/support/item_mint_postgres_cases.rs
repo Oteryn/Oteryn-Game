@@ -144,8 +144,7 @@ impl Database {
             "PostgreSQL 18 required: {version}"
         );
         eprintln!("ITEM-MINT-PG: database {name} on server_version_num={version}");
-        oteryn_gameplay_durability::GAME_MIGRATOR
-            .run(&mut connection)
+        oteryn_gameplay_durability::migrate_before_type2_activation_for_test(&mut connection)
             .await?;
         connection.close().await?;
         Ok(Self {
