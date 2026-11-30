@@ -622,6 +622,61 @@ async fn journey(clients: &SeamClients<'_>, full: bool) -> TestResult {
         harness_support::route_step(&mut client, toward_closed, at, StepDisposition::Blocked)
             .await?;
         check_collateral(client.take_events(), Some((door, close)), &mut capacity)?;
+        let (at, toward_closed, close) = if family == "basic" {
+            // The basic door encloses the east landing. Return through the
+            // same authored threshold before the journey continues west.
+            client.service_liveness(Duration::from_millis(200)).await?;
+            check_collateral(client.take_events(), Some((door, close)), &mut capacity)?;
+            let reopened = toggle(
+                &mut client,
+                world,
+                door,
+                close,
+                opened,
+                ("return-open", at),
+                &mut capacity,
+            )
+            .await?;
+            require_empty_door(&client, door)?;
+            harness_support::route_step(
+                &mut client,
+                StepDirection::West,
+                target,
+                StepDisposition::Moved,
+            )
+            .await?;
+            check_collateral(client.take_events(), Some((door, reopened)), &mut capacity)?;
+            harness_support::route_step(
+                &mut client,
+                StepDirection::West,
+                approach,
+                StepDisposition::Moved,
+            )
+            .await?;
+            check_collateral(client.take_events(), Some((door, reopened)), &mut capacity)?;
+            require_empty_door(&client, door)?;
+            let closed = toggle(
+                &mut client,
+                world,
+                door,
+                reopened,
+                appearance,
+                ("return-close", approach),
+                &mut capacity,
+            )
+            .await?;
+            harness_support::route_step(
+                &mut client,
+                StepDirection::East,
+                approach,
+                StepDisposition::Blocked,
+            )
+            .await?;
+            check_collateral(client.take_events(), Some((door, closed)), &mut capacity)?;
+            (approach, StepDirection::East, closed)
+        } else {
+            (at, toward_closed, close)
+        };
         let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
         while client
             .session_mut()
