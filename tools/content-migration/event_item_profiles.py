@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / 'tools/content-schema/world-authoring'))
 from build_world_change_layers import BLOBS as WORLD_LAYER_BLOBS
 from build_world_change_layers import PREFIX as WORLD_LAYER_PREFIX
 from build_world_change_layers import REVISION as WORLD_LAYER_REVISION
+from project_reset_variants import SOURCE as RESET_LAYER_SOURCE, render_layers, variants
 
 PATH = 'tools/content-schema/native-gameplay/event-item-profiles.json'
 ACTIONS = 'tools/content-schema/native-gameplay/event-item-actions.json'
@@ -37,6 +38,14 @@ APPEARANCE_ONLY = {48227}
 def world_layers(root):
     document = json.loads((root / WORLD_LAYERS).read_bytes())
     layers = document.get('layers', [])
+    reset_source = RESET_LAYER_SOURCE.relative_to(ROOT)
+    reset_layers = [layer for layer in layers if layer['source'] == str(reset_source)]
+    if reset_layers or (root / reset_source).is_file():
+        source = json.loads((root / reset_source).read_bytes())
+        expected_resets = json.loads(json.dumps(list(variants(source))))
+        if reset_layers != expected_resets:
+            raise ValueError('EVENT_WORLD_RESET_LAYER_SOURCE_DRIFT')
+        layers = [layer for layer in layers if layer['source'] != str(reset_source)]
     if (document.get('schema') != 'OTERYN_WORLD_CHANGE_LAYERS/v1'
             or document.get('source_revision') != WORLD_LAYER_REVISION
             or len(layers) != len(WORLD_LAYER_BLOBS)
@@ -50,6 +59,15 @@ def world_layers(root):
                 if len(entry) != 3 or type(entry[0]) is not int or not 0 < entry[0] <= 65535:
                     raise ValueError('EVENT_WORLD_LAYER_ITEM_ID')
     return layers
+
+
+def world_layers_digest(root):
+    document = {
+        'schema': 'OTERYN_WORLD_CHANGE_LAYERS/v1',
+        'source_revision': WORLD_LAYER_REVISION,
+        'layers': world_layers(root),
+    }
+    return hashlib.sha256(render_layers(document).encode()).hexdigest()
 
 
 def world_layer_item_ids(root):
@@ -226,7 +244,7 @@ def capture(canary, crystal):
                                           ('canary-47dfd51f/data/items/items.xml', secondary_raw),
                                           ('crystal-201189f/data/items/items.xml', xml_raw),
                                           ('crystal-201189f/' + WORLD_DOOR_SOURCE, door_raw)]] + loader_sources + layer_sources,
-            'world_layers_sha256': hashlib.sha256((ROOT / WORLD_LAYERS).read_bytes()).hexdigest(),
+            'world_layers_sha256': world_layers_digest(ROOT),
             'event_actions_sha256': hashlib.sha256((ROOT / ACTIONS).read_bytes()).hexdigest(),
             'novelty_actions_sha256': hashlib.sha256((ROOT / NOVELTY).read_bytes()).hexdigest(),
             'world_layer_item_ids': sorted(layer_donors),
@@ -269,7 +287,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
             or overlay['world_layer_item_ids'] != sorted(world_layer_item_ids(root))
             or [(row['locked'], row['closed'], row['open']) for row in overlay['world_door_families']]
                 != world_door_families(root)
-            or overlay['world_layers_sha256'] != hashlib.sha256((root / WORLD_LAYERS).read_bytes()).hexdigest()
+            or overlay['world_layers_sha256'] != world_layers_digest(root)
             or overlay['event_actions_sha256'] != hashlib.sha256((root / ACTIONS).read_bytes()).hexdigest()
             or overlay['novelty_actions_sha256'] != hashlib.sha256((root / NOVELTY).read_bytes()).hexdigest()
             or overlay['canonical_identity_unavailable_evidence'] != []
