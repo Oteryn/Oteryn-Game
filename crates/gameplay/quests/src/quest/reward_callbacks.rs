@@ -336,6 +336,9 @@ pub struct RewardCallback {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required_receipts: Vec<ReceiptPredicate>,
     pub take: Vec<ItemAmount>,
+    /// World owner policy whose resource is debited by this repeatable hand-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub world_contribution: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee: Option<MonetaryFee>,
     /// Carried evidence checked under the same locks, without consuming it.
@@ -510,7 +513,7 @@ impl RewardCallback {
                 }))
             || (self.repeatable
                 && (!self.take.is_empty() || self.fee.is_some())
-                && (self.give.is_some() || self.experience.is_some()))
+                && (self.give.is_some() || self.experience.is_some() || self.world_contribution.is_some()))
             || (!self.take.is_empty() && self.give.is_some())
             || self.cosmetic_targets().any(|target| {
                 (target.addons == 0
@@ -1251,6 +1254,16 @@ fn validate_document_with_capacity(
                     || !slug(&requirement.track, "oteryn:", b"._/:-", 128)
                     || requirement.minimum > requirement.maximum
             })
+            || c.world_contribution.as_ref().is_some_and(|key| {
+                !slug(key, "", b"_", 64)
+                    || !c.repeatable
+                    || c.take.len() != 1
+                    || c.carried_item.is_some()
+                    || c.world_claim.is_some()
+                    || c.give.is_some()
+                    || c.fee.is_some()
+                    || c.experience.is_some()
+            })
             || c.required_claims.len() > 8
             || c.required_claims.iter().collect::<BTreeSet<_>>().len() != c.required_claims.len()
             || c.required_claims
@@ -1258,7 +1271,10 @@ fn validate_document_with_capacity(
                 .any(|key| !slug(key, "oteryn:reward-claim.", b"._/:-", 128))
             || (c.repeatable
                 && (!((c.fee.is_some() && c.give.is_some())
-                    || (!c.take.is_empty() && (c.give.is_some() || c.experience.is_some())))
+                    || (!c.take.is_empty()
+                        && (c.give.is_some()
+                            || c.experience.is_some()
+                            || c.world_contribution.is_some())))
                     || c.outfit.is_some()
                     || !c.outfits.is_empty()
                     || c.achievement.is_some()
@@ -1482,7 +1498,9 @@ fn validate_document_with_capacity(
                 .is_some_and(|amount| !(1..=100_000_000).contains(&amount))
             || (c.repeatable
                 && ((c.take.is_empty() && c.fee.is_none())
-                    || (c.give.is_none() && c.experience.is_none())
+                    || (c.give.is_none()
+                        && c.experience.is_none()
+                        && c.world_contribution.is_none())
                     || c.cosmetic_targets().next().is_some()
                     || c.achievement.is_some()
                     || !c.achievement_progress.is_empty()))
@@ -1656,6 +1674,12 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
     };
     let current = if callback.achievement_requires_full_outfit {
         serde_json::to_vec(&("oteryn:quest-reward-full-outfit-v1", current))
+            .map_err(|error| error.to_string())?
+    } else {
+        current
+    };
+    let current = if let Some(key) = &callback.world_contribution {
+        serde_json::to_vec(&("oteryn:quest-reward-world-contribution-v1", current, key))
             .map_err(|error| error.to_string())?
     } else {
         current
@@ -4643,4 +4667,33 @@ fn too_hot_intake_and_white_gem_require_earned_crypt_progress() -> Result<(), St
     );
     assert!(!report.completes);
     Ok(())
+}
+
+#[cfg(test)]
+mod swamp_fever_tests {
+    use super::*;
+
+    #[test]
+    fn swamp_fever_native_donation_and_personal_exchange_load_independently() -> Result<(), String>
+    {
+        let callbacks = load()?;
+        let donation = callbacks
+            .iter()
+            .find(|row| row.world_contribution.as_deref() == Some("swamp_fever"))
+            .ok_or("missing Swamp Fever donation")?;
+        let exchange = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-reward/l9-afflicted-pouch")
+            .ok_or("missing Ottokar's exchange")?;
+        assert!(donation.repeatable);
+        assert_eq!(donation.npc, exchange.npc);
+        assert_ne!(donation.topic, exchange.topic);
+        assert_eq!(donation.take, exchange.take);
+        assert!(donation.give.is_none());
+        assert!(exchange.world_contribution.is_none());
+        let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(lowered.catalogue().transition(&donation.key).is_some());
+        Ok(())
+    }
 }

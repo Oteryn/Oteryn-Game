@@ -183,6 +183,8 @@ pub struct DailyWorldChanges {
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swamp_fever: Option<crate::owner::ContributionPhase>,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
     pub counter_stages: [u8; 8],
@@ -256,6 +258,7 @@ impl DailyWorldChanges {
             stampede,
             fire_from_the_earth,
             world_counters: true,
+            swamp_fever: None,
             counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1],
             counter_generations: [1; 8],
             counter_quest_occurrences: [0; 8],
@@ -411,6 +414,7 @@ mod tests {
                 stampede: true,
                 fire_from_the_earth: false,
                 world_counters: true,
+                swamp_fever: None,
                 counter_stages: [1, 3, 0, 1, 1, 1, 1, 1],
                 counter_generations: [1; 8],
                 counter_quest_occurrences: [0; 8],

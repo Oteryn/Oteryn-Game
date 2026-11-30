@@ -5187,6 +5187,18 @@
     {
       "npc": "oteryn:npc.ottokar",
       "keywords": [
+        "donate medicine"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [],
+      "reply": [
+        "Will you donate a medicine pouch to help prevent the next outbreak?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ottokar",
+      "keywords": [
         "medicine",
         "medicine pouch",
         "belongings of deceasead"

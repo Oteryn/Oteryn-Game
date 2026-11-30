@@ -518,6 +518,20 @@ pub(crate) async fn apply(
         .chain_update(command.command_id().get().to_be_bytes())
         .chain_update(callback.key.as_bytes())
         .finalize();
+    if let Some(key) = &callback.world_contribution {
+        let [input] = callback.take.as_slice() else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
+        let mut operation = [0; 16];
+        operation.copy_from_slice(&progress_event[..16]);
+        if !super::super::world_event::changes::contribute_reward(
+            tx, owner.1, fence.runtime_scope.world_id(), key, input, operation,
+        )
+        .await?
+        {
+            return Ok(false);
+        }
+    }
     for progress in &callback.achievement_progress {
         super::super::account_achievement::add_progress(
             tx,

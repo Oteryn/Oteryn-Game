@@ -2896,6 +2896,24 @@ def build():
             path = "data-global/npc/" + npc + ".lua"
             lines = "75-169" if npc == "gnomally" else "61-78"
             callback["sources"] = [f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"]
+    add(
+        "swamp-fever-donation",
+        "swamp_fever_world_change",
+        "ottokar",
+        ["yes"],
+        [],
+        take=[(12517, 1)],
+        topic=2,
+        source="docs/reference/WPKG-CONTRACT-NOTES.md#integrated-wcontrib-source-contract-notes",
+    )
+    callbacks[-1].update(
+        repeatable=True,
+        world_contribution="swamp_fever",
+        reply=["I'll use this medicine to help prevent the next outbreak."],
+        failure_reply=["You need a medicine pouch to donate."],
+    )
+    source_offer("ottokar", ["donate medicine"], 0, 2, [])
+    offers[-1]["reply"] = ["Will you donate a medicine pouch to help prevent the next outbreak?"]
     from questpc7_selected_rewards import (
         GOLDEN_OWNED_PROMPT,
         golden_owned_confirmation,
@@ -4312,6 +4330,7 @@ def validate_callbacks(document):
                             bool(callback["take"])
                             and (
                                 callback.get("give")
+                                or callback.get("world_contribution")
                                 or 1 <= callback.get("experience", 0) <= 100000000
                             )
                         )

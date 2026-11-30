@@ -63,6 +63,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                     _ => 1,
                 };
             }
+            if key == "swamp_fever" {
+                active.swamp_fever =
+                    Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
+            }
             if key == "stampede" {
                 assert_eq!(entry["binding"]["raid_key"], "raid:porthope.stampede");
             }
@@ -76,7 +80,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified), (0, 12));
+    assert_eq!((ready, qualified), (0, 13));
     assert_eq!(entries.len(), 43);
     for key in [
         "river_runs_deep",
