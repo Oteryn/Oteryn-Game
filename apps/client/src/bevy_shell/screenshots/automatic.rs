@@ -1,6 +1,6 @@
 //! Readbacks are scoped to the current play session and share the ordered screenshot writer.
 use super::*;
-use crate::play::screenshot::{CaptureAction, PvpHitFrames, ScreenshotBatch, SituationCapture};
+use crate::play::screenshot::{CaptureAction, ScreenshotBatch, SituationCapture};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -21,14 +21,12 @@ pub(super) struct Completed {
 enum AutomaticResult {
     Buffered(io::Result<Pixels>),
     Saved(io::Result<Vec<PathBuf>>, ScreenshotBatch, bool),
-    HitFrame(io::Result<Pixels>, PvpHitFrames),
     Situation(u64, io::Result<PathBuf>),
 }
 
 enum Readback {
     Buffer,
     Save(ScreenshotBatch, bool),
-    HitFrame(PvpHitFrames),
     Situation(SituationCapture),
 }
 
@@ -48,9 +46,6 @@ impl Completed {
             AutomaticResult::Buffered(Ok(frame)) => {
                 owner.settings.buffer_screenshot(self.at, frame)
             }
-            AutomaticResult::HitFrame(Ok(frame), hits) => {
-                owner.settings.buffer_pvp_hit_frames(self.at, hits, frame)
-            }
             AutomaticResult::Situation(id, Ok(_)) => {
                 owner.settings.complete_pvp_situation(id);
                 owner.status = "Saved 1 screenshot(s)".into();
@@ -64,9 +59,7 @@ impl Completed {
                 }
                 owner.status = format!("Screenshot failed: {error}");
             }
-            AutomaticResult::Buffered(Err(error))
-            | AutomaticResult::HitFrame(Err(error), _)
-            | AutomaticResult::Situation(_, Err(error)) => {
+            AutomaticResult::Buffered(Err(error)) | AutomaticResult::Situation(_, Err(error)) => {
                 owner.status = format!("Screenshot failed: {error}");
             }
         }
@@ -137,30 +130,9 @@ pub(in crate::bevy_shell) fn observe(
             manual,
         })
     };
-    if matches!(action, CaptureAction::PvpSituation)
-        && let Some((id, pixels, directory)) = owner
-            .settings
-            .pvp_situation_capture()
-            .and_then(SituationCapture::into_cached)
-    {
-        writes.automatic = true;
-        writes.queued.push_back(Box::new(move || {
-            completed(
-                at,
-                AutomaticResult::Situation(id, pixels.save(&directory)),
-                false,
-            )
-        }));
-        return None;
-    }
     let triggers = owner.settings.pending_screenshot_triggers();
     let crop = game_only.then_some(viewport);
     let directory = manual.map(|request| request.directory.clone());
-    let mut hit_frames = if matches!(action, CaptureAction::PvpHitFrame) {
-        owner.settings.take_pvp_hit_frames()
-    } else {
-        Vec::new()
-    };
     let situation_id = if matches!(action, CaptureAction::PvpSituation) {
         owner
             .settings
@@ -205,9 +177,6 @@ pub(in crate::bevy_shell) fn observe(
                 let readback = match action {
                     CaptureAction::Idle => return,
                     CaptureAction::Buffer => Readback::Buffer,
-                    CaptureAction::PvpHitFrame => {
-                        Readback::HitFrame(std::mem::take(&mut hit_frames))
-                    }
                     CaptureAction::PvpSituation => {
                         let Some(capture) = owner
                             .settings
@@ -248,12 +217,9 @@ pub(in crate::bevy_shell) fn observe(
                             consumed,
                         ),
                         Readback::Buffer => AutomaticResult::Buffered(pixels(image, crop)),
-                        Readback::HitFrame(hits) => {
-                            AutomaticResult::HitFrame(pixels(image, crop), hits)
-                        }
                         Readback::Situation(capture) => AutomaticResult::Situation(
                             capture.id,
-                            capture.save(|| pixels(image, crop)),
+                            pixels(image, crop).and_then(|frame| capture.save(&frame)),
                         ),
                     };
                     completed(at, result, manual)
