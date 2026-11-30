@@ -223,6 +223,30 @@ mod tests {
     }
 
     #[test]
+    fn indexed_watchdog_counts_nested_row_progress() -> TestResult {
+        runtime()?.block_on(async {
+            let harness = Box::leak(Box::new(Harness::new(true, Some(Duration::from_secs(90)))));
+            let outer = new_watch(harness);
+            let inner = Watch::new("C03", harness);
+            let started = tokio::time::Instant::now();
+            outer
+                .run(None, "indexed row", async {
+                    inner
+                        .bound(Duration::from_secs(180), "row deadline", async {
+                            tokio::time::sleep(Duration::from_secs(50)).await;
+                            harness.progress("admission");
+                            tokio::time::sleep(Duration::from_secs(50)).await;
+                            Ok(())
+                        })
+                        .await
+                })
+                .await?;
+            assert_eq!(started.elapsed(), Duration::from_secs(100));
+            Ok(())
+        })
+    }
+
+    #[test]
     fn failed_capture_cleanup_cannot_leave_a_replay_marker() {
         let harness = Box::leak(Box::new(Harness::new(true, None)));
         let mut watch = new_watch(harness);

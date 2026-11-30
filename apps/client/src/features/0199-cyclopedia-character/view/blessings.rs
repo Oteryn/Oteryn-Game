@@ -9,10 +9,15 @@ impl PlayLink {
     }
     pub fn blessings_request(&self) {
         let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = request_blessings(&mut mailbox.cyclopedia_character)
-            && self.commands.send(PlayCommand::Feature(command)).is_err()
-        {
-            let panel = &mut mailbox.cyclopedia_character.blessings;
+        let Some(command) = request_blessings(&mut mailbox.cyclopedia_character) else {
+            return;
+        };
+        let panel = &mut mailbox.cyclopedia_character.blessings;
+        let holdings_sent = !panel.holdings_selected
+            || self.commands.send(PlayCommand::Feature(
+                oteryn_client_ui::death_and_blessings::request_holdings()
+            )).is_ok();
+        if !holdings_sent || self.commands.send(PlayCommand::Feature(command)).is_err() {
             panel.pending = false;
             panel.feedback = Some(tr!("The session has ended"));
         }

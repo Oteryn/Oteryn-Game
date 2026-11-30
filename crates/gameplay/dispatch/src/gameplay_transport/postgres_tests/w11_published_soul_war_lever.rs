@@ -179,7 +179,7 @@ async fn scenario(
             .ok_or("publication must be readable with the committed World pin")?;
         assert_eq!(publication.boss_creature_key, creature);
         assert!(
-            result.is_none(),
+            result.is_err(),
             "lost publication acknowledgment must leave the lever outstanding: {result:?}"
         );
     }
@@ -194,7 +194,7 @@ async fn scenario(
     } else {
         assert_eq!(
             result,
-            wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected),
+            wire::BossActivityReply::Refused(wire::BossActivityRefusal::BossChain),
             "access is granted but the final chain is incomplete"
         );
         assert!(barrier.is_none());

@@ -330,12 +330,15 @@ pub(super) fn project_skills(
                 .skills
                 .into_iter()
                 .enumerate()
-                .filter_map(|(index, skill)| {
-                    let level = panel
-                        .complete
-                        .and_then(|full| full.current_levels)
-                        .map_or(u32::from(skill.level), |levels| levels[index]);
-                    prefs.status_bar_skills[index].then(|| format!("{} {level}", labels[index]))
+                .filter(|(index, _)| prefs.status_bar_skills[*index])
+                .map(|(index, skill)| {
+                    let level = match panel.complete {
+                        Some(full) => full
+                            .current_levels
+                            .map_or_else(|| "—".to_owned(), |levels| levels[index].to_string()),
+                        None => skill.level.to_string(),
+                    };
+                    format!("{} {level}", labels[index])
                 })
         })
         .collect();

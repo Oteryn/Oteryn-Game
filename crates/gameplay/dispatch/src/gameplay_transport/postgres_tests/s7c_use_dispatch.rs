@@ -48,6 +48,7 @@ use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncWriteExt as _, DuplexStream};
 
+const FISH: &str = oteryn_gameplay_items::fishing::FISH;
 const GOLD: &str = "oteryn:item.tibia.i3031";
 const PLATINUM: &str = "oteryn:item.tibia.i3035";
 const SCROLL: &str = "oteryn:item.tibia.i43946";
@@ -58,6 +59,7 @@ const RAT: &str = "oteryn:creature.rat";
 #[derive(Clone, Copy)]
 enum Case {
     Gold,
+    FoodProbeExhausted,
     CubeShort,
     SpellLaneBusy,
     CubeExhausted,
@@ -89,6 +91,14 @@ impl Case {
             Self::ScrollHandleCommitted | Self::ScrollRuneCommitted
         )
     }
+}
+
+#[test]
+fn food_use_outcome_unavailable_keeps_session() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::FoodProbeExhausted)
 }
 
 #[test]
@@ -223,7 +233,7 @@ fn run(admin: String, case: Case) -> TestResult {
                 ),
                 (
                     "stage=kooldown_aid_receipt",
-                    matches!(case, Case::AidProbeExhausted | Case::OrdinaryUse),
+                    matches!(case, Case::AidProbeExhausted | Case::FoodProbeExhausted | Case::OrdinaryUse),
                 ),
             ] {
                 let exhausted = lines.iter().any(|line| {
@@ -243,6 +253,7 @@ fn run(admin: String, case: Case) -> TestResult {
 async fn scenario(admin: String, case: Case) -> TestResult {
     let (label, entries): (_, &[(&str, i64)]) = match case {
         Case::Gold => ("s7c_gold", &[(GOLD, 100), (GOLD, 99)]),
+        Case::FoodProbeExhausted => ("s7c_food_probe_exhausted", &[(FISH, 2)]),
         Case::CubeShort => ("s7c_cube_short", &[(DROME_CUBE_KEY, 1)]),
         Case::SpellLaneBusy => ("s7c_use_lane_busy", &[(DROME_CUBE_KEY, 1)]),
         Case::CubeExhausted => ("s7c_cube_exhausted", &[(DROME_CUBE_KEY, 1)]),
@@ -271,6 +282,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         case,
         Case::Gold
             | Case::CubeShort
+            | Case::FoodProbeExhausted
             | Case::SpellLaneBusy
             | Case::OrdinaryUse
             | Case::ScrollWithoutCapability
@@ -477,6 +489,35 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 assert_gold_wire(&mut client, &inventory, definition(GOLD)?).await?;
                 Ok::<_, Box<dyn std::error::Error>>(None)
             }
+            Case::FoodProbeExhausted => {
+                let fish = definition(FISH)?;
+                let handle = inventory
+                    .iter()
+                    .find(|entry| entry.item_definition_ref == fish)
+                    .ok_or("fish in initial view")?
+                    .handle;
+                send_use(&mut client, 1, 1, UseTarget::Item(handle)).await?;
+                assert_eq!(
+                    read_use(&mut client, 1).await?,
+                    (CommandStatus::Rejected, UseDisposition::Rejected)
+                );
+                send_use(&mut client, 1, 2, UseTarget::Item(handle)).await?;
+                assert_eq!(
+                    read_use(&mut client, 2).await?,
+                    (CommandStatus::Accepted, UseDisposition::Committed)
+                );
+                client.shutdown().await?;
+                Ok(None)
+            }
+            Case::CubeExhausted | Case::AidProbeExhausted => {
+                let target = UseTarget::ItemByDefinition(definition(DROME_CUBE_KEY)?);
+                for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+                    send_use(&mut client, 1, 1, target.clone()).await?;
+                    assert_eq!(read_use(&mut client, 1).await?, (status, UseDisposition::Rejected));
+                }
+                client.shutdown().await?;
+                Ok(None)
+            }
             Case::CubeShort => {
                 send_use(
                     &mut client,
@@ -513,15 +554,6 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                     read_use(&mut client, 2).await?,
                     (CommandStatus::Accepted, UseDisposition::Committed),
                 );
-                client.shutdown().await?;
-                Ok(None)
-            }
-            Case::CubeExhausted | Case::AidProbeExhausted => {
-                let target = UseTarget::ItemByDefinition(definition(DROME_CUBE_KEY)?);
-                for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
-                    send_use(&mut client, 1, 1, target.clone()).await?;
-                    assert_eq!(read_use(&mut client, 1).await?, (status, UseDisposition::Rejected));
-                }
                 client.shutdown().await?;
                 Ok(None)
             }
@@ -615,6 +647,11 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             };
             assert_eq!(quantity(GOLD), 99);
             assert_eq!(quantity(PLATINUM), 1);
+        }
+        Case::FoodProbeExhausted => {
+            assert_eq!(retained.continuity.next_command_id, 3);
+            let quantity = count(h, "SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i3578' AND lifecycle=1").await?;
+            assert_eq!(quantity, 1, "only the successful food use debits a fish");
         }
         Case::CubeShort => {
             assert_eq!(retained.continuity.next_command_id, 2);
@@ -981,11 +1018,16 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
                     .use_drome_cube(actor, command, intent, source)
                     .await
             };
-            if matches!(self.case, Case::CubeExhausted | Case::AidProbeExhausted) {
+            if matches!(self.case, Case::CubeExhausted | Case::AidProbeExhausted | Case::FoodProbeExhausted)
+                && command.command_id == 1
+            {
                 assert!(started.elapsed() >= COMMAND_HOLDER_WINDOW / 2);
             }
             result
         };
+        if matches!(self.case, Case::FoodProbeExhausted) && command.command_id != 1 {
+            return using.await;
+        }
         let holding = match self.case {
             Case::CubeCommitted => {
                 crate::gameplay_transport::item_use::drome_cube::test_faults::lose_next_ack();
@@ -1001,7 +1043,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             | Case::ScrollRolledBack
             | Case::ScrollWithoutCapability => return using.await,
             Case::CubeShort => Duration::from_millis(100),
-            Case::CubeExhausted | Case::AidProbeExhausted => {
+            Case::CubeExhausted | Case::AidProbeExhausted | Case::FoodProbeExhausted => {
                 COMMAND_HOLDER_WINDOW + Duration::from_millis(200)
             }
             Case::OrdinaryUse if command.command_id == 1 => {
