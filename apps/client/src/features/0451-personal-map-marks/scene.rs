@@ -1,7 +1,29 @@
 //! Personal NPC map marks use the native minimap batch, independently of actors and targets.
 use super::Scene;
+use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
 use oteryn_renderer::{BatchError, QuadInstance};
 impl Scene {
+    pub(crate) const MINIMAP_CAPTION_TOP: u32 = ROWS * TILE_PX + 2;
+    const MINIMAP_CAPTION_LINE: u32 = 10;
+    const MINIMAP_CAPTION_PADDING: u32 = 4;
+
+    #[cfg(bevy_shell)]
+    pub(crate) const MINIMAP_CAPTION_MAX_HEIGHT: u32 = Self::MINIMAP_CAPTION_LINE
+        * oteryn_client_ui::personal_map_marks::CAPTION_MAX_LINES as u32
+        + Self::MINIMAP_CAPTION_PADDING;
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn minimap_caption_height(&self) -> f32 {
+        // The caption starts with its background quad, before all caption glyphs.
+        self.sprites
+            .instances()
+            .get(self.minimap_quad_range())
+            .unwrap_or_default()
+            .iter()
+            .find(|quad| quad.position[1] == Self::MINIMAP_CAPTION_TOP as f32)
+            .map_or(0., |background| background.size[1])
+    }
+
     pub(super) fn draw_personal_map_marks(
         &mut self,
         map: &crate::play::feature_local_minimap::state::Minimap,
@@ -48,8 +70,12 @@ impl Scene {
                 .atlas()
                 .uv_rect(oteryn_renderer::world::BLACK_CELL)?;
             self.sprites.push_quad(QuadInstance {
-                position: [0., 102.],
-                size: [124., (lines.len() * 10 + 4) as f32],
+                position: [0., Self::MINIMAP_CAPTION_TOP as f32],
+                size: [
+                    (COLUMNS * TILE_PX) as f32,
+                    (lines.len() as u32 * Self::MINIMAP_CAPTION_LINE
+                        + Self::MINIMAP_CAPTION_PADDING) as f32,
+                ],
                 uv: black,
             })?;
         }
@@ -62,7 +88,13 @@ impl Scene {
                         let sy = (dy * 32 + 16) / 8;
                         if rgba[(sy * 32 + sx) * 4] != 0 {
                             self.sprites.push_quad(QuadInstance {
-                                position: [(column * 6 + dx) as f32, (104 + row * 10 + dy) as f32],
+                                position: [
+                                    (column * 6 + dx) as f32,
+                                    (Self::MINIMAP_CAPTION_TOP
+                                        + 2
+                                        + row as u32 * Self::MINIMAP_CAPTION_LINE
+                                        + dy as u32) as f32,
+                                ],
                                 size: [1., 1.],
                                 uv: [u, v, u, v],
                             })?;

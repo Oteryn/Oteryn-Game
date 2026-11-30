@@ -1,0 +1,7 @@
+{
+  "mechanic": "0609-bestiary-quick-loot",
+  "kind": "panels",
+  "id": "0609-bestiary-quick-loot-window",
+  "status": "supported",
+  "entry": "protocol.rs::drop_rows"
+}

@@ -74,6 +74,7 @@ pub fn apply_result(panel: &mut ChatPanel, outcome: &ChatOutcome) {
         ChatDisposition::LevelTooLow => Some(tr!("Your level is too low").into()),
         ChatDisposition::NoVocation => Some(tr!("This action requires a vocation").into()),
         ChatDisposition::ChatUnavailable => Some(tr!("Private channels are unavailable").into()),
+        ChatDisposition::RetryLater => Some(tr!("Retry last request").into()),
         ChatDisposition::Rejected => {
             Some(tr!("The server rejected the private-channel command").into())
         }

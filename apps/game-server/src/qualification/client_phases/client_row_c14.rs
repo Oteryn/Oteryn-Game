@@ -91,7 +91,7 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
         .gated_snapshot(actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG)
         .ok_or("C14 raw spell-catalog snapshot was absent")?
         .clone();
-    full_e2ef18::ordinary_logout(&mut client).await?;
+    full_e2ef18::ordinary_logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xc2, 0).await?;
     if fresh.join_snapshot().game_session_id == session {
@@ -111,7 +111,7 @@ async fn capture(clients: &SeamClients<'_>, path: &Path) -> TestResult {
             "C14 relog did not retain level, XP, trained skills and spell availability".into(),
         );
     }
-    full_e2ef18::ordinary_logout(&mut fresh).await?;
+    full_e2ef18::ordinary_logout(&mut fresh, clients.url).await?;
 
     let capture_session = uuid_text(session.as_bytes());
     let catalog_metadata = format!(

@@ -32,6 +32,14 @@
           "family": "Item",
           "key": "candidate:item/21348",
           "revision": "spell-p2-r21"
+        },
+        "ranged": {
+          "kind": "WAND",
+          "damage_min": 4,
+          "damage_max": 8,
+          "mana_per_shot": 1,
+          "element": "FIRE",
+          "range_cells": 3
         }
       },
       "semantics": {
@@ -245,6 +253,14 @@
           "family": "Item",
           "key": "candidate:item/21350",
           "revision": "spell-p2-r21"
+        },
+        "ranged": {
+          "kind": "ROD",
+          "damage_min": 4,
+          "damage_max": 8,
+          "mana_per_shot": 1,
+          "element": "ICE",
+          "range_cells": 3
         }
       },
       "semantics": {

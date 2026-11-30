@@ -144,33 +144,33 @@ async fn progress(client: &mut DevClientSession) -> TestResult<Progress> {
     })
 }
 
-fn rat_spawns() -> TestResult<Vec<TilePos>> {
+struct EncounterSites {
+    rats: Vec<TilePos>,
+    occupied: std::collections::BTreeSet<TilePos>,
+}
+
+fn encounter_sites() -> TestResult<EncounterSites> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
-    let mut positions: Vec<_> = metadata
-        .spawns
-        .sources
-        .iter()
-        .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
-        .filter(|(_, point)| {
-            metadata
-                .spawns
-                .creatures
-                .get(point.creature as usize)
+    let mut rats = Vec::new();
+    let mut occupied = std::collections::BTreeSet::new();
+    for source in &metadata.spawns.sources {
+        for point in &source.points {
+            let at = TilePos { x: point.x, y: point.y, floor: source.floor };
+            occupied.insert(at);
+            if metadata.spawns.creatures.get(point.creature as usize)
                 .is_some_and(|creature| creature.key == "oteryn:creature.rat")
-        })
-        .map(|(floor, point)| TilePos {
-            x: point.x,
-            y: point.y,
-            floor,
-        })
-        .collect();
-    positions.sort_by_key(|position| (position.x.abs_diff(TOWN.x) + position.y.abs_diff(TOWN.y), position.floor));
-    positions.dedup();
-    if positions.is_empty() {
+            {
+                rats.push(at);
+            }
+        }
+    }
+    rats.sort_by_key(|position| (position.x.abs_diff(TOWN.x) + position.y.abs_diff(TOWN.y), position.floor));
+    rats.dedup();
+    if rats.is_empty() {
         return Err("step=spawn-selection observed=no-rat-in-bundle need=weak-creature-spawn".into());
     }
-    Ok(positions)
+    Ok(EncounterSites { rats, occupied })
 }
 
 fn qualification_world(clients: &SeamClients<'_>) -> TestResult<&'static BundleWorld> {
@@ -198,45 +198,31 @@ fn adjacent_rat(
 async fn approach_rat(
     client: &mut DevClientSession,
     world: &BundleWorld,
-    positions: &[TilePos],
+    sites: &EncounterSites,
 ) -> TestResult<(TilePos, oteryn_dev_client::WorldSpatialEntity)> {
     let start = tile(client.world_spatial().actor_position)?;
     let adjacent = |at: TilePos, spawn: TilePos| {
         spawn.floor == at.floor && spawn.x.abs_diff(at.x).max(spawn.y.abs_diff(at.y)) == 1
     };
-    let path = route(world, start, |at| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|cell| !cell.protection_zone())
-            && positions.iter().any(|&spawn| adjacent(at, spawn))
-    })
+    // Spawn tiles are excluded before any move is issued. A refusal on the
+    // resulting fixed route still fails immediately.
+    let path = route_avoiding(
+        world,
+        start,
+        |at| world.base().tile(at.x, at.y, at.floor).is_some_and(|cell| !cell.protection_zone())
+            && sites.rats.iter().any(|&spawn| adjacent(at, spawn)),
+        |at| !sites.occupied.contains(&at),
+    )
     .ok_or("step=walk-to-weak-spawn observed=no-route-within-160-tiles need=reachable-rat")?;
     let landing = path.iter().try_fold(start, |at, &direction| {
         destination(world, at, direction).ok_or("C14 planned step has no destination")
     })?;
-    let spawn = positions.iter().copied().find(|&spawn| adjacent(landing, spawn))
+    let spawn = sites.rats.iter().copied().find(|&spawn| adjacent(landing, spawn))
         .ok_or("C14 planned route has no adjacent Rat spawn")?;
     for direction in path {
-        let before = tile(client.world_spatial().actor_position)?;
-        let expected =
-            destination(world, before, direction).ok_or("C14 planned step has no destination")?;
-        let reply = client.step(direction).await?;
-        let after = tile(client.world_spatial().actor_position)?;
-        if reply.status != CommandStatus::Accepted
-            || reply.disposition != StepDisposition::Moved
-            || reply.world_spatial_delta.is_none()
-            || after != expected
-        {
-            let occupants: Vec<_> = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|view| view.iter())
-                .filter(|entry| tile(entry.position).ok() == Some(expected))
-                .map(|entry| entry.entity)
-                .collect();
-            return Err(format!("C14 route step from={before:?} expected={expected:?} actual={after:?} occupants={occupants:?} reply={reply:?}").into());
-        }
+        let expected = destination(world, tile(client.world_spatial().actor_position)?, direction)
+            .ok_or("C14 planned step has no destination")?;
+        harness_support::route_step_expected(client, direction, expected).await?;
         for event in client.take_events() {
             reject_inventory_event(&event)?;
         }
@@ -335,7 +321,7 @@ fn learned(
         .entries)
 }
 
-pub(super) async fn ordinary_logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn ordinary_logout(client: &mut DevClientSession, url: &str) -> TestResult {
     // Node boot configures a 60-second combat lock. Observe its server state
     // before issuing the single asserted logout.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -359,12 +345,7 @@ pub(super) async fn ordinary_logout(client: &mut DevClientSession) -> TestResult
             reject_inventory_event(&event)?;
         }
     }
-    let reply = client.session_mut().logout().await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("step=logout observed={reply:?} need=accepted-after-lock").into());
-    }
+    harness_support::asserted_logout(client, url).await?;
     Ok(())
 }
 
@@ -426,8 +407,8 @@ async fn train_on_rats(
         return Err(format!("step=exact-kill-experience expected=level-1-zero-xp-normal-stamina observed={:?}", baseline.stats).into());
     }
     let world = qualification_world(clients)?;
-    let mut positions = rat_spawns()?;
-    let (mut spawn, mut target) = approach_rat(client, world, &positions).await?;
+    let mut sites = encounter_sites()?;
+    let (mut spawn, mut target) = approach_rat(client, world, &sites).await?;
     let mut defeated = std::collections::BTreeSet::new();
     if let Some(row) = row.as_deref_mut() {
         row.pass("walk-to-weak-spawn", format!("target={:?}", target.entity));
@@ -438,8 +419,8 @@ async fn train_on_rats(
             if row.is_some() {
                 target = fixture_rat(client, scenario).await?;
             } else {
-                positions.retain(|&position| position != spawn);
-                (spawn, target) = approach_rat(client, world, &positions).await?;
+                sites.rats.retain(|&position| position != spawn);
+                (spawn, target) = approach_rat(client, world, &sites).await?;
             }
         }
         if !defeated.insert((target.entity.identity, target.entity.generation)) {
@@ -522,7 +503,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("automatic-spell-learning", format!("new-level-spells={eligible:?}"));
 
-    ordinary_logout(&mut client).await?;
+    ordinary_logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xe3, 0).await?;
     let persisted = progress(&mut fresh).await?;
@@ -571,7 +552,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=fresh-admission-persistence observed=learned-spell-missing need=durable-known-spells".into());
     }
     row.pass("fresh-admission-persistence", format!("xp={} level={} skill-progress-retained", persisted.stats.experience, persisted.stats.level));
-    ordinary_logout(&mut fresh).await?;
+    ordinary_logout(&mut fresh, clients.url).await?;
 
     // Capacity has no field in ActorVitalsV1 or either native progression reply. Do not
     // silently claim it: this failure is reached only after the complete live lifecycle.
