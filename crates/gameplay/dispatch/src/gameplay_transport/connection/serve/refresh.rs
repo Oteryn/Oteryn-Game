@@ -17,7 +17,11 @@ where
         authority.cast_refresh(session.admitted).await;
     }
     let changed = authority
-        .tick_vitals(session.actor, session.admitted.game_session_id)
+        .tick_vitals(
+            session.actor,
+            session.admitted.game_session_id,
+            &session.admitted.continuity,
+        )
         .await;
     if let Some(catalog) = &mut session.spell_catalog {
         catalog
@@ -45,6 +49,14 @@ where
     else {
         return Ok(());
     };
+    // The tick can capture lethal vitals before the activity owner retires the
+    // actor. Recheck after the other awaited work, including for the fallback.
+    if !authority
+        .vitals_publication_current(session.actor, session.admitted)
+        .await
+    {
+        return Ok(());
+    }
     let Some((delta_sequence, delta)) = vitals_delta(
         session.generation,
         session.sequence,
