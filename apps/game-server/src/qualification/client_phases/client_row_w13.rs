@@ -203,7 +203,8 @@ fn carried_weight(custody: &Custody) -> TestResult<u64> {
         (268, 270),
         (2854, 1800),
         (3003, 1800),
-        (3031, 10),
+        // Global reduced gold coins to 0.01 oz in update 15.12.c7d92c.
+        (3031, 1),
         (3355, 2200),
         (3457, 3500),
         (3552, 900),
