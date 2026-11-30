@@ -8,8 +8,6 @@ mod activity_scope_tests;
 mod actor_cooldowns_tests;
 #[path = "tests/admission_snapshot_tests.rs"]
 mod admission_snapshot_tests;
-#[path = "tests/admission_snapshot_tests.rs"]
-mod admission_snapshot_tests;
 #[path = "tests/analyser.rs"]
 mod analyser_tests;
 mod appearance_session_tests;
