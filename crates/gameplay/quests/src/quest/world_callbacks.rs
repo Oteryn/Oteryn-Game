@@ -52,12 +52,16 @@ mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
 mod completed_quests;
+mod condition;
+pub use condition::{ConditionEffect, QuestCondition, QuestConditionKind, SpeedFormula};
 mod counter_initials;
 #[cfg(test)]
 mod counter_initials_tests;
 mod counterparts;
 pub mod court_warlock;
 mod craft_epoch;
+mod creature_removal;
+pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
@@ -74,6 +78,8 @@ pub use legacy_world_claims::{
 };
 mod live_admission;
 mod native_trials;
+#[cfg(test)]
+mod owner_tests;
 #[cfg(test)]
 mod paid_step_tests;
 mod per_use_reward;
@@ -1316,6 +1322,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .any(|r| r.ground.is_some())
                 && !callback.has_personal_state())
             || !effects::valid(callback)
+            || !condition::valid(callback)
+            || !creature_removal::valid(callback)
             || !state_operations::valid(callback)
             || !solid_repairs::valid(callback)
             || callback
@@ -1399,6 +1407,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || callback.effects.outfit_reward.is_some()
                     || callback.effects.mount_reward.is_some()))
             || !effects::valid(callback)
+            || !condition::valid(callback)
+            || !creature_removal::valid(callback)
             || callback
                 .facing
                 .is_some_and(|facing| facing > 3 || callback.teleport.is_none())
