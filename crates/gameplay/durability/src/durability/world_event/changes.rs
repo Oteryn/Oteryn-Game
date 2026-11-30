@@ -15,6 +15,7 @@ mod bindings;
 pub mod callbacks;
 pub mod civic;
 pub mod counters;
+pub mod seasonal;
 
 /// The day after the reset `reset_epoch` of `world`, on the UTC calendar at `unix_ms`.
 pub fn roll(

@@ -33,8 +33,12 @@ pub(crate) fn load_quest_catalogue(
             excluded.reason
         ));
     }
+    let content = oteryn_gameplay_dispatch::gameplay_transport::quest_log::with_shared_seasons(
+        loaded.content,
+    )
+    .map_err(|_| BootError::ContentActivation("seasonal quest log"))?;
     let lines =
-        oteryn_gameplay_dispatch::gameplay_transport::quest_log::QuestLogLines::new(loaded.content)
+        oteryn_gameplay_dispatch::gameplay_transport::quest_log::QuestLogLines::new(content)
             .ok_or(BootError::ContentActivation("quest log line bounds"))?;
     // TASKBOARD-1: the code-built weekly Task Board quest joins the lowered quests.
     let catalogue = oteryn_gameplay_quests::quest::task_board::extend(lowered.catalogue())

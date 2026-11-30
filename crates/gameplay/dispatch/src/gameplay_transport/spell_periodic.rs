@@ -360,6 +360,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
         let cake_deadline = self.cake_regeneration_deadline();
+        let seasonal_deadline = self.seasonal_regeneration_deadline();
         // Lock order (§1.2): the lane before any Channel guard.
         let mut permit = self.spell_lane_permit().await?;
         let mut runtime = self.runtime.lock().await;
@@ -373,20 +374,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .get_mut(&runtime, actor, session)?
             .expire_owner_premium(now.get())
             .ok()?;
-        if let Some(deadline) = cake_deadline
+        if (cake_deadline.is_some() || seasonal_deadline.is_some())
             && runtime.owner_fence().is_ok()
             && runtime
                 .player_control_facts(actor, session)
                 .is_ok_and(|facts| facts.control_loss.is_none())
         {
             let state = states.get_mut(&runtime, actor, session)?;
-            let _ = crate::gameplay_transport::cake_event::apply_world_cake_regeneration(
-                state,
-                deadline,
-                now.get(),
-                runtime.content_pin().server_artifact_digest(),
-                session,
-            );
+            let content = runtime.content_pin().server_artifact_digest();
+            if let Some(deadline) = cake_deadline {
+                let _ = crate::gameplay_transport::cake_event::apply_world_cake_regeneration(
+                    state,
+                    deadline,
+                    now.get(),
+                    content,
+                    session,
+                );
+            }
+            if let Some((deadline, percent)) = seasonal_deadline {
+                let _ = crate::gameplay_transport::cake_event::apply_world_regeneration(
+                    state,
+                    deadline,
+                    now.get(),
+                    content,
+                    session,
+                    Some(percent),
+                );
+            }
         }
         let state = states.get(&runtime, actor, session)?;
         if !crate::spell::actor_conditions::has_periodic_damage(state) {

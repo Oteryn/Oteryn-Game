@@ -201,6 +201,8 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
         }
     };
     let mut next_check = 0_i64;
+    let mut next_seasonal_check = 0_i64;
+    let mut previous_season = Vec::new();
     loop {
         let now_ms = i64::try_from(oteryn_error_codes::unix_ms()).unwrap_or(i64::MAX);
         if let Some(sites) = robbery_sites {
@@ -209,6 +211,10 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
         creature_cycles::observe(&scheduler, generation).await;
         if scheduler.reset_epoch != 0 {
             world_changes::observe(&scheduler, generation).await;
+            if now_ms >= next_seasonal_check {
+                world_changes::observe_seasonal(&scheduler, generation, &mut previous_season).await;
+                next_seasonal_check = now_ms.saturating_add(5_000);
+            }
         }
         if scheduler.reset_epoch != 0 && now_ms >= next_check {
             {

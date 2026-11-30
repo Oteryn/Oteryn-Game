@@ -306,6 +306,41 @@ impl QuestLogContent {
         std::iter::once(&self.active).chain(self.pinned.values())
     }
 
+    /// Install a journal whose track is projected by an external World owner.
+    pub fn install_projected_quest(
+        &mut self,
+        quest: QuestLogQuest,
+        track: super::QuestTrack,
+    ) -> Result<(), QuestLogCatalogueError> {
+        let state =
+            QuestStateCatalogue::new(self.active.content_revision.clone(), vec![track], vec![])
+                .map_err(|_| QuestLogCatalogueError::UnknownQuest(quest.key.clone()))?;
+        let checked = QuestLogCatalogue::new(&state, vec![quest.clone()])?;
+        let found = self
+            .active
+            .quests
+            .binary_search_by(|row| row.key.cmp(&quest.key));
+        if let Ok(index) = found {
+            self.active.quests[index] = quest;
+        } else {
+            if self
+                .active
+                .quests
+                .iter()
+                .filter(|row| row.listable())
+                .count()
+                >= QUESTGATE0_RL_07
+            {
+                return Err(QuestLogCatalogueError::CapacityExceeded);
+            }
+            self.active
+                .quests
+                .insert(found.unwrap_or_else(|index| index), quest);
+        }
+        self.active.initial.extend(checked.initial);
+        Ok(())
+    }
+
     fn revision(&self, content_revision: &str) -> Option<&QuestLogCatalogue> {
         if content_revision == self.active.content_revision {
             Some(&self.active)

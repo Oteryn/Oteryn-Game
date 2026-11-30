@@ -141,6 +141,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let deadline = self.cake_regeneration_deadline();
+        let seasonal = self.seasonal_regeneration_deadline();
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
@@ -165,6 +166,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.content_pin().server_artifact_digest(),
                 session,
             );
+            if let Some((deadline, percent)) = seasonal {
+                let now = self.owner_now().get();
+                let _ = super::super::cake_event::apply_world_regeneration(
+                    state,
+                    deadline,
+                    now,
+                    runtime.content_pin().server_artifact_digest(),
+                    session,
+                    Some(percent),
+                );
+                let _ = crate::spell::actor_conditions::tick_spell_regeneration(
+                    state,
+                    now,
+                    super::super::cake_event::SEASON_REGENERATION_KEY,
+                );
+            }
         }
         states.house_vitals(&runtime, actor, session, fence)
     }

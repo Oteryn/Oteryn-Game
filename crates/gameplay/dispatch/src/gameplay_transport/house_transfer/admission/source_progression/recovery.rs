@@ -123,6 +123,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         quests.insert(
             session,
             QuestSession {
+                seasons: Default::default(),
                 map_marks,
                 map_marks_world,
                 // Exhaustion keeps quest actions closed without reusing a version.

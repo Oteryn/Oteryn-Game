@@ -2,6 +2,7 @@
 pub mod civic;
 
 use crate::daily::DailyWorldChanges;
+pub mod seasonal;
 pub mod creature_cycle;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
@@ -283,6 +284,10 @@ mod imported_layer_tests {
         assert!(!is_active(&day, "fury_gates/thais"));
     }
 }
+
+#[cfg(test)]
+#[path = "owner/seasonal_tests.rs"]
+mod seasonal_tests;
 
 #[cfg(test)]
 mod creature_cycle_tests {
