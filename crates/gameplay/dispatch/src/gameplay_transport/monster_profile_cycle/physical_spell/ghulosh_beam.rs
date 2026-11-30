@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 struct BeamPose {
     issuer: MovementPositionSnapshot,
     target: MovementPositionSnapshot,
+    target_session: GameSessionId,
     facing: Facing,
 }
 
@@ -25,11 +26,15 @@ impl BeamPose {
         let target = runtime
             .read_actor_position(proposal.target)
             .map_err(|_| ())?;
+        let (target_session, _) = runtime
+            .present_player_lease(proposal.target)
+            .map_err(|_| ())?;
         let facing =
             source_facing(states, proposal.issuer, issuer.facing(), false).map_err(|_| ())?;
         Ok(Self {
             issuer,
             target,
+            target_session,
             facing,
         })
     }
@@ -43,6 +48,7 @@ impl BeamPose {
         Self::read(runtime, states, proposal).is_ok_and(|current| {
             self.issuer == current.issuer
                 && self.target == current.target
+                && self.target_session == current.target_session
                 && self.facing == current.facing
         })
     }
@@ -167,8 +173,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 binding.scope_generation().get(),
             )
         };
+        let source_fingerprint = source.fingerprint;
         let mut context = (
-            self, lane_fence, room, native, pending, proposal, source, pose, tiles, map,
+            self, lane_fence, room, native, pending, proposal, pose, tiles, map,
         );
         run_detached_spell_map_read(
             self.root,
@@ -179,18 +186,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &mut context,
             move |observation, context| {
                 Box::pin(async move {
-                    let (
-                        owner,
-                        lane_fence,
-                        room,
-                        native,
-                        pending,
-                        proposal,
-                        source,
-                        pose,
-                        tiles,
-                        map,
-                    ) = context;
+                    let (owner, lane_fence, room, native, pending, proposal, pose, tiles, map) =
+                        context;
                     #[cfg(test)]
                     if map.is_some()
                         && let Some((entered, resume)) = pause_read
@@ -238,13 +235,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .source_profile_pass_can_resume(&runtime, &states, native, now)
                                 .map_err(|_| DurabilityError::Unavailable)?
                             || !pose.current_for(&runtime, &states, proposal)
-                            || !runtime.matches_live_creature_identity(
-                                proposal.issuer,
-                                source.creature_key.as_bytes(),
-                            )
+                        {
+                            return Err(DurabilityError::Unavailable);
+                        }
+                        let Some(mut source) = source_for(&runtime, native, proposal) else {
+                            return Err(DurabilityError::Unavailable);
+                        };
+                        if source.ability != proposal.ability
+                            || source.fingerprint != source_fingerprint
                             || !states
                                 .native_callbacks
-                                .qualify_ghulosh_beam(proposal.issuer, source)
+                                .qualify_ghulosh_beam(proposal.issuer, &mut source)
                                 .map_err(|_| DurabilityError::Unavailable)?
                         {
                             return Err(DurabilityError::Unavailable);
@@ -284,7 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             &mut attack,
                             room,
                             native,
-                            SourceShape::Spell(source),
+                            SourceShape::Spell(&source),
                             proposal,
                             &ReferenceParties::new(),
                             now,
@@ -303,7 +304,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 room,
                                 native,
                                 proposal,
-                                source,
+                                &source,
                                 &mut reader,
                                 now,
                                 owner.imported_charms,

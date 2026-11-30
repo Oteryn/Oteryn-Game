@@ -573,7 +573,14 @@ async fn library_activity_scenario(
     let creatures = runtime.visible_entities().creatures;
     if creature == GHULOSH {
         drop(runtime);
-        return ghulosh_lethal_beam(&owner, &destination, leader, peer).await;
+        return ghulosh_lethal_beam(
+            &owner,
+            &destination,
+            leader,
+            peer,
+            template.maximum_players(),
+        )
+        .await;
     }
     assert_eq!(creatures.len(), 1);
     let boss = runtime
@@ -597,6 +604,7 @@ async fn ghulosh_lethal_beam(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     leader: crate::gameplay_transport::connection::AdmittedSession,
     departing: Option<crate::gameplay_transport::connection::AdmittedSession>,
+    maximum_players: usize,
 ) -> TestResult {
     use crate::combat::CapturedRewardPrincipal;
     use crate::foundation::{CommandId, CommandRef, ExactActorRef, OwnerDamageCommand};
@@ -625,6 +633,27 @@ async fn ghulosh_lethal_beam(
         .ok_or("native gameplay")?;
     let player = leader.runtime_actor.ok_or("admitted player")?;
     let session = leader.game_session_id;
+    let entity = {
+        let mut runtime = owner.runtime.lock().await;
+        if departing.is_none() {
+            // Reserve the remaining player slots without registering
+            // unpositioned players in the movement census.
+            for member in 1..maximum_players {
+                let session = super::activity_runtime_fixtures::session(200 + u8::try_from(member)?)?;
+                let _reservation = runtime.reserve_fresh_session(session).map_err(fixture::debug)?;
+            }
+        }
+        let visible = runtime.visible_entities();
+        let entry = visible
+            .players
+            .iter()
+            .find(|entry| entry.actor == player)
+            .ok_or("visible beam target")?;
+        oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+            identity: player.placement_identity(),
+            generation: entry.generation,
+        }
+    };
     let started = owner.owner_now().get();
 
     let (book, boss) = {
@@ -720,9 +749,43 @@ async fn ghulosh_lethal_beam(
     };
 
     if let Some(departing) = departing {
+        let entity = {
+            let runtime = owner.runtime.lock().await;
+            let visible = runtime.visible_entities();
+            let entry = visible
+                .players
+                .iter()
+                .find(|entry| entry.actor == contributor_actor)
+                .ok_or("visible contributor")?;
+            oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                identity: contributor_actor.placement_identity(),
+                generation: entry.generation,
+            }
+        };
+        let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+        let resume = std::sync::Arc::new(tokio::sync::Notify::new());
+        let read = crate::gameplay_transport::inspection::PAUSE_PUBLICATION.scope(
+            std::cell::Cell::new(Some((entered.clone(), resume.clone()))),
+            owner.inspection_command(
+                departing,
+                1003,
+                oteryn_protocol_oteryn::inspection::Request::Player(entity),
+                None,
+            ),
+        );
+        let lose_control = async {
+            let paused = tokio::time::timeout(Duration::from_secs(1), entered.notified()).await;
+            let lost = origin.lose_control(departing, Duration::ZERO, None).await;
+            resume.notify_one();
+            paused?;
+            assert_eq!(lost, ControlLossResult::Recorded);
+            Ok::<(), Box<dyn std::error::Error>>(())
+        };
+        let (inspection, lost) = tokio::join!(read, lose_control);
+        lost?;
         assert_eq!(
-            origin.lose_control(departing, Duration::ZERO, None).await,
-            ControlLossResult::Recorded,
+            inspection.status, 2,
+            "an inspection may not publish after the reader has lost control"
         );
         // Expiry first returns the lost Instance member to its origin.
         assert_eq!(
@@ -819,6 +882,7 @@ async fn ghulosh_lethal_beam(
             Some((returning.clone(), finish_return.clone()));
     }
     let mut step_completed = false;
+    let mut inspections_completed = 0;
     let mut runtime_was_available = false;
     let mut death_time = None;
     for turn in 1..=120 {
@@ -858,7 +922,38 @@ async fn ghulosh_lethal_beam(
                     }
                     () = entered.notified() => {
                         assert!(owner.runtime.try_lock().is_ok(), "beam Map DATA must leave the Instance runtime available");
-                        owner.states.spell_states.lock().await.native_profile_pass.ghulosh_map_read_pause = None;
+                        if step_completed {
+                            if departing.is_none() {
+                                // Every retry overlaps successful read-only traffic, with
+                                // the selected target's pose held fixed throughout.
+                                let result = tokio::time::timeout(
+                                    Duration::from_secs(1),
+                                    async {
+                                        for id in 1003..1006 {
+                                            let reply = owner.inspection_command(
+                                                leader,
+                                                id,
+                                                oteryn_protocol_oteryn::inspection::Request::Player(entity),
+                                                None,
+                                            ).await;
+                                            if reply.status != 1 {
+                                                return false;
+                                            }
+                                        }
+                                        true
+                                    },
+                                )
+                                .await;
+                                resume.notify_one();
+                                assert!(matches!(result, Ok(true)),
+                                    "the player inspection completes during the beam's Map read");
+                                inspections_completed += 1;
+                                continue;
+                            }
+                            owner.states.spell_states.lock().await.native_profile_pass.ghulosh_map_read_pause = None;
+                            resume.notify_one();
+                            continue;
+                        }
                         let moved = tokio::time::timeout(
                             Duration::from_secs(1), owner.paced_step(player, session, direction),
                         ).await;
@@ -920,6 +1015,15 @@ async fn ghulosh_lethal_beam(
     let returned =
         find(&runtime, library::BOOK).ok_or("Book returned through its scheduled owner")?;
     assert_ne!(book, returned);
+    assert!(
+        runtime.read_actor_position(book).is_err()
+            && runtime.read_actor_position(helper).is_err(),
+        "both completed helper deaths release their physical actor slots"
+    );
+    assert!(runtime.retains_corpse_projection(book));
+    if departing.is_none() {
+        assert!(inspections_completed > 0);
+    }
     assert!(
         runtime_was_available,
         "the scheduled beam reached its detached map read"

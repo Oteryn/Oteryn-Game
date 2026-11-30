@@ -59,6 +59,11 @@ pub struct SpellLaneReadFence {
     acquisitions: u64,
 }
 
+/// A short publication guard for an observation. It grants no writer permit.
+pub struct SpellLaneObservation {
+    _guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+}
+
 /// The lane acquired while an attempt is parked in `unresolved`. It yields a permit only through
 /// the resolution of that attempt.
 pub struct UnresolvedLane {
@@ -109,16 +114,33 @@ impl SpellLane {
 
     /// Publish detached DATA only if no spell-lane owner has intervened.
     pub fn try_resume_read(&self, fence: &SpellLaneReadFence) -> Option<SpellLanePermit> {
+        let mut guard = self.try_observe_unchanged(fence)?._guard;
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        Some(SpellLanePermit { scope: self.scope, guard })
+    }
+
+    /// Capture a predecessor for read-only work without reserving the lane.
+    pub fn try_observe_read_fence(&self) -> Option<SpellLaneReadFence> {
+        let state = self.state.try_lock().ok()?;
+        if state.unresolved.lock().ok()?.is_some() {
+            return None;
+        }
+        Some(SpellLaneReadFence {
+            lane: Arc::downgrade(&self.state),
+            acquisitions: state.acquisitions,
+        })
+    }
+
+    /// Publish a read-only response without invalidating other observations.
+    pub fn try_observe_unchanged(&self, fence: &SpellLaneReadFence) -> Option<SpellLaneObservation> {
         if !fence.lane.ptr_eq(&Arc::downgrade(&self.state)) {
             return None;
         }
-        let mut guard = Arc::clone(&self.state).try_lock_owned().ok()?;
-        if guard.acquisitions != fence.acquisitions {
+        let guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        if guard.acquisitions != fence.acquisitions || guard.unresolved.lock().ok()?.is_some() {
             return None;
         }
-        guard.acquisitions = guard.acquisitions.wrapping_add(1);
-        let permit = SpellLanePermit { scope: self.scope, guard };
-        (!permit.has_unresolved()).then_some(permit)
+        Some(SpellLaneObservation { _guard: guard })
     }
 
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the

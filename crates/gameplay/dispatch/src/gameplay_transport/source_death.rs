@@ -647,6 +647,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.source_death_action_ready = false;
         }
         let queued_drop = attack.kills().has_source_drop(&begin);
+        // The Ghulosh activity installs this vector only on its transient
+        // helpers. Keep their completed death evidence for the corpse owner,
+        // then let the next helper use the freed physical slot.
+        let finish = if begin.events().iter().any(|event| {
+            event.name() == crate::content::bosses::activity_template::library::DEATH_CALLBACK
+        }) {
+            ChannelRuntimeV1::finish_source_creature_death_task_and_retire
+        } else {
+            ChannelRuntimeV1::finish_source_creature_death_task
+        };
         let mut refused = attack
             .kills()
             .source_drop_refusal(runtime, &begin)?
@@ -703,9 +713,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime
                 .pin_uncredited_source_corpse_projection(&begin)
                 .map_err(|_| ())?;
-            let completed = runtime
-                .finish_source_creature_death_task(&begin)
-                .map_err(|_| ())?;
+            let completed = finish(runtime, &begin).map_err(|_| ())?;
             let mut pending = PendingSourceCorpse::new(completed, request);
             if let Some(source) = rotten_loot {
                 pending = pending.with_rotten_loot(source);
@@ -717,9 +725,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .clear_bakragore_death_loot(&begin)?;
             return Ok(true);
         }
-        let completed = runtime
-            .finish_source_creature_death_task(&begin)
-            .map_err(|_| ())?;
+        let completed = finish(runtime, &begin).map_err(|_| ())?;
         attack.kills().complete_source_drop(runtime, &completed)?;
         if refused {
             runtime.unpin_corpse_projection(begin.actor());
