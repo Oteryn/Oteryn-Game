@@ -22,6 +22,9 @@ fn shared_projection_target(
         ) => Some(source),
         Some(QuestCallbackProjection::TimedTransform { .. }) => Some(source),
         Some(QuestCallbackProjection::TimedTargetTransform { key, .. }) => Some(*key),
+        Some(QuestCallbackProjection::ReadsetTransforms { entries, .. }) if entries.len() == 1 => {
+            entries.first().map(|(key, _, _)| *key)
+        }
         Some(QuestCallbackProjection::TimedPassages { entries, .. }) if entries.len() == 1 => {
             entries.first().map(|entry| entry.key)
         }
@@ -254,6 +257,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return UseDisposition::NothingToUse;
         }
+        if callback.effects.shared_latch.is_some() {
+            return self.pull_shared_latch(
+                runtime,
+                states,
+                actor,
+                callback,
+                map,
+                key,
+                expected_revision,
+                after,
+            );
+        }
         if callback.effects.reward_door.is_some() {
             return self
                 .execute_reward_door(
@@ -303,7 +318,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let before = after;
         if let Some(pair) = callback.lever {
-            after.appearance_id = pair[usize::from(!close)];
+            let appearance = pair[usize::from(!close)];
+            if callback.effects.paired_transform.is_some() {
+                if !pair.contains(&before.appearance_id) || before.pickupable {
+                    return UseDisposition::NothingToUse;
+                }
+                let Some(replacement) = map
+                    .facts
+                    .quest_callback_replacement(key, appearance)
+                    .filter(|replacement| !replacement.pickupable)
+                else {
+                    return UseDisposition::Rejected;
+                };
+                after = replacement;
+            } else {
+                after.appearance_id = appearance;
+            }
         }
         if let Some(appearance) = callback.effects.transform {
             let Some(replacement) = map.facts.quest_callback_replacement(key, appearance) else {
@@ -656,7 +686,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if blocked && callback.effects.requires_no_pz_lock {
             return UseDisposition::NotPossible;
         }
-        let mut destination = callback.teleport;
+        let mut destination = if close && callback.opening_only {
+            None
+        } else {
+            callback.teleport
+        };
         if let Some(remote) = &callback.remote_teleport {
             let p = tile(remote.position);
             let Some(base) = map.overlay.base().tile(p.x, p.y, p.floor) else {
@@ -1091,6 +1125,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             match self.prepare_party_transfer(runtime, states, &closed, callback, session) {
                 Ok(plan) => Some(plan),
+                Err(refusal) if party.carried_admission.is_some() => return refusal,
                 Err(refusal) => {
                     // Source toggles before validating the rite. Refusal changes
                     // only that appearance; no participant or offering changes.
@@ -1549,7 +1584,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     {
                         self.states.chat.push_quest_feedback(session, message);
                     }
-                    if party.is_some() {
+                    if party.is_some() && callback.effects.party_transfer.as_ref()
+                        .is_some_and(|transfer| transfer.carried_admission.is_none())
+                    {
                         // The source lever still flips on a missing sacrifice.
                         map.facts.apply_quest_callback(key, expected_revision, after, &[], &[], close, None);
                     }

@@ -185,7 +185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         clippy::too_many_arguments,
         reason = "shared consequences retain each displaced player's exact before and after snapshots"
     )]
-    fn stage_platform_player(
+    pub(super) fn stage_platform_player(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &mut ChannelSpellStates,

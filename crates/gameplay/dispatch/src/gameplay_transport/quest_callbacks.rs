@@ -38,6 +38,7 @@ mod scene_actors;
 mod scene_items;
 mod serpentine_lever;
 mod shared_gate;
+mod shared_latch;
 mod soul_war_reward;
 mod source_transforms;
 mod timed_encounter;
@@ -1371,6 +1372,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && conditional_cells::matches(map, c)
             })
             .collect::<Vec<_>>();
+        if selected
+            .iter()
+            .any(|callback| callback.effects.base_vocation.is_some())
+        {
+            let vocation = {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                states
+                    .get(&runtime, actor, command.game_session_id)
+                    .and_then(|state| party_transfer::base_vocation(state.source_party_vocation()))
+            };
+            selected.retain(|callback| {
+                callback.item_on_target.is_some() == selected_tool.is_some()
+                    && callback
+                        .effects
+                        .base_vocation
+                        .as_deref()
+                        .is_none_or(|base| Some(base) == vocation)
+            });
+            if selected.is_empty() {
+                return Some(UseOutcome::rejected());
+            }
+        }
+        if selected.len() > 1
+            && selected
+                .iter()
+                .all(|callback| callback.effects.paired_transform.is_some())
+        {
+            self.refresh_quest_session(command.game_session_id, true)
+                .await;
+        }
         let source_trial = selected
             .iter()
             .any(|c| c.effects.target_transform.is_some());
@@ -1949,13 +1981,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(entered),
                 )
                 .await;
+            let home_landing = if callback.effects.return_home {
+                self.home_temple(session).await.and_then(native)
+            } else {
+                None
+            };
             let optional_pvp = self.special_movement_policy(permit, actor, session).await;
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             if runtime.read_actor_position(actor) != Ok(entered) {
                 return entered;
             }
+            let home;
+            let callback = if let Some(landing) = home_landing {
+                home = {
+                    let mut route = (**callback).clone();
+                    route.teleport = Some(Position {
+                        x: landing.x,
+                        y: landing.y,
+                        floor: landing.floor,
+                    });
+                    route
+                };
+                &home
+            } else {
+                *callback
+            };
             let result = match observation {
+                Ok(_) if callback.effects.return_home && callback.teleport.is_none() => {
+                    UseDisposition::NotPossible
+                }
                 Ok(observation) => {
                     Box::pin(self.execute_quest_callback(
                         permit,

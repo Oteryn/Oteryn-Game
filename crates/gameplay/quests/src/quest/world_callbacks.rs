@@ -92,8 +92,8 @@ mod treasure_source_tests;
 pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
     EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
-    MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, TargetTransform,
+    MagicEffect, MountReward, PairedTransform, PartyStation, PartyTransfer, Portal, PortalPair,
+    QuestCompletion, RewardDoor, SharedLatch, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -1167,7 +1167,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || callback
                 .effects
                 .teleport_effect
-                .is_some_and(|effect| effect == 0 || effect > 255 || callback.teleport.is_none())
+                .is_some_and(|effect| effect == 0 || effect > 255 || (callback.teleport.is_none() && !callback.effects.return_home))
             || (callback.actor_kind == ActorKind::Monster
                 && (callback.selector.position.is_none()
                     || callback.trigger == Trigger::Use
@@ -1200,7 +1200,9 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || callback.lever.is_none()
                     || !callback.reversible
                     || !callback.has_state()
-                    || callback.offerings.is_empty()
+                    || (callback.offerings.is_empty()
+                        && callback.effects.paired_transform.is_none()
+                        && !callback.effects.party_transfer.as_ref().is_some_and(|party| party.carried_admission.is_some()))
                     || callback.experience.is_some()
                     || callback.monk_reward.is_some()
                     || callback.item_on_target.is_some()
@@ -1208,7 +1210,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || callback.item_reward().is_some()
                     || callback.effects.outfit_reward.is_some()
                     || callback.effects.mount_reward.is_some()
-                    || callback.teleport.is_some()
+                    || (callback.teleport.is_some() && callback.effects.paired_transform.is_none())
                     || callback.effects.encounter.is_some()))
             || (callback.requires_premium && !callback.requires_durable_commit())
             || (callback.has_ground_stack_requirements()
@@ -1600,7 +1602,11 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || (s.increment
                         && (s.preserve
                             || callback.native_rule.is_some()
-                            || s.set <= 0
+                            || (s.set <= 0 && !(s.set < 0
+                                && callback.effects.paired_transform.is_some()
+                                && callback.teleport.is_some()
+                                && callback.opening_only
+                                && s.minimum.checked_add(s.set).is_some_and(|value| value >= 0)))
                             || s.maximum.checked_add(s.set).is_none()))
             })
         {
