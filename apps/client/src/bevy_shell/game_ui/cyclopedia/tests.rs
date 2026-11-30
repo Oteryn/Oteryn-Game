@@ -213,6 +213,86 @@ fn cyclopedia_titles_tab_shows_form_and_sends_select_request() -> TestResult {
     Ok(())
 }
 #[test]
+fn cyclopedia_titles_keeps_draft_and_focus_through_blessings_refresh() -> TestResult {
+    use super::feature_forms::TitlesHost;
+    use bevy::{input_focus::FocusCause, text::EditableText};
+    use oteryn_client_runtime::cyclopedia_character::StoreSummary;
+
+    let (mut app, mut commands, outbox) = fixture_with(super::feature_forms::install)?;
+    outbox.bevy_character_info_selected();
+    command(&mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    click(&mut app, Kind::Tab(Tab::Titles))?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+
+    let host = app
+        .world_mut()
+        .query_filtered::<Entity, With<TitlesHost>>()
+        .single(app.world())?;
+    let fields = parent_of_caption(&mut app, "Search").ok_or("Titles search label missing")?;
+    let [search, _, row] = app
+        .world()
+        .get::<Children>(fields)
+        .ok_or("Titles fields missing")?
+        .iter()
+        .filter(|entity| app.world().get::<EditableText>(*entity).is_some())
+        .collect::<Vec<_>>()
+        .try_into()
+        .map_err(|_| "expected Titles fields")?;
+    for (field, draft) in [(search, "Knight"), (row, "2")] {
+        *app.world_mut()
+            .get_mut::<EditableText>(field)
+            .ok_or("Titles field missing")? = EditableText::new(draft);
+    }
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(row, FocusCause::Pressed);
+
+    // Drive the same request as the HUD's periodic refresh.
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .blessings_request();
+    assert_eq!(command(&mut commands)?.payload, [6, 0, 0, 20]);
+    let payload = TabView::StoreSummary(StoreSummary {
+        blessings: vec!["oteryn:blessing.twist_of_fate".into()],
+        permanent_prey_slots: 0,
+        prey_wildcards: 0,
+        hirelings: 0,
+    })
+    .encode()
+    .map_err(|_| "encode blessings")?;
+    for reply in [None, Some(payload)] {
+        if let Some(payload) = reply {
+            response(&outbox, payload);
+        }
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<Entity, With<TitlesHost>>()
+                .single(app.world())?,
+            host
+        );
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(row));
+        for (field, draft) in [(search, "Knight"), (row, "2")] {
+            assert_eq!(
+                app.world()
+                    .get::<EditableText>(field)
+                    .ok_or("Titles draft lost")?
+                    .value()
+                    .to_string(),
+                draft
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn cyclopedia_renders_general_stats() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     command(&mut commands)?;

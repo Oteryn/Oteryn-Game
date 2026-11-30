@@ -308,22 +308,18 @@ fn project(
     let widgets = state
         .widgets
         .get_or_insert_with(|| widgets::build(&mut commands, &skins));
-    if let Some(content) = widgets.content.take() {
-        if inside(focus.get(), content, &parents) {
+    let content = widgets::render(&mut commands, &skins, widgets, control, tab, grid, &panel);
+    if let Some(previous) = widgets.content.replace(content) {
+        let focus_in_titles = widgets
+            .titles_host
+            .is_some_and(|host| inside(focus.get(), host, &parents));
+        if !focus_in_titles && inside(focus.get(), previous, &parents) {
             focus.clear();
         }
-        commands.entity(content).despawn();
+        // Rendering queues the Titles host's reparenting before this despawn.
+        commands.entity(previous).despawn();
     }
-    widgets.content = Some(widgets::render(
-        &mut commands,
-        &skins,
-        widgets.panel,
-        control,
-        tab,
-        grid,
-        &panel,
-    ));
-    if xp_unavailable && let Some(content) = widgets.content {
+    if xp_unavailable {
         widgets::text(
             &mut commands,
             &skins,

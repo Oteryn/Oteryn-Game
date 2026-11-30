@@ -228,14 +228,8 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             .map(|balance| panel.cosmetic_tokens = Some(balance)),
         COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
             store::decode_catalogue_page(&result.payload).map(|v| {
-                if panel.catalogue_category == super::browser::BLESSINGS_CATEGORY
-                    && panel.browser.category == super::browser::BLESSINGS_CATEGORY
-                {
-                    super::browser::apply_blessings(panel, v);
-                } else {
-                    panel.selected_offer = 0;
-                    panel.catalogue = Some(v);
-                }
+                panel.selected_offer = 0;
+                panel.catalogue = Some(v);
             })
         }
         COMMAND_TYPE_STORE_HISTORY_PAGE if coin_history => {

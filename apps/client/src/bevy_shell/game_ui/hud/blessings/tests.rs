@@ -407,7 +407,7 @@ fn tutorial_vocation_server_capture_buttons_submit_and_close_in_bevy() -> TestRe
 #[test]
 fn blessings_store_button_browses_blessing_offers() -> TestResult {
     use oteryn_client_runtime::{
-        cui3::store::{self as wire, StoreCataloguePage, StoreOffer},
+        cui3::store::{StoreOffer, browse},
         server_mechanic::{CommandStatus, ServerMechanicResponse},
     };
     use oteryn_client_ui::store::StorePage;
@@ -446,40 +446,61 @@ fn blessings_store_button_browses_blessing_offers() -> TestResult {
             _ => None,
         })
         .ok_or("blessings Store request")?;
-    assert_eq!(
-        request.command_type,
-        wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE
-    );
-    let query = wire::decode_catalogue_request(&request.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(request.command_type, browse::COMMAND_TYPE);
+    let query = browse::Query::decode(&request.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(query.category, CATEGORY);
-    assert!(query.page_cursor.is_empty());
+    assert!(query.cursor.is_empty());
+    assert!(query.search.is_empty());
+    assert_eq!(query.sort, 0, "the Store browser's popularity sort");
 
+    // Replay the browse server's popularity order, with the later key ranked first.
     let offers = [
-        StoreOffer {
-            offer_key: "store:blessing:the_spiritual_shielding".into(),
-            title: "The Spiritual Shielding".into(),
-            price: 10,
-            currency: "TIBIA_COIN".into(),
-        },
         StoreOffer {
             offer_key: "store:blessing:twist_of_fate".into(),
             title: "Twist of Fate".into(),
             price: 10,
             currency: "TIBIA_COIN".into(),
         },
+        StoreOffer {
+            offer_key: "store:blessing:the_spiritual_shielding".into(),
+            title: "The Spiritual Shielding".into(),
+            price: 10,
+            currency: "TIBIA_COIN".into(),
+        },
     ];
-    let catalogue = StoreCataloguePage {
-        catalog_revision: "blessings-revision".into(),
-        offers: offers.to_vec(),
-        next_page_cursor: String::new(),
-        total_coins: 100,
-        transferable_coins: 100,
+    let revision = "blessings-revision";
+    let page = browse::Page {
+        categories: vec![
+            browse::Category {
+                key: "consumables".into(),
+                parent: String::new(),
+                title: "Consumables".into(),
+            },
+            browse::Category {
+                key: CATEGORY.into(),
+                parent: "consumables".into(),
+                title: "Blessings".into(),
+            },
+        ],
+        products: offers
+            .iter()
+            .map(|offer| browse::Product {
+                category: CATEGORY.into(),
+                revision: revision.into(),
+                offer: offer.clone(),
+                artwork: browse::Artwork::default(),
+            })
+            .collect(),
+        next: String::new(),
+        total: 100,
+        transferable: 0,
+        transferable_known: false,
     };
     outbox.bevy_store_reply(&ServerMechanicResponse {
         command_id: 1,
         server_sequence: 1,
         status: CommandStatus::Accepted,
-        payload: wire::encode_catalogue_page(&catalogue).map_err(|e| format!("{e:?}"))?,
+        payload: page.encode().map_err(|e| format!("{e:?}"))?,
     });
     let store = link.store_panel();
     let page = store.browser.page.ok_or("blessings Store products")?;
@@ -495,7 +516,7 @@ fn blessings_store_button_browses_blessing_offers() -> TestResult {
         .store_panel()
         .catalogue
         .ok_or("selected blessing quote")?;
-    assert_eq!(quote.catalog_revision, catalogue.catalog_revision);
+    assert_eq!(quote.catalog_revision, revision);
     assert_eq!(quote.offers, [offers[1].clone()]);
     Ok(())
 }

@@ -10,6 +10,7 @@ pub(super) struct Widgets {
     pub overlay: Entity,
     pub panel: Entity,
     pub content: Option<Entity>,
+    pub titles_host: Option<Entity>,
 }
 pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
     let overlay = commands
@@ -60,12 +61,13 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         overlay,
         panel,
         content: None,
+        titles_host: None,
     }
 }
 pub(super) fn render(
     commands: &mut Commands,
     skin: &Skins,
-    parent: Entity,
+    widgets: &mut Widgets,
     control: Control,
     tab: Tab,
     grid: bool,
@@ -81,7 +83,7 @@ pub(super) fn render(
             ..default()
         })
         .id();
-    commands.entity(parent).add_child(content);
+    commands.entity(widgets.panel).add_child(content);
     use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
     bar(
         commands,
@@ -110,23 +112,27 @@ pub(super) fn render(
         ))
         .id();
     commands.entity(content).add_child(tabs);
-    let page = commands
-        .spawn((
-            Name::new("cyclopedia.page"),
-            Node {
-                width: percent(100.),
-                height: px(420.),
-                // The page takes what the user gives the window and scrolls below.
-                flex_grow: 1.,
-                flex_shrink: 1.,
-                min_height: px(0.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ))
-        .id();
+    let retained_titles = widgets.titles_host.filter(|_| tab == Tab::Titles);
+    let page = retained_titles.unwrap_or_else(|| {
+        commands
+            .spawn((
+                Name::new("cyclopedia.page"),
+                Node {
+                    width: percent(100.),
+                    height: px(420.),
+                    // The page takes what the user gives the window and scrolls below.
+                    flex_grow: 1.,
+                    flex_shrink: 1.,
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6.),
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+            ))
+            .id()
+    });
+    widgets.titles_host = (tab == Tab::Titles).then_some(page);
     commands.entity(content).add_child(page);
     let (body, content) = (content, page);
     let credits = panel.kill_credits.selected.then_some(Tab::KillCredits);
@@ -148,9 +154,11 @@ pub(super) fn render(
         }
     }
     if tab == Tab::Titles {
-        commands
-            .entity(content)
-            .insert(super::super::feature_forms::TitlesHost);
+        if retained_titles.is_none() {
+            commands
+                .entity(content)
+                .insert(super::super::feature_forms::TitlesHost);
+        }
         button(commands, skin, body, control, tr!("Close"), false);
         return body;
     }
