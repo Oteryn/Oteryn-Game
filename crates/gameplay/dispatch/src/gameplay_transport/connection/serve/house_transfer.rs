@@ -840,7 +840,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             }
             if replay.is_none() && permit.is_some() {
                 let guards = Box::pin(crate::gameplay_transport::detect_parked_command(
-                    super::command::guards(authority, &mut admitted, command, park.is_some()),
+                    super::command::guards(authority, &mut admitted, command, park.is_some(), None),
                 ));
                 let owner_classifies_commit = packed_trade || is_forge;
                 let guarded = if owner_classifies_commit {

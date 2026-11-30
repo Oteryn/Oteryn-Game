@@ -1002,7 +1002,13 @@ where
         let guarded = with_issuance_deadline(
             issuance_deadline,
             Box::pin(crate::gameplay_transport::detect_parked_command(Box::pin(
-                guards(authority, &mut session.admitted, command, woken),
+                guards(
+                    authority,
+                    &mut session.admitted,
+                    command,
+                    woken,
+                    session.ordinary_activity_session,
+                ),
             ))),
         );
         let owner_classifies_commit =
@@ -2074,6 +2080,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     woken: bool,
+    ordinary_activity_session: Option<GameSessionId>,
 ) -> Result<GuardOutcome, ServeEnd> {
     let generation = admitted.continuity.connection_generation;
     let logout = command.command_type == oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
@@ -2082,7 +2089,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             .selected_capabilities
             .command_selected(command.command_type)
         && decode_logout_intent(command.payload).is_ok();
-    let guards = input_guards(authority, admitted, command, woken);
+    let guards = input_guards(authority, admitted, command, woken, ordinary_activity_session);
     if logout {
         crate::gameplay_transport::logout::with_logout_command(
             generation,
@@ -2100,6 +2107,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     woken: bool,
+    ordinary_activity_session: Option<GameSessionId>,
 ) -> Result<GuardOutcome, ServeEnd> {
     use crate::gameplay_transport::charm_progression::observe_guard;
 
@@ -2128,6 +2136,7 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     };
     let failure = match house_input {
         Err(error) => Some(("house_transfer_input", error)),
+        Ok(()) if ordinary_activity_session == Some(admitted.game_session_id) => None,
         Ok(()) => observe_guard(
             command.command_type,
             "activity_transfer_input",

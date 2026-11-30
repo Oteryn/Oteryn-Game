@@ -20,6 +20,7 @@ struct GuardAuthority {
     combat_changes: Cell<u32>,
     failure: Cell<Option<fn() -> DurabilityError>>,
     activity: bool,
+    ordinary_activity: bool,
     training_calls: Cell<usize>,
     retry: bool,
     training_unavailable: Cell<bool>,
@@ -97,6 +98,7 @@ impl FreshAdmissionAuthority for GuardAuthority {
     }
 
     async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
+        self.training_calls.set(self.training_calls.get() + 1);
         !self.training_unavailable.replace(false)
     }
 
@@ -133,9 +135,17 @@ impl FreshAdmissionAuthority for GuardAuthority {
         Some((1, Default::default(), false))
     }
 
-    async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
-        self.training_calls.set(self.training_calls.get() + 1);
-        true
+    async fn activity_scope_snapshot(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<ActivityScopeProjection, ()> {
+        if self.ordinary_activity {
+            // A different owner acquires the holder after the admission read.
+            self.failure.set(Some(|| DurabilityError::RootNotReady));
+            Ok(ActivityScopeProjection::Ordinary)
+        } else {
+            Ok(ActivityScopeProjection::Unclassified)
+        }
     }
 
     async fn paced_step(
@@ -419,6 +429,7 @@ fn guard_case(
                         },
                         failure: Cell::new((!training_unavailable).then_some(failure)),
                         activity,
+                        ordinary_activity: false,
                         training_calls: Cell::new(0),
                         retry: false,
                         training_unavailable: Cell::new(training_unavailable),
@@ -600,6 +611,53 @@ fn guard_case(
 }
 
 #[test]
+fn ordinary_input_runs_when_the_holder_is_taken_after_join() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let authority = GuardAuthority {
+                    movement: StepAuthority {
+                        steps: RefCell::new(Vec::new()),
+                        tutorial_notices: Default::default(),
+                    },
+                    combat_fault: None,
+                    combat_changes: Cell::new(0),
+                    failure: Cell::new(None),
+                    activity: true,
+                    ordinary_activity: true,
+                    training_calls: Cell::new(0),
+                    retry: false,
+                    training_unavailable: Cell::new(false),
+                    commands: Default::default(),
+                };
+                let (end, _) = drive_session(
+                    &authority,
+                    positioned()?,
+                    &[command(
+                        1,
+                        1,
+                        u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT),
+                        StepDirection::East,
+                    )],
+                )
+                .await?;
+                assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+                assert_eq!(*authority.movement.steps.borrow(), [StepDirection::East]);
+                assert!(
+                    authority.failure.get().is_some(),
+                    "command tried to acquire the busy holder"
+                );
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "guard test thread panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn house_transfer_guard_deadline_defers_and_replay_never_executes() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootPassDeadlineExceeded,
@@ -766,6 +824,7 @@ fn ordinary_commands_with_house_flag(pending: Option<bool>) -> Result<(), Box<dy
                     },
                     failure: Cell::new(Some(|| DurabilityError::RootNotReady)),
                     activity: false,
+                    ordinary_activity: false,
                     training_calls: Cell::new(0),
                     retry: false,
                     training_unavailable: Cell::new(false),
@@ -981,6 +1040,7 @@ fn every_registered_command_gets_busy_refusal_from_both_guards() -> Result<(), B
                                 },
                                 failure: Cell::new(Some(|| DurabilityError::RootNotReady)),
                                 activity,
+                                ordinary_activity: false,
                                 training_calls: Cell::new(0),
                                 commands: Default::default(),
                             };
@@ -1053,6 +1113,7 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
                             },
                             failure: Cell::new(Some(failure)),
                             activity,
+                            ordinary_activity: false,
                             retry: true,
                             training_unavailable: Cell::new(false),
                             commands: Default::default(),
@@ -1168,6 +1229,7 @@ fn retained_reply_suppresses_private_data_but_preserves_committed_step()
                         },
                         failure: Cell::new(None),
                         activity: false,
+                        ordinary_activity: false,
                         retry: false,
                         training_unavailable: Cell::new(false),
                         commands: Default::default(),
@@ -1321,6 +1383,7 @@ fn combat_refusal_case(expert: bool) -> Result<(), Box<dyn Error>> {
                         },
                         failure: Cell::new(None),
                         activity: false,
+                        ordinary_activity: false,
                         retry: false,
                         training_unavailable: Cell::new(false),
                         commands: Default::default(),

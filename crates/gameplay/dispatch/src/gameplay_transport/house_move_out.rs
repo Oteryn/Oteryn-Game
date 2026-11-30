@@ -151,11 +151,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .optional_spell_lane_permit()
             .await
             .ok_or(HouseDispositionError::Rejected)?;
-        let runtime = self.runtime.lock().await;
-        runtime
-            .owner_fence()
-            .map_err(|_| HouseDispositionError::Rejected)?;
-        let binding = runtime.binding();
+        let binding = {
+            let runtime = self.runtime.lock().await;
+            runtime
+                .owner_fence()
+                .map_err(|_| HouseDispositionError::Rejected)?;
+            runtime.binding()
+        };
         self.root
             .drain_house_dispositions(
                 &permit,
@@ -168,7 +170,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .inspect_err(|_| {
                 super::operator_event("house_disposition_deferred reason=delivery_failed items_retained");
             })?;
-        drop(runtime);
         drop(permit);
         Ok(())
     }
