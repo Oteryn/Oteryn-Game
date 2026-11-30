@@ -75,6 +75,14 @@ PHARAOHS = {
 # public respawn with death credit, not an encounter-owned actor.
 FRONTIER_MINE_LEADER = "oteryn:creature.shard_of_corruption"
 
+# Crystal's Isle bosses use ordinary timed map spawns. The personal quest
+# action belongs to the resulting corpse.
+ISLE_BOSSES = {
+    f"oteryn:creature.{name}" for name in (
+        "boogey", "dirtbeard", "doctor_perhaps", "evil_mastermind", "mephiles", "monstor"
+    )
+}
+
 
 def encounter_bosses() -> set[str]:
     """Keep quest-owned creatures and explicit encounter/room actors out of world clocks."""
@@ -413,6 +421,7 @@ def convert(xml: bytes) -> dict[str, str]:
                 raise ValueError(f"duplicate scoped spawn reconciliation: {key}")
             corrections[key] = tuple(row["destination"])
     mine_leader = None
+    isle_bosses = {}
     for ordinal, element in enumerate(ET.fromstring(xml)):
         cx, cy, cz = (int(element.get(k)) for k in ("centerx", "centery", "centerz"))
         base = f"oteryn:spawn.x{cx}_y{cy}_z{cz}"
@@ -480,6 +489,17 @@ def convert(xml: bytes) -> dict[str, str]:
                     "identity": {"key": f"{key}.mine_leader", "revision": "definition-r1"},
                     "points": [scheduled],
                 }}
+            elif point["creature"] in ISLE_BOSSES:
+                creature = point["creature"]
+                if creature in isle_bosses or point["respawn_ms"] != 90_000:
+                    sys.exit(f"{key}: Isle of Evil boss placement differs from its source")
+                scheduled = {k: v for k, v in point.items() if k != "respawn_ms"}
+                scheduled["boss_policy"] = {"respawn": {"min_s": 90, "max_s": 90}}
+                isle_bosses[creature] = {"declaration": {
+                    "centre": {"floor": cz, "x": cx, "y": cy},
+                    "identity": {"key": f"{key}.isle_boss", "revision": "definition-r1"},
+                    "points": [scheduled],
+                }}
             elif point["creature"] in boss_keys:
                 if point["creature"] in encounter_bound:
                     held_bosses.append(
@@ -543,6 +563,9 @@ def convert(xml: bytes) -> dict[str, str]:
     if mine_leader is None:
         sys.exit("Farmine mine leader placement is missing")
     records.append(mine_leader)
+    if isle_bosses.keys() != ISLE_BOSSES:
+        sys.exit("Isle of Evil source spawns are incomplete")
+    records.extend(isle_bosses[key] for key in sorted(isle_bosses))
     files, shards, retained_records = {}, [], []
     for start in range(0, len(records), SHARD_SIZE):
         part = records[start : start + SHARD_SIZE]

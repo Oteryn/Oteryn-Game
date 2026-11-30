@@ -341,6 +341,11 @@ pub(super) fn prepare(
         message: intent.text.clone(),
         topic: if greeting {
             0
+        } else if matches!(
+            context.2.as_str(),
+            "oteryn:npc.rapanaio" | "oteryn:npc.scutty"
+        ) {
+            i32::from(state.quest_dialogue.topic(&context).number)
         } else if context.2 == crate::durability::quest_state::carlos_trade::NPC
             && tracks.get(crate::durability::quest_state::carlos_trade::GREETING) == Some(&7)
         {
@@ -429,6 +434,7 @@ pub(super) fn prepare(
             "oteryn:quest.in_service_of_yalahar_quest"
                 | "oteryn:quest.the_ape_city_quest"
                 | "oteryn:quest.the_paradox_tower_quest"
+                | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
         )
     }) {
         return Some(Step::Refused);
