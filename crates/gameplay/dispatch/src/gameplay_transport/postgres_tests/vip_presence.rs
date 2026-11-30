@@ -20,6 +20,8 @@ use std::{future::Future, sync::Arc, time::Duration};
 
 #[path = "vip_presence/wire.rs"]
 mod commands;
+#[path = "vip_presence/login.rs"]
+mod login;
 #[path = "vip_presence/progression.rs"]
 mod progression;
 
@@ -113,7 +115,7 @@ fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestRe
                         assert!(!target.states.chat.knows(target_admitted.game_session_id));
                         // The session-row transition has committed; publication uses the same
                         // production lifecycle hook even though the target did not select CHAT.
-                        target.vip_presence_publish_target(target_character, true).await;
+                        target.vip_presence_publish_target(target_character, Some(target_admitted.game_session_id)).await;
                         let login = observe(&owner, admitted, Status::Online).await?;
                         assert!(login.entries[0].announce);
                         assert_eq!(login.entries[0].confirmed_for_ms, wire::CONFIRMED_FOR_MS);
@@ -123,12 +125,12 @@ fn vip_presence_postgres_cross_node_login_logout_consent_and_privacy() -> TestRe
                         // Actual target command and committed row: hidden remains offline even
                         // under a matching/adversarial online hint, and cannot announce logout.
                         assert_eq!(commands::fields(&commands::run(&target, &mut target_admitted, 49, &commands::numbered(11, 2)).await?)?["code"], 1);
-                        target.vip_presence_publish_target(target_character, true).await;
+                        target.vip_presence_publish_target(target_character, Some(target_admitted.game_session_id)).await;
                         let hidden = observe(&owner, admitted, Status::Offline).await?;
                         assert!(!hidden.entries[0].announce);
                         assert_eq!(hidden.entries[0].confirmed_for_ms, 0);
                         assert_eq!(commands::fields(&commands::run(&target, &mut target_admitted, 49, &commands::numbered(11, 1)).await?)?["code"], 1);
-                        target.vip_presence_publish_target(target_character, true).await;
+                        target.vip_presence_publish_target(target_character, Some(target_admitted.game_session_id)).await;
                         assert!(!observe(&owner, admitted, Status::Online).await?.entries[0].announce);
 
                         // Stale generations and absent capability cannot read this player's

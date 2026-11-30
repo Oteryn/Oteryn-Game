@@ -473,6 +473,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             &mut tx, owner.holder, entry, &participants, quest_fences, owner.quest_catalogue.as_deref()).await {
                             Ok(committed) => committed, Err(error) => return Ok(Err(error)),
                         };
+                        entry.retain_boss_achievements(&mut tx, false).await?;
                         party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
                         super::quest_kill_objectives::publish(_attack.kills(), &objectives);
                         publish_stamina(states, runtime, previous, entry, &awards);
@@ -513,16 +514,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if source.is_some_and(|source| !source.contains_all_killers(&participants)) {
                         return Err(DurabilityError::Unavailable);
                     }
+                    let mut event_neutral_shares = Vec::with_capacity(members.len());
                     for (request, current) in members.iter_mut().zip(&current.members) {
-                        let amount = match crate::durability::quest_state::soul_war::soul_war_experience_in_transaction(
-                            &mut tx, request.fence.character_id, &entry.creature, current.share,
+                        let [amount, event_neutral_share] = match crate::durability::quest_state::soul_war::soul_war_experience_for_shares_in_transaction(
+                            &mut tx, request.fence.character_id, &entry.creature,
+                            [current.share, current.event_neutral_share],
                         ).await {
                             Ok(amount) => amount,
                             Err(error) => return Ok(Err(error)),
                         };
+                        event_neutral_shares.push(event_neutral_share);
                         request.request.amount =
                             oteryn_simulation_determinism::ExactI64::new(amount);
-                        request.live_stamina = if current.share > 0 {
+                        request.live_stamina = if current.share > 0 || current.event_neutral_share > 0 {
                             states.stamina_after_experience(
                                 current.actor,
                                 current.session,
@@ -564,7 +568,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             return Err(DurabilityError::Unavailable);
                         }
                     }
-                    let awards = match party_kill_xp::commit_in_transaction(
+                    let awards = match party_kill_xp::commit_in_transaction_at_rate(
                         &mut tx,
                         &scope,
                         owner.holder,
@@ -587,6 +591,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             party_revision: current.source.revision,
                             members,
                         },
+                        Some((entry.event_experience_rate(), &event_neutral_shares)),
                     )
                     .await
                     {
@@ -633,7 +638,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &mut tx, owner.holder, entry, &participants, quest_fences, owner.quest_catalogue.as_deref()).await {
                         Ok(committed) => committed, Err(error) => return Ok(Err(error)),
                     };
-                    party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+                    entry.retain_boss_achievements(&mut tx, false).await?;
+                        party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
                     super::quest_kill_objectives::publish(_attack.kills(), &objectives);
                     publish_stamina(states, runtime, &current, entry, &awards);
                     Ok(Ok(awards))
@@ -782,7 +788,7 @@ fn publish_stamina(
         return;
     };
     for member in &plan.members {
-        if member.share > 0
+        if (member.share > 0 || member.event_neutral_share > 0)
             && awards
                 .iter()
                 .any(|award| award.character == member.character)
@@ -799,10 +805,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         entry: &PendingKillSettlement,
+        skips_corpse: bool,
     ) -> Result<(), CharacterProgressionError> {
         if entry.boss_reward.is_none()
             && !super::quest_kill_objectives::has_grave_boss_credit(entry)
             && oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_none()
+            && !entry.has_boss_achievement_work()
         {
             return Ok(());
         }
@@ -860,21 +868,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
-                    let plan = entry
-                        .boss_reward_plan
-                        .get()
-                        .ok_or(DurabilityError::InvalidStoredState)?;
-                    if !owner
-                        .root
-                        .settle_boss_death_atomic(
-                            &mut tx,
-                            owner.character,
-                            owner.holder,
-                            entry.facts.death.runtime_scope(),
-                            entry.facts.death.scope_ownership_generation(),
-                            plan.clone(),
-                        )
-                        .await?
+                    let plan = entry.boss_reward_plan.get();
+                    if plan.is_none() && !entry.has_boss_achievement_work() {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    if let Some(plan) = plan
+                        && !owner
+                            .root
+                            .settle_boss_death_atomic(
+                                &mut tx,
+                                owner.character,
+                                owner.holder,
+                                entry.facts.death.runtime_scope(),
+                                entry.facts.death.scope_ownership_generation(),
+                                plan.clone(),
+                            )
+                            .await?
                     {
                         return Err(DurabilityError::Unavailable);
                     }
@@ -901,6 +910,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         } else {
                             Vec::new()
                         };
+                    entry
+                        .retain_boss_achievements(&mut tx, skips_corpse)
+                        .await?;
                     party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
                     super::quest_kill_objectives::publish(attack.kills(), &objectives);
                     Ok(())

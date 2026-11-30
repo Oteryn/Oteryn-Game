@@ -13,7 +13,7 @@ pub const ITEM_CAPACITY_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261001-item-capacity-promotion-v1.json"
 );
 pub const ITEM_CAPACITY_PACKET_SHA256: &str =
-    "e5e6dc9d0362f873c76c8f81ab55c5900bc7ec2f11fc5f0a66e6fd7db39043eb";
+    "fd99d9d44961609f94401295c171f16818cdab8a3229228dbdfad3135344c457";
 const SCHEMA: &str = "OTERYN_ITEM_CAPACITY_PROMOTION/v1";
 
 #[derive(Deserialize)]

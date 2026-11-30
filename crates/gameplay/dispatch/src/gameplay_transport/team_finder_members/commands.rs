@@ -127,7 +127,8 @@ pub(in crate::gameplay_transport) async fn execute(
         .retry_unavailable(async || {
             owner
                 .root
-                .try_issue_semantic_pass()
+                .issue_command_semantic_pass()
+                .await
                 .map_err(|_| crate::gameplay_transport::connection::AdmissionRefusal::Unavailable)
         })
         .await
