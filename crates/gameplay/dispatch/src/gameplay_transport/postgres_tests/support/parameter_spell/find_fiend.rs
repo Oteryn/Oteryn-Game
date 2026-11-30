@@ -224,7 +224,7 @@ pub(super) async fn exercise(
         assert!(feedback.is_empty());
         return Ok(());
     }
-    let expected = "The monster is below you.";
+    let expected = "The monster is below you. Be prepared to find a creature of difficulty level \"Unknown\".";
     if explicit {
         let result = wire::decode_parameter_spell_cast_result(payload).map_err(debug)?;
         assert_eq!(result.disposition, actor_spell::SpellCastDisposition::Cast);

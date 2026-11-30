@@ -210,12 +210,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         kind: TrackerKind,
     ) -> Option<TrackerSnapshot> {
         let _permit = self.spell_lane_permit().await?;
+        let rewards = self.reward_table();
         let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, None)
+            .cyclopedia_tracker(self.character, self.holder, fence, kind, None, |key| {
+                stages(rewards, kind, key, 0).is_some()
+            })
             .await
             .ok()??;
-        Some(snapshot(self.reward_table(), kind, tracked))
+        Some(snapshot(rewards, kind, tracked))
     }
 
     pub(in crate::gameplay_transport) async fn cyclopedia_tracker_domain_snapshot(
@@ -298,7 +301,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _permit = self.spell_lane_permit().await?;
         let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, change)
+            .cyclopedia_tracker(self.character, self.holder, fence, kind, change, |key| {
+                stages(rewards, kind, key, 0).is_some()
+            })
             .await
             .ok()??;
         Some(snapshot(rewards, kind, tracked))

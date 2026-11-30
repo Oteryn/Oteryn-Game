@@ -360,10 +360,10 @@ mod tests {
         assert_eq!((state.health, state.mana), (101, 101));
         run(&mut state, 5, 15, TickFacts::default());
         // Ten fed seconds followed by five unfed seconds retain one credit per due clock.
-        assert_eq!((state.health, state.mana), (104, 104));
+        assert_eq!((state.health, state.mana), (104, 102));
         assert!(state.conditions.instances().is_empty());
         run(&mut state, 15, 18, TickFacts::default());
-        assert_eq!((state.health, state.mana), (105, 104));
+        assert_eq!((state.health, state.mana), (105, 103));
     }
 
     #[test]
@@ -410,14 +410,14 @@ mod tests {
         eat_food(&mut druid, 12, 0).expect("eat");
         run(&mut druid, 0, 12, TickFacts::default());
         run(&mut unfed, 0, 12, TickFacts::default());
-        assert_eq!((druid.health, druid.mana), (103, 108));
+        assert_eq!((druid.health, druid.mana), (103, 104));
         assert_eq!((unfed.health, unfed.mana), (102, 104));
     }
 
     #[test]
     fn real_periodic_dispatch_path_ticks_fed_and_unfed_actors() {
-        fn dispatch(state: &mut PlayerSpellState, seconds: u64) {
-            for second in 1..=seconds {
+        fn dispatch(state: &mut PlayerSpellState, expected: [(u32, u32); 6]) {
+            for (second, vitals) in (1..).zip(expected) {
                 let cycle = super::super::actor_conditions::stage_source_owner_cycle(
                     state,
                     oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
@@ -430,16 +430,35 @@ mod tests {
                 .expect("clock successor");
                 assert!(cycle.combat_ticks.is_empty());
                 *state = cycle.next;
+                assert_eq!((state.health, state.mana), vitals, "second {second}");
             }
         }
 
         let mut fed = actor(Vocation::Knight);
         let mut unfed = actor(Vocation::Knight);
         eat_food(&mut fed, 6, 0).expect("eat");
-        dispatch(&mut fed, 6);
-        dispatch(&mut unfed, 6);
-        assert_eq!((fed.health, fed.mana), (102, 102));
-        assert_eq!((unfed.health, unfed.mana), (101, 101));
+        dispatch(
+            &mut fed,
+            [
+                (100, 100),
+                (100, 100),
+                (101, 100),
+                (101, 100),
+                (101, 101),
+                (102, 101),
+            ],
+        );
+        dispatch(
+            &mut unfed,
+            [
+                (100, 100),
+                (100, 100),
+                (100, 100),
+                (101, 100),
+                (101, 100),
+                (101, 101),
+            ],
+        );
     }
 
     #[test]
@@ -464,10 +483,10 @@ mod tests {
             in_protection_zone: true,
             standing_on_field: None,
         };
-        // Fed clocks hold one second short of the shared 3 s period.
+        // Fed clocks hold one second short of their respective periods.
         run(&mut state, 0, 10, pz);
         assert_eq!((state.health, state.mana), (100, 100));
-        assert_eq!((state.regen_health_ms, state.regen_mana_ms), (2_000, 2_000));
+        assert_eq!((state.regen_health_ms, state.regen_mana_ms), (2_000, 4_000));
         // The first tick outside credits once and starts the next period from zero.
         run(&mut state, 10, 11, TickFacts::default());
         assert_eq!((state.health, state.mana), (101, 101));
@@ -475,7 +494,7 @@ mod tests {
         run(&mut state, 11, 16, TickFacts::default());
         assert_eq!((state.health, state.mana), (102, 102));
         run(&mut state, 16, 17, TickFacts::default());
-        assert_eq!((state.health, state.mana), (103, 103));
+        assert_eq!((state.health, state.mana), (103, 102));
     }
 
     #[test]

@@ -15,6 +15,7 @@ const FIENDISH_WARNING: Duration = Duration::from_mins(15);
 const LIVE_DEADLINE: u64 = 1 << (u64::BITS - 1);
 
 pub struct LiveFiend {
+    pub actor: ExactActorRef,
     pub position: MovementLocalPosition,
     pub reverts_at: u64,
 }
@@ -22,10 +23,9 @@ pub struct LiveFiend {
 impl LiveFiend {
     pub fn warning(&self, now: u64) -> Option<Duration> {
         let remaining = Duration::from_micros(self.reverts_at.checked_sub(now)?);
-        (!remaining.is_zero() && remaining <= FIENDISH_WARNING).then_some(remaining)
+        (!remaining.is_zero() && remaining < FIENDISH_WARNING).then_some(remaining)
     }
 }
-
 // Canary's Game::updateForgeableMonsters maintenance cadence, in owner semantic time.
 pub(super) const POPULATION_TICK_MICROS: u64 = 10_000_000;
 
@@ -107,6 +107,7 @@ impl ChannelRuntimeV1 {
                 let due = deadline.filter(|due| due & LIVE_DEADLINE != 0)? & !LIVE_DEADLINE;
                 let target = self.companion_snapshot(*actor).ok()?;
                 (target.forge == Some(ForgeCreature::Fiendish) && now < due).then_some(LiveFiend {
+                    actor: *actor,
                     position: target.position,
                     reverts_at: due,
                 })
@@ -371,7 +372,11 @@ mod tests {
         assert_eq!(target.reverts_at, reverts_at);
         assert_eq!(target.position, caster);
         assert_eq!(target.warning(warns_at - 1), None);
-        assert_eq!(target.warning(warns_at), Some(warning));
+        assert_eq!(target.warning(warns_at), None);
+        assert_eq!(
+            target.warning(warns_at + 1),
+            Some(warning - Duration::from_micros(1))
+        );
         runtime
             .drive_spawn_respawns(reverts_at - 1, |_, _| false)
             .unwrap();
