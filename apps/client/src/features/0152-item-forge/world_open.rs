@@ -11,7 +11,8 @@ use oteryn_client_runtime::{
 use oteryn_session::{
     SessionError,
     forge_world_open::{
-        CAPABILITY_FORGE_WORLD_OPEN_V1, COMMAND_TYPE_FORGE_WORLD_OPEN, Request, Status,
+        CAPABILITY_FORGE_WORLD_OPEN_V1, COMMAND_TYPE_FORGE_WORLD_OPEN, FORGE_ITEM_TYPE_IDS, Request,
+        Status,
     },
     item_forge::CAPABILITY_ITEM_FORGE_V1,
     world_map::{MapDefinition, MapOrigin},
@@ -20,7 +21,6 @@ use std::time::Instant;
 
 pub(in crate::play) enum UseOutcome {
     Ordinary,
-    NotAForge(&'static str),
     Handled,
 }
 
@@ -56,9 +56,6 @@ pub(in crate::play) async fn try_open(
             .ok()
             .filter(|reply| reply.status == CommandStatus::Accepted)
             .and_then(|reply| decode_status(&reply.payload));
-        if status == Some(Status::NotAForge) {
-            return Ok(UseOutcome::NotAForge(tr!("That object is not a Forge.")));
-        }
         mailbox.world_context.pending = false;
         mailbox.bar_actions.item_cooldowns.clear();
         match status {
@@ -69,6 +66,7 @@ pub(in crate::play) async fn try_open(
             }
             status => {
                 let message = match status {
+                    Some(Status::NotAForge) => tr!("That object is not a Forge."),
                     Some(Status::OutOfReach) => tr!("The Forge is out of reach."),
                     Some(Status::Busy) => tr!("The Forge is busy. You may try again."),
                     Some(Status::Unavailable) => tr!("The Forge is unavailable in this session."),
@@ -118,7 +116,7 @@ fn request(mailbox: &Mailbox, command: &Command) -> Option<Request> {
     let x = u16::try_from(position.x).ok()?;
     let y = u16::try_from(position.y).ok()?;
     // The bundle map uses negative floors. Command 6391 takes the unsigned map z.
-    let z = u8::try_from(position.floor.unsigned_abs()).ok()?;
+    let z = u8::try_from(-i32::from(position.floor)).ok()?;
     let tile = map.tiles.iter().find(|tile| tile.position == position)?;
     let (index, item) = tile.items.iter().enumerate().find(|(_, item)| {
         matches!(item.definition, MapDefinition::Item(_))
@@ -143,6 +141,9 @@ fn request(mailbox: &Mailbox, command: &Command) -> Option<Request> {
                 _ => false,
             }
     })?;
+    if !FORGE_ITEM_TYPE_IDS.contains(&item.appearance_id) {
+        return None;
+    }
     Some(Request {
         x,
         y,

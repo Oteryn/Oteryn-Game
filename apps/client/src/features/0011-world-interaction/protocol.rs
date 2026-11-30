@@ -26,11 +26,9 @@ impl Outbox {
         ) {
             self.target_walk_replaced();
         }
-        let forge_feedback = match world_open::try_open(self, session, command).await? {
-            UseOutcome::Ordinary => None,
-            UseOutcome::NotAForge(message) => Some(message),
-            UseOutcome::Handled => return Ok(()),
-        };
+        if let UseOutcome::Handled = world_open::try_open(self, session, command).await? {
+            return Ok(());
+        }
         // Selections stay native (map tiles); only creature checks and the position target
         // are taken to the wire frame, inside the runtime send.
         let raw_wire = lock(&self.0).wire_frame() == crate::play::wire_frame::WireFrame::Raw;
@@ -40,7 +38,7 @@ impl Outbox {
         mailbox.use_with_pending = false;
         // The ordinary use owns the result; refresh advisory multiaction data afterwards.
         mailbox.bar_actions.item_cooldowns.clear();
-        let result = match result {
+        match result {
             Ok(Response::Feedback(text)) => {
                 #[cfg(bevy_shell)]
                 crate::play::feature_local_text_messages::view::record_look(
@@ -95,16 +93,7 @@ impl Outbox {
                     .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
                 Err(error)
             }
-        };
-        if let Some(message) = forge_feedback {
-            let now = std::time::Instant::now();
-            let text = mailbox.world_context.feedback(now).map_or_else(
-                || message.into(),
-                |feedback| format!("{message} {feedback}"),
-            );
-            mailbox.world_context.set_feedback(text, now);
         }
-        result
     }
 }
 

@@ -4,6 +4,10 @@ pub const CAPABILITY_FORGE_WORLD_OPEN_V1: u32 = 675;
 pub const COMMAND_TYPE_FORGE_WORLD_OPEN: u32 = 6391;
 pub const REQUEST_BYTES: usize = 8;
 
+/// Exact set accepted by the server route's `FORGE_ITEMS`
+/// (`crates/gameplay/dispatch/src/gameplay_transport/forge_world_open.rs:17`, Crystal 201189f8).
+pub const FORGE_ITEM_TYPE_IDS: [u16; 8] = [37122, 37128, 37129, 37131, 37132, 37133, 37153, 37157];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Request {
     pub x: u16,
