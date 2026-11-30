@@ -22,7 +22,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
         connection_generation: u64,
-    ) -> Option<(CurrentCharacterItemFence, WorldPvpType, bool)> {
+    ) -> Result<Option<(CurrentCharacterItemFence, WorldPvpType, bool)>, DurabilityError> {
         let retry = AdmissionRetryBudget::for_command(self.root);
         loop {
             let result = async {
@@ -46,7 +46,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             .await;
             match result {
-                Ok(value) => return value,
+                Ok(value) => return Ok(value),
                 Err(
                     DurabilityError::RootUnavailable
                     | DurabilityError::Database(SqlxFailureClass::RetryableStatement),
@@ -55,30 +55,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                     {
-                        return None;
+                        return Err(DurabilityError::RootUnavailable);
                     }
                 }
-                Err(_) => return None,
+                Err(error) => return Err(error),
             }
         }
     }
 
-    pub(super) async fn set_expert_fight_modes(
+    pub(super) async fn set_expert_fight_modes_for_connection(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         connection_generation: u64,
         modes: ExpertFightModes,
-    ) -> AttackIntentDisposition {
-        if self
-            .apply_expert_fight_modes(actor, session, connection_generation, Some(modes))
-            .await
-            .is_some()
-        {
-            AttackIntentDisposition::Ok
-        } else {
-            AttackIntentDisposition::Rejected
-        }
+    ) -> Result<AttackIntentDisposition, DurabilityError> {
+        Ok(
+            if self
+                .apply_expert_fight_modes(actor, session, connection_generation, Some(modes))
+                .await?
+                .is_some()
+            {
+                AttackIntentDisposition::Ok
+            } else {
+                AttackIntentDisposition::Rejected
+            },
+        )
+    }
+
+    #[cfg(test)]
+    pub(super) async fn set_expert_fight_modes(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        modes: ExpertFightModes,
+    ) -> Result<AttackIntentDisposition, DurabilityError> {
+        crate::foundation::CommandId::new(command_id).map_err(|_| DurabilityError::Unavailable)?;
+        let fence = super::character_gameplay_fence::observe(self, session, false)
+            .await?
+            .ok_or(DurabilityError::Unavailable)?;
+        self.set_expert_fight_modes_for_connection(
+            actor,
+            session,
+            fence.connection_generation.get(),
+            modes,
+        )
+        .await
     }
 
     pub(super) async fn observe_expert_fight_modes(
@@ -89,6 +112,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<ExpertFightModes> {
         self.apply_expert_fight_modes(actor, session, connection_generation, None)
             .await
+            .ok()
+            .flatten()
     }
 
     async fn apply_expert_fight_modes(
@@ -97,8 +122,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         connection_generation: u64,
         requested: Option<ExpertFightModes>,
-    ) -> Option<ExpertFightModes> {
-        let (fence, world, black) = self.expert_context(session, connection_generation).await?;
+    ) -> Result<Option<ExpertFightModes>, DurabilityError> {
+        let Some((fence, world, black)) =
+            self.expert_context(session, connection_generation).await?
+        else {
+            return Ok(None);
+        };
         #[cfg(test)]
         super::character_gameplay_fence::test_pause::after_read(
             super::character_gameplay_fence::test_pause::Read::Expert,
@@ -112,9 +141,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !current_actor(&runtime, actor, &fence)
             || !super::character_gameplay_fence::current_activity_connection(self, actor, &fence)
         {
-            return None;
+            return Ok(None);
         }
-        states.get(&runtime, actor, session)?;
+        if states.get(&runtime, actor, session).is_none() {
+            return Ok(None);
+        }
         let mut modes = requested.unwrap_or_else(|| attack.expert_modes(actor, session));
         match world {
             WorldPvpType::Hardcore => {
@@ -124,15 +155,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             WorldPvpType::Optional => modes.expert = ExpertMode::Dove,
             WorldPvpType::Open if black && modes.expert == ExpertMode::RedFist => {
                 if requested.is_some() {
-                    return None;
+                    return Ok(None);
                 }
                 modes.expert = ExpertMode::Dove;
             }
             WorldPvpType::Open => {}
         }
-        attack
+        Ok(attack
             .set_expert_modes(&runtime, actor, session, modes)
-            .then_some(modes)
+            .then_some(modes))
     }
 }
 

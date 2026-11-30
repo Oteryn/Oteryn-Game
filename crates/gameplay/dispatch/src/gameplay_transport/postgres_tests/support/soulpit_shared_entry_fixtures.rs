@@ -59,14 +59,24 @@ pub(super) async fn admit(
     deps: &Dependencies,
     evidence: &super::house_transfer_fixtures::RecoverySource,
 ) -> TestResult<AdmittedSoulpit> {
-    admit_inner(h, deps, evidence, false).await
+    admit_with_fixture(h, deps, evidence, false, false).await
 }
 
 pub(super) async fn admit_inner(
     h: &Harness,
     deps: &Dependencies,
     evidence: &super::house_transfer_fixtures::RecoverySource,
+    gm_case: bool,
+) -> TestResult<AdmittedSoulpit> {
+    admit_with_fixture(h, deps, evidence, false, gm_case).await
+}
+
+pub(super) async fn admit_with_fixture(
+    h: &Harness,
+    deps: &Dependencies,
+    evidence: &super::house_transfer_fixtures::RecoverySource,
     initialize_low_level: bool,
+    gm_case: bool,
 ) -> TestResult<AdmittedSoulpit> {
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -168,6 +178,7 @@ pub(super) async fn admit_inner(
             source.character_id.as_bytes(),
         )
         .map_err(debug)?,
+        source_activation_sequence: None,
         activity_key: SOULPIT_ACTIVITY_KEY.into(),
         template_revision: "soulpit-template-1".into(),
         content_revision: "content-1".into(),
@@ -227,6 +238,19 @@ pub(super) async fn admit_inner(
     if initialize_low_level {
         low_level::initialize_level_one(h, &authority, source).await?;
     }
+    let _staff = if gm_case {
+        Some(
+            staff::GmProof {
+                h,
+                authority: &authority,
+                source,
+            }
+            .verify()
+            .await?,
+        )
+    } else {
+        None
+    };
     assert_eq!(
         owner
             .enter(&authority, &h.node, group.clone())
@@ -427,3 +451,6 @@ pub(super) async fn entry_counts(h: &Harness) -> TestResult<(i64, i64, i64, i64)
 
 #[path = "soulpit_shared_entry/low_level.rs"]
 pub(super) mod low_level;
+
+#[path = "soulpit_shared_entry/staff.rs"]
+pub(super) mod staff;

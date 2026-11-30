@@ -19,6 +19,7 @@ use crate::domain::{
     CharacterRevision,
     timed_item::{ExpireReason, TimedValues},
 };
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_progression::loop_training::add_gain;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -157,7 +158,7 @@ impl DurabilityRoot {
                 None=>TrainingWeapon {revision:0,charges:definition.full.charges().ok_or(DurabilityError::Unavailable)?},
                 _=>return Err(DurabilityError::Unavailable),
             };
-            commit_semantic_transaction(tx,deadline).await?;Ok(result)
+            commit_semantic_read(tx,deadline).await?;Ok(result)
         }) }).await
     }
 
@@ -242,5 +243,51 @@ impl DurabilityRoot {
             tx.commit(deadline).await?;
             Ok(ExerciseCommitted {revision,build:after,weapon:TrainingWeapon {revision:weapon_revision,charges:remaining}})
         }) }).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oteryn_gameplay_foundation::scheduled_events::{
+        NEUTRAL_RATE, Schedule, current_rates, test_clock,
+    };
+    use oteryn_gameplay_progression::loop_training::TrainingRates;
+
+    #[test]
+    fn exercise_training_stays_unmultiplied_during_events() -> Result<(), String> {
+        let rates = TrainingRates::from_json(include_bytes!(
+            "../../../../../rulesets/training/crystal-201189f-v1.json"
+        ))
+        .map_err(|error| format!("{error:?}"))?;
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"double skill","startdate":"01/01/2030","enddate":"01/02/2030",
+                "ingame":{"skillrate":200}}]}"#,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        const START: i64 = 1_893_456_000;
+        let exercise_gains = || {
+            rates
+                .weapons
+                .values()
+                .flat_map(|weapon| {
+                    rates
+                        .dummies
+                        .values()
+                        .map(|&percent| rates.exercise_gain(weapon.family, percent))
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("{error:?}"))
+        };
+        let outside = {
+            let _clock = test_clock::set(schedule.clone(), START - 1);
+            assert_eq!(current_rates().skill, NEUTRAL_RATE);
+            exercise_gains()?
+        };
+        assert!(!outside.is_empty());
+
+        let _clock = test_clock::set(schedule, START);
+        assert_eq!(current_rates().skill, 2 * NEUTRAL_RATE);
+        assert_eq!(exercise_gains()?, outside);
+        Ok(())
     }
 }

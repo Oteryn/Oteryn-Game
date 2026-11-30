@@ -7,6 +7,37 @@ fn entry_accepts_one_to_five_players() {
 }
 
 #[test]
+fn core_entry_accepts_players_below_the_soulseal_level() {
+    let level = SOULSEAL_REQUIRED_LEVEL - 1;
+    let party: Vec<_> = (0..MAX_PARTICIPANTS as u8)
+        .map(|slot| participant(slot, level))
+        .collect();
+    assert_eq!(validate_entry(0, &[party[0].slot], false, 1), Ok(()));
+    assert_eq!(
+        validate_entry(
+            0,
+            &party.iter().map(|fact| fact.slot).collect::<Vec<_>>(),
+            false,
+            1
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn soulseal_level_check_preserves_the_trusted_staff_exception() {
+    let mut participant = participant(0, SOULSEAL_REQUIRED_LEVEL);
+    assert_eq!(participant.validate_soulseal_level(), Ok(()));
+    participant.level -= 1;
+    assert_eq!(
+        participant.validate_soulseal_level(),
+        Err(SoulpitError::LevelTooLow)
+    );
+    participant.game_master = true;
+    assert_eq!(participant.validate_soulseal_level(), Ok(()));
+}
+
+#[test]
 fn entry_refuses_busy_arena_missing_core_and_invalid_participants() {
     let party = [0];
     assert_eq!(
@@ -947,5 +978,13 @@ fn t114_soulseal_cost_uses_every_reference_difficulty_and_refuses_unknown_stars(
     }
     for stars in 6..=u8::MAX {
         assert!(soulseal_cost(stars).is_err());
+    }
+}
+
+fn participant(slot: u8, level: u32) -> EntryParticipant {
+    EntryParticipant {
+        slot,
+        level,
+        game_master: false,
     }
 }

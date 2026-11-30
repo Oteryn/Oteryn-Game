@@ -92,6 +92,19 @@ fn snapshot(content: &NativeGameplayState, key: &str, slot: u8) -> EquipmentSnap
     }
 }
 
+pub(in crate::gameplay_transport) fn momentum_equipment(
+    tiered_helmet: bool,
+) -> TestResult<EquippedOffence> {
+    let content = native(&input()?)?;
+    let mut gear = snapshot(&content, "oteryn:item.tibia.i3351", 1);
+    gear.items[0].tier = u8::from(tiered_helmet);
+    let mut boots = snapshot(&content, "oteryn:item.tibia.i3551", 4);
+    boots.items[0].tier = 1;
+    boots.items[0].item_instance_id = [3; 16];
+    gear.items.extend(boots.items);
+    equipped_offence(&gear, &content).ok_or_else(|| "Momentum equipment".into())
+}
+
 fn fixture_input(
     modifiers: serde_json::Value,
     speed: Option<i32>,
@@ -140,6 +153,8 @@ mod first_entry_tests;
 mod offence_tests;
 #[path = "equipment_effects_owner_tests/postgres_scenario.rs"]
 mod postgres_scenario;
+#[path = "equipment_effects_owner_tests/source_parity_tests.rs"]
+mod source_parity_tests;
 
 #[test]
 fn dmg3_installed_protection_tiers_expiry_custody_and_catalogue() -> TestResult {
@@ -326,6 +341,31 @@ fn wheel_ascetic_mantra_uses_positive_items_in_the_six_source_slots() -> TestRes
 }
 
 #[test]
+fn elemental_melee_conversion_requires_the_items_own_allowance() -> TestResult {
+    use crate::content::ProjectV2RangedElement as E;
+    use crate::durability::imbuement::EquippedImbuement;
+
+    let content = native(&input()?)?;
+    let scorch = EquippedImbuement {
+        item: [2; 16],
+        slot: 0,
+        category: 20,
+        tier: 3,
+        remaining_ms: 1,
+        occurrence: [3; 16],
+    };
+    // Crystal items.xml:8263 and :82792. Sword allows conversion and Inferniarch Battleaxe
+    // has intrinsic fire with slots for other imbuements.
+    for (item, expected) in [("i3264", Some((E::Fire, 50))), ("i49523", None)] {
+        let equipment = snapshot(&content, &format!("oteryn:item.tibia.{item}"), 5);
+        let offence = equipped_offence_inner(&equipment, &content, std::slice::from_ref(&scorch))
+            .ok_or("worn offence")?;
+        assert_eq!(offence.elemental_conversion, expected, "{item}");
+    }
+    Ok(())
+}
+
+#[test]
 fn t174_equipped_elemental_conversion_reaches_attack_projection() -> TestResult {
     use crate::content::ProjectV2RangedElement as E;
     use crate::durability::imbuement::EquippedImbuement;
@@ -476,6 +516,64 @@ fn t174_equipped_vibrancy_reaches_condition_projection() -> TestResult {
                 0
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn crystal_equipment_worn_death_ring_penalty_applies_once() -> TestResult {
+    use oteryn_gameplay_content::content::item_abilities::AbilitySkill;
+    let content = native(&input()?)?;
+    let equipment = snapshot(&content, "oteryn:item.tibia.i6299", 8);
+    let effects = equipment_effects(&equipment, &content).ok_or("Death Ring effects")?;
+    assert_eq!(effects.skills.get(&AbilitySkill::Shield), Some(&-10));
+    Ok(())
+}
+
+#[test]
+fn crystal_equipment_timed_protection_reaches_combat_effects() -> TestResult {
+    use crate::content::ReferenceResistanceKind as Kind;
+    let content = native(&input()?)?;
+    for (id, slot, element, percent) in [
+        (23474, 1, Kind::Energy, 8),
+        (23477, 4, Kind::Energy, 10),
+        (22061, 7, Kind::Physical, 6),
+        (22127, 1, Kind::Physical, 4),
+        (22128, 1, Kind::Physical, 4),
+        (22129, 1, Kind::Physical, 4),
+        (22130, 1, Kind::Physical, 4),
+        (22132, 1, Kind::Physical, 4),
+    ] {
+        let equipment = snapshot(&content, &format!("oteryn:item.tibia.i{id}"), slot);
+        let effects = equipment_effects(&equipment, &content).ok_or("timed gear effects")?;
+        assert_eq!(
+            effects
+                .protections
+                .get(&element)
+                .map(|ratio| (ratio.numerator, ratio.denominator)),
+            Some((percent, 1)),
+            "Item {id}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn crystal_equipment_shrine_offers_declared_families() -> TestResult {
+    let content = native(&input()?)?;
+    for (id, slots) in [(3101, 1), (31577, 1), (50167, 2)] {
+        let policy = content
+            .item_policy_for_source_id(id)
+            .ok_or("equipment policy")?;
+        let allowance =
+            crate::gameplay_transport::imbuement::allowance(&policy.record().semantics.imbuement)
+                .ok_or_else(|| format!("Item {id} missing shrine allowance"))?;
+        assert_eq!(allowance.slot_count, slots, "Item {id}");
+        assert_eq!(
+            allowance.offers.is_empty(),
+            id == 3101,
+            "Item {id} shrine offers"
+        );
     }
     Ok(())
 }

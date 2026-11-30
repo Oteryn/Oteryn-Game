@@ -83,6 +83,7 @@ pub(in crate::gameplay_transport) use training_save::TrainingSave;
 mod owner_commit;
 #[path = "stance_cast.rs"]
 mod stance_cast;
+pub(in crate::gameplay_transport) use owner_commit::DamageSplit;
 pub use owner_commit::{
     CheckedOwnerBatch, PlayerBatchPreflight, check_owner_batch, commit_owner_batch,
     install_owner_batch, stage_player_batch, stage_player_batch_with_attack,
@@ -136,6 +137,10 @@ pub struct ChannelSpellStates {
     pub(in crate::gameplay_transport) elite_bounties: Vec<(ExactActorRef, GameSessionId, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
     pub(in crate::gameplay_transport) owner_wake: std::sync::Arc<tokio::sync::Notify>,
+    pub(super) cooldown_generations: std::collections::BTreeMap<
+        [u8; 16], (ExactActorRef, GameSessionId, u64),
+    >,
+    pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
     pub(in crate::gameplay_transport) charm_states: Vec<(
         ExactActorRef,
@@ -345,6 +350,8 @@ impl Default for ChannelSpellStates {
             analyser: Default::default(),
             owner_wake: Default::default(),
             actors: Vec::new(),
+            cooldown_generations: Default::default(),
+            cooldown_subscribers: Default::default(),
             charm_states: Vec::new(),
             spell_timers: Default::default(),
             pending_familiars: Default::default(),
@@ -688,6 +695,10 @@ impl ChannelSpellStates {
                 || runtime
                     .house_player_control_facts(*present, *session)
                     .is_ok()
+        });
+        self.cooldown_generations.retain(|_, (actor, session, _)| {
+            runtime.player_control_facts(*actor, *session).is_ok()
+                || runtime.house_player_control_facts(*actor, *session).is_ok()
         });
         self.gourmet_checkpoints.retain(|(present, session, _, _)| {
             runtime.player_control_facts(*present, *session).is_ok()
@@ -1180,6 +1191,20 @@ impl ChannelSpellStates {
         self.get(runtime, actor, game_session_id)
     }
 
+    #[cfg(test)]
+    pub(crate) fn open_analyser_for_test(&self, actor: ExactActorRef, session: GameSessionId) {
+        assert!(self.analyser.snapshot(actor, session, 1, None).is_some());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn analyser_update_for_test(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Vec<u8>> {
+        self.analyser.next(actor, session, 1)
+    }
+
     /// Test-only numerical fixture replacement through the existing current actor/session
     /// lookup. This cannot add an actor or bypass the production mutation visibility.
     #[cfg(test)]
@@ -1215,11 +1240,17 @@ impl ChannelSpellStates {
         let Some(index) = self.index(actor, game_session_id) else {
             return false;
         };
-        let current = &mut self.actors[index].2;
-        if current.revision().checked_add(1) != Some(next.revision()) {
+        if self.actors[index].2.revision().checked_add(1) != Some(next.revision()) {
             return false;
         }
-        *current = next;
+        let before = std::mem::replace(&mut self.actors[index].2, next);
+        self.committed_cooldowns(
+            runtime,
+            actor,
+            game_session_id,
+            &before,
+            &self.actors[index].2,
+        );
         true
     }
 
@@ -1235,6 +1266,27 @@ pub(super) fn qualified_protection_zone(
     cells: &crate::content::NativeEntryMovementCells,
     actor: ExactActorRef,
 ) -> Option<bool> {
+    let position = runtime.borrow_movement_position().read(actor).ok()?;
+    if position.context() != runtime.pinned_movement_context() {
+        return None;
+    }
+    let position = position.position();
+    qualified_protection_zone_at(
+        runtime,
+        cells,
+        crate::content::LogicalCell {
+            x: position.x,
+            y: position.y,
+            z: i32::from(position.floor),
+        },
+    )
+}
+
+fn qualified_protection_zone_at(
+    runtime: &ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    cell: crate::content::LogicalCell,
+) -> Option<bool> {
     let scope = cells.scope();
     if scope.world_id != runtime.binding().world_id()
         || scope.world_id != runtime.content_pin().world_id()
@@ -1242,16 +1294,6 @@ pub(super) fn qualified_protection_zone(
     {
         return None;
     }
-    let position = runtime.borrow_movement_position().read(actor).ok()?;
-    if position.context() != runtime.pinned_movement_context() {
-        return None;
-    }
-    let position = position.position();
-    let cell = crate::content::LogicalCell {
-        x: position.x,
-        y: position.y,
-        z: i32::from(position.floor),
-    };
     if let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
         cells.index()
     {
@@ -1748,6 +1790,17 @@ pub fn condition_gated_cast(
 ) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
     let (spell, _) = book.source_indexed(intent.spell)?;
     let state = states.get(runtime, actor, game_session_id)?;
+    cast_condition_gate(runtime, actor, game_session_id, state, spell, now)
+}
+
+pub(super) fn cast_condition_gate(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    game_session_id: GameSessionId,
+    state: &PlayerSpellState,
+    spell: &crate::spell::SpellDefinition,
+    now: SemanticTimeMicros,
+) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
     let slot = runtime
         .actor_conditions(actor, Some(game_session_id))
         .ok()
@@ -3238,6 +3291,7 @@ impl ChannelSpellStates {
         equipment_delta: Option<i32>,
         proof: Option<crate::movement::source_floor_change::SourceStepProof<'_>>,
         contact: Option<NonPlayerFieldContact>,
+        commit_now: &dyn Fn() -> u64,
     ) -> actor_movement::StepInChannel {
         if self.has_pending_spell_commit(actor, session) || self.is_dead(actor) {
             return Err(crate::movement::MovementError::NotQualified);
@@ -3254,6 +3308,7 @@ impl ChannelSpellStates {
                 blocking,
                 equipment_delta,
                 proof,
+                commit_now,
             );
         };
         if contact.content != runtime.content_pin().server_artifact_digest()
@@ -3337,7 +3392,7 @@ impl ChannelSpellStates {
             None
         };
         // Existing movement computes speed/ground/duration/current proof before
-        // committing its one physical position. It does not mutate Player state.
+        // committing its one physical position and any movement exhaust.
         let result = actor_movement::step_in_channel_with_source_step(
             runtime,
             self,
@@ -3349,14 +3404,19 @@ impl ChannelSpellStates {
             blocking,
             equipment_delta,
             proof,
+            commit_now,
         )?;
         if changed {
-            // The committed step may have started stair-hop exhaustion in the same cooldown
+            // The committed step may have started movement exhaust in the same cooldown
             // owner. Preserve it when publishing the staged field contact.
             if death.is_none() {
-                next.cooldowns = self.actors[index].2.cooldowns.clone();
+                let key = oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+                if let Some(deadline) = self.actors[index].2.cooldowns.group_ready_at(key) {
+                    next.cooldowns.groups.insert(key.into(), deadline);
+                }
             }
-            self.actors[index].2 = next;
+            let before = std::mem::replace(&mut self.actors[index].2, next);
+            self.committed_cooldowns(runtime, actor, session, &before, &self.actors[index].2);
         }
         if let Some(occurrence) = death {
             self.deaths.push((

@@ -148,7 +148,9 @@ pub(super) struct ConnectionInputs {
 
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
-    pub(super) capture_attackers: std::collections::BTreeSet<Option<oteryn_session::EntityRef>>,
+    pub(super) capture_player_hits: crate::screenshots::PlayerHits,
+    /// Armed at enable, with eligibility recorded when a status request is sent.
+    pub(super) capture_pvp_reports: Option<crate::screenshots::PvpCaptureReports>,
     pub(super) capture_boss_tracker:
         Option<oteryn_client_runtime::cyclopedia_tracker::TrackerSnapshot>,
     pub(super) combat_capture: crate::screenshots::CombatCaptureFacts,
@@ -216,7 +218,9 @@ pub(super) struct Mailbox {
     /// Tibia Global's Manual Sort Mode of this session (capability 510).
     pub(super) container_manual_sort: oteryn_client_ui::container_manual_sort::ManualSort,
     pub(super) equipment_selected: bool,
+    pub(super) actor_live_state: oteryn_client_ui::actor_live_state::state::ActorLiveState,
     pub(super) battle: oteryn_client_ui::battle::BattlePanel,
+    pub(super) player_status: oteryn_client_ui::player_status::state::PlayerStatusState,
     pub(super) death: super::feature_local_death_respawn::protocol::DeathState,
     pub(super) death_reset_commands: bool,
     pub(super) server_modal: super::feature_0450_server_modal::protocol::SharedModal,
@@ -236,6 +240,7 @@ pub(super) struct Mailbox {
     pub(super) browse_field: oteryn_client_ui::browse_field::BrowseFieldPanel,
     pub(super) chat_party_room: oteryn_client_ui::chat_party_room::ChatPartyRoomPanel,
     pub(super) store_inbox_refresh_pending: bool,
+    pub(super) store_inbox_query_queued: bool,
     pub(super) cyclopedia_character:
         oteryn_client_ui::cyclopedia_character::CyclopediaCharacterPanel,
     pub(super) cyclopedia_character_shutdown: bool,
@@ -327,6 +332,9 @@ pub(super) struct Mailbox {
         std::collections::BTreeMap<oteryn_session::EntityRef, oteryn_session::EntityRef>,
     >,
     pub(super) party: oteryn_client_ui::party::PartyPanel,
+    pub(super) party_initialized: bool,
+    /// A Party join or leave notice (capability 576) owes a successful Party query.
+    pub(super) party_notice_refresh: oteryn_client_ui::party_membership_notices::Refresh,
     pub(super) hireling: oteryn_client_ui::hireling::HirelingPanel,
     pub(super) hireling_shutdown: bool,
     pub(super) hireling_management: oteryn_client_ui::hireling_management::Panel,
@@ -369,6 +377,7 @@ impl Mailbox {
             connection: std::mem::take(&mut self.connection),
             player_typing_shutdown: self.player_typing_shutdown,
             server_modal: std::mem::take(&mut self.server_modal),
+            party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
             ..Default::default()
         };
     }

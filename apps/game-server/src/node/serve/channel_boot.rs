@@ -163,22 +163,25 @@ pub(super) async fn prepare_channel(
     // The generation is the operator assignment just resolved above, not config.
     // D1442 registers WORLD_SPATIAL_FIELDS=30 behind a closed offer gate; D1083 keeps
     // WORLD_INTERACTION's gate closed, so only offered floor members bind (fail closed).
-    let required_capabilities =
-        crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-            &config.readiness.required_gameplay_capabilities,
-            scope,
-            generation,
-            &config.readiness.world_policy_revision,
-            crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
-             crate::gameplay_transport::with_store_offer(
-                crate::gameplay_transport::world_required_capabilities::offered_for_scope(
-                    bundle.is_some(), active_content.active(),
-                ),
-                true, // The node's required Platform descriptor composes its Store client.
-             ),
-             active_content.active(), combat_room.as_ref(), &channel_pin,
-            ),
-        ).map_err(|_| BootError::Readiness("required gameplay capabilities"))?;
+    use crate::gameplay_transport::world_required_capabilities::{
+        BoundRequiredCapabilities, offered_for_scope, with_cyclopedia_offer,
+        with_native_map_presentation_offer,
+    };
+    let active = active_content.active();
+    let offers = crate::gameplay_transport::with_store_offer(
+        offered_for_scope(bundle.is_some(), active),
+        true, // The node's required Platform descriptor composes its Store client.
+    );
+    let offers =
+        with_native_map_presentation_offer(offers, active, combat_room.as_ref(), &channel_pin);
+    let required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+        &config.readiness.required_gameplay_capabilities,
+        scope,
+        generation,
+        &config.readiness.world_policy_revision,
+        with_cyclopedia_offer(offers, active, &movement_cells),
+    )
+    .map_err(|_| BootError::Readiness("required gameplay capabilities"))?;
     let spells = match gameplay {
         Some(native) => native.spell_book().clone(),
         None => crate::spell::cast::v1_spell_book()
@@ -300,7 +303,7 @@ pub(super) async fn prepare_channel(
             .map_err(|_| BootError::Readiness("boss spawn configuration"))?;
     }
     // NPC-LOAD-1: the bundle's NPC actors take their cells at Channel start, before any creature.
-    bundle_npcs::place(&mut channel_runtime, npc_boot)?;
+    bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
     if daily.world_counters {
         let cycles = oteryn_gameplay_world_change::counter::CounterKind::ALL
             .into_iter()
@@ -442,7 +445,7 @@ pub(super) async fn prepare_channel(
 }
 
 // Epoch zero has no committed day. Never manufacture a local activation roll here.
-fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
+pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
         reset_epoch: 0,
         fury_gates: None,

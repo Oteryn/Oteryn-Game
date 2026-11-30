@@ -917,7 +917,10 @@ pub(super) fn tier_description(record: &ItemProfileRecord, tier: u8) -> String {
             _ => None,
         };
         match slot {
-            Some(Slot::Head) => Some((5 * t * t + 190 * t + 5, "Momentum")),
+            Some(Slot::Head) => Some((
+                oteryn_gameplay_combat_rules::resolution::equipped_offence::helmet_momentum_bps(tier),
+                "Momentum",
+            )),
             Some(Slot::Torso) => Some((
                 (307576 * t * t + 4406970 * t + 260000 + 50000) / 100000,
                 "Ruse",

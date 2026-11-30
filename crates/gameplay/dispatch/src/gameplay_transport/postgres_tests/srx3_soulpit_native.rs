@@ -169,7 +169,7 @@ async fn g36_interleave_read(
             ).await.is_ok(),
             Read::Expert if setting_modes => owner.expert_fight_modes(
                 actor, session, generation, oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
-            ).await == AttackIntentDisposition::Ok,
+            ).await.is_ok_and(|disposition| disposition == AttackIntentDisposition::Ok),
             Read::Expert => owner.observe_expert_modes(actor, session, generation).await.is_some(),
             Read::Companion | Read::CompanionReread => false,
         }

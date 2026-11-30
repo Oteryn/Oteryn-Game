@@ -14,6 +14,41 @@ from build_source_world import fields, policies
 
 SHARD = ROOT / "content/world/terrain/terrain-09000-09492.json"
 PLACEMENTS = ROOT / "content/world/placements/index.json"
+EXPECTED_RECORDS = 477
+
+
+def sibling_records():
+    return {
+        record["identity"]["key"]: record
+        for shard in SHARD.parent.glob("terrain-*.json")
+        if shard != SHARD
+        for record in json.loads(shard.read_bytes())["records"]
+    }
+
+
+def write_document(path, document, check):
+    raw = (json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
+    if check:
+        if path.read_bytes() != raw:
+            raise ValueError(f"stale Crystal ground: {path}")
+    else:
+        path.write_bytes(raw)
+
+
+def reconcile(check):
+    document = json.loads(SHARD.read_bytes())
+    existing = sibling_records()
+    records = []
+    for record in document["records"]:
+        key = record["identity"]["key"]
+        if key not in existing:
+            records.append(record)
+        elif record != existing[key]:
+            raise ValueError(f"conflicting Crystal ground record: {key}")
+    if len(records) != EXPECTED_RECORDS:
+        raise ValueError(f"Crystal ground catalogue coverage changed: {len(records)}")
+    document["records"] = records
+    write_document(SHARD, document, check)
 
 
 def regenerate(source, check):
@@ -38,12 +73,7 @@ def regenerate(source, check):
     scoped = {
         row["source_item_id"] for row in index["palette"] if row.get("scoped_spawn_ground")
     }
-    existing = {
-        record["identity"]["key"]
-        for shard in SHARD.parent.glob("terrain-*.json")
-        if shard != SHARD
-        for record in json.loads(shard.read_bytes())["records"]
-    }
+    existing = sibling_records()
     records = []
     for row in index["palette"]:
         identifier = row["source_item_id"]
@@ -65,23 +95,23 @@ def regenerate(source, check):
         row.update(key=record["identity"]["key"], provisional=False)
         if record["identity"]["key"] not in existing:
             records.append(record)
-    if len(records) != 493 or not any(r["provenance"]["source_item_id"] == 53066 for r in records):
+    if len(records) != EXPECTED_RECORDS or not any(r["provenance"]["source_item_id"] == 53066 for r in records):
         raise ValueError(f"Crystal ground catalogue coverage changed: {len(records)}")
     for path, document in (
         (SHARD, {"family": "Terrain", "records": records}),
         (PLACEMENTS, index),
     ):
-        raw = (json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
-        if check:
-            if path.read_bytes() != raw:
-                raise ValueError(f"stale Crystal ground: {path}")
-        else:
-            path.write_bytes(raw)
+        write_document(path, document, check)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="pinned Crystal data/items directory")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("source", nargs="?", type=Path, help="pinned Crystal data/items directory")
+    mode.add_argument("--reconcile", action="store_true", help="remove records already owned by another terrain shard")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    regenerate(args.source, args.check)
+    if args.reconcile:
+        reconcile(args.check)
+    else:
+        regenerate(args.source, args.check)

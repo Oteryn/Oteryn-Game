@@ -25,6 +25,7 @@ use super::map_position::TilePos;
 
 // data-global/lib/others/soulpit.lua:31-84,132-140.
 pub const SOULSEAL_REQUIRED_LEVEL: u32 = 8;
+pub use SOULSEAL_REQUIRED_LEVEL as REQUIRED_LEVEL;
 pub const MAX_PARTICIPANTS: usize = 5;
 pub const WAVE_COUNT: u8 = 4;
 pub const MONSTERS_PER_WAVE: usize = 7;
@@ -85,6 +86,22 @@ impl std::fmt::Display for SoulpitError {
 
 impl std::error::Error for SoulpitError {}
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EntryParticipant {
+    pub slot: u8,
+    pub level: u32,
+    pub game_master: bool,
+}
+
+impl EntryParticipant {
+    pub fn validate_soulseal_level(&self) -> Result<(), SoulpitError> {
+        if !self.game_master && self.level < SOULSEAL_REQUIRED_LEVEL {
+            return Err(SoulpitError::LevelTooLow);
+        }
+        Ok(())
+    }
+}
+
 /// Native floors use `-source_z` (ADR-0021); staging order is donor playerPositions order.
 pub fn entry_slot(position: TilePos) -> Option<u8> {
     if position.x == 32375 && position.floor == -8 && (31158..=31162).contains(&position.y) {
@@ -113,6 +130,7 @@ pub fn is_arena_position(position: TilePos) -> bool {
 
 /// soulpit_fight.lua:37-77 checks all occupants before consuming one core. Generic use-with
 /// adds adjacency (actions.hpp:137; actions.cpp:269-280,601,688-690), so only slot zero starts it.
+/// CipSoft's "Into the Soulpit" forum clarification (post 39462555) allows Soul Core entry at any level.
 pub fn validate_entry(
     actor_slot: u8,
     participant_slots: &[u8],

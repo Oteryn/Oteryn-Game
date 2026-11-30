@@ -62,6 +62,7 @@
 //! CommandRef's GameSession is the fenced one and the fenced scope owns the
 //! source Ground. `CharacterRevision` is never read as a fence nor written.
 
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
@@ -126,6 +127,10 @@ pub trait ItemWeightLookup: Send + Sync {
     /// Live Premium authority for the account read from the locked Character root.
     /// Content-only callers have no authority to activate Wheel capacity.
     fn wheel_premium_current(&self, _account: [u8; 16]) -> bool {
+        false
+    }
+    /// Whether the runtime still has an unresolved checkpoint for this application.
+    fn imbuement_suspended(&self, _occurrence: &str) -> bool {
         false
     }
     fn weight_of(
@@ -632,7 +637,7 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_cause(&mut tx, command).await?;
                     let Some(row) = load_receipt(&mut tx, command).await? else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     let stored: Vec<u8> = row.try_get("intent_binding")?;
@@ -640,7 +645,7 @@ impl DurabilityRoot {
                         return Ok(Err(ItemTransferError::ConflictingCause));
                     }
                     let committed = decode_receipt(&row)?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(committed)))
                 })
             })
@@ -667,7 +672,7 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_cause(&mut tx, command).await?;
                     let Some(row) = load_receipt(&mut tx, command).await? else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     let owner = CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
@@ -676,7 +681,7 @@ impl DurabilityRoot {
                         return Ok(Err(ItemTransferError::ConflictingCause));
                     }
                     let committed = decode_receipt(&row)?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(committed)))
                 })
             })
@@ -711,7 +716,7 @@ impl DurabilityRoot {
                         }
                         None => None,
                     };
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(backpack))
                 })
             })
@@ -769,7 +774,7 @@ impl DurabilityRoot {
                             None => None,
                         }
                     };
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(location))
                 })
             })
@@ -811,7 +816,7 @@ impl DurabilityRoot {
                     .fetch_one(&mut *tx)
                     .await?;
                     if !live_corpse {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     }
                     let rows = sqlx::query(
@@ -847,7 +852,7 @@ impl DurabilityRoot {
                             })
                         })
                         .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(entries)))
                 })
             })
@@ -1385,7 +1390,35 @@ async fn derived_transfer_capacity(
     } else {
         0
     };
-    base.checked_add(wheel)
+    // The main backpack is a worn slot with its own custody table. A carried
+    // backpack or a retained zero-time lifetime must not increase capacity.
+    let featherweight: Option<(i16, String)> = sqlx::query_as(
+        "SELECT b.tier, b.applying_occurrence_id::text FROM game_item_container_slots s \
+         JOIN game_item_instances i USING (item_instance_id, world_id) \
+         JOIN game_item_imbuements b USING (item_instance_id) \
+         WHERE s.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 \
+         AND b.category=8 AND b.remaining_ms>0",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let featherweight_tier = featherweight
+        .filter(|(_, occurrence)| !weights.imbuement_suspended(occurrence))
+        .map(|(tier, _)| tier);
+    // Featherweight scales the level/vocation capacity. Wheel capacity is added separately.
+    let percent = match featherweight_tier {
+        None => 0,
+        Some(1) => 3,
+        Some(2) => 8,
+        Some(3) => 15,
+        Some(_) => return Err(DurabilityError::InvalidStoredState),
+    };
+    let bonus = base
+        .checked_mul(percent)
+        .ok_or(DurabilityError::InvalidStoredState)?
+        / 100;
+    base.checked_add(bonus)
+        .and_then(|capacity| capacity.checked_add(wheel))
         .ok_or(DurabilityError::InvalidStoredState)
 }
 
