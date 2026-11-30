@@ -126,11 +126,12 @@ pub(super) async fn write_shared_entry(
 
 pub const SOULPIT_ACTIVITY_KEY: &str = "oteryn:activity.soulpit";
 
-/// Party identity and staging position are verified in the shared transaction.
+/// Level, position and current trusted staff group are independently read inside the shared
+/// transaction. The compatibility hint is not authority for a level exemption.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SoulpitParticipantFact {
     pub character: CharacterId,
-    /// Non-authoritative compatibility hint. Soulseal staff exemptions use the current roster.
+    /// Non-authoritative compatibility hint; the entry writer always resolves current staff.
     pub game_master: bool,
 }
 

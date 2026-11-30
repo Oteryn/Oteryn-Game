@@ -268,7 +268,7 @@ pub(super) async fn connect_at_boss_approach(
     if tile(client.world_spatial().actor_position)? != APPROACH {
         return Err("W03 admission did not restore the authored approach position".into());
     }
-    harness_support::route_step(&mut client, StepDirection::South, LEVER).await?;
+    harness_support::route_step_expected(&mut client, StepDirection::South, LEVER).await?;
     Ok(client)
 }
 
