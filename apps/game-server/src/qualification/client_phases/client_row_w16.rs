@@ -136,6 +136,24 @@ pub(super) fn approach_landing(
     destination(world, cell, direction).filter(|landing| !occupied.contains(landing))
 }
 
+async fn next_publication<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut Session<S>,
+    timeout: Duration,
+) -> TestResult<Vec<SessionEvent>> {
+    let until = tokio::time::Instant::now() + timeout;
+    loop {
+        let events = session.take_events();
+        if !events.is_empty() {
+            return Ok(events);
+        }
+        let remaining = until.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("W16 timed out waiting for a publication".into());
+        }
+        session.service_next_frame(remaining).await?;
+    }
+}
+
 pub(super) fn check_route_frames<S: oteryn_dev_client::native_session::SessionStream>(
     session: &mut Session<S>,
     outcome: &oteryn_dev_client::StepOutcome,
@@ -186,7 +204,7 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
             )
             .into());
         }
-        harness_support::route_step(&outcome, position(landing))?;
+        harness_support::assert_route_step(&outcome, position(landing))?;
         check_route_frames(session, &outcome, at, landing)?;
         at = landing;
         if live {
@@ -261,7 +279,7 @@ pub(super) async fn walk_exact<S: oteryn_dev_client::native_session::SessionStre
     tokio::time::timeout(Duration::from_secs(30), async {
         let mut moved = false;
         while !moved {
-            for event in session.wait_for_publication(Duration::from_secs(5)).await? {
+            for event in next_publication(session, Duration::from_secs(5)).await? {
                 check_collateral(&event)?;
                 if let Some((published, position)) = spatial_position(&event) {
                     if published <= sequence {
@@ -329,7 +347,7 @@ pub(super) async fn drive_dialogue<S: oteryn_dev_client::native_session::Session
         let conversation = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let mut answer = None;
-                for event in session.wait_for_publication(Duration::from_secs(5)).await? {
+                for event in next_publication(session, Duration::from_secs(5)).await? {
                     match event {
                         SessionEvent::NpcConversation(delta) => {
                             if sequence.checked_add(1) != Some(delta.server_sequence)
@@ -409,7 +427,7 @@ pub(super) async fn wait_combat_clear<S: oteryn_dev_client::native_session::Sess
         let remaining = deadline
             .checked_duration_since(tokio::time::Instant::now())
             .ok_or("W16 combat lock still active before logout")?;
-        for event in session.wait_for_publication(remaining).await? {
+        for event in next_publication(session, remaining).await? {
             check_collateral(&event)?;
             if let Some((_, position)) = spatial_position(&event) {
                 expect_position("combat-clear", position, landing)?;
@@ -440,8 +458,7 @@ async fn journey(
     let fixture_clients = fixture.clients(clients);
     let initial = &fixture_clients;
     let capture = oteryn_dev_client::WireCapture::default();
-    let mut client =
-        connect_character_with_capture(initial, 0x8b, 0, Some(capture.clone())).await?;
+    let mut client = connect_character_recording(initial, 0x8b, 0, Some(capture.clone())).await?;
     let session = client.join_snapshot().game_session_id;
     let inventory = client.inventory().cloned();
     let containers = client.session_mut().container_views().cloned();
@@ -455,7 +472,7 @@ async fn journey(
         return Err("W16 inventory changed during the live journey".into());
     }
     drop(client);
-    let (server, commands) = capture.into_bytes()?;
+    let (server, commands) = capture.finish().await?;
     require_committed_position(initial, LANDING).await?;
     if durable_inventory(initial).await? != stored_inventory {
         return Err("W16 committed inventory or nested placement changed".into());
@@ -487,7 +504,7 @@ async fn journey(
     wait_combat_clear(fresh.session_mut(), LANDING).await?;
     harness_support::asserted_logout(&mut fresh, initial.url).await?;
     check_logout_tail(fresh.session_mut(), LANDING)?;
-    let directory = Path::new(&required("NODE_BOOT_W16_CAPTURE_DIR")?).join("w16");
+    let directory = Path::new(&required("E2E_ALL_CAPTURE_DIR")?).join("w16");
     std::fs::create_dir(&directory)?;
     for (name, bytes) in [
         ("server", server.as_slice()),
@@ -606,7 +623,7 @@ fn qualification_bundle() -> TestResult<(&'static BundleWorld, std::collections:
 #[test]
 #[ignore = "requires this invocation's live W16 capture"]
 fn w16_native_dialogue_replay() -> TestResult {
-    let directory = Path::new(&required("NODE_BOOT_W16_CAPTURE_DIR")?).join("w16");
+    let directory = Path::new(&required("E2E_ALL_CAPTURE_DIR")?).join("w16");
     let server = std::fs::read(directory.join("server"))?;
     let commands = std::fs::read(directory.join("commands"))?;
     let character = std::fs::read(directory.join("character"))?;

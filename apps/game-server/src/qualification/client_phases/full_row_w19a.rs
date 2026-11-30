@@ -163,7 +163,7 @@ async fn quote(
     let seller = npcs
         .npcs
         .iter()
-        .find(|entry| entry.key == "oteryn:npc.messenger_of_santa")
+        .find(|entry| entry.key == "oteryn:npc.messenger_of_santa" && !entry.placements.is_empty())
         .ok_or("step 2: compiled world has no Messenger of Santa acquisition actor")?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         seller

@@ -41,6 +41,8 @@ pub(super) struct Offer {
     // A dialogue alias can select the NPC's existing fenced reward callback.
     #[serde(default)]
     transition: Option<String>,
+    #[serde(default)]
+    weekday: Option<reward_callbacks::RewardWeekday>,
     storage: Vec<Storage>,
     #[serde(default)]
     requires: Vec<reward_callbacks::TrackRequirement>,
@@ -232,6 +234,26 @@ pub(super) fn prepare(
         command.game_session_id,
         intent.npc_actor,
     );
+    use oteryn_gameplay_entities::rashid_schedule::{RASHID_NPC_KEY, trade_available};
+
+    let scheduled_now = if context.2 == RASHID_NPC_KEY {
+        admission
+            .states
+            .npc_conversations
+            .schedule_now()
+            .filter(|&now| {
+                runtime.visible_entities().npcs.iter().any(|npc| {
+                    npc.actor.placement_identity() == intent.npc_actor.identity
+                        && npc.generation == intent.npc_actor.generation
+                        && trade_available(RASHID_NPC_KEY, npc.position, now)
+                })
+            })
+    } else {
+        None
+    };
+    let available = |weekday: Option<reward_callbacks::RewardWeekday>| {
+        weekday.is_none_or(|day| scheduled_now.is_some_and(|now| day.matches(now)))
+    };
     let text = callback_keyword(admission, command, &context.2, &intent.text);
     let raw_text = intent.text.trim().to_ascii_lowercase();
     let requests_offer = if matches!(context.2.as_str(), storkus::NPC | offer_topic::CYCLOPS) {
@@ -274,9 +296,11 @@ pub(super) fn prepare(
                 "yes" | "hi" | "hello" | "bye" | "farewell"
             )
             && placement
-            && offers
-                .iter()
-                .any(|offer| offer.npc == context.2 && offer.matches_keyword(requests_offer)))
+            && offers.iter().any(|offer| {
+                offer.npc == context.2
+                    && available(offer.weekday)
+                    && offer.matches_keyword(requests_offer)
+            }))
     {
         let mut sessions = admission.states.npc_conversations.sessions.lock().ok()?;
         sessions
@@ -316,19 +340,23 @@ pub(super) fn prepare(
             });
             let callbacks = callbacks
                 .iter()
+                .filter(|callback| available(callback.weekday))
                 .filter(|callback| match eroth_uses_authored {
                     Some(true) => !callback.key.starts_with(EROTH_LEGACY),
                     Some(false) => !callback.key.starts_with(EROTH_AUTHORED),
                     None => true,
                 });
-            let offers = offers.iter().filter(|offer| {
-                eroth_uses_authored != Some(true)
-                    || offer.npc != context.2
-                    || !offer
-                        .storage
-                        .iter()
-                        .any(|gate| gate.track == EROTH_LEGACY_TRACK)
-            });
+            let offers = offers
+                .iter()
+                .filter(|offer| available(offer.weekday))
+                .filter(|offer| {
+                    eroth_uses_authored != Some(true)
+                        || offer.npc != context.2
+                        || !offer
+                            .storage
+                            .iter()
+                            .any(|gate| gate.track == EROTH_LEGACY_TRACK)
+                });
             // The Cyclops keeps each metal quote on refusal. Apply a failure
             // topic where the source changes it, including skirt delivery.
             failure_topic = match (context.2.as_str(), topic.number, text.as_str()) {

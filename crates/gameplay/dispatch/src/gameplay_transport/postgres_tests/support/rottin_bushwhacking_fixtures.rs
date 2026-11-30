@@ -397,7 +397,7 @@ pub(super) async fn use_quest_tool(
             false,
         )
         .await
-        .map_err(|()| "quest tool USE route")?;
+        .map_err(|_| "quest tool USE route")?;
     Ok(outcome.map_or(UseDisposition::NothingToUse, |result| result.disposition))
 }
 

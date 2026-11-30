@@ -673,7 +673,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
                 .0
         };
         for attempt in 0..2 {
-            let result = use_lantern().await.map_err(|()| "House lantern USE")?;
+            let result = use_lantern().await.map_err(|error| format!("House lantern USE: {error:?}"))?;
             assert_eq!(
                 result.map(|result| result.disposition),
                 Some(UseDisposition::Committed),

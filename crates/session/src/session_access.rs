@@ -24,25 +24,6 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
-    /// Read through the next domain publication and return without reading ahead.
-    pub async fn wait_for_publication(
-        &mut self,
-        deadline: Duration,
-    ) -> Result<Vec<SessionEvent>, SessionError> {
-        let until = tokio::time::Instant::now() + deadline;
-        loop {
-            if !self.events.is_empty() {
-                return Ok(self.take_events());
-            }
-            if tokio::time::Instant::now() >= until {
-                return Err(SessionError::Timeout("pushed domain event"));
-            }
-            self.ensure_usable()?;
-            let outcome = self.serve_liveness_until(until, false, true).await;
-            self.poison_on_error(outcome)?;
-        }
-    }
-
     /// Admits over the established `stream` with `admission` and decodes the join snapshot the
     /// server sends right after `ServerAccepted` (`SnapshotBegin`, `SnapshotChunk`,
     /// `SnapshotCommit` - FND-02 section 16), keeping the admitted connection: the returned
@@ -64,7 +45,16 @@ impl<S: SessionStream> Session<S> {
     /// after every chunk and the matching `SnapshotCommit` have validated - never per chunk, since
     /// a multi-chunk transfer may split a body field at any byte offset. Every frame read is
     /// bounded by `admission.deadline`.
-    pub async fn admit(mut stream: S, admission: Admission<'_>) -> Result<Self, SessionError> {
+    pub async fn admit(stream: S, admission: Admission<'_>) -> Result<Self, SessionError> {
+        Self::admit_recording(stream, admission, None).await
+    }
+
+    /// Optionally records the validated server admission frames in wire order.
+    pub async fn admit_recording(
+        mut stream: S,
+        admission: Admission<'_>,
+        mut frames: Option<&mut Vec<Vec<u8>>>,
+    ) -> Result<Self, SessionError> {
         let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
             schema_revision: admission.schema_revision,
             character_id: admission.character_id,
@@ -137,6 +127,9 @@ impl<S: SessionStream> Session<S> {
                 .ok()
                 .flatten()
                 .map(str::to_owned);
+        if let Some(frames) = frames.as_deref_mut() {
+            frames.push(accepted);
+        }
         let mut session = Self::read_join(
             stream,
             admission.deadline,
@@ -150,6 +143,7 @@ impl<S: SessionStream> Session<S> {
                 selected_capabilities: accepted_fields.selected_capabilities,
                 recovery_sequence: None,
             },
+            frames,
         )
         .await?;
         session.bulletin = bulletin;
@@ -368,11 +362,19 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Process at most one complete idle frame, retaining the resulting event.
+    pub async fn service_next_frame(&mut self, duration: Duration) -> Result<(), SessionError> {
+        self.ensure_usable()?;
+        let until = tokio::time::Instant::now() + duration;
+        let outcome = self.serve_liveness_until(until, false, true).await;
+        self.poison_on_error(outcome)
+    }
+
     async fn serve_liveness_until(
         &mut self,
         until: tokio::time::Instant,
         discard_events: bool,
-        stop_at_event: bool,
+        once: bool,
     ) -> Result<(), SessionError> {
         loop {
             if discard_events {
@@ -412,6 +414,7 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
+            self.record_replay_exchange(false, &frame)?;
             if let Some(error) = self.terminal_protocol_error(&envelope)? {
                 return Err(error);
             }
@@ -424,9 +427,6 @@ impl<S: SessionStream> Session<S> {
                         .apply_pushed_delta(server_sequence, envelope.payload())
                         .await?;
                     self.queue_event(event)?;
-                    if stop_at_event && !self.events.is_empty() {
-                        return Ok(());
-                    }
                 }
                 actual => {
                     return Err(SessionError::UnexpectedMessage {
@@ -434,6 +434,9 @@ impl<S: SessionStream> Session<S> {
                         actual,
                     });
                 }
+            }
+            if once {
+                return Ok(());
             }
         }
     }

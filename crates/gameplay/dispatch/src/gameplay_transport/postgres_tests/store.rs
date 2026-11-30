@@ -77,6 +77,11 @@ async fn swords(harness: &Harness) -> TestResult<i64> {
     .await?)
 }
 
+#[test]
+fn holderwait_store_inbox_claim_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario_with_answer(Case::ClaimHolderWait))
+}
+
 fn scenario() -> TestResult {
     scenario_with_answer(Case::Normal)
 }
@@ -104,6 +109,7 @@ enum Case {
     RestoreMissingClaim,
     SlowClaimDiscovery,
     ClaimReceipt,
+    ClaimHolderWait,
     LastSlot,
     InterruptedMint,
     LostAnswer,
@@ -693,8 +699,8 @@ fn scenario_with_answer(case: Case) -> TestResult {
             return harness.cleanup().await;
         }
 
-        if matches!(case, Case::RestoreReceiptGeneration | Case::ClaimReceipt) {
-            let claim = matches!(case, Case::ClaimReceipt);
+        if matches!(case, Case::RestoreReceiptGeneration | Case::ClaimReceipt | Case::ClaimHolderWait) {
+            let claim = matches!(case, Case::ClaimReceipt | Case::ClaimHolderWait);
             {
                 let mut platform = ledger.lock().expect("ledger");
                 platform.advertise_claims = claim;
@@ -714,8 +720,10 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 "oteryn-game/store-consumer".into(),
             );
             if claim {
-                let worker = crate::gameplay_transport::run_store_receipt_outbox(owner.root, owner.character, client);
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), worker).await;
+                if !matches!(case, Case::ClaimHolderWait) {
+                    let worker = crate::gameplay_transport::run_store_receipt_outbox(owner.root, owner.character, client);
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), worker).await;
+                }
                 assert_eq!(ledger.lock().expect("ledger").claims, 0, "item remains in the Inbox");
                 super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
                 sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4) ON CONFLICT DO NOTHING")
@@ -732,12 +740,37 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 let request = wire::StoreInboxClaimRequest {
                     fulfilment_unit_id: uuid(&result.operation_id.ok_or("delivery ID")?),
                 };
-                let reply = serve(&owner, &mut admitted, &[(
-                    wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
-                    wire::encode_inbox_claim_request(&request).map_err(debug)?,
-                )]).await?;
-                assert_eq!(reply[0].0, CommandStatus::Accepted);
-                let receipt = wire::decode_claim_receipt(&reply[0].1).map_err(debug)?;
+                let payload = wire::encode_inbox_claim_request(&request).map_err(debug)?;
+                let reply = if matches!(case, Case::ClaimHolderWait) {
+                    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+                    use tokio::io::AsyncWriteExt;
+                    let gate: Arc<super::command_holder_wire::CheckoutGate> = Arc::default();
+                    ledger.lock().expect("ledger").claim_checkout_gate = Some(gate.clone());
+                    let (mut server, client) = tokio::io::duplex(1 << 20);
+                    let serving = async {
+                        let result = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
+                        drop(server);
+                        result
+                    };
+                    let driving = async {
+                        let mut client = client;
+                        super::command_holder_wire::snapshot_ready(&mut client).await?;
+                        let result = super::command_holder_wire::round_trip(
+                            &harness.root, &mut client, admitted.continuity.next_command_id,
+                            wire::COMMAND_TYPE_STORE_INBOX_CLAIM, &payload, false, &gate,
+                        ).await;
+                        client.shutdown().await?;
+                        result
+                    };
+                    let (end, reply) = tokio::join!(serving, driving);
+                    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)), "{end:?}");
+                    reply?
+                } else {
+                    let reply = serve(&owner, &mut admitted, &[(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload)]).await?;
+                    assert_eq!(reply[0].0, CommandStatus::Accepted);
+                    reply[0].1.clone()
+                };
+                let receipt = wire::decode_claim_receipt(&reply).map_err(debug)?;
                 assert_eq!(receipt.result, wire::StoreClaimCode::Committed);
                 assert_eq!(ledger.lock().expect("ledger").claims, 1);
                 assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 0);

@@ -41,7 +41,7 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$|^scenario=W16[.]client$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
       sub(/\.full$/, "", row)
@@ -54,10 +54,49 @@ summarize() {
       reason = (cause != "" ? cause : evidence)
       if (tolower(reason) ~ /password|postgres:\/\/|postgresql:\/\/|secret|token|key=/) reason = ""
       gsub(/\|/, "_", reason)
-      printf "%s|%s|%s\n", row, verdict, reason
+      if (row == "C20c") {
+        c20c_full_count++
+        c20c_full = verdict
+        c20c_full_reason = reason
+      } else printf "%s|%s|%s\n", row, verdict, reason
+    }
+    $1 == "SEAM_EVIDENCE" && $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ {
+      row = substr($3, 10)
+      if (($2 == "e2e_all" || $2 == "e2e_server" || $2 == "e2e_capture") &&
+          $4 ~ /^status=/ && !(row in seen)) {
+        seen[row] = 1
+        order[++total] = row
+      }
+      if ($2 == "e2e_server" && $4 == "status=FAIL") server_failed[row] = 1
+      if ($2 == "e2e_all" && $4 ~ /^status=(PASS|FAIL)$/ && $5 ~ /^seconds=/ &&
+          $6 ~ /^evidence=replay:[[:alnum:]_]+$/) {
+        count[row]++
+        status[row] = substr($4, 8)
+        client_reason[row] = ($7 ~ /^cause=(capture-missing|capture-stale|replay-not-run|replay-failed|server-failed)$/ ? substr($7, 7) : "")
+      }
+    }
+    END {
+      if (c20c_full_count > 0) {
+        client = "C20c.client"
+        if (c20c_full_count != 1) print "C20c.full|FAIL|ambiguous-full-verdict"
+        else if (c20c_full != "PASS") printf "C20c.full|FAIL|%s\n", c20c_full_reason
+        else if (server_failed[client] || count[client] != 1 || status[client] != "PASS")
+          print "C20c.full|FAIL|paired-client-replay-failed"
+        else print "C20c.full|PASS|"
+      }
+      for (i = 1; i <= total; i++) {
+        row = order[i]
+        if (server_failed[row]) printf "%s|FAIL|server-failed\n", row
+        else if (count[row] == 1) printf "%s|%s|%s\n", row, status[row], client_reason[row]
+        else printf "%s|FAIL|replay-not-run\n", row
+      }
     }' < "$log") || return 1
 
   grep -aE '^NODE_BOOT_PORTS ([A-Z_]+=[0-9]+ ?)+$' "$log" | sort -u || true
+
+  if [[ "$result" == NODE_BOOT_PASS ]] && grep -qE '^[^|]+\.(client|full)\|FAIL\|' <<< "$rows"; then
+    result=NODE_BOOT_FAIL
+  fi
   printf 'CLOUD_RUN group=%s result=%s seconds=%s\nROWS-BEGIN\n' "$group" "$result" "$seconds"
   [[ -z "$rows" ]] || printf '%s\n' "$rows"
   printf 'ROWS-END\n'
@@ -81,69 +120,21 @@ done
 
 uid=$(id -u 2>/dev/null) && [[ "$uid" =~ ^[0-9]+$ ]] || blocked uid_unavailable
 [[ "$uid" != 0 ]] || blocked running_as_root
-[[ $(stat -c %u / 2>/dev/null) == 0 ]] \
+[[ $(stat -c %u / 2>/dev/null) == 0 && $(stat -c %u /tmp 2>/dev/null) == 0 ]] \
   || blocked need_escalated_sandbox
 
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 # shellcheck source=/dev/null
 source /workspace/oteryn-env/env.sh >/dev/null 2>&1 || blocked cloud_env_unavailable
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
-RUNNER_TEMP="$(select_work_parent /tmp /var/tmp /dev/shm "${RUNNER_TEMP:-}" /workspace)" \
-  || blocked work_dir_unavailable
-export RUNNER_TEMP
+unset RUNNER_TEMP
 docker info >/dev/null 2>&1 || blocked docker_unavailable
 
 script_dir=$(dirname -- "${BASH_SOURCE[0]}")
 cd -- "$script_dir/../../.." 2>/dev/null || blocked checkout_unavailable
-work_dir=$(mktemp -d "$RUNNER_TEMP/node-boot-cloud.XXXXXX" 2>/dev/null) || blocked work_dir_unavailable
+work_parent="$(select_work_parent "${TMPDIR:-}" /tmp)" || blocked work_dir_unavailable
+work_dir=$(mktemp -d "$work_parent/node-boot-cloud.XXXXXX" 2>/dev/null) || blocked work_dir_unavailable
 printf 'Node boot logs are in %s\n' "$work_dir" >&2
-
-# Cloud invocations share the host network, including the Platform listeners.
-# Keep allocation independent of the disposable stack's filesystem location.
-allocate_ports() {
-  python3 - <<'PY_PORTS'
-import os
-import socket
-
-names = (
-    "NODE_BOOT_PG_PORT", "NODE_BOOT_PLATFORM_PORT", "NODE_BOOT_GAME_PORT",
-    "GAME_PLATFORM_PLATFORM_PG_PORT", "GAME_PLATFORM_HTTP_PORT",
-    "GAME_PLATFORM_INTERNAL_PORT", "GAME_PLATFORM_ADMISSION_PORT",
-    "GAME_PLATFORM_GATEWAY_PORT", "GAME_PLATFORM_CALLBACK_PORT",
-    "GAME_PLATFORM_NATIVE_PORT",
-)
-explicit = {int(os.environ[name]) for name in names if os.environ.get(name, "").isdigit()}
-reserved = []
-for name in names:
-    if name in os.environ:
-        continue
-    while True:
-        sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
-        reserved.append(sock)
-        port = sock.getsockname()[1]
-        if port not in explicit:
-            print(f"{name}={port}")
-            break
-PY_PORTS
-}
-
-port_settings="$(allocate_ports)" || blocked port_allocation_failed
-if [[ -n "$port_settings" ]]; then
-  while IFS= read -r setting; do export "$setting"; done <<< "$port_settings"
-fi
-
-child_pid=
-interrupt_run() {
-  trap '' INT TERM
-  if [[ -n "$child_pid" ]]; then
-    kill -TERM "$child_pid" 2>/dev/null || true
-    wait "$child_pid" || true
-  fi
-  exit "$1"
-}
-trap 'interrupt_run 130' INT
-trap 'interrupt_run 143' TERM
 
 failed=0
 index=0
@@ -153,10 +144,7 @@ for group in "$@"; do
   started=$SECONDS
   status=0
   NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
-    bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
-  child_pid=$!
-  wait "$child_pid" || status=$?
-  child_pid=
+    bash tools/qualification/node_boot/run.sh > "$log" 2>&1 || status=$?
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1
 done

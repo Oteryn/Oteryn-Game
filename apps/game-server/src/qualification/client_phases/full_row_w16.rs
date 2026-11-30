@@ -231,7 +231,7 @@ async fn population_step(
             y: i32::from(expected.y),
             floor: -i16::from(expected.floor),
         };
-        harness_support::route_step(&outcome, landing)?;
+        harness_support::assert_route_step(&outcome, landing)?;
         return Ok(outcome);
     }
     evidence(&format!(

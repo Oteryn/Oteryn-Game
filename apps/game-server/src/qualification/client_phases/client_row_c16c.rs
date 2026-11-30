@@ -5,26 +5,18 @@ use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 
 const SELLER: &str = "oteryn:npc.alexander";
 
-async fn place_buyer(clients: &SeamClients<'_>, at: TilePos, purpose: &str) -> TestResult {
-    wait_character_released(clients, C16C_CHARACTER).await?;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let updated = sqlx::query(
-        "UPDATE game_character_last_positions
-         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
-         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
-    )
-    .bind(i32::from(at.x))
-    .bind(i32::from(at.y))
-    .bind(-i16::from(at.floor))
-    .bind(clients.characters[C16C_CHARACTER].as_slice())
-    .bind(clients.world.as_slice())
-    .execute(&mut db)
-    .await?;
-    if updated.rows_affected() != 1 {
-        return Err("C16c fixture needs a saved position for the released buyer".into());
+pub(super) async fn place_released_character(
+    clients: &SeamClients<'_>,
+    index: usize,
+    at: TilePos,
+    row: &str,
+    purpose: &str,
+) -> TestResult {
+    if !character_prep::place_released_character(clients, index, at).await? {
+        return Err(format!("{row} fixture needs a saved position for the released character").into());
     }
     evidence(&format!(
-        "FIXTURE_PLACEMENT row=C16c purpose={purpose} tile={at:?}"
+        "FIXTURE_PLACEMENT row={row} purpose={purpose} tile={at:?}"
     ));
     Ok(())
 }
@@ -149,7 +141,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, directory: &Pat
     let origin = tile(client.world_spatial().actor_position)?;
     full_e2ef5::player_logout(&mut client).await?;
     drop(client);
-    place_buyer(clients, at, SELLER).await?;
+    place_released_character(clients, C16C_CHARACTER, at, "C16c", SELLER).await?;
     let mut client = connect_character(clients, 0xd5, C16C_CHARACTER).await?;
     if tile(client.world_spatial().actor_position)? != at {
         return Err("C16c admission did not restore the buyer beside Alexander".into());
@@ -157,7 +149,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, directory: &Pat
     let rune = buy_rune(&mut client, seller).await?;
     full_e2ef5::player_logout(&mut client).await?;
     drop(client);
-    place_buyer(clients, origin, "hunt-start").await?;
+    place_released_character(clients, C16C_CHARACTER, origin, "C16c", "hunt-start").await?;
     let mut client = connect_character(clients, 0xd5, C16C_CHARACTER).await?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         world
