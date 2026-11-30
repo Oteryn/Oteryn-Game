@@ -74,7 +74,10 @@ impl QuestWorldContext {
         if matches!(decoded.target, UseTarget::WorldObject(_))
             || decoded.use_with.is_some()
             || decoded.use_with_position.is_some()
-            || !matches!(decoded.use_with_map_item, Some(MapUseTarget::Object(_)))
+            || !matches!(
+                decoded.use_with_map_item,
+                Some(MapUseTarget::Object(_) | MapUseTarget::Item(_))
+            )
         {
             return None;
         }

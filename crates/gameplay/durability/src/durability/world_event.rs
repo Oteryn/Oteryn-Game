@@ -471,6 +471,13 @@ impl DurabilityRoot {
                     state.active = true;
                 }
             }
+            if state.reset_epoch != 0
+                && let Some(day) = changes::load(&mut tx, world, state.reset_epoch).await?
+                && let Some(message) = oteryn_gameplay_world_change::breach::announcement(&day)
+            {
+                state.announcement = message.to_owned();
+                state.active = true;
+            }
             if vintage::extends_season(&mut tx, world, state.reset_epoch).await? {
                 if !state.announcement.is_empty() { state.announcement.push(' '); }
                 state.announcement.push_str("Annual Autumn Vintage is finishing its last shipments.");

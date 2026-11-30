@@ -126,7 +126,11 @@ impl NativeBindings {
             });
         }
         for kind in crate::counter::CounterKind::ALL {
-            if crate::owner::counter_admitted(kind) {
+            // The breach is already owned by the reset-scoped counter row.
+            // Preserve the immutable v1 document of previously committed saves.
+            if kind != crate::counter::CounterKind::Nimmersatt
+                && crate::owner::counter_admitted(kind)
+            {
                 result.bindings.push(Binding::CounterPolicy {
                     key: kind.key().into(),
                 });

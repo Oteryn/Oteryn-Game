@@ -950,6 +950,7 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ];
     native_callbacks.extend(super::elvenbane::callbacks());
     native_callbacks.extend(super::last_creep_native::callbacks()?);
+    native_callbacks.extend(super::nimmersatt::callbacks()?);
     native_callbacks.extend(super::fire_feathered_native::callbacks());
     native_callbacks.extend(super::goblin_merchant::callbacks()?);
     native_callbacks.extend(super::shared_world_progress::callbacks());
@@ -1574,6 +1575,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                                 .and_then(|key| key.split_once('/'))
                                 .is_some_and(|(program, _)| program == gate)
                         }))
+                        || super::nimmersatt::admitted_source(callback, source)
                         || phase::authored_source(callback, source)
                         || (source == "oteryn:authored:bewitched/s4"
                             && callback.quest == "oteryn:quest.authored.bewitched"

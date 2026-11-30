@@ -474,10 +474,10 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         fire_from_the_earth: false,
         world_counters: false,
         swamp_fever: None,
-        counter_stages: [0; 8],
-        counter_generations: [0; 8],
-        counter_quest_occurrences: [0; 8],
-        counter_progress: [[0; 3]; 8],
+        counter_stages: [0; 9],
+        counter_generations: [0; 9],
+        counter_quest_occurrences: [0; 9],
+        counter_progress: [[0; 3]; 9],
         shared_used_sources_mask: 0,
     }
 }

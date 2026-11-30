@@ -75,6 +75,7 @@ pub mod monk_shrines;
 pub mod native_kill_goals;
 pub mod native_kills;
 pub mod native_rules;
+pub mod nimmersatt;
 pub mod npc_magic;
 pub mod npc_rules;
 pub mod planegazer_finale;

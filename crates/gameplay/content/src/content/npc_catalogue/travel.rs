@@ -104,6 +104,9 @@ struct Correction {
 pub const CRYSTAL_HELPERS: &str =
     include_str!("../../../../../../content/services/travel/crystal-helpers.json");
 
+pub const NIMMERSATT_PASSAGE: &str =
+    include_str!("../../../../../../content/services/travel/nimmersatt-lair.json");
+
 /// Bind route corrections to the same revision as their production conversation book.
 pub fn revision_material() -> &'static str {
     include_str!("travel_routes.json")
@@ -121,6 +124,9 @@ fn corrections() -> &'static [Correction] {
         };
         historical.retain(|row| !helpers.iter().any(|helper| helper.key == row.key));
         historical.extend(helpers);
+        if let Ok(routes) = serde_json::from_str::<Vec<Correction>>(NIMMERSATT_PASSAGE) {
+            historical.extend(routes);
+        }
         historical
     })
 }
