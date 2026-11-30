@@ -1073,6 +1073,9 @@ pub(super) async fn exercise(
         ))
         .await;
     }
+    if name == super::horse_station_rental_fixtures::NAME {
+        return Box::pin(super::horse_station_rental_fixtures::exercise(owner, admitted, h)).await;
+    }
     if name == "qengine-rewards-fibula-native-goals" {
         return Box::pin(super::questpc6_native_goals_fixtures::exercise(owner, admitted, h)).await;
     }

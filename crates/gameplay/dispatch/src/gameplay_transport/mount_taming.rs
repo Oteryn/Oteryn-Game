@@ -450,6 +450,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 source: event.clone(),
             })
             .collect();
+        let station_escape_generation = if let Some((_, target)) = creature_target
+            && rule.creature_key == "oteryn:creature.wild_horse"
+        {
+            let rule = crate::durability::world_event::creature_cycle::HORSE_STATION;
+            let identity = runtime
+                .raid_identity_for_actor(target)
+                .map_err(|_| reject)?;
+            runtime
+                .creature_cycle(rule.key)
+                .filter(|cursor| {
+                    cursor.escaped && identity.is_some_and(|id| id.firing_id == cursor.firing_id)
+                })
+                .map(|cursor| cursor.generation)
+        } else {
+            None
+        };
         let request = MountTamingRequest {
             item: ItemUseRequest {
                 kind: ItemUseKind::MountTaming,
@@ -480,6 +496,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .target_item_key
                 .clone()
                 .unwrap_or_else(|| rule.creature_key.clone()),
+            station_escape_generation,
             cosmetics: cosmetics.clone(),
             draw,
             achievements,

@@ -14,10 +14,16 @@ fn id(seed: u8) -> [u8; 16] {
 }
 
 fn wolf_step(item: u16, key: &str, reward: u16, captures: bool) -> TestResult {
-    wolf_move(item, key, reward, captures, false)
+    creature_move(item, key, reward, captures, false)
 }
 
-fn wolf_move(item: u16, key: &str, reward: u16, captures: bool, relocating: bool) -> TestResult {
+fn creature_move(
+    item: u16,
+    key: &str,
+    reward: u16,
+    captures: bool,
+    relocating: bool,
+) -> TestResult {
     let world = WorldId::decode(&id(1)).map_err(|e| format!("{e:?}"))?;
     let channel = ChannelId::decode(&id(2)).map_err(|e| format!("{e:?}"))?;
     let node = NodeId::decode(&id(3)).map_err(|e| format!("{e:?}"))?;
@@ -188,7 +194,7 @@ fn wolf_move(item: u16, key: &str, reward: u16, captures: bool, relocating: bool
     assert_eq!(
         !runtime.contains_live_creature(wolf),
         captures,
-        "Crystal trap.lua:39-42 removes Starving Wolf on committed monster step"
+        "only the eligible creature is removed on the committed step"
     );
     let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(collision) =
         cells.index()
@@ -240,7 +246,11 @@ fn wolf_move(item: u16, key: &str, reward: u16, captures: bool, relocating: bool
             .map(|(_, _, effect)| *effect)
             .collect::<Vec<_>>(),
         if captures {
-            vec![if item == 12368 { 32 } else { 44 }]
+            vec![match item {
+                12368 => 32,
+                12721 => 44,
+                _ => 3,
+            }]
         } else {
             vec![]
         }
@@ -299,9 +309,34 @@ fn relocation_emits_entry_callbacks_and_one_trap_record() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            wolf_move(12368, "oteryn:creature.starving_wolf", 12369, true, true)?;
-            wolf_move(12721, "oteryn:creature.thornfire_wolf", 100, true, true)
+            creature_move(12368, "oteryn:creature.starving_wolf", 12369, true, true)?;
+            creature_move(12721, "oteryn:creature.thornfire_wolf", 100, true, true)
         })?
         .join()
         .map_err(|_| "relocation test panicked")?
+}
+
+#[test]
+fn horse_station_real_step_returns_only_the_eligible_horse() -> TestResult {
+    let rule = oteryn_gameplay_durability::durability::world_event::creature_cycle::HORSE_STATION;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            creature_move(
+                rule.return_appearance,
+                "oteryn:creature.wild_horse",
+                100,
+                false,
+                false,
+            )?;
+            creature_move(
+                rule.return_appearance,
+                rule.return_creature,
+                100,
+                true,
+                false,
+            )
+        })?
+        .join()
+        .map_err(|_| "stable StepIn test thread")?
 }

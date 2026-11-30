@@ -120,7 +120,7 @@ pub fn personal_event_profile(quest: &str) -> Option<PersonalEventProfile> {
         // Orockle's mission dialogue is commented out: npc/orockle.lua:56-70.
         "oteryn:quest.authored.hive_born_world_change" => unavailable(1886),
         "oteryn:quest.authored.hive_outpost_mini_world_change" => unavailable(2271),
-        "oteryn:quest.horse_station_world_change" => P::SharedWorldOnly {
+        HORSE_STATION_QUEST => P::SharedWorldOnly {
             source: "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/globalevents/spawn/horse_station_world_change.lua",
             line: 58,
         },
@@ -175,4 +175,59 @@ pub fn personal_event_offered(callback: &RewardCallback) -> bool {
             PersonalEventProfile::Unavailable { .. } | PersonalEventProfile::SharedWorldOnly { .. }
         )
     ) && crate::quest::shared_world_progress::accepted_task(&callback.key).is_none()
+}
+
+/// Shared World phase owns the station. The character track records a paid
+/// rental start only, and never acts as a World transition by itself.
+pub const HORSE_STATION_QUEST: &str = "oteryn:quest.horse_station_world_change";
+pub const HORSE_RENTAL_TRACK: &str = "oteryn:quest-progress/horse-station/rental-start";
+pub const HORSE_RENTAL_MOUNTS: [&str; 3] = [
+    "oteryn:content.mount.rented_horse",
+    "oteryn:content.mount.rented_horse_brown",
+    "oteryn:content.mount.rented_horse_gray",
+];
+pub const HORSE_RENTAL_CALLBACKS: [&str; 2] = [
+    "oteryn:quest-reward/horse-station/appaloosa/rent",
+    "oteryn:quest-reward/horse-station/palomino/rent",
+];
+
+/// The installed landmark journey predates the two rental callbacks. Preserve
+/// its exact definition hash and the new track's canonical zero default.
+pub(in crate::quest) fn retain_horse_station_predecessor(
+    catalogue: &mut super::QuestStateCatalogue,
+) {
+    use crate::quest::{NpcDefinitionPredecessor, definition_hash};
+    if !HORSE_RENTAL_CALLBACKS
+        .iter()
+        .all(|key| catalogue.transition(key).is_some())
+    {
+        return;
+    }
+    let tracks = catalogue
+        .tracks
+        .iter()
+        .filter(|(_, track)| track.quest == HORSE_STATION_QUEST && track.key != HORSE_RENTAL_TRACK)
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(_, transition)| {
+            transition.quest == HORSE_STATION_QUEST
+                && !transition
+                    .effects
+                    .iter()
+                    .any(|effect| effect.track == HORSE_RENTAL_TRACK)
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let hash = definition_hash(HORSE_STATION_QUEST, &tracks, &transitions);
+    catalogue
+        .predecessors
+        .entry(HORSE_STATION_QUEST.into())
+        .or_default()
+        .push(NpcDefinitionPredecessor {
+            hash,
+            defaults: [(HORSE_RENTAL_TRACK.into(), 0)].into(),
+        });
 }

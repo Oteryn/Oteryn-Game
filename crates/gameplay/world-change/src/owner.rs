@@ -1,5 +1,6 @@
 //! Shared rules for the existing reset/event owner. Channel effects remain in map/daily.
 use crate::daily::DailyWorldChanges;
+pub mod creature_cycle;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
@@ -150,5 +151,35 @@ mod imported_layer_tests {
         day.fury_gates = Some(day.fury_exit);
         day.reset_epoch = 0;
         assert!(!is_active(&day, "fury_gates/thais"));
+    }
+}
+
+#[cfg(test)]
+mod creature_cycle_tests {
+    use super::creature_cycle::{Cycle, HORSE_STATION};
+
+    #[test]
+    fn horse_station_cycle_returns_expire_and_move_between_waves() {
+        let rule = HORSE_STATION;
+        let normal = Cycle::default();
+        let start = 1_000;
+        assert_eq!(normal.paid_start(rule, start, rule.start_roll), normal);
+        let escaped = normal.paid_start(rule, start, rule.start_roll - 1);
+        assert_eq!(escaped.paid_start(rule, start + 1, 0), escaped);
+        assert_eq!(normal.wave(rule, start), None);
+        assert_eq!(escaped.wave(rule, start), Some(0));
+        assert_eq!(escaped.wave(rule, start + rule.wave_ms - 1), Some(0));
+        assert_eq!(escaped.wave(rule, start + rule.wave_ms), Some(1));
+        assert_eq!(escaped.wave(rule, start + rule.duration_ms), None);
+        assert_eq!(escaped.expire(rule, start + rule.duration_ms - 1), escaped);
+        assert_eq!(
+            escaped.expire(rule, start + rule.duration_ms),
+            escaped.close()
+        );
+        assert_eq!(escaped.stable_entry(rule, start, 1), escaped);
+        let restored = escaped.stable_entry(rule, start, 0);
+        assert_eq!(restored.wave(rule, start), None);
+        assert!(restored.generation > escaped.generation);
+        assert_eq!(restored.stable_entry(rule, start, 0), restored);
     }
 }

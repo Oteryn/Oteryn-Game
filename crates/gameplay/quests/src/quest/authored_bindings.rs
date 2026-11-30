@@ -9,7 +9,9 @@ pub(crate) mod embedded;
 pub mod hits;
 mod imported_recipe;
 mod occurrence;
+pub(super) use occurrence::retain_horse_station_predecessor;
 pub use occurrence::{
+    HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_MOUNTS, HORSE_RENTAL_TRACK, HORSE_STATION_QUEST,
     Occurrence, PersonalEventProfile, counter_canonical_quest, counter_helper_quest,
     personal_event_offered, personal_event_profile,
 };
