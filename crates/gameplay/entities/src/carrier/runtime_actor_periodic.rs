@@ -225,12 +225,15 @@ impl ChannelRuntimeV1 {
         }
         if self
             .encounter_hooks()
-            .is_some_and(|hooks| hooks.contains(actor))
+            .is_some_and(|hooks| hooks.blocks_staged_damage(actor, Some(now_us / 1_000)))
         {
             return Err(
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
             );
         }
+        let minimum_health = self
+            .encounter_hooks()
+            .map_or(0, |hooks| hooks.minimum_health(actor));
         if !before.state.conditions.accepts_time(now_us) {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
@@ -433,6 +436,11 @@ impl ChannelRuntimeV1 {
                     let healed = health_after.saturating_sub(health_before_healing);
                     let damage = if let Some(tag) = soulpit {
                         tag.incoming_health_change(damage, health_after, before.maximum_health)?
+                    } else {
+                        damage
+                    };
+                    let damage = if minimum_health > 0 {
+                        damage.min(health_after.saturating_sub(minimum_health).max(0))
                     } else {
                         damage
                     };

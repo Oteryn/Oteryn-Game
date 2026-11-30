@@ -587,6 +587,91 @@ fn arbaziloth_replacement_retries_refused_placement() {
 }
 
 #[test]
+fn q115_curse_transfer_restarts_clock_and_cannot_bounce_or_rescue_expired_holder() {
+    use super::timed::{CurseStage, TransferableCurse};
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        8,
+        ChannelContentPin::test(world),
+    )
+    .unwrap();
+    let mut player = |tag| {
+        let session = GameSessionId::decode(&uuid(tag)).unwrap();
+        let reserved = runtime.reserve_fresh_session(session).unwrap();
+        runtime.commit_fresh_session(reserved).unwrap()
+    };
+    let first = player(4);
+    let second = player(5);
+    let mut curse = TransferableCurse::new(15_000, 10_000);
+    assert!(curse.start(first, 1_000));
+    assert!(!curse.start(second, 2_000));
+    assert_eq!(curse.status(16_000), Some((first, CurseStage::Second)));
+    assert!(curse.transfer(first, second, 20_000));
+    assert!(!curse.transfer(second, first, 21_000));
+    assert_eq!(curse.status(34_999), Some((second, CurseStage::First)));
+    assert_eq!(curse.status(35_000), Some((second, CurseStage::Second)));
+    assert_eq!(curse.status(45_000), Some((second, CurseStage::Eject)));
+    assert!(!curse.transfer(second, player(6), 45_000));
+    curse.clear();
+    assert!(curse.start(first, 45_001));
+}
+
+#[test]
+fn q115_native_damage_honors_window_and_reset_floor() {
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        8,
+        ChannelContentPin::test(world),
+    )
+    .unwrap();
+    let boss = ExactActorRef(
+        runtime
+            .admit_encounter_fixture_actor(
+                oteryn_gameplay_entities::carrier::ActorState(0),
+                "oteryn:creature.faceless_bane",
+                100,
+                None,
+            )
+            .unwrap(),
+    );
+    gates::protect(&mut runtime, &[boss]).unwrap();
+    let hit = |runtime: &mut ChannelRuntimeV1, now, occurrence, binding| {
+        runtime.borrow_exact_actor_commit_at(now).commit_damage(
+            boss,
+            OwnerDamageCommand {
+                target: b"oteryn:creature.faceless_bane",
+                occurrence,
+                binding,
+                damage: 100,
+            },
+        )
+    };
+    assert!(hit(&mut runtime, 100, b"closed", b"closed\0hit").is_err());
+    gates::open_until(&mut runtime, boss, 160, 20).unwrap();
+    let result = hit(&mut runtime, 101, b"open", b"open\0hit").unwrap();
+    assert_eq!(result.health_after, 20);
+    let repeat = hit(&mut runtime, 102, b"open", b"open\0hit").unwrap();
+    assert_eq!(repeat.health_after, 20);
+    assert!(hit(&mut runtime, 160, b"expired", b"expired\0hit").is_err());
+}
+
+#[test]
 fn king_zelos_linked_life_commits_and_replays_across_exact_actors() -> Result<(), CarrierError> {
     use oteryn_gameplay_entities::*;
     let world = WorldId::decode(&uuid(1)).map_err(|_| CarrierError::WrongScope)?;

@@ -15,6 +15,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
 
+mod timed;
+use timed::TimedFight;
+
 const MAX_ENCOUNTERS: usize = 64;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
@@ -38,6 +41,7 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    Timed(Box<TimedFight>),
     KingZelos(Box<KingZelosEncounter>),
     Interactions(Box<InteractionEncounter>),
 }
@@ -48,6 +52,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::Timed(fight) => fight.is_current(runtime),
             Self::KingZelos(fight) => fight.is_current(runtime),
             Self::Interactions(fight) => fight.is_current(runtime),
         }
@@ -58,6 +63,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::Timed(fight) => fight.contains(actor),
             Self::KingZelos(fight) => fight.contains(actor),
             Self::Interactions(fight) => fight.contains(actor),
         }
@@ -68,6 +74,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::Timed(fight) => fight.contains(actor),
             Self::KingZelos(fight) => fight.contains_terminal(actor),
             Self::Interactions(_) => false,
         }
@@ -84,6 +91,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::Timed(fight) => fight.projected_death(runtime, actor),
             Self::KingZelos(fight) => fight.projected_death(runtime, actor, now_ms),
             Self::Interactions(fight) => fight.projected_death(runtime, actor, now_us),
         }
@@ -97,6 +105,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::Timed(fight) => fight.victors(runtime),
             Self::KingZelos(fight) => fight.victors(runtime),
             Self::Interactions(_) => Ok(None),
         }
@@ -203,7 +212,7 @@ impl Registry {
             if !phase.fight.is_current(runtime) {
                 return !phase.clear_fire();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::KingZelos(_)) {
+            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::KingZelos(_) | Fight::Timed(_)) {
                 return true;
             }
             match phase.fight.victors(runtime) {
@@ -289,6 +298,13 @@ impl Registry {
             if phase.fight.victors(runtime).ok().flatten().is_none() {
                 return;
             }
+            if phase.frozen.is_none() && matches!(phase.fight, Fight::Timed(_)) {
+                phase.credits.retain(|credit| {
+                    runtime.read_actor_position(credit.actor).is_ok_and(|at| {
+                        super::quest_callbacks::room_contains(&phase.room, at.position())
+                    })
+                });
+            }
             let (_, recipients) = phase.frozen.get_or_insert_with(|| {
                 (
                     entry.target,
@@ -321,6 +337,20 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if matches!(encounter.phase, Some(EncounterPhase::TimedInteraction(_))) {
+        let fight = TimedFight::bind(runtime, encounter, players, actors, now_us / 1_000, &cells)?;
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::Timed(Box::new(fight)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
     if encounter.phase == Some(EncounterPhase::Arbaziloth) {
         let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             cells.index()
@@ -809,8 +839,12 @@ impl ActivePhase {
     }
 }
 
-pub(super) fn tick(runtime: &mut ChannelRuntimeV1, states: &ChannelSpellStates, now_us: u64) {
-    tick_phases(runtime, states, now_us, true);
+pub(super) fn tick(
+    runtime: &mut ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    now_us: u64,
+) -> Vec<(GameSessionId, &'static str)> {
+    tick_phases(runtime, states, now_us, true)
 }
 
 /// Dispatch source life-drain through the existing player-vitals and lethal owner.
@@ -879,9 +913,10 @@ fn tick_phases(
     states: &ChannelSpellStates,
     now_us: u64,
     periodic: bool,
-) {
+) -> Vec<(GameSessionId, &'static str)> {
+    let mut feedback = Vec::new();
     let Ok(mut active) = states.encounter_phases.active.lock() else {
-        return;
+        return feedback;
     };
     active.retain_mut(|phase| {
         if !periodic
@@ -927,13 +962,11 @@ fn tick_phases(
                 }
             };
         }
-        let ActivePhase {
-            key, fight, cells, ..
-        } = phase;
-        let advance = match fight {
-            Fight::Arbaziloth(fight) => fight
-                .advance(runtime, now_ms, |runtime, at| placement(cells, runtime, at))
-                .map(|_| ()),
+        let advance = match &mut phase.fight {
+            Fight::Timed(_) => match phase.tick_timed(runtime, states, now_ms, &mut feedback) {
+                Ok(keep) => return keep,
+                Err(error) => Err(error),
+            },
             Fight::KingZelos(fight) => {
                 let occupied = phase.participants.iter().any(|&(actor, session)| {
                     !states.is_dead(actor)
@@ -944,17 +977,17 @@ fn tick_phases(
                 });
                 if occupied && !fight.exit_due(now_ms) {
                     if let Err(error) =
-                        fight.advance(runtime, now_ms, |runtime, at| placement(cells, runtime, at))
+                        fight.advance(runtime, now_ms, |runtime, at| placement(&phase.cells, runtime, at))
                     {
                         super::operator_event(&format!(
-                            "encounter_phase_deferred key={key} reason={error:?}"
+                            "encounter_phase_deferred key={} reason={error:?}", phase.key
                         ));
                     }
                     return true;
                 }
                 match eject_room(
                     runtime,
-                    cells,
+                    &phase.cells,
                     |at| super::quest_callbacks::room_contains(&phase.room, at),
                     king_zelos::EXIT,
                 )
@@ -964,25 +997,38 @@ fn tick_phases(
                     Err(error) => Err(error),
                 }
             }
-            Fight::CourtWarlock(fight) => match tick_court_warlock(runtime, fight, cells, now_us) {
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
+            Fight::Arbaziloth(fight) => fight
+                .advance(runtime, now_ms, |runtime, at| {
+                    placement(&phase.cells, runtime, at)
+                })
+                .map(|_| ()),
+            Fight::CourtWarlock(fight) => {
+                match tick_court_warlock(runtime, fight, &phase.cells, now_us) {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
             Fight::Interactions(_) => Ok(()),
             Fight::Cults(fight) => {
-                fight.advance(runtime, |runtime, at| placement(cells, runtime, at))
+                fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at))
             }
         };
         if let Err(error) = advance {
             super::operator_event(&format!(
-                "encounter_phase_deferred key={key} reason={error:?}"
+                "encounter_phase_deferred key={} reason={error:?}",
+                phase.key
             ));
             return true;
         }
-        fight
+        phase
+            .fight
             .victors(runtime)
             .is_ok_and(|victors| victors.is_none())
     });
+    feedback
 }
 
 fn tick_court_warlock(

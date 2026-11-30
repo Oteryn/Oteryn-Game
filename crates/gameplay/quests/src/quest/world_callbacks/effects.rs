@@ -387,7 +387,7 @@ pub struct Encounter {
     pub phase: Option<EncounterPhase>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
@@ -395,6 +395,38 @@ pub enum EncounterPhase {
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
     Cults,
+    #[serde(rename = "timed_interaction")]
+    TimedInteraction(TimedInteraction),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TimedInteraction {
+    pub exit: Position,
+    pub limit_ms: u32,
+    pub victory_grace_ms: u32,
+    pub mechanic: TimedMechanic,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum TimedMechanic {
+    TileWindow {
+        tiles: Vec<Position>,
+        presses: u8,
+        reuse_ms: u32,
+        window_ms: u32,
+        resets: u8,
+        reset_percent: u8,
+    },
+    Curse {
+        pole: super::NativeSelector,
+        eject: Position,
+        first_ms: u32,
+        second_ms: u32,
+        cast_interval_ms: u32,
+        pole_reuse_ms: u32,
+    },
     #[serde(rename = "king_zelos")]
     KingZelos,
     #[serde(rename = "podzilla_coin_toss")]
@@ -1047,6 +1079,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::personal_trial::admitted(callback)
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
+                && !super::exact_timed_encounter(callback)
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
                 && !shared_offering
@@ -1111,6 +1144,51 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
         let source_party = encounter.phase.is_some();
         let delayed = encounter.phase == Some(EncounterPhase::CourtWarlock);
+        if let Some(EncounterPhase::TimedInteraction(timed)) = &encounter.phase
+            && (encounter.monsters.len() != 1
+                || !pos(timed.exit)
+                || in_room(timed.exit)
+                || !(1..=3_600_000).contains(&timed.limit_ms)
+                || timed.victory_grace_ms > timed.limit_ms
+                || match &timed.mechanic {
+                    TimedMechanic::TileWindow {
+                        tiles,
+                        presses,
+                        reuse_ms,
+                        window_ms,
+                        resets,
+                        reset_percent,
+                    } => {
+                        !(1..=32).contains(&tiles.len())
+                            || !(1..=32).contains(presses)
+                            || !tiles.iter().all(|tile| pos(*tile) && in_room(*tile))
+                            || tiles.iter().collect::<BTreeSet<_>>().len() != tiles.len()
+                            || !(1..=timed.limit_ms).contains(reuse_ms)
+                            || !(1..=timed.limit_ms).contains(window_ms)
+                            || *resets > 8
+                            || !(1..=99).contains(reset_percent)
+                    }
+                    TimedMechanic::Curse {
+                        pole,
+                        eject,
+                        first_ms,
+                        second_ms,
+                        cast_interval_ms,
+                        pole_reuse_ms,
+                    } => {
+                        !pos(pole.position)
+                            || !in_room(pole.position)
+                            || !pos(*eject)
+                            || in_room(*eject)
+                            || pole.appearance == 0
+                            || [first_ms, second_ms, cast_interval_ms, pole_reuse_ms]
+                                .into_iter()
+                                .any(|time| !(1..=timed.limit_ms).contains(time))
+                    }
+                })
+        {
+            return false;
+        }
         let foreign_podzilla = !podzilla_room
             && encounter
                 .phase
@@ -1392,6 +1470,28 @@ mod phase_tests {
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn q115_generated_arenas_load_and_bad_timed_selectors_are_refused() -> Result<(), String> {
+    let document = super::DREAM_COURTS_ENCOUNTERS;
+    let callbacks = super::parse(document)?;
+    assert_eq!(callbacks.len(), 2);
+    assert!(
+        super::load()?
+            .iter()
+            .filter(|callback| callbacks.contains(callback))
+            .count()
+            == 2
+    );
+    let mut invalid: serde_json::Value =
+        serde_json::from_str(document).map_err(|error| error.to_string())?;
+    let tiles = &mut invalid["callbacks"][0]["effects"]["encounter"]["phase"]["timed_interaction"]
+        ["mechanic"]["tile_window"]["tiles"];
+    tiles[1] = tiles[0].clone();
+    assert!(super::parse(&invalid.to_string()).is_err());
+    Ok(())
 }
 
 #[cfg(test)]

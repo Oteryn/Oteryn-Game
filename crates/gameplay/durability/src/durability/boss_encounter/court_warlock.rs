@@ -15,6 +15,8 @@ use sqlx::{Postgres, Transaction};
 pub enum SourceBossLever {
     CourtWarlock,
     Arbaziloth,
+    FacelessBane,
+    NightmareBeast,
 }
 
 #[derive(Clone)]
@@ -31,16 +33,25 @@ pub enum SourceBossAdmission {
 }
 
 impl SourceBossLever {
-    fn boss(self) -> &'static str {
+    pub fn boss_key(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
+            Self::FacelessBane => "oteryn:boss.faceless_bane",
+            Self::NightmareBeast => "oteryn:boss.the_nightmare_beast",
+        }
+    }
+
+    fn maximum_party(self) -> usize {
+        match self {
+            Self::NightmareBeast => 10,
+            _ => 5,
         }
     }
 
     fn cooldown_seconds(self) -> u64 {
         match self {
-            Self::CourtWarlock => 72_000,
+            Self::CourtWarlock | Self::FacelessBane | Self::NightmareBeast => 72_000,
             // Crystal 201189f8 arbaziloth_lever.lua, timeToFightAgain.
             Self::Arbaziloth => 20 * 60 * 60,
         }
@@ -64,7 +75,9 @@ impl DurabilityRoot {
             lever,
             mut party,
         } = reservation;
-        if !(1..=5).contains(&party.len()) || !cooldown_storage::reward_uuid(&admission) {
+        if !(1..=lever.maximum_party()).contains(&party.len())
+            || !cooldown_storage::reward_uuid(&admission)
+        {
             return Ok(false);
         }
         party.sort_by_key(|fence| *fence.character_id.as_bytes());
@@ -96,7 +109,7 @@ impl DurabilityRoot {
                 }
             }
             let keys = party.iter().map(|fence| {
-                BossRewardKey::new(fence.character_id, lever.boss())
+                BossRewardKey::new(fence.character_id, lever.boss_key())
                     .map_err(|_| DurabilityError::InvalidStoredState)
             }).collect::<Result<Vec<_>, _>>()?;
             let party_bytes: Vec<u8> = keys.iter()
@@ -107,7 +120,7 @@ impl DurabilityRoot {
                    FROM game_source_boss_admissions WHERE admission=encode($1,'hex')::uuid",
             )
             .bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
-            .bind(lever.boss()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
+            .bind(lever.boss_key()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
             if operation == SourceBossAdmission::Reconcile {
                 return if exact == Some(true) {
                     exact_cooldowns(&mut tx, &keys, &admission).await
@@ -154,7 +167,7 @@ impl DurabilityRoot {
                  VALUES(encode($1,'hex')::uuid,$2,$3::text::numeric,$4,$5)
                  ON CONFLICT (admission) DO NOTHING",
             ).bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
-                .bind(lever.boss()).bind(party_bytes).execute(&mut *tx).await?;
+                .bind(lever.boss_key()).bind(party_bytes).execute(&mut *tx).await?;
             if inserted.rows_affected() != 1 {
                 return Ok(false);
             }

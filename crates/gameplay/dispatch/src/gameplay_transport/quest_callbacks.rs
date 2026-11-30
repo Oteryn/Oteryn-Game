@@ -1485,6 +1485,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             super::world_map::resolve_map_target(&source, target, |_| None::<()>).ok()?
         };
+        if selected_tool.is_none()
+            && let Some(outcome) = self
+                .use_encounter_curse_pole(actor, command, map, resolved.placement_key)
+                .await
+        {
+            return Some(outcome);
+        }
         if !self
             .reconcile_pending_scene_items(map, resolved.placement_key)
             .await

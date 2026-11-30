@@ -369,7 +369,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         trace.set("ai_periodic_due");
         let periodic_pass = !retained_work && now.get() >= states.next_monster_ai_pass_us;
         if periodic_pass {
-            super::encounter_phases::tick(&mut runtime, &states, now.get());
+            for (session, message) in
+                super::encounter_phases::tick(&mut runtime, &states, now.get())
+            {
+                self.states.chat.push_quest_feedback(session, message);
+            }
             super::encounter_phases::dispatch_shard_explosions(
                 &runtime,
                 &mut states,

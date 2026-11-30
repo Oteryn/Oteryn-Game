@@ -1,24 +1,59 @@
 //! Source progress for terminal deaths proved by the shared encounter owner.
 use super::{Counter, QuestComparison, QuestEffect, QuestEffectKind};
 
+pub(super) const DREAM_COURTS: &str = "oteryn:quest.the_dream_courts_quest";
+
 // Crystal 201189f, creaturescripts_bosses_mission_cults.lua:4,48-52:
 // https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua
-pub(super) const COUNTERS: &[Counter] = &[Counter {
-    authored_stage: false,
-    transition: "oteryn:quest-transition/native-kills/cults-essence",
-    creature: "oteryn:creature.essence_of_malice",
-    quest: "oteryn:quest.cults_of_tibia_quest",
-    track: "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
-    gate: "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
-    maximum: 2,
-    world_change: None,
-}];
+pub(super) const COUNTERS: &[Counter] = &[
+    Counter {
+        authored_stage: false,
+        transition: "oteryn:quest-transition/native-kills/cults-essence",
+        creature: "oteryn:creature.essence_of_malice",
+        quest: "oteryn:quest.cults_of_tibia_quest",
+        track: "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
+        gate: "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
+        maximum: 2,
+        world_change: None,
+    },
+    Counter {
+        authored_stage: false,
+        transition: "oteryn:quest-transition/native-kills/dream-courts-faceless-bane",
+        creature: "oteryn:creature.faceless_bane",
+        quest: DREAM_COURTS,
+        track: "oteryn:quest-progress/crystalserver/quest/u12_00/the_dream_courts/haunted_house/questline",
+        gate: "oteryn:quest-progress/crystalserver/quest/u12_00/the_dream_courts/haunted_house/questline",
+        maximum: 5,
+        world_change: None,
+    },
+    Counter {
+        authored_stage: false,
+        transition: "oteryn:quest-transition/native-kills/dream-courts-nightmare-beast",
+        creature: "oteryn:creature.the_nightmare_beast",
+        quest: DREAM_COURTS,
+        track: "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline",
+        gate: "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline",
+        maximum: 3,
+        world_change: None,
+    },
+];
 
 pub(super) fn gate_bounds(counter: &Counter) -> Option<(i64, i64)> {
     COUNTERS
         .iter()
         .any(|entry| entry.transition == counter.transition)
-        .then_some((0, counter.maximum - 1))
+        .then(|| {
+            let before = counter.maximum - 1;
+            // Dream Courts advances the donor pre-boss stage by one.
+            (
+                if counter.quest == DREAM_COURTS {
+                    before
+                } else {
+                    0
+                },
+                before,
+            )
+        })
 }
 
 pub(super) fn effects(counter: &Counter) -> Option<Vec<QuestEffect>> {
