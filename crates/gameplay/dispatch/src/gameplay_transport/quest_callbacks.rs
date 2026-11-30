@@ -12,7 +12,7 @@ mod clear_area;
 mod committed_copy;
 mod court_warlock;
 #[cfg(test)]
-pub(super) use court_warlock::PRE_SOURCE_BOSS_CHARGE;
+pub(super) use court_warlock::{PRE_SOURCE_BOSS_CHARGE, SOURCE_BOSS_PAID};
 #[path = "daily_world_gates.rs"]
 mod daily_world_gates;
 mod dreamer_carrot;
@@ -118,7 +118,7 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
-    source_boss_party: std::sync::Mutex<Vec<GameSessionId>>,
+    source_boss_parties: court_warlock::PublishingParties,
     timed: std::sync::Mutex<Vec<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<Vec<encounter::EncounterVisit>>,
     records: std::sync::Mutex<std::collections::HashMap<GameSessionId, Pending>>,

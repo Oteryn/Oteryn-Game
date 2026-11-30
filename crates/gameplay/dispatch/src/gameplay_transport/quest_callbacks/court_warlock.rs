@@ -33,17 +33,71 @@ struct SourceBossPublication<'a> {
     lever: SourceBossLeverProjection,
 }
 
-struct PublishingParty<'a> {
-    publishing: &'a std::sync::Mutex<Vec<GameSessionId>>,
+#[derive(Default)]
+pub(super) struct PublishingParties {
+    reservations: std::sync::Mutex<Vec<PartyReservation>>,
+    finished: tokio::sync::Notify,
+}
+
+impl PublishingParties {
+    fn contains(&self, session: GameSessionId) -> Option<bool> {
+        let parties = self.reservations.lock().ok()?;
+        Some(
+            parties
+                .iter()
+                .any(|party| party.sessions.contains(&session)),
+        )
+    }
+}
+
+struct PartyReservation {
+    key: u64,
     sessions: Vec<GameSessionId>,
+    encounter: Encounter,
+}
+
+struct PublishingParty<'a> {
+    parties: &'a PublishingParties,
+    key: u64,
 }
 
 impl Drop for PublishingParty<'_> {
     fn drop(&mut self) {
-        self.publishing
+        self.parties
+            .reservations
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|session| !self.sessions.contains(session));
+            .retain(|party| party.key != self.key);
+        self.parties.finished.notify_waiters();
+    }
+}
+
+impl PendingCallbacks {
+    pub(in crate::gameplay_transport) fn source_boss_blocks_entry(
+        &self,
+        cell: crate::content::LogicalCell,
+    ) -> bool {
+        let Ok(floor) = i16::try_from(cell.z) else {
+            return false;
+        };
+        let position = MovementLocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor,
+        };
+        self.source_boss_parties
+            .reservations
+            .lock()
+            .map_or(true, |parties| {
+                parties.iter().any(|party| {
+                    super::encounter::room_contains(&party.encounter, position)
+                        || party
+                            .encounter
+                            .players
+                            .iter()
+                            .any(|pad| local(pad.from) == position)
+                })
+            })
     }
 }
 
@@ -84,6 +138,8 @@ pub(super) struct SourceBossUse<'a> {
 tokio::task_local! {
     pub(in crate::gameplay_transport) static PRE_SOURCE_BOSS_CHARGE:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(in crate::gameplay_transport) static SOURCE_BOSS_PAID:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -93,9 +149,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         self.states
             .quest_callbacks
-            .source_boss_party
-            .lock()
-            .map_or(true, |party| party.contains(&session))
+            .source_boss_parties
+            .contains(session)
+            .unwrap_or(true)
+    }
+
+    pub(in crate::gameplay_transport) async fn wait_source_boss_publication(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        let parties = &self.states.quest_callbacks.source_boss_parties;
+        loop {
+            // Register before inspecting the reservation so a concurrent release wakes us.
+            let finished = parties.finished.notified();
+            match parties.contains(session) {
+                Some(true) => finished.await,
+                Some(false) => return true,
+                None => return false,
+            }
+        }
     }
 
     pub(super) async fn source_boss_fence(
@@ -303,6 +375,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Rejected;
         }
 
+        #[cfg(test)]
+        if let Ok(barrier) = SOURCE_BOSS_PAID.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+
         // Build against the current carrier. The pre-COMMIT stage was only a
         // validation and must never replace unrelated changes made during SQL.
         let mut runtime = self.runtime.lock().await;
@@ -359,7 +437,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(Err(UseDisposition::Rejected));
         };
-        let QuestCause::Use(command) = source.cause else {
+        let (QuestCause::Use(command), Some(encounter)) =
+            (source.cause, &source.callback.effects.encounter)
+        else {
             return Ok(Err(UseDisposition::Rejected));
         };
         match self.stage_source_boss(
@@ -370,20 +450,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             source,
         ) {
             Ok(_) => {
-                let publishing = &self.states.quest_callbacks.source_boss_party;
-                let sessions: Vec<_> = roster
-                    .members
-                    .iter()
-                    .map(|&(_, _, session, _)| session)
-                    .collect();
-                publishing
+                let parties = &self.states.quest_callbacks.source_boss_parties;
+                parties
+                    .reservations
                     .lock()
                     .map_err(|_| DurabilityError::InvalidStoredState)?
-                    .extend(sessions.iter().copied());
+                    .push(PartyReservation {
+                        key: source.key,
+                        sessions: roster
+                            .members
+                            .iter()
+                            .map(|&(_, _, session, _)| session)
+                            .collect(),
+                        encounter: encounter.clone(),
+                    });
                 Ok(Ok(SourceBossPublication {
                     _party: PublishingParty {
-                        publishing,
-                        sessions,
+                        parties,
+                        key: source.key,
                     },
                     lever,
                 }))

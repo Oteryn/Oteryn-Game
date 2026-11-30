@@ -68,9 +68,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         expected: Option<crate::foundation::MovementPositionSnapshot>,
         follow: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
     ) -> (StepOutcome, Option<Duration>) {
-        if self.source_boss_publishing(session) {
-            return (StepOutcome::rejected(), None);
-        }
         if !self.resume_dawnport_departure(actor, session).await {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
@@ -89,11 +86,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Preflight SQL shares the field owner's bounded durability holder.
         // Take the lane before those reads so a concurrent field turn cannot
         // exhaust the holder or invalidate their player-state predecessor.
-        let Some(mut permit) = self.spell_lane_permit().await else {
-            #[cfg(test)]
-            eprintln!("M25 movement preflight rejected at {}", line!());
-            operator_event("event=step_rejected_lane");
-            return (StepOutcome::rejected(), None);
+        let mut permit = loop {
+            let Some(permit) = self.spell_lane_permit().await else {
+                #[cfg(test)]
+                eprintln!("M25 movement preflight rejected at {}", line!());
+                operator_event("event=step_rejected_lane");
+                return (StepOutcome::rejected(), None);
+            };
+            if !self.source_boss_publishing(session) {
+                break permit;
+            }
+            drop(permit);
+            if !self.wait_source_boss_publication(session).await {
+                return (StepOutcome::rejected(), None);
+            }
         };
         if !source_map_initialized
             || super::loop_move::reconcile_cask_collision(self)
@@ -175,7 +181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
-        if self.source_boss_publishing(session) || states.has_pending_spell_commit(actor, session) {
+        if states.has_pending_spell_commit(actor, session) {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
             operator_event("event=step_rejected_pending_spell");
@@ -634,7 +640,7 @@ pub(super) struct PlayerDoorAccess<'a> {
 
 impl crate::map::floor::CellBlocker for PlayerDoorAccess<'_> {
     fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
-        self.inner.blocks(cell)
+        self.states.quest_callbacks.source_boss_blocks_entry(cell) || self.inner.blocks(cell)
     }
 
     fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {

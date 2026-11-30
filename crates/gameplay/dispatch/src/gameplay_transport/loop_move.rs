@@ -1079,6 +1079,14 @@ pub(super) async fn move_loop_item_with_house_capacity(
     result.unwrap_or(LoopMoveResult::Busy)
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static GROUND_MOVE_READ: (
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+        std::cell::Cell<bool>,
+    );
+}
+
 async fn move_loop_item_attempt(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -1140,17 +1148,7 @@ async fn move_loop_item_attempt(
     let ItemKey::Instance(item) = request.item else {
         return refused(LoopMoveRefusal::NotSupported);
     };
-    let (
-        native,
-        pins,
-        index,
-        mailbox,
-        ring_target,
-        seed_target,
-        assembly_target,
-        expected,
-        encounter_pending,
-    ) = {
+    let (native, pins, index, expected, encounter_pending) = {
         let mut runtime = admission.runtime.lock().await;
         let states = admission.states.spell_states.lock().await;
         let dead = states.is_dead(actor);
@@ -1160,45 +1158,20 @@ async fn move_loop_item_attempt(
         let index = pinned_index(&runtime, admission.active_generation);
         let pin = runtime.content_pin();
         let content_digest = pin.server_artifact_digest();
-        let content_revision = sha256_revision(content_digest);
-        let placement_context = pin.frame_binding_digest().to_vec();
-        let mut mailbox = None;
-        let mut ring_target = None;
-        let mut seed_target = None;
-        let mut assembly_target = None;
+        let frame_digest = pin.frame_binding_digest();
         let pins =
             super::bundle_map_position(&mut runtime, admission.movement_cells(), actor).map(|at| {
-                // MAIL: a move onto a tile holding a mailbox posts into it.
-                if let (LoopTarget::Ground(to), Some(index)) = (&request.target, index)
-                    && let (Ok(x), Ok(y), Ok(floor)) = (
-                        u16::try_from(to.x),
-                        u16::try_from(to.y),
-                        i8::try_from(to.floor),
-                    )
-                {
-                    mailbox = super::mail::mailbox_at(at.map, index, TilePos { x, y, floor });
-                    ring_target =
-                        dreamer_ring::target(at.map, *to, content_digest, admission.reset_epoch);
-                    seed_target =
-                        seed_drop::target(at.map, *to, content_digest, admission.reset_epoch);
-                    assembly_target =
-                        floor_assembly::target(at.map, *to, content_digest, admission.reset_epoch);
-                }
                 (
                     at.map.overlay.base().clone(),
                     (at.at.x, at.at.y, at.at.floor),
-                    content_revision,
-                    placement_context,
+                    frame_digest,
+                    content_digest,
                 )
             });
         (
             native,
             pins,
             index,
-            mailbox,
-            ring_target,
-            seed_target,
-            assembly_target,
             runtime.read_actor_position(actor),
             admission.has_pending_quest_callback(command.game_session_id),
         )
@@ -1213,11 +1186,26 @@ async fn move_loop_item_attempt(
         return refused(LoopMoveRefusal::Rejected);
     };
     drop(permit);
+    // The overlay can be loaded outside the lane. Its epoch must still match
+    // when the move owns the lane, including when the read found no pickup.
+    let has_ground_projection = pins.is_some() && index.is_some();
+    let ground_epoch = admission.states.loop_ground.epoch();
+    let ground_current = || {
+        !has_ground_projection
+            || (ground_epoch.is_some() && ground_epoch == admission.states.loop_ground.epoch())
+    };
     // ITEM-MOVE-2b: an item the map view shows on the Ground is a pickup from its cell.
     let ground = match &pins {
         Some((base, ..)) => loop_ground(admission, base, index).await,
         None => None,
     };
+    #[cfg(test)]
+    if let Ok(Some(barrier)) = GROUND_MOVE_READ
+        .try_with(|(barrier, paused)| (!paused.replace(true)).then(|| barrier.clone()))
+    {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
     let pickup = ground
         .as_ref()
         .and_then(|ground| ground.ground_entry(&item))
@@ -1229,14 +1217,6 @@ async fn move_loop_item_attempt(
         let (key, _) = index?.definition_at(reference)?;
         Some(crate::durability::item_loop_move::rat_drag_stage(key))
     }) == Some(true);
-    let actor_at = pins.as_ref().map(|(_, at, ..)| *at);
-    let pickup_cell = match (pickup, actor_at) {
-        (Some(cell), Some(at)) if in_reach(at, cell) => {
-            ground.as_ref().and_then(|ground| ground.pickup_cell(&item))
-        }
-        (Some(_), _) => return LoopMoveResult::TooFar,
-        (None, _) => None,
-    };
     let mut permit = if pickup.is_some() || matches!(request.target, LoopTarget::Ground(_)) {
         let Some(permit) = admission.spell_lane_permit().await else {
             return LoopMoveResult::Busy;
@@ -1257,10 +1237,41 @@ async fn move_loop_item_attempt(
         {
             return refused(LoopMoveRefusal::Stale);
         }
+        if !ground_current() || (has_ground_projection && ground.is_none()) {
+            return LoopMoveResult::Busy;
+        }
         Some(permit)
     } else {
         None
     };
+    let actor_at = pins.as_ref().map(|(_, at, ..)| *at);
+    let pickup_cell = match (pickup, actor_at) {
+        (Some(cell), Some(at)) if in_reach(at, cell) => {
+            ground.as_ref().and_then(|ground| ground.pickup_cell(&item))
+        }
+        (Some(_), _) => return LoopMoveResult::TooFar,
+        (None, _) => None,
+    };
+    // Terrain transforms share the lane. Resolve every destination mechanic
+    // against the live map after reacquiring it.
+    let (mailbox, ring_target, seed_target, assembly_target) =
+        if let (LoopTarget::Ground(to), Some(index), Some(map), Some((.., digest))) =
+            (request.target, index, admission.bundle_map(), &pins)
+            && let (Ok(x), Ok(y), Ok(floor)) = (
+                u16::try_from(to.x),
+                u16::try_from(to.y),
+                i8::try_from(to.floor),
+            )
+        {
+            (
+                super::mail::mailbox_at(map, index, TilePos { x, y, floor }),
+                dreamer_ring::target(map, to, *digest, admission.reset_epoch),
+                seed_drop::target(map, to, *digest, admission.reset_epoch),
+                floor_assembly::target(map, to, *digest, admission.reset_epoch),
+            )
+        } else {
+            (None, None, None, None)
+        };
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(container)) => {
@@ -1268,7 +1279,7 @@ async fn move_loop_item_attempt(
         }
         LoopTarget::Container(_) => return refused(LoopMoveRefusal::NotSupported),
         LoopTarget::Ground(to) => {
-            let Some((base, at, content_revision, placement_context)) = &pins else {
+            let Some((base, at, frame_digest, content_digest)) = &pins else {
                 return refused(LoopMoveRefusal::NotSupported);
             };
             if !rat_corpse && let Some(mailbox) = mailbox {
@@ -1309,8 +1320,8 @@ async fn move_loop_item_attempt(
                 Ok(spatial_position) => LoopDestination::Ground(LoopGround {
                     spatial_position,
                     map_revision: map_revision(base),
-                    content_revision: content_revision.clone(),
-                    placement_context: placement_context.clone(),
+                    content_revision: sha256_revision(*content_digest),
+                    placement_context: frame_digest.to_vec(),
                 }),
                 Err(result) => return result,
             }
@@ -1350,7 +1361,7 @@ async fn move_loop_item_attempt(
             {
                 return Err(DurabilityError::RootUnavailable);
             }
-            Ok(item_move_current(
+            let current = item_move_current(
                 admission,
                 &runtime,
                 &states,
@@ -1358,7 +1369,11 @@ async fn move_loop_item_attempt(
                 fence,
                 native,
                 encounter_pending,
-            ))
+            );
+            if current && !ground_current() {
+                return Err(DurabilityError::RootUnavailable);
+            }
+            Ok(current)
         };
         let committed = admission
             .root

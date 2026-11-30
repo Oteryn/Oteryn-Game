@@ -76,6 +76,14 @@ fn nrwicked_lost_admission_commit_ack_replays_and_publishes() -> TestResult {
 }
 
 #[test]
+fn nrwicked_paid_lever_reserves_an_empty_staging_pad() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_case(admin, "nrwicked_reserved_pad", FORGE, Scenario::ReservedPad)
+}
+
+#[test]
 fn nrwicked_reconnect_grace_retains_the_fight_until_expiry() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -144,6 +152,7 @@ enum Scenario {
     ReconnectGrace,
     FireDeadline,
     AdmissionAckLost,
+    ReservedPad,
     PaidBeforePublication,
     PaidAfterPublication,
     StaleCharge,
@@ -425,6 +434,7 @@ fn portal_fixture(
         for y in STAGING.y..=STAGING.y + 4 {
             add(tile(TilePos { y, ..STAGING }));
         }
+        add(tile(TilePos { x: STAGING.x + 1, y: STAGING.y + 1, ..STAGING }));
         add(tile(ARENA_EXIT));
         let mut lever = tile(LEVER);
         lever.items.extend([2, 3].map(|palette| sector::Item {
@@ -548,7 +558,8 @@ async fn two_player_encounter(
         .map_err(debug)?;
     let other = runtime.commit_fresh_session(reservation).map_err(debug)?;
     runtime.initialize_pinned_test_position(other, MovementLocalPosition {
-        x: i32::from(STAGING.x), y: i32::from(STAGING.y) + 1, floor: 14,
+        x: i32::from(STAGING.x) + i32::from(matches!(case, Scenario::ReservedPad)),
+        y: i32::from(STAGING.y) + 1, floor: 14,
     }).map_err(debug)?;
     runtime
         .bind_attacker_lease(first, session, first_lease)
@@ -667,7 +678,28 @@ async fn two_player_encounter(
     let use_lever = owner.use_object(first, UseCommand {
         game_session_id: session, command_id: 1, item_fence: Some(fence.item_fence()),
     }, WorldObjectTarget { placement: lever_placement.clone(), expected_revision: 0 });
-    let outcome = if matches!(case, Scenario::StaleCharge | Scenario::StaleLiveCharge) {
+    let outcome = if matches!(case, Scenario::ReservedPad) {
+        use crate::gameplay_transport::quest_callbacks::SOURCE_BOSS_PAID;
+        let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let using_lever = SOURCE_BOSS_PAID.scope(barrier.clone(), use_lever);
+        tokio::pin!(using_lever);
+        tokio::select! {
+            outcome = &mut using_lever => return Err(format!(
+                "lever ended before publication: {:?}", outcome.disposition,
+            ).into()),
+            () = barrier.0.notified() => {}
+        }
+        assert_eq!(active_cooldowns(h, lever).await?.len(), 1);
+        let (step, _) = owner.paced_step(other, other_session, StepDirection::West).await;
+        assert_eq!(step.disposition, StepDisposition::Blocked);
+        barrier.1.notify_one();
+        assert_eq!(using_lever.await.disposition, UseDisposition::Committed);
+        assert_eq!(owner.runtime.lock().await.read_actor_position(first).map_err(debug)?.position(), ARENA_ENTRY);
+        // The same pad becomes traversable after publication releases it.
+        let (step, _) = owner.paced_step(other, other_session, StepDirection::West).await;
+        assert_eq!(step.disposition, StepDisposition::Moved);
+        return Ok(());
+    } else if matches!(case, Scenario::StaleCharge | Scenario::StaleLiveCharge) {
         use crate::gameplay_transport::quest_callbacks::PRE_SOURCE_BOSS_CHARGE;
         use std::sync::Arc;
         let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
@@ -731,8 +763,12 @@ async fn two_player_encounter(
         let permit = owner.spell_lane.try_acquire_unparked();
         assert!(permit.is_some(), "the Channel lane stays free during boss COMMIT");
         drop(permit);
-        assert!(!owner.turn_actor(other, other_session, StepDirection::East).await,
-            "only the publishing party is fenced through COMMIT");
+        let turn = owner.turn_actor(other, other_session, StepDirection::East);
+        tokio::pin!(turn);
+        let during_commit = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(turn.as_mut(), cx))
+        }).await;
+        assert!(during_commit.is_pending(), "the original TURN must wait for publication");
         // Keep an ordinary owner turn open while the acknowledgement is lost
         // and through the command's original one-second retry window.
         let runtime = owner.runtime.lock().await;
@@ -745,7 +781,11 @@ async fn two_player_encounter(
         }
         drop(runtime);
         let outcome = use_lever.await;
-        assert!(owner.turn_actor(other, other_session, StepDirection::East).await);
+        assert!(turn.await, "the original TURN must succeed after publication");
+        assert_eq!(
+            owner.runtime.lock().await.read_actor_position(other).map_err(debug)?.facing(),
+            Some(crate::foundation::MovementFacing::East),
+        );
         outcome
     } else if matches!(case, Scenario::Abandonment) {
         super::boss_activity_fixtures::seed_contention_move(h).await?;
