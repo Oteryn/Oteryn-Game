@@ -73,6 +73,14 @@ pub trait EncounterHooks: std::fmt::Debug + Send + Sync + std::any::Any {
     fn as_any(&self) -> &dyn std::any::Any;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
     fn contains(&self, actor: ExactActorRef) -> bool;
+    /// Hooks installed by the current phase owner may handle a melee or staged spell
+    /// commit whose carrier has already checked its caller and target generations.
+    fn supports_local_damage(&self, _: ExactActorRef) -> bool {
+        false
+    }
+    fn linked_members(&self, _: ExactActorRef) -> Option<[ExactActorRef; 4]> {
+        None
+    }
     #[allow(clippy::too_many_arguments)]
     fn damage(
         &self,
@@ -105,6 +113,95 @@ impl PartialEq for dyn EncounterHooks {
     }
 }
 impl Eq for dyn EncounterHooks {}
+
+/// Multiple registered encounter rule owners can coexist on the same channel.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct EncounterHookSet(Vec<Box<dyn EncounterHooks>>);
+
+impl EncounterHooks for EncounterHookSet {
+    fn clone_hooks(&self) -> Box<dyn EncounterHooks> {
+        Box::new(self.clone())
+    }
+    fn eq_hooks(&self, other: &dyn EncounterHooks) -> bool {
+        other.as_any().downcast_ref::<Self>() == Some(self)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+
+    fn contains(&self, actor: ExactActorRef) -> bool {
+        self.0.iter().any(|hook| hook.contains(actor))
+    }
+    fn supports_local_damage(&self, actor: ExactActorRef) -> bool {
+        self.0
+            .iter()
+            .find(|hook| hook.contains(actor))
+            .is_some_and(|hook| hook.supports_local_damage(actor))
+    }
+    fn linked_members(&self, actor: ExactActorRef) -> Option<[ExactActorRef; 4]> {
+        self.0.iter().find_map(|hook| hook.linked_members(actor))
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "existing encounter damage hook signature"
+    )]
+    fn damage(
+        &self,
+        carrier: &mut ChannelActorCarrier,
+        continuity: &NamespaceContinuityGuard,
+        actor: ActorRef,
+        command: OwnerDamageCommand<'_>,
+        attacker: Option<AttackerCommand>,
+        fail: bool,
+        pin: Option<&ChannelContentPin>,
+        max_sub_ordinal: Option<u16>,
+        now_ms: Option<u64>,
+    ) -> Option<Result<OwnerDamageResult, CarrierError>> {
+        self.0
+            .iter()
+            .find(|hook| hook.contains(ExactActorRef(actor)))?
+            .damage(
+                carrier,
+                continuity,
+                actor,
+                command,
+                attacker,
+                fail,
+                pin,
+                max_sub_ordinal,
+                now_ms,
+            )
+    }
+
+    fn projected_death(&mut self, actor: ExactActorRef, death: CreatureDeathOccurrenceKey) {
+        for hook in &mut self.0 {
+            if hook.contains(actor) {
+                hook.projected_death(actor, death);
+            }
+        }
+    }
+
+    fn expand_heals(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        requests: &[(ExactActorRef, String, u64, u64)],
+    ) -> Result<EncounterHealProjection, CarrierError> {
+        let mut requests = requests.to_vec();
+        let mut indexes: Vec<_> = (0..requests.len()).collect();
+        for hook in &self.0 {
+            let (expanded, projection) = hook.expand_heals(runtime, &requests)?;
+            for index in &mut indexes {
+                *index = *projection.get(*index).ok_or(CarrierError::PlanConflict)?;
+            }
+            requests = expanded;
+        }
+        Ok((requests, indexes))
+    }
+}
 
 impl ChannelActorCarrier {
     pub fn encounter_native_summon_role(
@@ -578,10 +675,28 @@ impl ChannelRuntimeV1 {
             .encounter_hooks
             .take()
             .unwrap_or_else(|| Box::<T>::default());
-        let result = if let Some(state) = hooks.as_any_mut().downcast_mut::<T>() {
+        if !hooks.as_any().is::<T>() && !hooks.as_any().is::<EncounterHookSet>() {
+            hooks = Box::new(EncounterHookSet(vec![hooks]));
+        }
+        let result = if let Some(set) = hooks.as_any_mut().downcast_mut::<EncounterHookSet>() {
+            if let Some(state) = set
+                .0
+                .iter_mut()
+                .find_map(|hook| hook.as_any_mut().downcast_mut::<T>())
+            {
+                operation(self, state)
+            } else {
+                let mut state = T::default();
+                let result = operation(self, &mut state);
+                if result.is_ok() {
+                    set.0.push(Box::new(state));
+                }
+                result
+            }
+        } else if let Some(state) = hooks.as_any_mut().downcast_mut::<T>() {
             operation(self, state)
         } else {
-            Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict.into())
+            Err(CarrierError::PlanConflict.into())
         };
         self.carrier.encounter_hooks = Some(hooks);
         result

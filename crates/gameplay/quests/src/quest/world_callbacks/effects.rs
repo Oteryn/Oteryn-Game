@@ -331,6 +331,8 @@ pub enum EncounterPhase {
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
     Cults,
+    #[serde(rename = "king_zelos")]
+    KingZelos,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1256,6 +1258,38 @@ mod phase_tests {
         }))?;
         let encoded = serde_json::to_value(encounter)?;
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod king_zelos_tests {
+    use super::*;
+
+    #[test]
+    fn king_zelos_ritual_is_loaded_from_the_grave_danger_lever() -> Result<(), String> {
+        let rows = super::super::load()?;
+        let lever = rows
+            .iter()
+            .find(|row| row.key.ends_with("questpc7-grave-zelos-lever"))
+            .ok_or("King Zelos lever")?;
+        let encounter = lever
+            .effects
+            .encounter
+            .as_ref()
+            .ok_or("King Zelos encounter")?;
+        assert_eq!(encounter.phase, Some(EncounterPhase::KingZelos));
+        assert!(
+            encounter
+                .monsters
+                .iter()
+                .any(|monster| monster.creature == "oteryn:creature.king_zelos")
+        );
+        let objective = crate::quest::death_objectives::load()?
+            .iter()
+            .find(|rule| rule.key == crate::quest::grave_danger::ZELOS_DEATH)
+            .ok_or("King Zelos death objective")?;
+        assert!(objective.guardian.is_none());
         Ok(())
     }
 }

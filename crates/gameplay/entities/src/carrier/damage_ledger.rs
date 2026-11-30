@@ -683,12 +683,29 @@ impl ChannelActorCarrier {
         source: Option<&super::soul_war_health::HealthSourceContext>,
         enqueue_us: Option<u64>,
     ) -> Result<OwnerDamageResult, CarrierError> {
-        if self
-            .encounter_hooks
-            .as_ref()
-            .is_some_and(|hooks| hooks.contains(ExactActorRef(actor_ref)))
-        {
-            return Err(CarrierError::PositionContextMismatch);
+        if let Some(hooks) = self.encounter_hooks.take() {
+            let actor = ExactActorRef(actor_ref);
+            let result = if hooks.supports_local_damage(actor) {
+                hooks.damage(
+                    self,
+                    continuity,
+                    actor_ref,
+                    command,
+                    attacker,
+                    fail_before_write,
+                    None,
+                    max_sub_ordinal,
+                    now_ms,
+                )
+            } else {
+                hooks
+                    .contains(actor)
+                    .then_some(Err(CarrierError::PositionContextMismatch))
+            };
+            self.encounter_hooks = Some(hooks);
+            if let Some(result) = result {
+                return result;
+            }
         }
         let (index, staged, result) = self.prepare_creature_damage_inner_bounded_source(
             continuity,
