@@ -326,7 +326,16 @@ async fn write_fluid(
         }
     }
     for change in request.changes() {
-        write_change(connection, fence, request, change, &holder, &world).await?;
+        write_change(
+            connection,
+            fence,
+            request.command_id,
+            request.transaction_id,
+            change.item_instance_id,
+            change.fluid_before,
+            change.fluid_after,
+        )
+        .await?;
     }
     if let Some(splash) = splash {
         sqlx::query(
@@ -350,13 +359,39 @@ async fn write_fluid(
     Ok(ItemFluidOutcome::Written)
 }
 
+/// Empty an exact vessel whose carried custody the enclosing Quest writer has locked.
+pub(in crate::durability) async fn empty_for_quest(
+    connection: &mut PgConnection,
+    fence: &CurrentCharacterItemFence,
+    command_id: u64,
+    transaction_id: [u8; 16],
+    item: [u8; 16],
+    subtype: u8,
+) -> Result<bool> {
+    let current: Option<i16> = sqlx::query_scalar(
+        "SELECT fluid_subtype FROM game_item_fluid_states
+         WHERE item_instance_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+         FOR UPDATE",
+    )
+    .bind(item.as_slice())
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+    .fetch_optional(&mut *connection)
+    .await?;
+    if current != Some(i16::from(subtype)) {
+        return Ok(false);
+    }
+    write_change(connection, fence, command_id, transaction_id, item, subtype, 0).await?;
+    Ok(true)
+}
+
 async fn write_change(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,
-    request: &ItemFluidRequest,
-    change: &ItemFluidChange,
-    holder: &[u8; 16],
-    world: &[u8; 16],
+    command_id: u64,
+    transaction_id: [u8; 16],
+    item: [u8; 16],
+    before: u8,
+    after: u8,
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO game_item_fluid_transitions(transaction_id, game_session_id, command_id, \
@@ -364,38 +399,38 @@ async fn write_change(
          VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3::text::numeric(20,0), \
                  encode($4,'hex')::uuid, encode($5,'hex')::uuid, $6, $7)",
     )
-    .bind(request.transaction_id.as_slice())
+    .bind(transaction_id.as_slice())
     .bind(fence.game_session_id.as_bytes().as_slice())
-    .bind(request.command_id.to_string())
-    .bind(holder.as_slice())
-    .bind(change.item_instance_id.as_slice())
-    .bind(i16::from(change.fluid_before))
-    .bind(i16::from(change.fluid_after))
+    .bind(command_id.to_string())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(item.as_slice())
+    .bind(i16::from(before))
+    .bind(i16::from(after))
     .execute(&mut *connection)
     .await?;
-    let write = match (change.fluid_before, change.fluid_after) {
+    let write = match (before, after) {
         (_, 0) => sqlx::query(
             "DELETE FROM game_item_fluid_states WHERE item_instance_id = encode($1,'hex')::uuid",
         )
-        .bind(change.item_instance_id.as_slice()),
+        .bind(item.as_slice()),
         (0, after) => sqlx::query(
             "INSERT INTO game_item_fluid_states(item_instance_id, world_id, fluid_subtype, \
                last_transaction_id) \
              VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, $3, encode($4,'hex')::uuid)",
         )
-        .bind(change.item_instance_id.as_slice())
-        .bind(world.as_slice())
+        .bind(item.as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .bind(i16::from(after))
-        .bind(request.transaction_id.as_slice()),
+        .bind(transaction_id.as_slice()),
         (_, after) => sqlx::query(
             "UPDATE game_item_fluid_states SET fluid_subtype = $3, \
                last_transaction_id = encode($4,'hex')::uuid \
              WHERE item_instance_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid",
         )
-        .bind(change.item_instance_id.as_slice())
-        .bind(world.as_slice())
+        .bind(item.as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
         .bind(i16::from(after))
-        .bind(request.transaction_id.as_slice()),
+        .bind(transaction_id.as_slice()),
     };
     if write.execute(&mut *connection).await?.rows_affected() != 1 {
         return Err(ItemUseError::StaleState);

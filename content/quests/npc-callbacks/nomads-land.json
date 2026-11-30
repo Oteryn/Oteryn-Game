@@ -166,6 +166,82 @@
           "value": 1
         }
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/nomads-land-arito-referral",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/default_start",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i7533",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Find the rocky cave to the north. Stand in front of the rock and place a scimitar on your left.",
+        "Pour water on the ground to your right. Find the leader and tell him that I will keep their secret."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arito.lua:75-96"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/nomads-land-arito-acquitted",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "acquitted"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 100,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Thank you for bringing me such good news. Please take this reward."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arito.lua:97-105"
+      ]
     }
   ],
   "tracks": [

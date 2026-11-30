@@ -830,6 +830,9 @@ async fn consume_inputs(
             return Ok(false);
         }
         lock_location(tx, &input).await?;
+        if callback.effects.pour_fluid.is_some() && input.quantity != 1 {
+            return Ok(false);
+        }
         if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
             // Crystal actions_sacrifice.lua:15-18: stage one needs a real
             // carried tear but consumes none. All other stages use the same
@@ -1018,6 +1021,30 @@ async fn consume_inputs(
     let transaction: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
         .fetch_one(&mut **tx)
         .await?;
+    if let Some(subtype) = callback.effects.pour_fluid {
+        use super::item_use::{ItemUseError, fluid::empty_for_quest};
+        let tool = context
+            .selected_tool
+            .as_ref()
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let transaction_id = sqlx::types::Uuid::parse_str(&transaction)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        match empty_for_quest(
+            tx,
+            &fence.item_fence(),
+            command.command_id().get(),
+            *transaction_id.as_bytes(),
+            tool.source,
+            subtype,
+        )
+        .await
+        {
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(_) => return Err(DurabilityError::InvalidStoredState),
+        }
+    }
     for input in inputs {
         let proof = serde_json::to_vec(&serde_json::json!({
             "callback": callback, "context": context,

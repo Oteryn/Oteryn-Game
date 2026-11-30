@@ -119,6 +119,7 @@ pub enum QuestCallbackProjection {
         after: EntryFacts,
         restore: EntryFacts,
         due: u64,
+        floor_change_walkable: bool,
     },
     /// Restore a bounded remote group independently of the source lever deadline.
     TimedPassages {
@@ -339,6 +340,7 @@ impl CallbackStates {
                 after,
                 restore,
                 due,
+                floor_change_walkable,
             } => {
                 if *key == owner
                     || self.hidden.contains(key)
@@ -350,12 +352,14 @@ impl CallbackStates {
                     return false;
                 };
                 self.changed.insert(*key, (revision, *after));
+                let overlay =
+                    floor_change_walkable.then(|| (false, self.passable.insert(*key, true)));
                 self.movement_decays.insert(
                     (*due, *key),
                     MovementDecay {
                         revision,
                         restore: *restore,
-                        overlay: None,
+                        overlay,
                     },
                 );
             }
@@ -2019,6 +2023,20 @@ impl BundleFacts {
         (palette.id == id).then_some(palette.facts.appearance_id)
     }
 
+    /// Qualify a floor-change transform using the same definition and collision
+    /// facts as native movement. Other remote transforms keep their collision.
+    pub fn walkable_floor_change(&self, entry: EntryFacts) -> bool {
+        let family = match entry.definition {
+            MapDefinition::Item(_) => Family::Item,
+            MapDefinition::Terrain(_) => Family::Terrain,
+        };
+        palette_mask(
+            family,
+            &format!("oteryn:terrain.tibia.i{}", entry.appearance_id),
+        ) != 0
+            && self.override_blocks(entry) == Some(false)
+    }
+
     /// A bridge replacement must already have unambiguous facts in the bundle palette.
     pub fn quest_callback_replacement(&self, key: u64, appearance: u16) -> Option<EntryFacts> {
         if let Some((_, x, y, z)) =
@@ -3153,6 +3171,7 @@ mod lifecycle_tests {
             after: active,
             restore: original,
             due,
+            floor_change_walkable: false,
         };
         assert!(facts.apply_quest_callback(
             1,
@@ -3194,6 +3213,49 @@ mod lifecycle_tests {
             state.changed.get(&2).map(|(_, value)| value.appearance_id),
             Some(2074)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn timed_target_floor_change_restores_collision_at_the_same_revision() -> Result<(), String> {
+        let facts = BundleFacts::default();
+        let closed = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: 1085,
+            blocks_projectile: true,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        let open = EntryFacts {
+            appearance_id: 7181,
+            ..closed
+        };
+        let projection = QuestCallbackProjection::TimedTargetTransform {
+            key: 2,
+            expected: 0,
+            after: open,
+            restore: closed,
+            due: 10,
+            floor_change_walkable: true,
+        };
+        assert!(facts.apply_quest_callback(1, 0, closed, &[], &[], false, Some(&projection)));
+        assert_eq!(
+            facts
+                .callbacks
+                .lock()
+                .map_err(|_| "callback lock")?
+                .passable
+                .get(&2),
+            Some(&true)
+        );
+        assert_eq!(facts.expire_movement_items(9), 0);
+        assert_eq!(facts.expire_movement_items(10), 1);
+        let states = facts.callbacks.lock().map_err(|_| "callback lock")?;
+        assert!(!states.passable.contains_key(&2));
+        assert_eq!(states.changed.get(&2), Some(&(2, closed)));
         Ok(())
     }
 
