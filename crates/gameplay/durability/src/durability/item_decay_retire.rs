@@ -69,6 +69,7 @@ use sqlx::Row;
 
 mod activity_retirement;
 pub use activity_retirement::ActivityGroundRetirement;
+pub(super) mod arena_reset;
 mod world_reset_cause;
 use world_reset_cause::RetireCause;
 
@@ -80,11 +81,6 @@ const EVENT_TYPE_ID: i64 = mint_audit::EVENT_TYPE_ID as i64;
 /// (the recovery query never returns more live corpses than one scope may
 /// hold) are the owner timer's own decay-family values.
 pub use crate::foundation::owner_timer::{COMBAT01_CORPSES_PER_SCOPE, CORPSE_DECAY_AFTER_MS};
-/// `GAMEITEM01-CORPSE-CONTAINER-ENTRIES-MAX` (D3 §4.2): at most this many
-/// entry steps precede one corpse step.
-const CORPSE_CONTAINER_ENTRIES_MAX: usize =
-    crate::foundation::loot_data::GAMEITEM01_CORPSE_CONTAINER_ENTRIES_MAX;
-
 /// The durable decay deadline of `materialized_at`, or `None` on overflow.
 #[must_use]
 pub const fn corpse_decay_at_unix_ms(materialized_at_unix_ms: i64) -> Option<i64> {
@@ -142,6 +138,8 @@ pub struct CorpseDecayDeadline {
     pub corpse_item_instance_id: [u8; 16],
     pub definition: super::item_mint::TypedDefinitionRef,
     pub materialized_at_unix_ms: i64,
+    /// Native Ground address of a moved Rat, for recovery of its live projection.
+    pub relocated_position: Option<crate::foundation::MovementLocalPosition>,
     /// None is the source's undecaying terminal, still counted as a live corpse.
     pub decay_at_unix_ms: Option<i64>,
 }
@@ -439,6 +437,7 @@ async fn admit(
             }
             return world_reset_cause::admit_ground(tx, fence, step).await;
         }
+        RetireCause::ArenaReset(_) => return Ok(Err(DecayRetireError::AuthorityRejected)),
         RetireCause::CorpseDecay => {}
     }
     let item = sqlx::query(
@@ -498,40 +497,52 @@ async fn admit(
             DecayRetireRefusal::NotYetDue,
         )));
     }
+    let mut death_entry = None;
     let placement_ordinal = if step.is_corpse_step() {
-        let remaining: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM game_item_corpse_container_entries \
-              WHERE parent_item_instance_id = encode($1,'hex')::uuid",
+        let remaining: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_item_corpse_container_entries
+                WHERE parent_item_instance_id=encode($1,'hex')::uuid)",
         )
         .bind(step.corpse_item_instance_id.as_slice())
         .fetch_one(&mut **tx)
         .await?;
-        if remaining != 0 {
-            return Ok(Err(DecayRetireError::Refused(
-                DecayRetireRefusal::EntriesRemain,
-            )));
+        if remaining {
+            return Ok(Err(DecayRetireError::Refused(DecayRetireRefusal::EntriesRemain)));
         }
         None
     } else {
-        let ordinal: Option<String> = sqlx::query_scalar(
-            "SELECT placement_ordinal::text FROM game_item_corpse_container_entries \
-              WHERE item_instance_id = encode($1,'hex')::uuid \
-                AND parent_item_instance_id = encode($2,'hex')::uuid",
+        let source: Option<(String, Option<String>, i32)> = sqlx::query_as(
+            "SELECT ordinal::text, nested_parent::text, depth FROM (
+                SELECT c.placement_ordinal AS ordinal, NULL::uuid AS nested_parent, 1 AS depth
+                FROM game_item_corpse_container_entries c
+                WHERE c.item_instance_id=encode($1,'hex')::uuid AND c.parent_item_instance_id=encode($2,'hex')::uuid
+                UNION ALL
+                SELECT n.placement_ordinal, n.parent_item_instance_id, origin.depth
+                FROM game_item_nested_entries n
+                JOIN LATERAL game_corpse_loot_origin(n.item_instance_id,n.world_id) origin
+                    ON origin.corpse=encode($2,'hex')::uuid
+                WHERE n.item_instance_id=encode($1,'hex')::uuid
+             ) source",
         )
         .bind(step.item_instance_id.as_slice())
         .bind(step.corpse_item_instance_id.as_slice())
         .fetch_optional(&mut **tx)
         .await?;
-        let Some(ordinal) = ordinal else {
-            return Ok(Err(DecayRetireError::Refused(
-                DecayRetireRefusal::NotInCorpse,
-            )));
+        let Some((ordinal, parent, depth)) = source else {
+            return Ok(Err(DecayRetireError::Refused(DecayRetireRefusal::NotInCorpse)));
         };
-        Some(
-            ordinal
-                .parse()
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
-        )
+        let ordinal = ordinal.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+        if let Some(parent) = parent {
+            use super::world_reset::ground_step::{DeathEntryKind, DeathTreeEntry};
+            death_entry = Some(DeathTreeEntry {
+                item: step.item_instance_id,
+                parent: uuid_text(&parent)?,
+                ordinal,
+                kind: DeathEntryKind::Nested,
+                depth,
+            });
+        }
+        Some(ordinal)
     };
     let quantity = u32::try_from(item.try_get::<i64, _>("quantity")?)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -547,7 +558,7 @@ async fn admit(
         key_number: u32::try_from(item.try_get::<i64, _>("key_number")?)
             .map_err(|_| DurabilityError::InvalidStoredState)?,
         placement_ordinal,
-        death_entry: None,
+        death_entry,
         corpse_ground: OneItemGroundV1 {
             world_id: world_id.to_vec(),
             channel_id: runtime_scope
@@ -567,6 +578,29 @@ async fn admit(
         deadline_unix_ms,
         database_now_unix_ms,
     }))
+}
+
+fn corpse_entry(
+    row: &sqlx::postgres::PgRow,
+    item: [u8; 16],
+) -> std::result::Result<(u64, Option<super::world_reset::ground_step::DeathTreeEntry>), DurabilityError> {
+    use super::world_reset::ground_step::{DeathEntryKind, DeathTreeEntry};
+    let ordinal = |field| -> std::result::Result<u64, DurabilityError> {
+        row.try_get::<&str, _>(field)?.parse().map_err(|_| DurabilityError::InvalidStoredState)
+    };
+    let depth: i32 = row.try_get("depth")?;
+    let nested = if depth > 0 {
+        Some(DeathTreeEntry {
+            item,
+            parent: uuid_text(row.try_get("parent_item_instance_id")?)?,
+            ordinal: ordinal("source_ordinal")?,
+            kind: DeathEntryKind::Nested,
+            depth,
+        })
+    } else {
+        None
+    };
+    Ok((ordinal("corpse_ordinal")?, nested))
 }
 
 /// Remove the one location, retire the item, and write the receipt and the
@@ -590,32 +624,40 @@ async fn apply_retire(
             )
             .bind(item)
             .execute(&mut **tx)
-            .await?
+            .await?.rows_affected()
         }
         Some(ordinal) => {
             use super::world_reset::ground_step::DeathEntryKind;
-            let (query, parent) = match admitted.death_entry {
-                Some(entry) => (
-                    match entry.kind {
-                        DeathEntryKind::Direct => "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
-                        DeathEntryKind::Nested => "DELETE FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
-                    },
-                    entry.parent,
-                ),
-                None => (
-                    "DELETE FROM game_item_corpse_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
-                    step.corpse_item_instance_id,
-                ),
+            let (kind, parent) = admitted.death_entry.map_or(
+                (DeathEntryKind::Corpse, step.corpse_item_instance_id),
+                |entry| (entry.kind, entry.parent),
+            );
+            if kind == DeathEntryKind::Nested && matches!(step.cause, RetireCause::CorpseDecay) {
+                let removed: i64 = sqlx::query_scalar(
+                    "SELECT game_corpse_decay_remove_nested(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid)",
+                )
+                .bind(item)
+                .bind(parent.as_slice())
+                .bind(reservation.transaction_id.as_slice())
+                .fetch_one(&mut **tx)
+                .await?;
+                u64::try_from(removed).map_err(|_| DurabilityError::InvalidStoredState)?
+            } else {
+            let query = match kind {
+                DeathEntryKind::Direct => "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
+                DeathEntryKind::Nested => "DELETE FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
+                DeathEntryKind::Corpse => "DELETE FROM game_item_corpse_container_entries WHERE item_instance_id=encode($1,'hex')::uuid AND parent_item_instance_id=encode($2,'hex')::uuid AND placement_ordinal=$3::text::numeric(20,0)",
             };
             sqlx::query(query)
                 .bind(item)
                 .bind(parent.as_slice())
                 .bind(ordinal.to_string())
                 .execute(&mut **tx)
-                .await?
+                .await?.rows_affected()
+            }
         }
     };
-    if removed.rows_affected() != 1 {
+    if removed != 1 {
         return Err(DurabilityError::InvalidStoredState);
     }
     let retired = sqlx::query(

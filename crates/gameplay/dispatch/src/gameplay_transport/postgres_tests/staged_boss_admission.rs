@@ -101,7 +101,7 @@ fn staged_boss_lever_rejects_drifted_admission_policy_postgres() -> TestResult {
                             &payload,
                         )
                         .await
-                        .ok_or("boss command result")?;
+                        .map_err(debug)?;
                     assert_eq!(status, CommandStatus::Rejected);
                     assert_eq!(
                         wire::decode_boss_activity_reply(&bytes).map_err(debug)?,
