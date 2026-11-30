@@ -11,6 +11,7 @@ import uuid
 NAMED_ITEM = re.compile(r"item-([1-9][0-9]{0,9})-(?:[1-9]|1[0-9]|20)")
 PROFILES = (
     "i15-build",
+    "item-3051-1",
     "house-g01",
     "house-g01-build",
     "c05-exiva",

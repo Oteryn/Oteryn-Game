@@ -76,7 +76,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     request_fixture_control(
         uuid_text(seed_session.as_bytes()),
         "--profile",
-        "i15-build".into(),
+        "i15-build".to_owned(),
     )
     .await?;
     evidence("FIXTURE row=I15.client profile=i15-build vocation=knight level=100");
