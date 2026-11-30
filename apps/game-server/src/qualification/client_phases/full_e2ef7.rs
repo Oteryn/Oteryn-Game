@@ -3555,18 +3555,25 @@ async fn continuation_row(clients: &SeamClients<'_>, id: &'static str, actions: 
     let mut connections = [None, None];
     let mut pvp_connections = [None, None];
     let result = async {
-        let world = qualification_world(clients)?;
         if id == "S08" {
+            let data = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+            let pin = serde_json::from_slice(&fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+            let world = boot_world(
+                data,
+                &pin,
+                WorldId::decode(&clients.world)?,
+                ChannelId::decode(&clients.channel)?,
+            )?;
             pvp_journey(
                 &mut row,
                 &mut connections,
                 &mut pvp_connections,
                 clients,
-                world,
+                &world.bundle,
             )
             .await
         } else {
-            imbuement_journey(&mut row, &mut connections[0], clients, world).await
+            imbuement_journey(&mut row, &mut connections[0], clients, qualification_world(clients)?).await
         }
     };
     let mut completed = false;
