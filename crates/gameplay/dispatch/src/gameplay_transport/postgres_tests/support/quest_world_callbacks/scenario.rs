@@ -160,6 +160,7 @@ fn scenario_case(
     let pinned_qc_world = classic_access.is_some() || name.starts_with("m09-treasure-")
         || super::super::qc_lizard_sanctuary_fixtures::matches_world(name);
     let tibia_tales_hallowed = name == "qengine-rewards-tibia-tales-hallowed";
+    let ghost_cliff = name == "waterfall-cliff" && variant == "ghost";
     let cursed_crystal_stairs = name.starts_with("crystal-stairs-");
     let eroth_mirror = matches!(name, "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy");
     let hot_cuisine_books = name == "m42-hot-cookbooks";
@@ -813,6 +814,9 @@ fn scenario_case(
     let world = if rookie {
         let selector = callback.selector.native.as_ref().ok_or("Rookie pile selector")?;
         world_ordinal(&callback, trigger, selector.appearance, selector.ordinal)?
+    } else if ghost_cliff {
+        let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
+        world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
     } else if hunter_hymn {
         super::super::quest_hunter_hymn_fixtures::world()?
     } else if name == "authored-wrath-crystals" {
@@ -3471,6 +3475,29 @@ fn scenario_case(
                 trigger,
             )
             .await?;
+        } else if ghost_cliff {
+            use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+
+            owner.runtime.lock().await
+                .set_staff_visibility(deps.actor, admitted.game_session_id, true, false)
+                .map_err(debug)?;
+            let outcome = crate::gameplay_transport::connection::regression_routed_step(
+                &owner,
+                admitted,
+                deps.actor,
+                StepDirection::East,
+            )
+            .await?;
+            assert_eq!(outcome.disposition, StepDisposition::Moved);
+            let position = owner.runtime.lock().await
+                .read_actor_position(deps.actor).map_err(debug)?.position();
+            assert_eq!(
+                position,
+                local(trigger),
+                "the dry step commits but the Waterfall Cliff swimming landing is refused",
+            );
+            let map = owner.bundle_map().ok_or("Waterfall Cliff map")?;
+            assert!(map.facts.movement_effects_since(0).is_empty());
         } else if outfit_world
             || (callback.effects != Default::default() && !name.starts_with("crystal-stairs-"))
             || callback.quest == "oteryn:quest.waterfall_quest" && stateless_destination.is_none()

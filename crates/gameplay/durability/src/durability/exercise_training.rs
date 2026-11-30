@@ -20,6 +20,7 @@ use crate::domain::{
     timed_item::{ExpireReason, TimedValues},
 };
 use crate::durability::db::commit_semantic_read;
+use oteryn_gameplay_foundation::scheduled_events::scale_gain;
 use oteryn_gameplay_progression::loop_training::add_gain;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -46,6 +47,7 @@ pub struct ExerciseCheckpoint {
     pub before: TrainingWeapon,
     pub spent: u32,
     pub family: usize,
+    pub skill_rate: u32,
     pub gain_per_charge: u64,
 }
 #[derive(Debug, Clone)]
@@ -207,7 +209,8 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;return Ok(result);
             }
             if !context.rates.enabled || request.family>6 || request.spent==0 || request.spent>request.before.charges
-                || !context.rates.dummies.values().any(|percentage| context.rates.exercise_gain(request.family,*percentage)==Ok(request.gain_per_charge))
+                || !context.rates.dummies.values().any(|percentage| context.rates.exercise_gain(request.family,*percentage)
+                    .is_ok_and(|base| scale_gain(base,request.skill_rate)==request.gain_per_charge))
                 || request.definition.full.remaining_ms().is_some() {return Err(DurabilityError::Unavailable);}
             assert_gameplay_fence(&mut tx,&fence,&node).await?.map_err(unavailable)?;
             let before=load_build(&mut tx,fence.character_id).await?;

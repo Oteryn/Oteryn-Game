@@ -439,3 +439,89 @@ fn reward_join_snapshot(identity: [u8; 16]) -> Result<[Vec<u8>; 3], Error> {
         ],
     )?)
 }
+
+#[test]
+fn partial_collection_page_records_analyser_history() {
+    let (_, _, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    outbox.boss_rewards_result(&BossRewardsResponse {
+        status: CommandStatus::Accepted,
+        reply: Some(BossRewardsReply::CollectWithPage {
+            collection: boss_rewards::CollectReply {
+                status: boss_rewards::BossRewardStatus::Ok,
+                moved: 2,
+                remaining: 1,
+            },
+            page: boss_rewards::BrowseReply {
+                status: boss_rewards::BossRewardStatus::Ok,
+                death: DEATH,
+                expires_at_unix_ms: 100,
+                rows: vec![boss_rewards::RewardRow {
+                    ordinal: 3,
+                    definition_reference: 700,
+                    quantity: 1,
+                }],
+                more: false,
+            },
+        }),
+    });
+    let mailbox = crate::play::mailbox::lock(&outbox.0);
+    assert_eq!(mailbox.analyser.boss_drops.len(), 1);
+    assert_eq!(mailbox.analyser.boss_drops[0].ordinal, 3);
+    assert_eq!(mailbox.analyser.boss_drops[0].definition, 700);
+}
+
+#[test]
+fn terminal_session_error_during_collection_refresh_is_propagated() -> Result<(), Error> {
+    use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_frame};
+    const ID: [u8; 16] = [1, 147, 79, 16, 124, 0, 112, 1, 128, 91, 59, 17, 34, 51, 68, 1];
+    const CAPS: &[u32] = &[4, 6, 117, boss_rewards::CAPABILITY_BOSS_REWARDS_V1];
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+        oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let (client, mut server) = tokio::io::duplex(4096);
+                let peer = tokio::spawn(async move {
+                    read_frame(&mut server).await?;
+                    write_frame(&mut server, &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+                        game_session_id: wire::GameSessionId::decode(&ID)?,
+                        world_id: wire::WorldId::decode(&ID)?,
+                        channel_id: wire::ChannelId::decode(&ID)?,
+                        connection_generation: 1, current_server_sequence: 0, next_command_id: 1,
+                        schema_revision: 1, selected_capabilities: CAPS,
+                    })?).await?;
+                    for frame in reward_join_snapshot(ID)? {
+                        write_frame(&mut server, &frame).await?;
+                    }
+                    let collect = read_frame(&mut server).await?;
+                    let collect = wire::decode_wire_envelope(&collect)?.client_command(1)?;
+                    assert_eq!(collect.command_type, boss_rewards::COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL);
+                    let receipt = boss_rewards::encode_collect_reply(&boss_rewards::CollectReply {
+                        status: boss_rewards::BossRewardStatus::Ok, moved: 1, remaining: 1,
+                    }).map_err(|err| format!("{err:?}"))?;
+                    write_frame(&mut server, &wire::encode_command_result(
+                        1, 2, collect.command_id, CommandStatus::Accepted, &receipt,
+                    )?).await?;
+                    let browse = read_frame(&mut server).await?;
+                    let browse = wire::decode_wire_envelope(&browse)?.client_command(1)?;
+                    assert_eq!(browse.command_type, boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE);
+                    // Dropping the admitted stream leaves the follow-up command without a reply.
+                    Ok::<(), Error>(())
+                });
+                let mut session = Session::admit(client, Admission {
+                    appearance_items: None, schema_revision: 1,
+                    character_id: wire::CharacterId::decode(&ID)?,
+                    admission_material: b"boss-rewards",
+                    client_build_id: "boss-rewards-terminal-refresh",
+                    supported_capabilities: CAPS,
+                    deadline: Duration::from_secs(3),
+                }).await?;
+                let result = oteryn_client_runtime::boss_rewards::send(
+                    &mut session, &BossRewardsCommand::CollectAllAndRefresh(DEATH),
+                ).await;
+                peer.await??;
+                assert!(matches!(result, Err(SessionError::Io(_))), "{result:?}");
+                Ok::<(), Error>(())
+            }).await?
+        })
+    })?.join().map_err(|_| "terminal boss rewards test thread panicked")??
+}

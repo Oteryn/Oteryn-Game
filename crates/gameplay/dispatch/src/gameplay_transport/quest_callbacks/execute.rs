@@ -1,6 +1,7 @@
 //! Durable callback commit followed by its prepared map effects.
 use super::*;
 use crate::durability::character_revision_sequencer::RevisionSlot;
+use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use crate::map::facts::QuestCallbackProjection;
 
 fn shared_projection_target(
@@ -718,6 +719,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             };
             let prepare = |to| {
+                if ghost_swimming_blocked(runtime, map, actor, local(to)) {
+                    return None;
+                }
                 crate::map::floor::prepare_scripted_quest_teleport_facing(
                     runtime,
                     self.movement_cells(),
@@ -836,6 +840,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         } else {
             match destination {
+                Some(to) if ghost_swimming_blocked(runtime, map, actor, local(to)) => {
+                    return UseDisposition::NotPossible;
+                }
                 Some(to) => match crate::map::floor::prepare_scripted_quest_teleport_facing(
                     runtime,
                     self.movement_cells(),

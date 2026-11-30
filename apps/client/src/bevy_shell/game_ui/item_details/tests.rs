@@ -805,3 +805,40 @@ fn click_caption(app: &mut App, caption: &str) -> TestResult {
 
 #[path = "../../../features/0132-inspection/tests/consent_peer.rs"]
 mod consent_peer;
+
+#[test]
+fn pending_consent_can_be_denied_with_existing_revoke_request() -> TestResult {
+    let (mut app, link, mut commands, _outbox) = app(true)?;
+    inspect(
+        &link,
+        &mut commands,
+        Request::Permission {
+            action: 6,
+            target: None,
+        },
+    )?;
+    let mut pending = Reply::refused(8);
+    let requester = consent_peer::player(1, "Ari", 100)?.entity;
+    pending.requests.push(requester);
+    response(&link, &pending)?;
+    app.update();
+    let deny = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Deny / Revoke").then_some(parent.parent()))
+        .ok_or("missing consent denial button")?;
+    app.world_mut().trigger(Activate { entity: deny });
+    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("expected inspection permission command".into());
+    };
+    assert_eq!(
+        command.payload,
+        encode_request(Request::Permission {
+            action: 3,
+            target: Some(requester)
+        })
+        .map_err(|err| format!("{err:?}"))?
+    );
+    Ok(())
+}

@@ -31,13 +31,13 @@ pub(in crate::play) fn apply(
         return;
     };
     // Refresh reports the latest firing and carries no upcoming schedule data.
-    panel.summary = if !state.running {
+    panel.summary = if state.raid_key.is_empty() {
         tr!("No raid scheduled").into()
     } else {
         lfmt!(
             "{} | {}\r\nCommitted steps: {} | Active creatures: {}",
             state.raid_key,
-            tr!("Running"),
+            if state.running { tr!("Running") } else { tr!("Completed") },
             state.committed_steps,
             state.active_creatures
         )
