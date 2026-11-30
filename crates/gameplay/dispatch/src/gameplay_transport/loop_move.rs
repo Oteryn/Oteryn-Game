@@ -739,9 +739,7 @@ impl LoopGroundCache {
         }
     }
 }
-/// A view may overlap the same connection's inventory refresh on the bounded
-/// durability holder. Retry only that temporary resource refusal, within one
-/// deadline; stored-state and authority errors still close the view.
+/// Ground projections that own their retry budget may wait for a busy durability holder.
 async fn projection_read<T, E, F, Fut>(mut read: F, busy: impl Fn(&E) -> bool) -> Option<T>
 where
     F: FnMut() -> Fut,
@@ -763,23 +761,35 @@ where
     .flatten()
 }
 
-/// The foreground route caps this read, including its retries, with its command deadline.
-pub(super) async fn container_read<T, Fut>(read: impl FnMut() -> Fut) -> Option<T>
-where
-    Fut: std::future::Future<Output = Result<T, crate::durability::DurabilityError>>,
-{
+pub(super) fn retryable_container_read(error: &crate::durability::DurabilityError) -> bool {
     use crate::durability::{DurabilityError, SqlxFailureClass};
 
-    projection_read(read, |error| {
-        matches!(
-            error,
-            DurabilityError::RootUnavailable
-                | DurabilityError::RootPassDeadlineExceeded
-                | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-        )
-    })
-    .await
+    matches!(
+        error,
+        DurabilityError::RootUnavailable
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    )
 }
+
+/// A detached observation makes one attempt. Its caller owns the wait budget.
+macro_rules! container_read {
+    ($read:expr) => {
+        match $read.await {
+            Ok(value) => value,
+            Err(error)
+                if $crate::gameplay_transport::loop_move::retryable_container_read(&error) =>
+            {
+                return Some(
+                    $crate::gameplay_transport::container_view::ContainerObservation::Retry,
+                );
+            }
+            Err(_) => return None,
+        }
+    };
+}
+
+pub(super) use container_read;
 
 /// Movement shares the runtime's static collision index with Ground USE-WITH.
 pub(super) async fn reconcile_cask_collision(
@@ -862,6 +872,44 @@ pub async fn loop_ground(
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
 ) -> Option<Arc<LoopGroundOverlay>> {
+    loop_ground_inner(admission, base, index, false).await.ok()
+}
+
+pub(super) async fn container_ground(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: &ItemDefinitionIndex,
+) -> Result<Arc<LoopGroundOverlay>, crate::durability::DurabilityError> {
+    loop_ground_inner(admission, base, Some(index), true).await
+}
+
+async fn read_ground_projection<T, Fut>(
+    mut read: impl FnMut() -> Fut,
+    single_attempt: bool,
+) -> Result<T, crate::durability::DurabilityError>
+where
+    Fut: std::future::Future<Output = Result<T, crate::durability::DurabilityError>>,
+{
+    use crate::durability::DurabilityError;
+
+    if single_attempt {
+        return read().await;
+    }
+    projection_read(read, |error| {
+        matches!(error, DurabilityError::RootUnavailable)
+    })
+    .await
+    .ok_or(DurabilityError::Unavailable)
+}
+
+async fn loop_ground_inner(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: Option<&ItemDefinitionIndex>,
+    single_attempt: bool,
+) -> Result<Arc<LoopGroundOverlay>, crate::durability::DurabilityError> {
+    use crate::durability::{DurabilityError, map_item_mint::MapItemMintError};
+
     let (scope, field_pin) = {
         let runtime = admission.runtime.lock().await;
         (
@@ -879,10 +927,10 @@ pub async fn loop_ground(
             && cached.overlay.runtime_scope() == scope
             && cached.overlay.base().digest() == base.digest()
     }) {
-        return Some(cached);
+        return Ok(cached);
     }
-    let index = index?;
-    let items = projection_read(
+    let index = index.ok_or(DurabilityError::Unavailable)?;
+    let items = read_ground_projection(
         || async {
             if synchronize_sculpture {
                 admission
@@ -893,7 +941,7 @@ pub async fn loop_ground(
                 admission.root.read_item_loop_ground_for_scope(scope).await
             }
         },
-        |error| matches!(error, crate::durability::DurabilityError::RootUnavailable),
+        single_attempt,
     )
     .await?;
     let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -901,24 +949,24 @@ pub async fn loop_ground(
         channel_id,
     } = scope
     {
-        projection_read(
-            || {
-                admission.root.read_map_item_mint_placement_states(
-                    world_id,
-                    channel_id,
-                    base.digest(),
-                    admission.reset_epoch,
-                    base.entry_count(),
-                )
-            },
-            |error| {
-                matches!(
-                    error,
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(
-                        crate::durability::DurabilityError::RootUnavailable
+        read_ground_projection(
+            || async {
+                admission
+                    .root
+                    .read_map_item_mint_placement_states(
+                        world_id,
+                        channel_id,
+                        base.digest(),
+                        admission.reset_epoch,
+                        base.entry_count(),
                     )
-                )
+                    .await
+                    .map_err(|error| match error {
+                        MapItemMintError::Unavailable(error) => error,
+                        _ => DurabilityError::Unavailable,
+                    })
             },
+            single_attempt,
         )
         .await?
     } else {
@@ -941,7 +989,7 @@ pub async fn loop_ground(
                 .is_some_and(|map| map.facts.captured_map_item(key).is_some())
     };
     if taken.iter().any(|(key, _)| !valid_source(*key)) {
-        return None;
+        return Err(DurabilityError::Unavailable);
     }
     if taken.iter().any(|(_, retired_cask)| *retired_cask) {
         let runtime = admission.runtime.lock().await;
@@ -949,15 +997,15 @@ pub async fn loop_ground(
             || runtime.binding().runtime_scope() != scope
             || runtime.binding().scope_generation().get() != field_pin.2
         {
-            return None;
+            return Err(DurabilityError::Unavailable);
         }
-        let map = admission.bundle_map()?;
+        let map = admission.bundle_map().ok_or(DurabilityError::Unavailable)?;
         if map.overlay.base().digest() != base.digest() {
-            return None;
+            return Err(DurabilityError::Unavailable);
         }
         for &(key, retired_cask) in &taken {
             if retired_cask {
-                map_sources::hide_retired_cask(map, key)?;
+                map_sources::hide_retired_cask(map, key).ok_or(DurabilityError::Unavailable)?;
             }
         }
     }
@@ -969,26 +1017,28 @@ pub async fn loop_ground(
         .map(|(key, _)| key)
         .filter(|key| map_sources::is_top_level(base, *key))
         .collect();
-    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots).ok()?;
+    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots)
+        .map_err(|_| DurabilityError::Unavailable)?;
     let pending: Vec<_> = admission
         .states
         .loop_ground
         .state
         .lock()
-        .ok()?
+        .map_err(|_| DurabilityError::Unavailable)?
         .pending_origins
         .keys()
         .copied()
         .collect();
     if pending.iter().any(|key| !valid_source(*key)) {
-        return None;
+        return Err(DurabilityError::Unavailable);
     }
     built.taken_sources.extend(pending.iter().copied());
     let roots: Vec<_> = pending
         .into_iter()
         .filter(|key| map_sources::is_top_level(base, *key))
         .collect();
-    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots).ok()?;
+    crate::map::overlay::pickup::rehide_taken_origins(&mut built.overlay, &roots)
+        .map_err(|_| DurabilityError::Unavailable)?;
     {
         let runtime = admission.runtime.lock().await;
         super::echo_warden::append_portals(
@@ -1000,7 +1050,7 @@ pub async fn loop_ground(
     }
     let built = Arc::new(built);
     admission.states.loop_ground.store(epoch, &built);
-    Some(built)
+    Ok(built)
 }
 /// The loop item receipt of command 9's CommandRef. A session without an item fence has none.
 pub(super) async fn committed_loop_move(
@@ -1855,12 +1905,11 @@ async fn observe_container_with_house_capacity_inner(
         pinned_index(&runtime, admission.active_generation)?
     };
     let native = admission.active_generation?.native_gameplay()?;
-    let carried = container_read(|| {
-        admission
-            .root
-            .read_item_loop_container(admission.character, fence.character_id, container)
-    })
-    .await?;
+    let carried = container_read!(admission.root.read_item_loop_container(
+        admission.character,
+        fence.character_id,
+        container,
+    ));
     let is_carried = carried.is_some();
     let sessions = super::FreshAdmissionStore::from_root(admission.root.clone());
     let mut browse_parent = None;
@@ -1870,8 +1919,7 @@ async fn observe_container_with_house_capacity_inner(
         // Carried views use the Character owner's custody read, including for
         // sessions admitted without a fresh-admission receipt. Only the new
         // Ground path needs the fresh-session proof for external reach.
-        let (current, _) =
-            container_read(|| sessions.current_session_at(fence.game_session_id)).await?;
+        let (current, _) = container_read!(sessions.current_session_at(fence.game_session_id));
         if current.session_state() != super::GameSessionState::Active
             || super::item_fence_of(current) != Some(fence)
         {
@@ -1890,16 +1938,12 @@ async fn observe_container_with_house_capacity_inner(
             )
         };
         let ground_epoch = admission.states.loop_ground.epoch()?;
-        let overlay = loop_ground(admission, &base, Some(index)).await?;
-        let Some(root) = container_read(|| {
-            admission.root.read_item_loop_ground_container_root(
-                admission.character,
-                fence,
-                container,
-            )
-        })
-        .await?
-        else {
+        let overlay = container_read!(container_ground(admission, &base, index));
+        let Some(root) = container_read!(admission.root.read_item_loop_ground_container_root(
+            admission.character,
+            fence,
+            container,
+        )) else {
             return Some(ContainerObservation::Gone);
         };
         let Some((cell, _)) = overlay.ground_entry(&root) else {
@@ -1920,17 +1964,13 @@ async fn observe_container_with_house_capacity_inner(
             content_revision,
             placement_context,
         };
-        let Some(read) = container_read(|| {
-            admission.root.read_item_loop_ground_container(
-                admission.character,
-                fence,
-                container,
-                root,
-                ground.clone(),
-            )
-        })
-        .await?
-        else {
+        let Some(read) = container_read!(admission.root.read_item_loop_ground_container(
+            admission.character,
+            fence,
+            container,
+            root,
+            ground,
+        )) else {
             return Some(ContainerObservation::Gone);
         };
         (read, Some((base.digest(), cell, ground_epoch)))
@@ -1940,7 +1980,7 @@ async fn observe_container_with_house_capacity_inner(
     if is_carried {
         use crate::durability::character_authority::CharacterAuthorityError;
 
-        let current = container_read(|| async {
+        let current = container_read!(async {
             admission
                 .root
                 .observe_current_gameplay_fence(admission.character, fence.game_session_id, true)
@@ -1949,14 +1989,12 @@ async fn observe_container_with_house_capacity_inner(
                     CharacterAuthorityError::Unavailable(error) => error,
                     _ => crate::durability::DurabilityError::Unavailable,
                 })
-        })
-        .await?;
+        });
         if current.is_some_and(|current| current.item_fence() != fence) {
             return Some(ContainerObservation::Gone);
         }
     } else {
-        let (current, _) =
-            container_read(|| sessions.current_session_at(fence.game_session_id)).await?;
+        let (current, _) = container_read!(sessions.current_session_at(fence.game_session_id));
         if current.session_state() != super::GameSessionState::Active
             || super::item_fence_of(current) != Some(fence)
         {

@@ -44,43 +44,37 @@ pub(super) async fn observe(
         )
     };
     let current = || {
-        super::container_read(|| {
-            admission
-                .root
-                .house_action_current(admission.holder, &context)
-        })
+        admission
+            .root
+            .house_action_current(admission.holder, &context)
     };
-    if !current().await? {
+    if !super::container_read!(current()) {
         return Some(ContainerObservation::Gone);
     }
     // Preserve carried custody; only the actual same-House owner may supply a
     // separate bounded House graph. Neither path falls through to Channel Ground.
-    let carried = super::container_read(|| {
-        admission
-            .root
-            .read_item_loop_container(admission.character, fence.character_id, container)
-    })
-    .await?;
+    let carried = super::container_read!(admission.root.read_item_loop_container(
+        admission.character,
+        fence.character_id,
+        container,
+    ));
     let (read, is_house) = match carried {
         Some(read) => (Some(read), false),
         None => (
-            super::container_read(|| {
-                admission.root.read_house_item_loop_container_with_capacity(
-                    admission.character,
-                    admission.holder,
-                    &context,
-                    container,
-                    house_capacity_v2,
-                )
-            })
-            .await?,
+            super::container_read!(admission.root.read_house_item_loop_container_with_capacity(
+                admission.character,
+                admission.holder,
+                &context,
+                container,
+                house_capacity_v2,
+            )),
             true,
         ),
     };
     let Some(read) = read else {
         return Some(ContainerObservation::Gone);
     };
-    if !current().await? {
+    if !super::container_read!(current()) {
         return Some(ContainerObservation::Gone);
     }
     let runtime = admission.runtime.lock().await;

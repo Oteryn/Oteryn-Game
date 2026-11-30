@@ -52,7 +52,7 @@ pub const VIEW_COMMAND_WINDOW: Duration = Duration::from_secs(1);
 /// already decided against the actor's position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContainerObservation {
-    /// The observation lost a race to a writer and may be read again.
+    /// A writer or a transient storage failure prevented a current observation.
     Retry,
     /// The item is gone or no longer visible to this session.
     Gone,

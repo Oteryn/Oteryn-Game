@@ -81,7 +81,7 @@ pub(super) async fn observe(
         MAX_CONTAINER_VIEW_ENTRIES,
     )?;
     let ground_epoch = admission.states.loop_ground.epoch()?;
-    let ground = loop_ground(admission, base, Some(index)).await?;
+    let ground = container_read!(container_ground(admission, base, index));
     let mut ancestor = placement_key;
     loop {
         if ground.taken_sources.contains(&ancestor) {
@@ -109,8 +109,7 @@ pub(super) async fn observe(
         })
         .collect::<Option<Vec<_>>>()?;
     let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
-    let (current, _) =
-        container_read(|| sessions.current_session_at(fence.game_session_id)).await?;
+    let (current, _) = container_read!(sessions.current_session_at(fence.game_session_id));
     let mut runtime = admission.runtime.lock().await;
     let Some(_snapshot) = admission.spell_lane.try_observe(sequence) else {
         return Some(ContainerObservation::Retry);

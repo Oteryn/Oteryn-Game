@@ -652,6 +652,7 @@ mod connection {
         containers: RefCell<VecDeque<Option<ContainerObservation>>>,
         container_reads: RefCell<Vec<ItemKey>>,
         observation_delay: std::cell::Cell<Option<std::time::Duration>>,
+        delayed_read_started: tokio::sync::Notify,
         closed_sources: RefCell<Vec<ItemKey>>,
         house_capacity_flags: RefCell<Vec<bool>>,
     }
@@ -662,6 +663,7 @@ mod connection {
                 containers: RefCell::new(containers.into()),
                 container_reads: RefCell::new(Vec::new()),
                 observation_delay: std::cell::Cell::new(None),
+                delayed_read_started: tokio::sync::Notify::new(),
                 closed_sources: RefCell::new(Vec::new()),
                 house_capacity_flags: RefCell::new(Vec::new()),
             }
@@ -731,6 +733,7 @@ mod connection {
             self.container_reads.borrow_mut().push(target);
             let observation = self.containers.borrow_mut().pop_front().flatten();
             if let Some(delay) = self.observation_delay.take() {
+                self.delayed_read_started.notify_one();
                 tokio::time::sleep(delay).await;
             }
             observation
@@ -1397,6 +1400,92 @@ mod connection {
             );
             Ok(())
         })
+    }
+
+    #[test]
+    fn close_proceeds_after_a_blocked_visibility_container_read() -> TestResult {
+        use oteryn_protocol_oteryn::browse_field::CAPABILITY_BROWSE_FIELD_V1;
+        use oteryn_protocol_oteryn::container_tree::decode_container_view_result;
+        use oteryn_protocol_oteryn::{MessageType, decode_command_result, decode_wire_envelope};
+        use std::time::Duration;
+
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    tokio::time::pause();
+                    let mut admitted = session(&[4, 6, 12, 14, CAPABILITY_BROWSE_FIELD_V1])?;
+                    fence_container_session(&mut admitted)?;
+                    let contents = container(None, &[]);
+                    let authority =
+                        TreeAuthority::new(vec![Some(contents.clone()), Some(contents)]);
+                    let (view, _) = mirror(true);
+                    let bag = instance(1);
+                    let open = view_command(1, open(handle_of(&view, bag)))?;
+                    let close = view_command(2, ContainerViewIntent::Close { view_id: 0 })?;
+                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                    let send = async |client: &mut DuplexStream, frame: &[u8]| -> TestResult {
+                        client.write_u32(u32::try_from(frame.len())?).await?;
+                        client.write_all(frame).await?;
+                        Ok(())
+                    };
+                    let reply =
+                        async |client: &mut DuplexStream, command_id, outcome| -> TestResult {
+                            loop {
+                                let len = client.read_u32().await?;
+                                let mut frame = vec![0; usize::try_from(len)?];
+                                client.read_exact(&mut frame).await?;
+                                let envelope = decode_wire_envelope(&frame)?;
+                                if envelope.message_type() == MessageType::CommandResult {
+                                    let reply = decode_command_result(envelope.payload())?;
+                                    assert_eq!(reply.command_id, command_id);
+                                    assert_eq!(reply.status, CommandStatus::Accepted);
+                                    assert_eq!(
+                                        decode_container_view_result(reply.payload),
+                                        Ok(outcome),
+                                    );
+                                    return Ok(());
+                                }
+                            }
+                        };
+                    let client_task = async {
+                        send(&mut client, &open).await?;
+                        reply(&mut client, 1, ContainerViewOutcome::Opened).await?;
+                        authority
+                            .observation_delay
+                            .set(Some(Duration::from_secs(10)));
+                        tokio::time::timeout(
+                            Duration::from_secs(2),
+                            authority.delayed_read_started.notified(),
+                        )
+                        .await?;
+                        let started = tokio::time::Instant::now();
+                        send(&mut client, &close).await?;
+                        reply(&mut client, 2, ContainerViewOutcome::Closed).await?;
+                        assert!(
+                            started.elapsed()
+                                <= crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                                    + Duration::from_millis(1)
+                        );
+                        assert_eq!(*authority.container_reads.borrow(), vec![bag, bag]);
+                        client.shutdown().await?;
+                        Ok::<_, Box<dyn Error>>(())
+                    };
+                    let (end, result) = tokio::time::timeout(Duration::from_secs(15), async {
+                        tokio::join!(
+                            serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS),
+                            client_task,
+                        )
+                    })
+                    .await?;
+                    ended(end)?;
+                    result
+                })
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "visibility container test thread")??;
+        Ok(())
     }
 
     #[test]

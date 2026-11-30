@@ -55,6 +55,31 @@ pub(super) async fn exercise(
                 paging(&mut client, harness).await?;
                 None
             }
+            Case::RetryGroundRead => {
+                use super::super::player_trade_fixtures::{lock_trade_table, wait_for_trade_read};
+
+                owner.states.loop_ground.invalidate();
+                let mut blocker = lock_trade_table(
+                    &harness.pool,
+                    "LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE",
+                )
+                .await?;
+                {
+                    let mut open = std::pin::pin!(browse(
+                        &mut client, 1, BrowseFieldIntent::Open { position: FIELD },
+                    ));
+                    let pid = wait_for_trade_read(&harness.pool, &mut blocker, open.as_mut()).await?;
+                    assert!(sqlx::query_scalar::<_, bool>("SELECT pg_cancel_backend($1)")
+                        .bind(pid)
+                        .fetch_one(&harness.pool)
+                        .await?);
+                    blocker.rollback().await?;
+                    open.await?;
+                }
+                let field = views(&mut client).await?;
+                assert_eq!(field.views[0].browse.ok_or("opened field")?.position, FIELD);
+                None
+            }
             Case::Autowalk => {
                 autowalk(&mut client, harness).await?;
                 None

@@ -132,8 +132,14 @@ pub(super) fn scenario(case: Case) -> TestResult {
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        let supported: &[u32] = if case == Case::RetryGroundRead {
+            // Only the Browse command should rebuild the invalidated overlay.
+            &[4, 6, 12, 14, CAPABILITY_BROWSE_FIELD_V1]
+        } else {
+            &[4, 6, 12, 14, 18, CAPABILITY_BROWSE_FIELD_V1]
+        };
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(), &[4, 6, 12, 14, 18, CAPABILITY_BROWSE_FIELD_V1],
+            owner.offered_capabilities(), supported,
         ).ok_or("browse capability selectable")?;
         if case == Case::Backpack {
             use crate::gameplay_transport::container_view::ContainerObservation;

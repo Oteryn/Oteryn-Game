@@ -80,6 +80,8 @@ fn house_idle_rechecks_staff_and_account_closure() -> Result<(), String> {
 
 struct CommandAuthority {
     reserved: bool,
+    trade_item: [u8; 16],
+    container_reads: Cell<usize>,
     move_seen: Cell<Option<crate::gameplay_transport::item_move::LoopMove>>,
 }
 
@@ -161,6 +163,42 @@ impl FreshAdmissionAuthority for CommandAuthority {
         })
     }
 
+    async fn observe_character_equipment(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<
+        Vec<(
+            oteryn_protocol_oteryn::item_view::EquipmentSlot,
+            crate::gameplay_transport::item_view::ViewItem,
+        )>,
+    > {
+        Some(Vec::new())
+    }
+
+    async fn observe_container_with_house_capacity(
+        &self,
+        _: ExactActorRef,
+        _: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+        target: crate::gameplay_transport::item_view::ItemKey,
+        house_capacity_v2: bool,
+    ) -> Option<crate::gameplay_transport::container_view::ContainerObservation> {
+        use crate::gameplay_transport::{container_view::ContainerObservation, item_view::ItemKey};
+        assert_eq!(target, ItemKey::Instance([1; 16]));
+        assert!(house_capacity_v2);
+        let previous = self.container_reads.get();
+        self.container_reads.set(previous + 1);
+        Some(if previous == 0 {
+            ContainerObservation::Retry
+        } else {
+            ContainerObservation::Container {
+                parent: None,
+                capacity: 1,
+                entries: Vec::new(),
+            }
+        })
+    }
+
     async fn player_trade_item_available(
         &self,
         _: ExactActorRef,
@@ -170,7 +208,7 @@ impl FreshAdmissionAuthority for CommandAuthority {
         assert_eq!(
             item,
             Some(crate::gameplay_transport::item_view::ItemKey::Instance(
-                [2; 16]
+                self.trade_item
             ))
         );
         Some(!self.reserved)
@@ -240,6 +278,8 @@ fn house_query_mount_and_inscription_routes_return_owner_results() -> Result<(),
         let (mut admitted, actor) = command_fixture(&[4, 500, 502, 511])?;
         let owner = CommandAuthority {
             reserved: false,
+            trade_item: [2; 16],
+            container_reads: Cell::new(0),
             move_seen: Cell::new(None),
         };
         let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
@@ -297,6 +337,8 @@ fn house_live_state_reports_own_shield_and_no_follow() -> Result<(), String> {
         let (mut admitted, actor) = command_fixture(&[605])?;
         let owner = CommandAuthority {
             reserved: false,
+            trade_item: [2; 16],
+            container_reads: Cell::new(0),
             move_seen: Cell::new(None),
         };
         let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
@@ -322,6 +364,47 @@ fn house_live_state_reports_own_shield_and_no_follow() -> Result<(), String> {
 }
 
 #[test]
+fn house_container_use_retries_before_falling_back() -> Result<(), String> {
+    run_command_test(|| async {
+        use oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2;
+        use oteryn_protocol_oteryn::world_object::{
+            COMMAND_TYPE_USE_INTENT, UseDisposition, encode_use_item_intent, encode_use_result,
+        };
+
+        tokio::time::pause();
+        let (mut admitted, actor) =
+            command_fixture(&[4, 6, 12, 14, 49, CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2])?;
+        let owner = CommandAuthority {
+            reserved: false,
+            trade_item: [1; 16],
+            container_reads: Cell::new(0),
+            move_seen: Cell::new(None),
+        };
+        let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        let payload = encode_use_item_intent(std::num::NonZeroU64::MIN);
+        let command = oteryn_protocol_oteryn::ClientCommandView {
+            command_type: COMMAND_TYPE_USE_INTENT,
+            command_id: 1,
+            payload: &payload,
+        };
+        let dispatch = state
+            .route(&owner, &mut admitted, command)
+            .await
+            .ok_or("USE dispatch")?;
+        assert!(matches!(&dispatch, Dispatch::UseItem(_, Some(_))));
+        let (status, payload) =
+            house_hireling::result(admitted.continuity.selected_capabilities, &dispatch)
+                .map_err(|_| "USE reply")?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(Ok(payload), encode_use_result(UseDisposition::Committed));
+        assert_eq!(owner.container_reads.get(), 2);
+        Ok(())
+    })
+}
+
+#[test]
 fn house_slotted_move_reaches_owner_with_or_without_hirelings() -> Result<(), String> {
     run_command_test(|| async {
         use oteryn_protocol_oteryn::item_view::{self, ItemMoveDestination, ItemMoveIntent};
@@ -329,6 +412,8 @@ fn house_slotted_move_reaches_owner_with_or_without_hirelings() -> Result<(), St
             let (mut admitted, actor) = command_fixture(ids)?;
             let owner = CommandAuthority {
                 reserved: false,
+                trade_item: [2; 16],
+                container_reads: Cell::new(0),
                 move_seen: Cell::new(None),
             };
             let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
@@ -380,6 +465,8 @@ fn counted_move_leaves_the_trade_reservation_to_the_writer() -> Result<(), Strin
         let (mut admitted, actor) = command_fixture(&[4, 60, 61, 501])?;
         let owner = CommandAuthority {
             reserved: true,
+            trade_item: [2; 16],
+            container_reads: Cell::new(0),
             move_seen: Cell::new(None),
         };
         let mut view = SessionItemView::resume(admitted.continuity.item_view);
@@ -506,6 +593,8 @@ fn house_store_claim_retry_keeps_serving_during_map_read_failure() -> Result<(),
         let authority = StoreRetryAuthority {
             inventory: CommandAuthority {
                 reserved: false,
+                trade_item: [2; 16],
+                container_reads: Cell::new(0),
                 move_seen: Cell::new(None),
             },
             map_reads: Cell::new(0),

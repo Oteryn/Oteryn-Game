@@ -1,5 +1,6 @@
 //! The shared post-commit refresh of this connection's open container views.
 
+use super::super::COMMAND_HOLDER_WINDOW;
 use super::super::connection::{AdmittedSession, FreshAdmissionAuthority};
 use super::super::item_view::{ItemKey, ItemViewDelta, ItemViewError, SessionItemView};
 use super::{ContainerObservation, ContainerViewState};
@@ -33,26 +34,33 @@ pub(in super::super) async fn observe<A: FreshAdmissionAuthority>(
     views: &ContainerViewState,
     before: &[ItemKey],
 ) -> Option<Vec<(ItemKey, Option<ContainerObservation>)>> {
-    let mut observed = Vec::new();
-    let mut seen = BTreeSet::new();
-    for &key in before {
-        // Several IDs may browse one tile at independent page indexes. Read it once so all
-        // aliases receive one authoritative observation, without repeated durable reads.
-        if !seen.insert(key) {
-            continue;
+    // Foreground commands retry contention. A refresh has one budget for
+    // the entire batch and defers on the first busy read.
+    tokio::time::timeout(COMMAND_HOLDER_WINDOW, async {
+        let mut observed = Vec::new();
+        let mut seen = BTreeSet::new();
+        for &key in before {
+            // Several IDs may browse one tile at independent page indexes. Read it once so all
+            // aliases receive one authoritative observation, without repeated durable reads.
+            if !seen.insert(key) {
+                continue;
+            }
+            let observation = authority
+                .observe_container_with_house_capacity(
+                    actor,
+                    admitted.item_fence,
+                    key,
+                    views.house_capacity_v2(),
+                )
+                .await
+                .filter(|read| !matches!(read, ContainerObservation::Retry))?;
+            observed.push((key, Some(observation)));
         }
-        let observation = authority
-            .observe_container_with_house_capacity(
-                actor,
-                admitted.item_fence,
-                key,
-                views.house_capacity_v2(),
-            )
-            .await
-            .filter(|read| !matches!(read, ContainerObservation::Retry))?;
-        observed.push((key, Some(observation)));
-    }
-    Some(observed)
+        Some(observed)
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 pub(in super::super) fn notify_removed_sources<A: FreshAdmissionAuthority>(

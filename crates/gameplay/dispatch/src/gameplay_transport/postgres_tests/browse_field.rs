@@ -22,6 +22,7 @@ enum Case {
     Nested,
     Navigation,
     Paging,
+    RetryGroundRead,
     Autowalk,
 }
 
@@ -48,6 +49,11 @@ fn browse_field_postgres_seek_sees_items_beyond_map_stack_cut() -> TestResult {
 #[test]
 fn browse_field_postgres_distant_open_walks_and_retries_with_floor_and_path_refusals() -> TestResult {
     run_case(Case::Autowalk)
+}
+
+#[test]
+fn browse_field_postgres_retries_cancelled_ground_overlay_read() -> TestResult {
+    run_case(Case::RetryGroundRead)
 }
 
 fn run_case(case: Case) -> TestResult {

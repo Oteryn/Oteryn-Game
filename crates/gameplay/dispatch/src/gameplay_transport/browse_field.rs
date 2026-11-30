@@ -4,6 +4,7 @@ use super::ComposedFreshAdmission;
 use super::container_view::{ContainerObservation, browse_projection, browse_rules};
 use super::item_ref_admission::pinned_index;
 use super::item_view::ItemKey;
+use super::loop_move::{container_ground, container_read};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, RuntimeScopeRefV1};
 use crate::spell::source_map_initialization::CurrentNativeMapInitialization;
@@ -26,7 +27,7 @@ pub(super) async fn observe(
     let Some(sequence) = admission.spell_lane.idle_sequence() else {
         return Some(ContainerObservation::Retry);
     };
-    if !current(admission, fence).await? { return Some(ContainerObservation::Gone); }
+    if !container_read!(current(admission, fence)) { return Some(ContainerObservation::Gone); }
     let map = admission.bundle_map()?;
     let index = {
         let mut runtime = admission.runtime.lock().await;
@@ -51,12 +52,12 @@ pub(super) async fn observe(
     }
     let native = admission.active_generation?.native_gameplay()?;
     let ground_epoch = admission.states.loop_ground.epoch()?;
-    let ground = super::loop_move::loop_ground(admission, map.overlay.base(), Some(index)).await?;
+    let ground = container_read!(container_ground(admission, map.overlay.base(), index));
     let facts = map.facts.pinned();
     let entries = browse_projection::project(ground.overlay(), &ground.facts(&facts), native, index, pos, admission.reset_epoch)?;
     if entries.len() > usize::from(u16::MAX) { return Some(ContainerObservation::Gone); }
     // Durable custody reads may wait while reconnect advances the generation.
-    let current = current(admission, fence).await?;
+    let current = container_read!(current(admission, fence));
     let mut runtime = admission.runtime.lock().await;
     let Some(_snapshot) = admission.spell_lane.try_observe(sequence) else {
         return Some(ContainerObservation::Retry);
@@ -89,10 +90,10 @@ pub(super) async fn observe(
     Some(ContainerObservation::BrowseField { position, entries, lease: Some(lease) })
 }
 
-async fn current(admission: &ComposedFreshAdmission<'_, '_, '_>, fence: CurrentCharacterItemFence) -> Option<bool> {
+async fn current(admission: &ComposedFreshAdmission<'_, '_, '_>, fence: CurrentCharacterItemFence) -> Result<bool, crate::durability::DurabilityError> {
     let sessions = super::FreshAdmissionStore::from_root(admission.root.clone());
-    let (session, _) = super::loop_move::container_read(|| sessions.current_session_at(fence.game_session_id)).await?;
-    Some(session.session_state() == super::GameSessionState::Active && super::item_fence_of(session) == Some(fence))
+    let (session, _) = sessions.current_session_at(fence.game_session_id).await?;
+    Ok(session.session_state() == super::GameSessionState::Active && super::item_fence_of(session) == Some(fence))
 }
 
 
