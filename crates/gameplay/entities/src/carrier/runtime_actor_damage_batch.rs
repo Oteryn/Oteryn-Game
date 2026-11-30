@@ -21,6 +21,9 @@ impl CurrentOwnerExactActorCommit<'_> {
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::AllocationFailed
         })?;
         for actor in actors {
+            if self.carrier.linked_encounter_roster(*actor).is_some() {
+                return Err(CarrierError::PositionContextMismatch);
+            }
             let (index, next, result) = self.carrier.prepare_creature_damage_inner_bounded(
                 self.continuity,
                 actor.0,

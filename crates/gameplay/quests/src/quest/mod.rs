@@ -172,6 +172,16 @@ pub enum QuestComparison {
     ElapsedAtLeast(i64),
     /// A previously initialized timestamp whose nonnegative elapsed time is strictly below the bound.
     ElapsedLessThan(i64),
+    /// The transaction time falls in the configured annual event.
+    InAnnualWindow {
+        start: (u8, u8),
+        end: (u8, u8),
+    },
+    /// The current annual event has a later opening than the saved claim.
+    NewAnnualWindow {
+        start: (u8, u8),
+        end: (u8, u8),
+    },
 }
 
 impl QuestComparison {
@@ -187,6 +197,13 @@ impl QuestComparison {
             Self::Between(low, high) => (low..=high).contains(&value),
             Self::ElapsedAtLeast(seconds) => {
                 i128::from(now) - i128::from(value) >= i128::from(seconds)
+            }
+            Self::InAnnualWindow { start, end } => {
+                npc_rules::calendar::valid_window(start, end)
+                    && npc_rules::calendar::within(now, start, end).unwrap_or(false)
+            }
+            Self::NewAnnualWindow { start, end } => {
+                npc_rules::calendar::new_annual_window(value, now, start, end)
             }
             Self::ElapsedLessThan(seconds) => {
                 seconds > 0
@@ -214,6 +231,14 @@ impl QuestComparison {
             }
             Self::ElapsedAtLeast(value) => (8, std::slice::from_ref(value)),
             Self::ElapsedLessThan(value) => (9, std::slice::from_ref(value)),
+            Self::InAnnualWindow { start, end } => {
+                out.extend_from_slice(&[11, start.0, start.1, end.0, end.1]);
+                return;
+            }
+            Self::NewAnnualWindow { start, end } => {
+                out.extend_from_slice(&[10, start.0, start.1, end.0, end.1]);
+                return;
+            }
         };
         out.push(tag);
         for value in values {
@@ -523,6 +548,10 @@ impl QuestStateCatalogue {
                 let comparison_ok = match effect.from {
                     QuestComparison::Between(low, high) => low <= high,
                     QuestComparison::ElapsedAtLeast(seconds) => seconds >= 0,
+                    QuestComparison::NewAnnualWindow { start, end }
+                    | QuestComparison::InAnnualWindow { start, end } => {
+                        npc_rules::calendar::valid_window(start, end)
+                    }
                     QuestComparison::ElapsedLessThan(seconds) => {
                         (1..=366 * 24 * 60 * 60).contains(&seconds)
                     }

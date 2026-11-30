@@ -19,6 +19,8 @@ pub struct Effect {
     pub set: Option<i64>,
     #[serde(default)]
     pub add: Option<i64>,
+    #[serde(default)]
+    pub raise_to: Option<i64>,
 }
 #[derive(Debug, Clone, Deserialize)]
 pub struct Comparison {
@@ -56,6 +58,8 @@ pub struct Rule {
     pub transition: String,
     pub effects: Vec<Effect>,
     pub room: Option<[i32; 5]>,
+    #[serde(default)]
+    pub reward_destination: Option<super::world_callbacks::Position>,
     /// A qualified local source rule may require the present most-damage player.
     #[serde(default)]
     pub top_damage_only: bool,
@@ -114,9 +118,10 @@ impl Rule {
                     Ok(QuestEffect {
                         track: e.track.clone(),
                         from: e.from.comparison()?,
-                        effect: match (e.set, e.add) {
-                            (Some(value), None) => QuestEffectKind::Set(value),
-                            (None, Some(value)) => QuestEffectKind::Add(value),
+                        effect: match (e.set, e.add, e.raise_to) {
+                            (Some(value), None, None) => QuestEffectKind::Set(value),
+                            (None, Some(value), None) => QuestEffectKind::Add(value),
+                            (None, None, Some(value)) => QuestEffectKind::RaiseTo(value),
                             _ => return Err("ambiguous source death effect".into()),
                         },
                     })
@@ -166,6 +171,7 @@ const DOCUMENTS: &[&[u8]] = &[
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-the_primal_ordeal.json"
     ),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/the-first-dragon.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
 ];
 fn documents() -> Result<Vec<Document>, String> {
@@ -209,8 +215,10 @@ fn documents() -> Result<Vec<Document>, String> {
                     },
                     set: Some(1),
                     add: None,
+                    raise_to: None,
                 }],
                 room: None,
+                reward_destination: None,
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
@@ -262,6 +270,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         },
         set: Some(set),
         add: None,
+        raise_to: None,
     };
     let rule = |name, effects| Rule {
         creature: "oteryn:creature.arbaziloth".into(),
@@ -269,6 +278,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         transition: String::from(name),
         effects,
         room: None,
+        reward_destination: None,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
@@ -311,6 +321,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         },
         set,
         add,
+        raise_to: None,
     };
     let hard_rule = |suffix: &str, effects| Rule {
         creature: ARBAZILOTH_ENRAGED.into(),
@@ -318,6 +329,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         transition: format!("oteryn:quest-transition/native/no_rest_for_the_wicked/{suffix}"),
         effects,
         room: None,
+        reward_destination: None,
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
@@ -408,6 +420,7 @@ pub fn rules() -> Result<&'static [Rule], &'static str> {
                         return Err("invalid source death mission guards".into());
                     }
                     if rule.effects.is_empty()
+                        || (rule.reward_destination.is_some() && rule.room.is_none())
                         || (rule.top_damage_party && (rule.top_damage_only || rule.room.is_some()))
                         || rule.effects.iter().any(|e| e.from.comparison().is_err())
                         || rules.iter().any(|r: &Rule| r.transition == rule.transition)
@@ -458,7 +471,11 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
         |rules| {
             rules
                 .iter()
-                .filter(|r| r.creature != ARBAZILOTH_ENRAGED && r.active(tracks))
+                .filter(|r| {
+                    r.reward_destination.is_none()
+                        && r.creature != ARBAZILOTH_ENRAGED
+                        && r.active(tracks)
+                })
                 .map(|r| r.transition.as_str())
                 .collect()
         },

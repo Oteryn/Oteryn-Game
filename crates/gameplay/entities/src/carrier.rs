@@ -1018,6 +1018,7 @@ pub struct ChannelActorCarrier {
     native_summon_deaths: [Option<NativeSummonDeath>; 64],
     native_summon_death_cursor: usize,
     encounter_hooks: Option<Box<dyn encounter_access::EncounterHooks>>,
+    linked_encounter_health: Vec<Vec<ExactActorRef>>,
     arbaziloth_victory: Option<CreatureDeathOccurrenceKey>,
     soulpit: Option<Box<soulpit::SoulpitPhysicalState>>,
     /// The last write-fence transition id this carrier minted (CHARM-DESC-FENCE-LEASE §3 item 2).
@@ -1833,6 +1834,7 @@ impl ChannelActorCarrier {
             native_summon_deaths: [None; 64],
             native_summon_death_cursor: 0,
             encounter_hooks: None,
+            linked_encounter_health: Vec::new(),
             arbaziloth_victory: None,
             fence_transitions: 0,
             attackers: Vec::new(),

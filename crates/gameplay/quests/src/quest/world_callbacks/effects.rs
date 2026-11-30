@@ -323,7 +323,7 @@ pub struct Encounter {
     pub phase: Option<EncounterPhase>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
@@ -331,6 +331,34 @@ pub enum EncounterPhase {
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
     Cults,
+    #[serde(rename = "wave_sequence")]
+    WaveSequence(EncounterWaveSequence),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterWaveSequence {
+    pub waves: Vec<EncounterWave>,
+    pub timeout_seconds: u32,
+    pub exit: Position,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterWave {
+    pub monsters: Vec<EncounterMonster>,
+    #[serde(default)]
+    pub linked_health: bool,
+    #[serde(default)]
+    pub morph: Option<EncounterCreatureMorph>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterCreatureMorph {
+    pub creature: String,
+    pub tile: Position,
+    pub appearance: u16,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -919,7 +947,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
                         offering.item == "oteryn:item.tibia.i3083" && offering.count == 1
                     })))
             && callback.item_on_target.is_none()
-            && encounter.players.len() == 1
+            && (encounter.players.len() == 1
+                || (callback.trigger == Trigger::Use
+                    && callback.selector.native.is_some()
+                    && matches!(encounter.phase, Some(EncounterPhase::WaveSequence(_)))))
             && encounter.timing.is_none()
             && effects.item_reward.is_none()
             && effects.outfit_reward.is_none()
@@ -992,7 +1023,47 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
         let source_party = encounter.phase.is_some();
         let delayed = encounter.phase == Some(EncounterPhase::CourtWarlock);
-        if (delayed && !super::court_warlock::exact(callback))
+        if encounter.phase.as_ref().is_some_and(|phase| {
+            let EncounterPhase::WaveSequence(sequence) = phase else {
+                return false;
+            };
+            !(1..=3600).contains(&sequence.timeout_seconds)
+                || !pos(sequence.exit)
+                || in_room(sequence.exit)
+                || sequence.waves.len() > 8
+                || (sequence.waves.is_empty() && encounter.monsters.len() != 1)
+                || sequence
+                    .waves
+                    .last()
+                    .is_some_and(|wave| wave.monsters.len() != 1 || wave.morph.is_some())
+                || sequence.waves.iter().any(|wave| {
+                    !(if wave.linked_health { 2 } else { 1 }..=8).contains(&wave.monsters.len())
+                        || (wave.linked_health
+                            && wave
+                                .monsters
+                                .windows(2)
+                                .any(|pair| pair[0].creature != pair[1].creature))
+                        || wave.morph.as_ref().is_some_and(|morph| {
+                            !pos(morph.tile)
+                                || !in_room(morph.tile)
+                                || morph.appearance == 0
+                                || !super::super::valid_quest_key(&morph.creature)
+                                || wave.monsters.len() != 1
+                        })
+                        || wave.monsters.iter().any(|monster| {
+                            !pos(monster.position)
+                                || !in_room(monster.position)
+                                || !super::super::valid_quest_key(&monster.creature)
+                        })
+                        || wave
+                            .monsters
+                            .iter()
+                            .map(|monster| monster.position)
+                            .collect::<BTreeSet<_>>()
+                            .len()
+                            != wave.monsters.len()
+                })
+        }) || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {

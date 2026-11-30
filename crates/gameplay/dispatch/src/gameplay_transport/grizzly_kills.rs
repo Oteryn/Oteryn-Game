@@ -914,6 +914,76 @@ pub(super) fn freeze_encounter_credit(
     recipients
 }
 
+/// Capture present members of the admitted roster at the exact terminal death.
+pub(super) fn freeze_reward_room_credit(
+    runtime: &ChannelRuntimeV1,
+    states: &super::actor_spell::ChannelSpellStates,
+    entry: &PendingKillSettlement,
+    admitted: &[EncounterCredit],
+) -> Vec<super::quest_kills::Recipient> {
+    use crate::durability::quest_state::{
+        native_kills::{NativeDeathSource, NativeQuestDeath},
+        source_deaths::SourceDeathContext,
+    };
+    let death = entry.facts.death;
+    let Ok(rules) = oteryn_gameplay_quests::quest::source_deaths::rules() else {
+        return Vec::new();
+    };
+    let Some(rule) = rules.iter().find(|rule| {
+        rule.reward_destination.is_some()
+            && rule.matches_creature(&entry.creature)
+            && rule.recipient(
+                [
+                    entry.facts.corpse.x,
+                    entry.facts.corpse.y,
+                    -i32::from(entry.facts.corpse.floor),
+                ],
+                false,
+            )
+    }) else {
+        return Vec::new();
+    };
+    admitted
+        .iter()
+        .filter_map(|member| {
+            let at = runtime.read_actor_position(member.actor).ok()?.position();
+            let position = [at.x, at.y, -i32::from(at.floor)];
+            let lease = runtime
+                .bound_attacker_lease(member.actor, member.session)
+                .ok()?;
+            if !rule.recipient(position, false)
+                || states.is_dead(member.actor)
+                || lease.character_id().as_bytes() != &member.character
+                || lease.generation() != member.lease_generation
+            {
+                return None;
+            }
+            Some(super::quest_kills::Recipient {
+                actor: member.actor,
+                session: member.session,
+                character: member.character,
+                lease_generation: member.lease_generation,
+                death: NativeQuestDeath {
+                    transition: rule.transition.clone(),
+                    definition_hash: None,
+                    creature: entry.creature.clone(),
+                    observed_revision: member.observed_revision,
+                    source: NativeDeathSource::Source(SourceDeathContext {
+                        scope: death.runtime_scope(),
+                        scope_generation: death.scope_ownership_generation().get(),
+                        character: member.character,
+                        session: member.session,
+                        lease_generation: member.lease_generation,
+                        position,
+                        dealt_damage: false,
+                        top_damage_character: None,
+                    }),
+                },
+            })
+        })
+        .collect()
+}
+
 pub(super) fn replace_encounter_native_credit(
     entry: &mut PendingKillSettlement,
     recipients: Vec<super::quest_kills::Recipient>,
