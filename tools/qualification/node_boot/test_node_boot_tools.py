@@ -505,14 +505,14 @@ WORK=.
 
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
-        fixtures += section("readonly INTENT_OPERATIONS=", "readonly INTERPRETATION=")
+        fixtures += section('readonly INTENT_OPERATIONS=', 'readonly PVP_INTENT_OPERATIONS=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        for w11_rows, count in (('', 37), ('W11.full', 38)):
+        for w11_rows, count in (('', 40), ('W11.full', 41)):
             with self.subTest(w11_rows=w11_rows):
                 result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
                               + fixtures
-                              + f'[[ ${{#INTENT_OPERATIONS[@]}} == {38} ]]\n'
-                              + f'[[ ${{#INTENT_NAMES[@]}} == {38} ]]\n'
+                              + f'[[ ${{#INTENT_OPERATIONS[@]}} == {41} ]]\n'
+                              + f'[[ ${{#INTENT_NAMES[@]}} == {41} ]]\n'
                               + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 accounts = result.stdout.splitlines()

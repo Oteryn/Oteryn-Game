@@ -9,6 +9,8 @@ import uuid
 
 
 PROFILES = (
+    "house-g01",
+    "house-g01-build",
     "c05-exiva",
     "c10-sorcerer",
     "c11-knight",
@@ -72,7 +74,10 @@ def _request(socket_path, line, limit):
 
 def provision(socket_path, session, profile):
     identifier = uuid.UUID(session)
-    if identifier.version != 7 or str(identifier) != session or profile not in PROFILES:
+    item = NAMED_ITEM.fullmatch(profile)
+    valid_profile = (profile in PROFILES or profile == "item-3031-100"
+                     or (item is not None and int(item[1]) <= 0xFFFFFFFF))
+    if identifier.version != 7 or str(identifier) != session or not valid_profile:
         raise ValueError("invalid qualification request")
     answer = _request(socket_path, f"qualify {session} {profile}\n", 64)
     if answer != b"qualified\n":
