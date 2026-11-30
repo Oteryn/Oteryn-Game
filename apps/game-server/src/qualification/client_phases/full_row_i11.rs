@@ -543,7 +543,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if client.inventory() != after_bake.as_ref() {
         return Err("step-3_observed=unsupported-use-mutated-inventory".into());
     }
-    logout(&mut client, clients.url).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     assert_no_inventory_publication(&mut client)?;
     drop(client);
     let mut reloaded = connect_character(&clients, 0xb9, 0).await?;
@@ -570,7 +570,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ],
     )
     .await?;
-    logout(&mut reloaded, clients.url).await?;
+    harness_support::asserted_logout(&mut reloaded, clients.url).await?;
     Ok(())
 }
 
@@ -585,7 +585,7 @@ pub(super) async fn prepare_inputs(
             "FIXTURE row=I11 action=grant tibia_item={item} quantity=1"
         ));
     }
-    logout(&mut prep, clients.url).await?;
+    harness_support::asserted_logout(&mut prep, clients.url).await?;
     drop(prep);
     connect_character(clients, 0xb8, 0).await
 }
@@ -596,28 +596,7 @@ async fn walk_once(
     path: &[StepDirection],
 ) -> TestResult {
     for &direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, from, direction);
-        let step = client.step(direction).await?;
-        if step.disposition != StepDisposition::Moved || step.status != CommandStatus::Accepted {
-            let occupant = client.world_entities().and_then(|entities| {
-                entities
-                    .iter()
-                    .find(|entity| tile(entity.position).ok() == expected)
-                    .map(|entity| entity.entity)
-            });
-            return Err(format!(
-                "I11 route refused command={} sequence={} status={:?} disposition={:?} destination={expected:?} occupant={occupant:?}",
-                step.command_id, step.result_server_sequence, step.status, step.disposition,
-            ).into());
-        }
-        let arrived = tile(client.world_spatial().actor_position)?;
-        if step.world_spatial_delta.is_none() || Some(arrived) != expected {
-            return Err(format!(
-                "I11 station approach {direction:?} from={from:?} expected={expected:?} arrived={arrived:?} disposition={:?}",
-                step.disposition
-            ).into());
-        }
+        harness_support::route_step(client, world, direction).await?;
         verdict::Harness::global().progress("walk");
     }
     Ok(())
@@ -710,38 +689,6 @@ pub(super) async fn first_inventory_change(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
-}
-
-pub(super) async fn logout(
-    client: &mut oteryn_dev_client::DevClientSession,
-    url: &str,
-) -> TestResult {
-    use sqlx::Connection;
-    let mut db = sqlx::PgConnection::connect(url).await?;
-    let session = client.join_snapshot().game_session_id;
-    let outcome = client.session_mut().logout().await?;
-    evidence(&format!(
-        "I11_LOGOUT session={session:?} outcome={outcome:?}"
-    ));
-    if outcome.status != CommandStatus::Accepted
-        || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("I11 asserted logout refused".into());
-    }
-    let released: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-         WHERE game_session_id = encode($1, 'hex')::uuid AND session_state = 3
-           AND current_transport_ref IS NULL)",
-    )
-    .bind(session.as_bytes().as_slice())
-    .fetch_one(&mut db)
-    .await?;
-    if !released || !client.session_mut().take_duplicate_outcomes().is_empty() {
-        return Err(
-            "I11 logout release absent at acknowledgement or duplicate outcome observed".into(),
-        );
-    }
-    Ok(())
 }
 
 pub(super) async fn assert_durable_inventory(

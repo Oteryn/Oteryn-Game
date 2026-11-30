@@ -3,7 +3,10 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_ui::player_report::Intent;
+use oteryn_client_runtime::player_report::SanctionSuggestion;
+use oteryn_client_ui::player_report::{Intent, Panel};
+
+pub(crate) const CONVERSATION_FIELD: usize = 5;
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -67,10 +70,17 @@ pub(in crate::play) fn edit(
     field: usize,
     value: String,
 ) {
-    if panel.pending || value.len() > 7996 || value.contains('\0') {
+    if panel.pending || value.len() > 7996 {
         return;
     }
-    if let Some(slot) = panel.fields.get_mut(field) {
+    let slot = if field == CONVERSATION_FIELD && panel.named_selected {
+        Some(&mut panel.conversation_message)
+    } else if value.contains('\0') {
+        None
+    } else {
+        panel.fields.get_mut(field)
+    };
+    if let Some(slot) = slot {
         if *slot == value {
             return;
         }
@@ -88,6 +98,8 @@ impl PlayLink {
         }
         panel.fields = Default::default();
         panel.fields[2] = target.to_owned();
+        panel.suggestion = None;
+        panel.conversation_message.clear();
         panel.feedback.clear();
         panel.summary.clear();
         panel.violation_reviewed = None;
@@ -96,19 +108,34 @@ impl PlayLink {
     pub fn rule_violation_close(&self) {
         lock(&self.mailbox).properties.player_report.open = false;
     }
+    pub fn rule_violation_suggest(&self, suggestion: SanctionSuggestion) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.properties.player_report;
+        if panel.open && panel.named_selected && !panel.pending {
+            panel.suggestion = Some(suggestion);
+        }
+    }
     pub fn rule_violation_can_send(&self) -> bool {
-        violation_ready(&lock(&self.mailbox).properties.player_report)
+        self.rule_violation_can_request(Intent::Violation)
     }
     pub fn rule_violation_send(&self) {
+        self.rule_violation_request(Intent::Violation);
+    }
+    pub fn rule_violation_can_request(&self, intent: Intent) -> bool {
+        violation_ready(&lock(&self.mailbox).properties.player_report, intent)
+    }
+    pub fn rule_violation_request(&self, intent: Intent) {
         let mut mailbox = lock(&self.mailbox);
-        if violation_ready(&mailbox.properties.player_report) {
-            submit(&mut mailbox, &self.commands, Intent::Violation);
+        if violation_ready(&mailbox.properties.player_report, intent) {
+            submit(&mut mailbox, &self.commands, intent);
         }
     }
 }
-fn violation_ready(panel: &oteryn_client_ui::player_report::Panel) -> bool {
-    panel.open && panel.selected && !panel.pending
-        && super::protocol::command(panel, Intent::Violation).is_ok()
+fn violation_ready(panel: &Panel, intent: Intent) -> bool {
+    panel.open
+        && panel.selected
+        && !panel.pending
+        && super::protocol::command(panel, intent).is_ok()
 }
 
 #[cfg(all(test, bevy_shell))]

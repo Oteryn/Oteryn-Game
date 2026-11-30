@@ -88,7 +88,7 @@ impl DurabilityRoot {
         write: ResignWrite,
         premium: Option<Vec<PremiumStatus<'static>>>,
     ) -> Result<GuildOutcome> {
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -112,7 +112,7 @@ impl DurabilityRoot {
         write: RankWrite,
         premium: Option<PremiumStatus<'static>>,
     ) -> Result<GuildOutcome> {
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

@@ -6,7 +6,7 @@
 //! 4. Logout, freshly admit the same character, and re-check the durable dough/bread quantities.
 use super::full_row_i11::{
     assert_durable_inventory, assert_no_inventory_publication, decode_use_reply,
-    first_inventory_change, log_use_start, logout,
+    first_inventory_change, log_use_start,
 };
 use super::*;
 use oteryn_protocol_oteryn::world_object::{
@@ -193,7 +193,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if client.inventory() != after_bake.as_ref() {
         return Err("step-3_observed=unsupported-use-mutated-inventory".into());
     }
-    logout(&mut client, clients.url).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     assert_no_inventory_publication(&mut client)?;
     drop(client);
     let mut reloaded = connect_character(&clients, 0xb9, 0).await?;
@@ -207,7 +207,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &[(DOUGH, 0, before_dough - 1), (BREAD, 0, before_bread + 1)],
     )
     .await?;
-    logout(&mut reloaded, clients.url).await?;
+    harness_support::asserted_logout(&mut reloaded, clients.url).await?;
     capture(&capture_root, "i11-result.bin", &reply.payload)?;
     let snapshot_path = capture(&capture_root, "i11-snapshot.bin", &captured.snapshot)?;
     let delta_path = capture(&capture_root, "i11-inventory.bin", delta_payload)?;

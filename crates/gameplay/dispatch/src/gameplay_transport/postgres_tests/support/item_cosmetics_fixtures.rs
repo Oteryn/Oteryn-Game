@@ -4,6 +4,9 @@ pub(super) mod packet;
 #[path = "item_cosmetics/stock.rs"]
 pub(super) mod stock;
 
+#[path = "item_cosmetics/stock_drop.rs"]
+mod stock_drop;
+
 use super::fixture::{Harness, debug, id, run};
 
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -22,6 +25,10 @@ pub(super) fn run_all(ground: bool, afflicted: bool, case: Option<positive::Case
     run_configuration(ground, afflicted, case, false, None)
 }
 
+pub(super) fn run_doll_drop() -> TestResult {
+    run_configuration(false, false, Some(positive::Case::DollDrop), true, None)
+}
+
 pub(super) fn run_stock_random_outfit() -> TestResult {
     run_configuration(false, false, Some(positive::Case::RandomOutfit), true, None)
 }
@@ -34,6 +41,10 @@ pub(super) fn run_stock_named_outfit(name: &'static str) -> TestResult {
         true,
         Some(name),
     )
+}
+
+pub(super) fn run_world_mount(case: positive::Case) -> TestResult {
+    run_configuration(false, false, Some(case), true, None)
 }
 
 pub(super) fn run_stock_glider(ground: bool, missing: bool) -> TestResult {
@@ -77,6 +88,8 @@ pub(super) fn scenario(
     ot_only: Option<u32>,
 ) -> TestResult {
     let key = match case {
+        Some(positive::Case::AlphaBox) => "oteryn:item.tibia.i50063",
+        Some(positive::Case::Gloothomotive) => "oteryn:item.tibia.i37397",
         Some(positive::Case::Glider { .. }) => "oteryn:item.tibia.i21897",
         Some(
             positive::Case::Parts
@@ -88,6 +101,7 @@ pub(super) fn scenario(
             "oteryn:item.tibia.i16252"
         }
         Some(positive::Case::ProductionMount) => "oteryn:item.tibia.i23538",
+        Some(positive::Case::Pegasus) => "oteryn:item.tibia.i48424",
         _ if afflicted => "oteryn:item.tibia.i12551",
         _ => "oteryn:item.tibia.i6579",
     };
@@ -116,6 +130,7 @@ pub(super) fn scenario(
                     | positive::Case::ProductionParts
                     | positive::Case::ProductionOtOnly
                     | positive::Case::ProductionMount
+                    | positive::Case::Pegasus
             )
         );
         let cosmetic_packet = if ot_only.is_some() {
@@ -181,15 +196,23 @@ pub(super) fn scenario(
             let rule = oteryn_gameplay_items::item_cosmetics::rule(key).ok_or("doll rule")?;
             let cosmetics = native.cosmetics().ok_or("complete production cosmetics")?;
             assert!(
-                oteryn_gameplay_items::item_cosmetics::qualify_rule(catalogue, rule, cosmetics).is_ok(),
+                oteryn_gameplay_items::item_cosmetics::qualify_rule(catalogue, rule, cosmetics)
+                    .is_ok(),
                 "the refusal must not come from a missing random outcome"
             );
             assert!(
-                !oteryn_gameplay_items::item_cosmetics::source_policy_allows(rule, Some(cosmetics), key),
+                !oteryn_gameplay_items::item_cosmetics::source_policy_allows(
+                    rule,
+                    Some(cosmetics),
+                    key
+                ),
                 "this case deliberately has no acquisition admission"
             );
         }
-        if !matches!(case, Some(positive::Case::Glider { .. })) {
+        if !matches!(
+            case,
+            Some(positive::Case::Glider { .. } | positive::Case::Pegasus)
+        ) {
             assert!(oteryn_gameplay_items::item_cosmetics::rule(key).is_some());
         }
         if ot_only.is_some() {
@@ -302,7 +325,12 @@ pub(super) fn scenario(
             Some(harness.root.clone()),
         );
         let mut owner = deps.owner(&harness, &authority);
-        if case.is_some() {
+        if case.is_some_and(|case| {
+            !matches!(
+                case,
+                positive::Case::Pegasus | positive::Case::AlphaBox | positive::Case::Gloothomotive
+            )
+        }) {
             owner.premium_coordinator = Some(&coordinator);
             owner.admit_premium(id(40), deps.admitted.game_session_id);
             assert!(
@@ -363,6 +391,15 @@ pub(super) fn scenario(
                 ("oteryn:item.tibia.i16254", 1),
                 (key, 1),
             ],
+            Some(positive::Case::Pegasus) => vec![(key, 1); 2],
+            Some(positive::Case::AlphaBox) => vec![(key, 2)],
+            Some(positive::Case::Gloothomotive) => {
+                vec![
+                    (key, 1),
+                    ("oteryn:item.tibia.i37398", 1),
+                    ("oteryn:item.tibia.i37398", 1),
+                ]
+            }
             _ => vec![(key, 1)],
         };
         if afflicted {
@@ -482,9 +519,15 @@ pub(super) fn scenario(
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
-        let (_end, result, _actual) =
-            super::rust_lottery_fixtures::exchange(&owner, admitted, 1, &payload, reference(key), None)
-                .await?;
+        let (_end, result, _actual) = super::rust_lottery_fixtures::exchange(
+            &owner,
+            admitted,
+            1,
+            &payload,
+            reference(key),
+            None,
+        )
+        .await?;
         assert_eq!(result, UseDisposition::NotPossible);
         let after: serde_json::Value = sqlx::query_scalar("SELECT to_jsonb(i) FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(source.as_slice()).fetch_one(&harness.pool).await?;
@@ -551,3 +594,6 @@ pub(super) mod ot_only;
 
 #[path = "item_cosmetics/glider.rs"]
 pub(super) mod glider;
+
+#[path = "item_cosmetics/world_mount.rs"]
+mod world_mount;

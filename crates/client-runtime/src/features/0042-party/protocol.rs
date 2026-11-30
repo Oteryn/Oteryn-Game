@@ -42,12 +42,20 @@ impl PartyCommand {
         })
     }
 
-    fn valid(&self) -> bool {
-        match self.kind {
-            party::COMMAND_TYPE_PARTY_QUERY => self.payload.is_empty(),
-            party::COMMAND_TYPE_PARTY_INTENT => party::decode_party_intent(&self.payload).is_ok(),
-            _ => false,
-        }
+    fn required_capability(&self) -> Option<u32> {
+        let capability = match self.kind {
+            party::COMMAND_TYPE_PARTY_QUERY if self.payload.is_empty() => {
+                party::CAPABILITY_PARTY_V1
+            }
+            party::COMMAND_TYPE_PARTY_INTENT => {
+                match party::decode_party_intent(&self.payload).ok()? {
+                    party::PartyIntent::Revoke(_) => party::CAPABILITY_PARTY_REVOKE_V1,
+                    _ => party::CAPABILITY_PARTY_V1,
+                }
+            }
+            _ => return None,
+        };
+        Some(capability)
     }
 }
 
@@ -80,10 +88,13 @@ pub async fn send_with_receipt<S: SessionStream>(
     session: &mut Session<S>,
     request: &PartyCommand,
 ) -> Result<(u64, PartyResponse), SessionError> {
-    if !request.valid() {
-        return Err(SessionError::CapabilityNotSelected {
+    let capability = request
+        .required_capability()
+        .ok_or(SessionError::CapabilityNotSelected {
             capability: party::CAPABILITY_PARTY_V1,
-        });
+        })?;
+    if capability != party::CAPABILITY_PARTY_V1 && !session.is_selected(capability) {
+        return Err(SessionError::CapabilityNotSelected { capability });
     }
     let result = session
         .gated_command(party::CAPABILITY_PARTY_V1, request.kind, &request.payload)
