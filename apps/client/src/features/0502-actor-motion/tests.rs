@@ -329,3 +329,21 @@ fn run_mount_scenario(scenario: Scenario) -> TestResult {
 fn accepted_redundant_mount_allows_dismount_without_another_delta() -> TestResult {
     run_mount_scenario(Scenario::RedundantMount)
 }
+
+#[path = "tests/mount_refusal.rs"]
+mod mount_refusal;
+
+#[test]
+fn ctrl_r_without_usable_mount_shows_refusal() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            use oteryn_client_ui::localization::{Language, with_language};
+            with_language(Language::En, || runtime.block_on(mount_refusal::scenario()))
+        })?
+        .join()
+        .map_err(|_| "mount refusal test panicked")?
+}

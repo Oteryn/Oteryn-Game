@@ -290,8 +290,9 @@ pub use prepare::{
     prepare_native_callback_owner_cast_with_carried_item,
     prepare_native_callback_owner_cast_with_caster, prepare_native_owner_cast,
     prepare_native_owner_cast_with_caster, prepare_ordinary_owner_cast_with_caster,
-    prepare_ordinary_owner_cast_with_wheel, prepare_source_self_cast_with_caster,
-    resolve_ordinary_due_effects, resolve_ordinary_due_effects_with_wheel,
+    prepare_ordinary_owner_cast_with_target, prepare_ordinary_owner_cast_with_wheel,
+    prepare_source_self_cast_with_caster, resolve_ordinary_due_effects,
+    resolve_ordinary_due_effects_with_wheel,
 };
 pub use wheel::{
     WheelEquipment, WheelHand, wheel_adjacent_monsters, wheel_adjacent_monsters_at,
