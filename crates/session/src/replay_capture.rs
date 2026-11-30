@@ -22,6 +22,7 @@ pub struct RawReplayDelta {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ReplayRetention {
+    pub(super) command_frames: Option<Vec<u8>>,
     pub(super) world_snapshot: Option<Arc<GatedSnapshot>>,
     pub(super) world_sequence: u64,
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
@@ -47,6 +48,30 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Begin recording original post-admission envelopes for a bounded command exchange.
+    pub fn begin_command_frame_capture(&mut self) {
+        self.replay.command_frames = Some(Vec::new());
+    }
+
+    /// Stop recording and return the length-prefixed original envelopes.
+    pub fn take_command_frame_capture(&mut self) -> Option<Vec<u8>> {
+        self.replay.command_frames.take()
+    }
+
+    pub(super) fn record_command_frame(&mut self, frame: &[u8]) -> Result<(), SessionError> {
+        if let Some(capture) = self.replay.command_frames.as_mut() {
+            const LIMIT: usize = 8 * 1024 * 1024;
+            if capture.len().saturating_add(frame.len()).saturating_add(4) > LIMIT {
+                return Err(FoundationProtocolError::PayloadLimitExceeded.into());
+            }
+            let length = u32::try_from(frame.len())
+                .map_err(|_| FoundationProtocolError::PayloadLimitExceeded)?;
+            capture.extend_from_slice(&length.to_le_bytes());
+            capture.extend_from_slice(frame);
+        }
+        Ok(())
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {
