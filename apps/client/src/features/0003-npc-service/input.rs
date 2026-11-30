@@ -1,9 +1,22 @@
-use crate::play::{PlayLink, PlayView, mailbox::lock};
+use crate::play::{
+    PlayLink, PlayView,
+    mailbox::{Mailbox, lock},
+};
 use oteryn_session::{EntityKind, EntityRef};
 impl PlayView {
     pub fn selected_npc(&self) -> Option<EntityRef> {
         self.npc_at(self.scene.target()?.tile)
     }
+    pub(crate) fn greet_npc(&self, link: &PlayLink, npc: EntityRef) -> bool {
+        let royal = self.entities.iter().any(|entity| {
+            entity.entity == npc
+                && entity.kind == EntityKind::Npc
+                && entity.display_name.as_ref().and_then(|name| name.as_str().ok())
+                    == Some("King Tibianus")
+        });
+        link.npc_dialogue_submit(npc, if royal { "Hail King!" } else { "hi" })
+    }
+
     /// The NPC standing on the tile of the current floor.
     pub fn npc_at(&self, tile: oteryn_renderer::TileCoord) -> Option<EntityRef> {
         self.entities
@@ -33,6 +46,28 @@ impl PlayLink {
     pub fn npc_dialogue_reply(&self, npc: EntityRef, lines: &[String], text: &str) -> bool {
         self.npc_dialogue_enqueue(npc, text, Some(lines))
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn npc_chat_keyword(
+        &self,
+        scope: u64,
+        npc: EntityRef,
+        line: &str,
+        keyword: &str,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let chat = &mailbox.chat;
+        let dialogue = &mailbox.dialogue;
+        if chat.scope != scope
+            || chat.console.current != Some(oteryn_client_ui::chat::ChannelTab::Npc)
+            || !dialogue.open
+            || dialogue.target != Some(npc)
+            || !dialogue.lines.iter().any(|source| source == line)
+        {
+            return false;
+        }
+        self.enqueue_npc_talk(&mut mailbox, npc, keyword)
+    }
+
     fn npc_dialogue_enqueue(&self, npc: EntityRef, text: &str, context: Option<&[String]>) -> bool {
         let mut mailbox = lock(&self.mailbox);
         if context.is_some_and(|lines| {
@@ -43,6 +78,16 @@ impl PlayLink {
         }) {
             return false;
         }
+        if !self.enqueue_npc_talk(&mut mailbox, npc, text) {
+            return false;
+        }
+        if context.is_none() {
+            mailbox.npc_dialog_dismissed = false;
+        }
+        true
+    }
+
+    fn enqueue_npc_talk(&self, mailbox: &mut Mailbox, npc: EntityRef, text: &str) -> bool {
         let Some(intent) =
             oteryn_client_ui::npc_dialogue::request(&mut mailbox.dialogue, npc, text)
         else {
@@ -56,9 +101,6 @@ impl PlayLink {
             mailbox.dialogue = Default::default();
             return false;
         }
-        if context.is_none() {
-            mailbox.npc_dialog_dismissed = false;
-        }
         true
     }
     pub fn npc_dialogue_input(
@@ -70,7 +112,7 @@ impl PlayLink {
             return false;
         }
         if let Some(npc) = view.selected_npc() {
-            self.talk_to_npc(npc, "hi");
+            view.greet_npc(self, npc);
         }
         true
     }

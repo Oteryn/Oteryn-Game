@@ -81,19 +81,10 @@ async fn walk_s09(
     path: &[StepDirection],
 ) -> TestResult {
     for &direction in path {
-        let before = tile(client.world_spatial().actor_position)?;
-        let expected =
-            destination(world, before, direction).ok_or("S09 planned step has no landing")?;
-        let step = client.step(direction).await?;
-        let landed = step
-            .world_spatial_delta
-            .as_ref()
-            .map(|delta| tile(delta.value.actor_position))
-            .transpose()?;
-        harness_support::route_step(&step, landed, &expected)?;
-        if step.step_wait_ms != 0 {
+        let wait = harness_support::route_step(client, world, direction).await?;
+        if wait != 0 {
             client
-                .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
+                .service_liveness(Duration::from_millis(u64::from(wait)))
                 .await?;
         }
     }
@@ -342,7 +333,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
             .is_some_and(|state| state.in_fight),
     )?;
     evidence(&format!("S09_STEP step=pz_logout command_id={command}"));
-    let (outcome, frame) = harness_support::asserted_logout(&mut client, clients.url).await?;
+    let (outcome, frame) = harness_support::asserted_logout_captured(&mut client, &mut db).await?;
     // The command reader applies every preceding combat-state frame before returning.
     require_combat_lock(
         client

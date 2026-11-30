@@ -45,3 +45,7 @@ mod membership_tests {
         assert_eq!(mailbox.chat.guild, login);
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+#[path = "tests/wire.rs"]
+pub(crate) mod wire_tests;

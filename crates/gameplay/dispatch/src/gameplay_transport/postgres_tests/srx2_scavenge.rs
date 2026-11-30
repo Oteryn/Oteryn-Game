@@ -19,7 +19,7 @@ fn srx2_scavenge_production_use_minted_corpse_atomic_replay_postgres() -> TestRe
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(Case::Scavenge).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "scavenge PG panic")??;
     eprintln!(
@@ -37,7 +37,7 @@ fn rottin_rabbit_skinning_uses_mature_corpse_and_keeps_decay_postgres() -> TestR
     drop(admin);
     let started = std::time::Instant::now();
     eprintln!("POSTGRES_CASE_STARTED rottin-rabbit-skinning");
-    let result = scenario_thread::run("rottin-rabbit-skinning", || scenario(true));
+    let result = scenario_thread::run("rottin-rabbit-skinning", || scenario(Case::Rabbit));
     eprintln!(
         "POSTGRES_CASE_COMPLETED rottin-rabbit-skinning duration={:?} success={}",
         started.elapsed(),
@@ -46,12 +46,31 @@ fn rottin_rabbit_skinning_uses_mature_corpse_and_keeps_decay_postgres() -> TestR
     result
 }
 
-fn scenario(rabbit: bool) -> TestResult {
+#[test]
+fn item_use_stale_fence_rejects_crusher_and_skinning() -> TestResult {
+    if std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL").is_err() {
+        return Ok(());
+    }
+    scenario_thread::run("item-use-stale-fence", || scenario(Case::StaleFence))
+}
+
+enum Case {
+    Scavenge,
+    Rabbit,
+    StaleFence,
+}
+
+fn scenario(case: Case) -> TestResult {
+    let rabbit = matches!(case, Case::Rabbit);
+    let stale_fence = matches!(case, Case::StaleFence);
     run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "srx2_scavenge", true, false).await?;
         super::reset();
         prepare_current_session(&harness).await?;
+        if stale_fence {
+            super::atelier_fixtures::fixture::eligible(&harness.pool).await?;
+        }
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
             .root
@@ -163,7 +182,10 @@ fn scenario(rabbit: bool) -> TestResult {
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(active);
-        owner.movement_cells = (&cells).into();
+        // The entry-room route reaches skinning without the bundle rope preflight.
+        if !stale_fence {
+            owner.movement_cells = (&cells).into();
+        }
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),
@@ -181,22 +203,35 @@ fn scenario(rabbit: bool) -> TestResult {
             ("oteryn:item.tibia.i3469", 1),
             (bag, 1),
             ("oteryn:item.tibia.i12171", 1),
+            ("oteryn:item.tibia.i9594", 1),
+            ("oteryn:item.tibia.i9598", 1),
         ];
-        super::item_look_fixtures::seed_main_backpack(
-            &harness,
-            if rabbit { &tools } else { &tools[..2] },
-        )
-        .await?;
+        let stale_tools = [
+            (tool, 1),
+            ("oteryn:item.tibia.i46627", 1),
+            ("oteryn:item.tibia.i44608", 2),
+        ];
+        let entries = match case {
+            Case::Scavenge => &tools[..2],
+            Case::Rabbit => &tools,
+            Case::StaleFence => &stale_tools,
+        };
+        super::item_look_fixtures::seed_main_backpack(&harness, entries).await?;
 
         if rabbit {
             let mut admitted = deps.admitted;
+            admitted.runtime_actor = Some(deps.actor);
             super::qengine_outfit_stories_fixtures::seed_production_progression_context(
                 &harness, &owner, admitted.game_session_id,
             ).await?;
             owner.admit_progression_session(&mut admitted).await;
             assert!(owner.progression_binding(admitted.game_session_id).is_some());
             nest_rabbit_knives(&harness).await?;
-            let result = exercise_rabbit(&owner, &harness, native, fence, deps.actor).await;
+            let result = async {
+                exercise_rabbit(&owner, &harness, native, fence, deps.actor).await
+                    .map_err(|error| format!("rabbit skinning fixture: {error}"))?;
+                rabbit_jam_wire(&owner, &harness, native, admitted, fence).await
+            }.await;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -212,6 +247,13 @@ fn scenario(rabbit: bool) -> TestResult {
             .ok_or("minotaur race")?;
         let corpse = mint_corpse(&owner, &harness, native, 5969, Some(race), 900).await?;
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_corpse_source_races WHERE item_instance_id=encode($1,'hex')::uuid").bind(corpse.as_slice()).fetch_one(&harness.pool).await?,1);
+        if stale_fence {
+            let result = reject_stale_uses(&owner, &harness, deps.actor, fence, corpse).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return result.and(harness.cleanup().await);
+        }
         let intent = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::MIN),
             use_with: None,
@@ -841,6 +883,89 @@ async fn full_footprint(h: &Harness) -> TestResult<serde_json::Value> {
     Ok(sqlx::query_scalar("SELECT jsonb_build_object('items',(SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id) FROM game_item_instances i),'ground',(SELECT jsonb_agg(to_jsonb(g) ORDER BY item_instance_id) FROM game_item_ground_locations g),'bag',(SELECT jsonb_agg(to_jsonb(e) ORDER BY item_instance_id) FROM game_item_container_entries e),'craft',(SELECT count(*) FROM game_item_craft_records),'skinning',(SELECT count(*) FROM game_corpse_skinning_records),'source',(SELECT jsonb_agg(to_jsonb(p) ORDER BY item_instance_id) FROM game_corpse_source_races p),'audit',(SELECT count(*) FROM game_item_audit_outbox))").fetch_one(&h.pool).await?)
 }
 
+async fn reject_stale_uses(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    corpse: [u8; 16],
+) -> TestResult {
+    use crate::gameplay_transport::item_view::SessionItemView;
+    use crate::gameplay_transport::mining::dispatch_map_use;
+
+    let crusher_id = id(72);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_item_timed_states(item_instance_id,charges,state_revision)
+         VALUES(encode($1,'hex')::uuid,2,1)",
+    )
+    .bind(crusher_id.as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let timed_state = || {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(crusher_id.as_slice())
+        .fetch_one(&h.pool)
+    };
+
+    let [knife, crusher, gem] = [71, 72, 73].map(|seed| ItemKey::Instance(id(seed)));
+    let corpse = ItemKey::Instance(corpse);
+    let mut view = SessionItemView::resume(Default::default()).with_map_view();
+    view.tree_delta(&[knife, crusher, gem], |_| Ok(Vec::new()))
+        .map_err(debug)?;
+    view.map_view(&[corpse], |_| Ok(())).map_err(debug)?;
+    let handle = |item| view.table().handle(&item).ok_or("item USE handle");
+    let stale = crate::durability::item_transfer::CurrentCharacterItemFence {
+        character_lease_generation: fence.character_lease_generation + 1,
+        ..fence
+    };
+
+    for (name, command_id, source, target) in
+        [("Crusher", 1, crusher, gem), ("skinning", 2, knife, corpse)]
+    {
+        let intent = UseIntent {
+            target: UseTarget::Item(handle(source)?),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(handle(target)?)),
+            use_with_position: None,
+        };
+        let command = UseCommand {
+            game_session_id: fence.game_session_id,
+            command_id,
+            item_fence: Some(stale),
+        };
+        let before = (full_footprint(h).await?, timed_state().await?);
+        let rejected = dispatch_map_use(owner, actor, command, intent.clone(), Some(&view)).await;
+        assert_eq!(
+            rejected.map(|outcome| outcome.disposition),
+            Some(UseDisposition::Rejected),
+            "{name} must return a terminal rejection for the stale lease"
+        );
+        assert_eq!(
+            (full_footprint(h).await?, timed_state().await?),
+            before,
+            "{name} must leave items, receipts, audit, and Crusher charges unchanged"
+        );
+        let current = UseCommand {
+            item_fence: Some(fence),
+            ..command
+        };
+        let accepted = dispatch_map_use(owner, actor, current, intent, Some(&view)).await;
+        assert_eq!(
+            accepted.map(|outcome| outcome.disposition),
+            Some(UseDisposition::Committed),
+            "{name} must reach its real writer with the current lease"
+        );
+    }
+    Ok(())
+}
+
 async fn entity_target(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
@@ -1439,6 +1564,114 @@ async fn exercise_rabbit(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!((retained_knives, nested_receipts), (2, 3));
+    Ok(())
+}
+
+async fn rabbit_jam_wire(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+    use oteryn_protocol_oteryn::{CommandStatus, encode_command_result};
+    let race = native.reward_table().row("oteryn:creature.rabbit").map_err(debug)?.race.clone().ok_or("rabbit race")?;
+    let corpse = mint_corpse(owner, h, native, 6017, Some(race), 903).await
+        .map_err(|error| format!("wire rabbit mint: {error}"))?;
+    advance_rabbit_decay(owner, h, corpse, 11_000).await
+        .map_err(|error| format!("wire rabbit decay: {error}"))?;
+    for (command, seed) in [(1, 76), (2, 77)] {
+        super::item_look_fixtures::force_seeded_tool_jam(h, admitted.game_session_id, command, seed).await?;
+    }
+    // The fixture's corpse is a genuine durable mint. Bind that instance to a
+    // session handle and pass an encoded command through production USE routing.
+    let target = ItemKey::Instance(corpse);
+    let mut view = crate::gameplay_transport::item_view::SessionItemView::resume(Default::default()).with_map_view();
+    let knife: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(item_instance_id) FROM game_item_instances
+         WHERE definition_production_key='oteryn:item.tibia.i9594' AND lifecycle=1",
+    ).fetch_one(&h.pool).await?;
+    let knife = ItemKey::Instance(knife.as_slice().try_into()?);
+    let (handle, knife_handle) = view.map_view(&[target, knife], |table| {
+        Ok((table.handle(&target), table.handle(&knife)))
+    }).map_err(debug)?;
+    let handle = handle.ok_or("mature rabbit handle")?;
+    let knife_handle = knife_handle.ok_or("selected Secret Agent tool handle")?;
+    let mut items = Some(view);
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.item_fence = Some(fence);
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18]).ok_or("rabbit capability offer")?;
+    let index = native.item_index().ok_or("item index")?;
+    let mut stream = SessionCommandStream::open(owner.session_commands(), &admitted)
+        .ok_or("rabbit command stream")?;
+    for (command_id, appearance) in [(1, 9594), (2, 9598)] {
+        let key = format!("oteryn:item.tibia.i{appearance}");
+        let definition = index.definition_ref("Item", &key, "definition-r1").ok_or("tool")?;
+        let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&UseIntent {
+            target: if appearance == 9594 {
+                UseTarget::Item(knife_handle)
+            } else {
+                UseTarget::ItemByDefinition(definition)
+            },
+            use_with_map_item: Some(MapUseTarget::Item(handle)),
+            ..skinning_intent()?
+        }).map_err(debug)?;
+        let frame = oteryn_protocol_oteryn::encode_client_command(
+            admitted.continuity.connection_generation,
+            &oteryn_protocol_oteryn::ClientCommandValue {
+                command_id,
+                command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            },
+        )?;
+        let generation = admitted.continuity.connection_generation;
+        let sequence = admitted.continuity.server_sequence;
+        if !matches!(
+            stream.begin(command_id, generation, sequence, false),
+            Ok(CommandAction::Execute)
+        ) {
+            return Err("reserve rabbit USE command".into());
+        }
+        // Redispatch the original reservation to exercise the durable jam receipt.
+        for attempt in 1..=2 {
+            let outcome = tokio::select! {
+                result = crate::gameplay_transport::connection::test_use_frame(owner, &mut admitted, &frame, &mut items) => {
+                    result.ok_or("rabbit USE dispatch")?
+                }
+                result = super::item_craft_fixtures::maintain_ready(owner) => {
+                    result?;
+                    return Err("rabbit readiness driver ended".into());
+                }
+            };
+            assert_eq!(outcome.disposition, UseDisposition::Committed, "tool {appearance}, attempt {attempt}");
+            if attempt == 2 {
+                let payload = oteryn_protocol_oteryn::world_object::encode_use_result(outcome.disposition)
+                    .map_err(debug)?;
+                let reply = encode_command_result(
+                    generation,
+                    sequence + 1,
+                    command_id,
+                    CommandStatus::Accepted,
+                    &payload,
+                )?;
+                stream
+                    .terminalize(command_id, &reply)
+                    .ok_or("terminalize rabbit USE")?;
+                admitted.continuity.server_sequence = sequence + 1;
+                admitted.continuity.next_command_id = stream.next_command_id();
+            }
+        }
+        let definition: String = sqlx::query_scalar("SELECT definition_production_key FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
+            .bind(corpse.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(definition, "oteryn:item.tibia.i4301", "a jam leaves the rabbit unskinned");
+        let timers: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT definition_production_key, duration_millis FROM game_spell_item_temporal_schedules WHERE target_production_key=$1",
+        ).bind(key).fetch_all(&h.pool).await?;
+        assert_eq!(timers, [(format!("oteryn:item.tibia.i{}", appearance + 1), 60_000)]);
+    }
     Ok(())
 }
 

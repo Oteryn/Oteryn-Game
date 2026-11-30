@@ -34,7 +34,13 @@ impl<S: SessionStream> Session<S> {
             "LivenessAck write",
             write_frame(&mut self.stream, &ack),
         )
-        .await
+        .await?;
+        crate::framing::trace_client_frame(
+            &ack,
+            self.connection_generation,
+            &self.selected_capabilities,
+        );
+        Ok(())
     }
 
     /// Sends the FND-02 `ClientCommand` type 1 `WORLD_ACTOR_STEP_INTENT` for `direction` and
@@ -290,7 +296,11 @@ impl<S: SessionStream> Session<S> {
                 capability: logout::CAPABILITY_LOGOUT_V1,
             });
         }
-        let outcome = self.exchange_logout().await;
+        let mut frame = Vec::new();
+        let outcome = self
+            .exchange_logout(&mut frame)
+            .await
+            .map(|outcome| (outcome, frame));
         if matches!(
             &outcome,
             Ok((
@@ -306,17 +316,108 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
-    pub(super) async fn exchange_logout(
+    /// After an accepted logout, require EOF with no intervening application bytes.
+    /// On a rustls transport, an unclean TCP EOF is returned as an I/O error.
+    pub async fn drain_through_logout(
         &mut self,
-    ) -> Result<(LogoutOutcome, Vec<u8>), SessionError> {
-        let result = self
-            .send_and_read_result(
+        outcome: LogoutOutcome,
+    ) -> Result<(), SessionError> {
+        if !self.unusable
+            || outcome.status != CommandStatus::Accepted
+            || outcome.result != Some(LogoutResult::Accepted)
+            || outcome.result_server_sequence != self.last_server_sequence
+        {
+            return Err(SessionError::Io(std::io::Error::other(
+                "logout drain requires the accepted terminal reply",
+            )));
+        }
+        let mut byte = [0];
+        let size = tokio::time::timeout(self.deadline, self.stream.read(&mut byte))
+            .await
+            .map_err(|_| SessionError::Timeout("logout TLS close"))??;
+        if size != 0 {
+            return Err(SessionError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "application bytes after accepted logout",
+            )));
+        }
+        Ok(())
+    }
+
+    /// Hands off the terminal LOGOUT exchange to a qualification wire observer.
+    #[cfg(feature = "test-support")]
+    pub async fn logout_for_wire_drain(&mut self) -> Result<(&mut S, u64), SessionError> {
+        self.ensure_usable()?;
+        if !self.is_selected(logout::CAPABILITY_LOGOUT_V1) {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: logout::CAPABILITY_LOGOUT_V1,
+            });
+        }
+        self.unusable = true;
+        let command_id = self
+            .write_next_command(
                 logout::COMMAND_TYPE_LOGOUT_INTENT,
                 &logout::encode_logout_intent(),
             )
             .await?;
-        let outcome = Self::replay_logout_frame(&result.frame)?;
-        Ok((outcome, result.frame))
+        Ok((&mut self.stream, command_id))
+    }
+
+    /// Waits for the transport to close after an accepted logout, rejecting any trailing bytes.
+    pub async fn confirm_logout_closed(&mut self) -> Result<(), SessionError> {
+        use tokio::io::AsyncReadExt as _;
+
+        if !self.unusable {
+            return Err(SessionError::SessionUnusable);
+        }
+        let mut byte = [0];
+        match bounded(
+            self.deadline,
+            "close after logout",
+            self.stream.read(&mut byte),
+        )
+        .await
+        {
+            Ok(0) => Ok(()),
+            Ok(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "unexpected frame after accepted logout",
+            )
+            .into()),
+            Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(super) async fn exchange_logout(
+        &mut self,
+        frame: &mut Vec<u8>,
+    ) -> Result<LogoutOutcome, SessionError> {
+        let result = self
+            .send_and_read_result_observed(
+                logout::COMMAND_TYPE_LOGOUT_INTENT,
+                &logout::encode_logout_intent(),
+                Some(frame),
+            )
+            .await?;
+        let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+            None
+        } else {
+            Some(logout::decode_logout_result(&result.payload).map_err(SessionError::Logout)?)
+        };
+        check_status_pairing(
+            result.command_id,
+            result.status,
+            decoded.is_none_or(LogoutResult::is_rejected),
+        )?;
+        Ok(LogoutOutcome {
+            command_id: result.command_id,
+            status: result.status,
+            result: decoded,
+            result_server_sequence: result.server_sequence,
+        })
     }
 
     /// Decodes an original server reply with the same checks as the live logout exchange.

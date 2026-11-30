@@ -140,7 +140,8 @@ where
         }
     }
     if let (Some(view), Some(items)) = (world_map, item_view) {
-        let update = world_map_frames(authority, actor, generation, *sequence, view, items).await;
+        let update =
+            world_map_frames(authority, actor, generation, *sequence, view, items, false).await;
         admitted.continuity.item_view = items.continuity();
         if let Some((next_sequence, frames)) = update? {
             *sequence = next_sequence;
