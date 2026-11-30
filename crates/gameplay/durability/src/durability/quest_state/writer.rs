@@ -2101,6 +2101,25 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
+                    if let Some((change, lane)) = oteryn_gameplay_quests::quest::world_callbacks::cooperative_contribution(&request.transition_key) {
+                        let (Some((_, context, _)), QuestCause::Use(command)) = (&context, request.cause) else {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        };
+                        let epoch = context.reset_epoch;
+                        let Some(counter_authority) = super::super::world_event::changes::counters::authorize(
+                            &mut tx, &recovery, &node, fence.runtime_scope, fence.scope_ownership_generation, epoch,
+                        ).await? else {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        };
+                        let credited = super::super::world_event::changes::counters::shared_progress::credit_cooperative_use(
+                            &mut tx, &counter_authority,
+                            crate::foundation::CharacterId::decode(character.as_bytes()).map_err(|_| DurabilityError::InvalidStoredState)?,
+                            command, change, lane,
+                        ).await?;
+                        if !matches!(credited, super::super::world_event::changes::counters::CreditOutcome::Applied {..}) {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                    }
                     if request.transition_key==oteryn_gameplay_quests::quest::fire_feathered_native::COMPLETE {
                         let world=fence.runtime_scope.world_id();
                         let epoch:String=sqlx::query_scalar("SELECT coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid),0)::text")

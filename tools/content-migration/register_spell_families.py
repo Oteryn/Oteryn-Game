@@ -1260,6 +1260,21 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
+    tainted_talisman.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        items={
+            20053: ("bucket filled with gravel", 2400, False),
+            20054: ("bucket filled with chalk", 2400, False),
+            20055: ("crude horn of bone", 400, False),
+            20169: ("gravel and chalk in a bucket", 2800, False),
+            20170: ("bucket full of mortar", 3000, False),
+        },
+    )
     quests_2_emperor_item_profiles.admit(
         root,
         generated,

@@ -182,10 +182,56 @@ pub(crate) async fn credit_completed(
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         for &(key, target) in binding.achievement_progress {
             crate::durability::account_achievement::add_progress(
-                tx, character, key, target, "oteryn:hive-task", &event.occurrence,
+                tx,
+                character,
+                key,
+                target,
+                "oteryn:hive-task",
+                &event.occurrence,
             )
             .await?;
         }
     }
     Ok(outcome)
+}
+
+/// Record an admitted map USE in the same transaction as its item debit and Quest receipt.
+pub(crate) async fn credit_cooperative_use(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &CreditAuthority,
+    character: CharacterId,
+    command: crate::foundation::CommandRef,
+    change: &str,
+    lane: u8,
+) -> Result<CreditOutcome, DurabilityError> {
+    let Some(kind) = CounterKind::from_key(change).filter(|kind| {
+        kind.cooperative_goals().is_some()
+            && oteryn_gameplay_world_change::owner::counter_admitted(*kind)
+    }) else {
+        return Ok(CreditOutcome::Refused);
+    };
+    let world = authority.scope.world_id();
+    let Some(day) = super::super::load(tx, world, authority.epoch).await? else {
+        return Ok(CreditOutcome::Refused);
+    };
+    let mut occurrence = world.as_bytes().to_vec();
+    occurrence.extend_from_slice(command.game_session_id().as_bytes());
+    occurrence.extend_from_slice(&command.command_id().get().to_be_bytes());
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint")
+            .fetch_one(&mut **tx)
+            .await?;
+    super::credit(
+        tx,
+        authority,
+        &CreditEvent {
+            source_kind: 2,
+            occurrence,
+            credits: vec![(kind, Credit::Task(lane))],
+            counter_generations: day.counter_generations,
+            occurred_at_ms: u64::try_from(now).map_err(|_| DurabilityError::InvalidStoredState)?,
+            character: Some(character),
+        },
+    )
+    .await
 }

@@ -39,7 +39,7 @@ pub struct CreditEvent {
     pub source_kind: u8,
     pub occurrence: Vec<u8>,
     pub credits: Vec<(CounterKind, Credit)>,
-    pub counter_generations: [u64; 8],
+    pub counter_generations: [u64; 9],
     pub occurred_at_ms: u64,
     pub character: Option<CharacterId>,
 }
@@ -107,21 +107,21 @@ async fn states(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     lock: bool,
-) -> Result<[CounterState; 8], DurabilityError> {
+) -> Result<[CounterState; 9], DurabilityError> {
     let statement = if lock {
-        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 9 FOR UPDATE"
+        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 10 FOR UPDATE"
     } else {
-        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 9"
+        "SELECT change_key,reset_epoch::text,state FROM game_world_change_counters WHERE world_id=encode($1,'hex')::uuid ORDER BY change_key LIMIT 10"
     };
     let rows = sqlx::query(statement)
         .bind(world.as_bytes().as_slice())
         .fetch_all(&mut **tx)
         .await?;
-    if rows.len() != 8 {
+    if rows.len() != CounterKind::ALL.len() {
         return Err(DurabilityError::InvalidStoredState);
     }
-    let mut values = [CounterState::new(CounterKind::Deeplings, 0, false); 8];
-    let mut seen = [false; 8];
+    let mut values = [CounterState::new(CounterKind::Deeplings, 0, false); CounterKind::ALL.len()];
+    let mut seen = [false; CounterKind::ALL.len()];
     for row in rows {
         let key: String = row.try_get("change_key")?;
         let kind = CounterKind::from_key(&key).ok_or(DurabilityError::InvalidStoredState)?;
@@ -224,7 +224,7 @@ pub async fn credit(
     if !(1..=5).contains(&event.source_kind)
         || !(16..=128).contains(&event.occurrence.len())
         || event.credits.is_empty()
-        || event.credits.len() > 8
+        || event.credits.len() > CounterKind::ALL.len()
         || !authority.current(tx).await?
     {
         return Ok(CreditOutcome::Refused);
@@ -287,12 +287,18 @@ pub async fn credit(
         return Ok(CreditOutcome::Refused);
     }
     let mut values = states(tx, world, true).await?;
+    // Preserve the receipt digest for events issued before this counter was added.
+    let generation_count = if event.credits.iter().any(|(kind, _)| kind.cooperative_goals().is_some()) {
+        CounterKind::ALL.len()
+    } else {
+        CounterKind::Roshamuul.index()
+    };
     let serialized = serde_json::to_vec(&(
         authority.epoch,
         event.source_kind,
         &event.occurrence,
         &event.credits,
-        event.counter_generations,
+        &event.counter_generations[..generation_count],
         event.occurred_at_ms,
         // The receipt key is the full World death. Its payload also freezes the
         // credited principal: substitution conflicts instead of rebinding progress.
@@ -318,7 +324,7 @@ pub async fn credit(
             .fetch_one(&mut **tx)
             .await?;
     let current_ms = u64::try_from(current_ms).map_err(|_| DurabilityError::InvalidStoredState)?;
-    let mut seen = [false; 8];
+    let mut seen = [false; CounterKind::ALL.len()];
     let mut changed = false;
     for &(kind, credit) in &event.credits {
         let index = kind.index();

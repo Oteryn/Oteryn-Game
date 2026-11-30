@@ -2275,7 +2275,7 @@ pub fn record_creature_kill(
             if credits.is_empty() {
                 return None;
             }
-            let mut generations = [0; 8];
+            let mut generations = [0; CounterKind::ALL.len()];
             for kind in crate::durability::world_event::changes::counters::CounterKind::ALL {
                 generations[kind.index()] = *cycles.get(kind.key())?;
             }

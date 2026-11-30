@@ -830,6 +830,17 @@ async fn consume_inputs(
             return Ok(false);
         }
         lock_location(tx, &input).await?;
+        if let Some(required_fluid) = required.source_fluid_subtype {
+            let actual: Option<i16> = sqlx::query_scalar(
+                "SELECT fluid_subtype FROM game_item_fluid_states WHERE item_instance_id=$1::uuid FOR UPDATE",
+            )
+            .bind(&input.item)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if actual.unwrap_or(0) != i16::from(required_fluid) {
+                return Ok(false);
+            }
+        }
         if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
             // Crystal actions_sacrifice.lua:15-18: stage one needs a real
             // carried tear but consumes none. All other stages use the same

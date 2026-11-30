@@ -76,8 +76,8 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified), (0, 12));
-    assert_eq!(entries.len(), 43);
+    assert_eq!((ready, qualified), (0, 13));
+    assert_eq!(entries.len(), 44);
     for key in [
         "river_runs_deep",
         "spider_nest",
@@ -129,9 +129,9 @@ fn worldchg_selection_replays_and_snapshot_retains_the_committed_epoch()
     assert_eq!(select(7), select(7));
     let bytes = serde_json::to_vec(&select(7))?;
     let mut immutable = select(7);
-    immutable.counter_stages = [0; 8];
-    immutable.counter_generations = [0; 8];
-    immutable.counter_progress = [[0; 3]; 8];
+    immutable.counter_stages = [0; 9];
+    immutable.counter_generations = [0; 9];
+    immutable.counter_progress = [[0; 3]; 9];
     // The current phase projection is read separately from its durable owner.
     assert_eq!(
         serde_json::from_slice::<DailyWorldChanges>(&bytes)?,

@@ -54,7 +54,7 @@ pub(crate) fn callbacks() -> [Callback; 6] {
                 set_if: None,
                 add: None,
             }],
-            item_on_target: Some(ItemOnTarget {
+            item_on_target: Some(ItemOnTarget { source_fluid_subtype: None,
                 item: "oteryn:item.tibia.i3460".into(),
                 alternatives: Vec::new(),
                 count: 1,
