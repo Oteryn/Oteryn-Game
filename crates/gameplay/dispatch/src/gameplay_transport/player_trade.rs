@@ -44,10 +44,8 @@ impl From<ResultCode> for CheckError {
 impl From<crate::durability::DurabilityError> for CheckError {
     fn from(error: crate::durability::DurabilityError) -> Self {
         match error {
-            // A semantic pass deadline (DB_PASS_DEADLINE) outlasts the foreground
-            // command window, so a timed-out read cannot be retried in budget: it keeps
-            // its own named cause instead of reading as retry_budget_exhausted.
             crate::durability::DurabilityError::RootUnavailable
+            | crate::durability::DurabilityError::RootPassDeadlineExceeded
             | crate::durability::DurabilityError::Database(
                 crate::durability::SqlxFailureClass::RetryableStatement,
             ) => Self::Unavailable,
@@ -62,7 +60,7 @@ impl From<CheckError> for ResultCode {
     fn from(error: CheckError) -> Self {
         match error {
             CheckError::Refused(code) => code,
-            CheckError::Unavailable | CheckError::Changed => Self::Rejected,
+            CheckError::Unavailable | CheckError::Changed => Self::PartnerBusy,
             CheckError::Caused(outcome) => outcome.code,
         }
     }
@@ -81,7 +79,10 @@ impl CommandOutcome {
         }
     }
     fn budget_exhausted() -> Self {
-        Self::rejected("retry_budget_exhausted")
+        Self {
+            code: ResultCode::PartnerBusy,
+            cause: "retry_budget_exhausted".to_owned(),
+        }
     }
 }
 impl From<ResultCode> for CommandOutcome {

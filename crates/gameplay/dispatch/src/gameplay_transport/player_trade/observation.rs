@@ -28,10 +28,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let actor = admitted.runtime_actor?;
         let name = self.chat_speaker_name(admitted.game_session_id).await?.0;
         let runtime = self.runtime.lock().await;
-        runtime
-            .player_control_facts(actor, admitted.game_session_id)
-            .ok()?;
+        runtime.owner_fence().ok()?;
+        if runtime.player_control_facts(actor, admitted.game_session_id)
+            .ok()?.control_loss.is_some()
+        {
+            return None;
+        }
         let mut book = self.states.player_trades.0.lock().ok()?;
+        if book.live.get(&admitted.game_session_id).is_some_and(|live| {
+            live.admitted.continuity.connection_generation > admitted.continuity.connection_generation
+        }) {
+            return None;
+        }
         if let Some(old) = book.live.get(&admitted.game_session_id)
             && old.admitted.continuity.connection_generation
                 != admitted.continuity.connection_generation
@@ -65,11 +73,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let facts = runtime
                 .player_control_facts(live.actor, live.admitted.game_session_id)
                 .map_err(|_| ResultCode::Stale)?;
-            if facts.control_loss.is_some()
-                || states.is_dead(live.actor)
-                || states.has_pending_spell_commit(live.actor, live.admitted.game_session_id)
-            {
+            if facts.control_loss.is_some() || states.is_dead(live.actor) {
                 return Err(ResultCode::Stale.into());
+            }
+            if states.has_pending_spell_commit(live.actor, live.admitted.game_session_id) {
+                return Err(CheckError::Changed);
             }
         }
         drop(states);
@@ -187,7 +195,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect()
     }
 
-    fn trade_geometry(
+    pub(super) fn trade_geometry(
         &self,
         runtime: &ChannelRuntimeV1,
         lives: &[Live; 2],

@@ -12,7 +12,6 @@ use super::character_authority::ReconciledCharacterAuthority;
 use super::item_loop_move::ItemLoopContent;
 use super::item_transfer::{CurrentCharacterItemFence, scope_of};
 use super::runtime_scope_assignment::NodeIncarnationProof;
-use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
 use oteryn_gameplay_economy::player_trade::{Refusal, TradeFlag};
@@ -163,6 +162,7 @@ pub enum TradeReceipt {
     Committed,
     AlreadyCommitted,
     Absent,
+    Busy,
 }
 
 type Pass<T> = Result<Result<T, Refusal>, DurabilityError>;
@@ -394,27 +394,64 @@ impl DurabilityRoot {
 
     /// One type-2 transaction, replay before live fences, no persistent reservation.
     /// Unknown storage/COMMIT results must keep TRANSFERRING until reconciliation.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn exchange_player_trade<C: PlayerTradeContent>(
+    pub async fn exchange_player_trade_checked<C: PlayerTradeContent, F>(
         &self,
-        permit: &SpellLanePermit,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         current: [CurrentCharacterItemFence; 2],
         content: &C,
         request: PlayerTradeRequest,
-        sight: TradeSight<'_>,
+        (sight, reprove): (TradeSight<'_>, F),
+    ) -> Pass<TradeReceipt>
+    where
+        F: FnOnce() -> Pass<()> + Send,
+    {
+        self.exchange_player_trade_inner(recovery, node, current, content, request,
+            (Some(sight), reprove)).await
+    }
+
+    /// Database-only fixtures exercise custody and receipt replay without a runtime.
+    #[cfg(feature = "test-support")]
+    pub async fn exchange_player_trade<C: PlayerTradeContent>(
+        &self,
+        permit: &super::spell_owner_commit::SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        current: [CurrentCharacterItemFence; 2],
+        content: &C,
+        request: PlayerTradeRequest,
     ) -> Pass<TradeReceipt> {
+        permit.check_scope(request.participants[0].accepted.runtime_scope)?;
+        self.exchange_player_trade_inner(recovery, node, current, content, request,
+            (None, || Ok(Ok(())))).await
+    }
+
+    async fn exchange_player_trade_inner<C: PlayerTradeContent, F>(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        current: [CurrentCharacterItemFence; 2],
+        content: &C,
+        request: PlayerTradeRequest,
+        (sight, reprove): (Option<TradeSight<'_>>, F),
+    ) -> Pass<TradeReceipt>
+    where
+        F: FnOnce() -> Pass<()> + Send,
+    {
         if !request.valid() {
             return Ok(Err(Refusal::Rejected));
         }
-        permit.check_scope(request.participants[0].accepted.runtime_scope)?;
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        let mut context = (content, sight);
-        self.try_issue_semantic_pass()?
+        let mut context = (content, sight, Some(reprove), false);
+        let pass = match self.try_issue_semantic_pass() {
+            Ok(pass) => pass,
+            Err(DurabilityError::RootUnavailable) => return Ok(Ok(TradeReceipt::Busy)),
+            Err(error) => return Err(error),
+        };
+        let result = pass
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_type2_transaction(holder, deadline).await?;
@@ -434,12 +471,23 @@ impl DurabilityRoot {
                     )
                     .await?;
                     if result.is_ok() {
+                        let reprove = context.2.take().ok_or(DurabilityError::Unavailable)?;
+                        if let Err(refusal) = reprove()? {
+                            return Ok(Err(refusal));
+                        }
+                        context.3 = true;
                         tx.commit(deadline).await?;
                     }
                     Ok(result)
                 })
             })
-            .await
+            .await;
+        match result {
+            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded
+                | DurabilityError::Database(super::SqlxFailureClass::RetryableStatement))
+                if !context.3 => Ok(Ok(TradeReceipt::Busy)),
+            result => result,
+        }
     }
 
     /// A matching receipt is historical evidence: no current session/content fence

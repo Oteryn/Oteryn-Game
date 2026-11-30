@@ -10,7 +10,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::item_mint::TypedDefinitionRef,
         u32,
     )> {
-        let record = self
+        let mut record = self
             .states
             .player_trades
             .0
@@ -38,6 +38,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .ok()?;
         let book = self.states.player_trades.0.lock().ok()?;
         if !book.matches_record(&record) || !book.matches_lives(&lives) {
+            return None;
+        }
+        record.lifecycle.observe(self.owner_now().get() / 1000).ok()?;
+        if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
             return None;
         }
         let selected = if counter { 1 - side } else { side };
@@ -118,29 +122,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         view: &mut super::super::item_view::SessionItemView,
         containers: Option<&mut super::super::container_view::ContainerViewState>,
     ) -> Option<Vec<super::super::item_view::ItemViewDelta>> {
-        let _permit = self.spell_lane_permit().await?;
+        use super::super::container_view::refresh;
         let actor = admitted.runtime_actor?;
+        let revision = {
+            let book = self.states.player_trades.0.lock().ok()?;
+            let live = book.live.get(&admitted.game_session_id)?;
+            if !live.inventory_changed || !live.matches_admission(admitted) || live.actor != actor {
+                return None;
+            }
+            live.revision
+        };
         let inventory =
             super::super::item_move::observe_inventory(self, actor, admitted.game_session_id, view)
                 .await?;
-        let mut deltas: Vec<_> = view
-            .inventory_committed(inventory)
-            .ok()?
-            .into_iter()
-            .collect();
-        if let Some(containers) = containers {
-            deltas.extend(
-                super::super::container_view::refresh::refresh(
-                    self,
-                    actor,
-                    admitted,
-                    containers,
-                    view,
-                )
-                .await
-                .ok()?,
-            );
+        let observed = if let Some(views) = containers.as_deref() {
+            let before = views.containers();
+            let observed = refresh::observe(self, actor, admitted, views, &before).await?;
+            Some((before, observed))
+        } else {
+            None
+        };
+
+        let runtime = self.runtime.lock().await;
+        runtime.owner_fence().ok()?;
+        let facts = runtime.player_control_facts(actor, admitted.game_session_id).ok()?;
+        if facts.control_loss.is_some() {
+            return None;
         }
+        {
+            let book = self.states.player_trades.0.lock().ok()?;
+            let live = book.live.get(&admitted.game_session_id)?;
+            if live.actor != actor || !live.matches_admission(admitted)
+                || live.revision != revision || !live.inventory_changed
+            {
+                return None;
+            }
+        }
+        let mut next_view = view.clone();
+        let mut deltas: Vec<_> = next_view.inventory_committed(inventory).ok()?.into_iter().collect();
+        if let (Some(views), Some((before, observed))) = (containers, observed) {
+            let mut next_views = views.clone();
+            if let Some(delta) = next_views.refresh(&mut next_view, &observed).ok()? {
+                refresh::notify_removed_sources(self, admitted, before, &next_views)?;
+                deltas.push(delta);
+            }
+            *views = next_views;
+        }
+        *view = next_view;
         Some(deltas)
     }
     pub(in crate::gameplay_transport) async fn trade_observation(
@@ -150,11 +178,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let record = self.states.player_trades.0.lock().ok()?.record(session);
         if let Some(mut record) = record {
             if record.request.is_some() {
-                self.resolve_player_trade(session).await.ok()?;
+                // Recovery can yield to the holder or another participant's poll.
+                // Serve the retained projection until a verdict can be installed.
+                let _ = self.resolve_player_trade(session).await;
             } else {
                 let now = self.owner_now().get() / 1000;
                 record.lifecycle.observe(now).ok()?;
                 if matches!(record.lifecycle.phase(), Phase::Closed(_)) {
+                    let _runtime = self.runtime.lock().await;
                     let mut book = self.states.player_trades.0.lock().ok()?;
                     if book.matches_record(&record) {
                         book.close(&record, ResultCode::Cancelled)?;

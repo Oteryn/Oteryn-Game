@@ -39,7 +39,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let exhausted = read_retry(&h.root, async || {
         h.root.try_acquire_ready().map(drop).map_err(CheckError::from)
     }).await;
-    assert_eq!(exhausted, Err(oteryn_protocol_oteryn::player_trade::ResultCode::Rejected));
+    assert_eq!(exhausted, Err(oteryn_protocol_oteryn::player_trade::ResultCode::PartnerBusy));
     drop(ready);
     let refused = read_retry::<()>(&h.root, async || Err(CheckError::Refused(oteryn_protocol_oteryn::player_trade::ResultCode::Stale))).await;
     assert_eq!(refused, Err(oteryn_protocol_oteryn::player_trade::ResultCode::Stale));

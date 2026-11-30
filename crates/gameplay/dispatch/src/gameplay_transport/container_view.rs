@@ -193,7 +193,7 @@ impl Default for ViewCommandWindow {
 }
 
 /// One connection's open container views.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ContainerViewState {
     views: BTreeMap<u8, OpenView>,
     browse_field: bool,

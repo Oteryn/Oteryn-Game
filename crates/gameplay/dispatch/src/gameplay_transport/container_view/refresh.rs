@@ -2,7 +2,7 @@
 
 use super::super::connection::{AdmittedSession, FreshAdmissionAuthority};
 use super::super::item_view::{ItemKey, ItemViewDelta, ItemViewError, SessionItemView};
-use super::ContainerViewState;
+use super::{ContainerObservation, ContainerViewState};
 use crate::foundation::ExactActorRef;
 use std::collections::BTreeSet;
 
@@ -13,36 +13,45 @@ pub(in super::super) async fn refresh<A: FreshAdmissionAuthority>(
     views: &mut ContainerViewState,
     view: &mut SessionItemView,
 ) -> Result<Option<ItemViewDelta>, ItemViewError> {
+    let before = views.containers();
+    let Some(observed) = observe(authority, actor, admitted, views, &before).await else {
+        // A busy read does not prove that the container is gone.
+        view.inventory_refresh_pending = true;
+        return Ok(None);
+    };
+    let delta = views.refresh(view, &observed)?;
+    if delta.is_some() {
+        notify_removed_sources(authority, admitted, before, views).ok_or(ItemViewError::Encode)?;
+    }
+    Ok(delta)
+}
+
+pub(in super::super) async fn observe<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: AdmittedSession,
+    views: &ContainerViewState,
+    before: &[ItemKey],
+) -> Option<Vec<(ItemKey, Option<ContainerObservation>)>> {
     let mut observed = Vec::new();
     let mut seen = BTreeSet::new();
-    let before = views.containers();
-    for &key in &before {
+    for &key in before {
         // Several IDs may browse one tile at independent page indexes. Read it once so all
         // aliases receive one authoritative observation, without repeated durable reads.
         if !seen.insert(key) {
             continue;
         }
-        let Some(observation) = authority
+        let observation = authority
             .observe_container_with_house_capacity(
                 actor,
                 admitted.item_fence,
                 key,
                 views.house_capacity_v2(),
             )
-            .await
-        else {
-            // A busy/yielded background read is not evidence that the container
-            // is gone. Keep this projection intact and retry on the next tick.
-            view.inventory_refresh_pending = true;
-            return Ok(None);
-        };
+            .await?;
         observed.push((key, Some(observation)));
     }
-    let delta = views.refresh(view, &observed)?;
-    if delta.is_some() {
-        notify_removed_sources(authority, admitted, before, views).ok_or(ItemViewError::Encode)?;
-    }
-    Ok(delta)
+    Some(observed)
 }
 
 pub(in super::super) fn notify_removed_sources<A: FreshAdmissionAuthority>(

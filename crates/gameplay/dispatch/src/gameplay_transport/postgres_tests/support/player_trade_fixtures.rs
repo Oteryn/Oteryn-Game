@@ -52,6 +52,18 @@ pub(super) enum TradeReadCase {
     Priority,
     UnrelatedCancel,
     FrozenReceipt,
+    OpenChanged,
+    CancelChanged,
+    OfferChanged,
+    CounterChanged,
+    LookChanged,
+    AcceptChanged,
+    InspectionChanged,
+    ObservationChanged,
+    SettlementChanged,
+    SettlementBusy,
+    RecoveryChanged,
+    InventoryChanged,
 }
 
 pub(super) fn run_trade_read_case(case: TradeReadCase) -> TestResult {
@@ -1260,6 +1272,17 @@ async fn read_priority_case(
     case: TradeReadCase,
 ) -> TestResult {
     use crate::gameplay_transport::session_ingress::SessionCommandStream;
+    if matches!(case, TradeReadCase::OpenChanged) {
+        let opening = trade_read_with_interleaving(h, owner.trade_open(admitted[0]), async {
+            let actor = admitted[0].runtime_actor.ok_or("trade actor")?;
+            owner.runtime.lock().await.remove_terminal_session(admitted[0].game_session_id, actor)
+                .map_err(debug)?;
+            Ok(())
+        }).await?;
+        assert!(opening.is_none());
+        assert!(owner.trade_observation(admitted[0].game_session_id).await.is_none());
+        return Ok(());
+    }
     for session in admitted {
         let expected = crate::gameplay_transport::character_gameplay_fence::current(
             owner,
@@ -1314,6 +1337,17 @@ async fn read_priority_case(
         assert_eq!(offer.await?, ResultCode::Offered);
         return Ok(());
     }
+    if matches!(case, TradeReadCase::OfferChanged) {
+        let result = trade_read_with_interleaving(
+            h,
+            reserved_trade_command(owner, admitted[0], &mut streams[0], 1,
+                Intent::Offer { partner: targets[1], item: 2 }, Some(id(91))),
+            move_peer_out_of_range(owner, admitted[1], admitted[0]),
+        ).await??;
+        assert_eq!(result, ResultCode::TooFar);
+        assert!(!owner.states.player_trades.open(admitted[0].game_session_id));
+        return Ok(());
+    }
     assert_eq!(
         trade_read_without_channel_locks(
             h, owner,
@@ -1332,12 +1366,46 @@ async fn read_priority_case(
         .await??,
         ResultCode::Offered,
     );
+    if matches!(case, TradeReadCase::CancelChanged) {
+        let permit = owner.spell_lane.acquire().await.map_err(|_| "fixture lane unresolved")?;
+        let cancel = reserved_trade_command(owner, admitted[0], &mut streams[0], 2,
+            Intent::Cancel, None);
+        let mut cancel = std::pin::pin!(cancel);
+        std::future::poll_fn(|context| {
+            use std::task::Poll;
+            match cancel.as_mut().poll(context) {
+                Poll::Pending => Poll::Ready(Ok(())),
+                Poll::Ready(_) => Poll::Ready(Err("cancel did not wait for the lane")),
+            }
+        }).await?;
+        let actor = admitted[0].runtime_actor.ok_or("trade actor")?;
+        owner.runtime.lock().await.remove_terminal_session(admitted[0].game_session_id, actor)
+            .map_err(debug)?;
+        drop(permit);
+        assert_eq!(cancel.await?, ResultCode::Stale);
+        assert!(owner.states.player_trades.open(admitted[0].game_session_id));
+        return Ok(());
+    }
     // The destination preflight yielded to this offer. Exercise the safe-exit boundary
     // directly while the real peer's offer is open.
     assert!(matches!(
         owner.logout_session_as(admitted[1], true).await,
         Err(oteryn_protocol_oteryn::channel_switch::SwitchLock::Trade)
     ));
+    if matches!(case, TradeReadCase::CounterChanged) {
+        let result = trade_read_with_interleaving(
+            h,
+            reserved_trade_command(owner, admitted[1], &mut streams[1], 1,
+                Intent::Offer { partner: targets[0], item: 2 }, Some(id(93))),
+            async {
+                owner.states.player_trades.cancel(admitted[0].game_session_id);
+                Ok(())
+            },
+        ).await??;
+        assert_eq!(result, ResultCode::Stale);
+        assert!(!owner.states.player_trades.open(admitted[0].game_session_id));
+        return Ok(());
+    }
     assert_eq!(
         trade_command_handoff(
             &h.root,
@@ -1361,6 +1429,52 @@ async fn read_priority_case(
     ).await?.ok_or("ready trade")?;
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
+    let cancel = || async {
+        owner.states.player_trades.cancel(admitted[1].game_session_id);
+        Ok(())
+    };
+    match case {
+        TradeReadCase::LookChanged | TradeReadCase::AcceptChanged => {
+            let intent = if matches!(case, TradeReadCase::LookChanged) {
+                Intent::Look { trade_id, counter_offer: true }
+            } else {
+                Intent::Accept { trade_id }
+            };
+            let result = trade_read_with_interleaving(h,
+                reserved_trade_command(owner, admitted[0], &mut streams[0], 2, intent, None),
+                cancel(),
+            ).await??;
+            assert_eq!(result, ResultCode::Stale);
+            let (_, state, _) = owner.trade_observation(admitted[0].game_session_id)
+                .await.ok_or("closed projection")?;
+            assert_eq!((state.phase, state.reason), (4, 2));
+            assert!(state.look.is_empty());
+            assert_eq!(state.accepted, [false; 2]);
+            return Ok(());
+        }
+        TradeReadCase::InspectionChanged => {
+            let reply = trade_read_with_interleaving(
+                h,
+                owner.inspection_command(
+                    admitted[0], 2,
+                    oteryn_protocol_oteryn::inspection::Request::Trade { counter: true, index: 0 },
+                    None,
+                ),
+                cancel(),
+            ).await?;
+            assert_eq!(reply.status, 2);
+            assert!(reply.items.is_empty());
+            return Ok(());
+        }
+        TradeReadCase::ObservationChanged => {
+            let (_, state, _) = trade_read_with_interleaving(
+                h, owner.trade_observation(admitted[0].game_session_id), cancel(),
+            ).await?.ok_or("closed projection")?;
+            assert_eq!((state.phase, state.reason), (4, 2));
+            return Ok(());
+        }
+        _ => {}
+    }
     assert_eq!(
         trade_command_handoff(
             &h.root,
@@ -1397,23 +1511,47 @@ async fn read_priority_case(
         .await?,
         ResultCode::Accepted,
     );
-    if matches!(case, TradeReadCase::FrozenReceipt) {
+    if matches!(case, TradeReadCase::SettlementChanged | TradeReadCase::SettlementBusy) {
+        let mut blocker = lock_trade_table(h, "LOCK TABLE game_player_trades IN ACCESS EXCLUSIVE MODE").await?;
+        let accept = reserved_trade_command(owner, admitted[1], &mut streams[1], 2,
+            Intent::Accept { trade_id }, None);
+        let mut accept = std::pin::pin!(accept);
+        let pid = wait_for_trade_read(h, &mut blocker, accept.as_mut()).await?;
+        assert!(owner.spell_lane.idle_sequence().is_some());
+        if matches!(case, TradeReadCase::SettlementBusy) {
+            assert!(sqlx::query_scalar::<_, bool>("SELECT pg_cancel_backend($1)")
+                .bind(pid).fetch_one(&h.pool).await?);
+            assert_eq!(accept.await?, ResultCode::PartnerBusy);
+            blocker.rollback().await?;
+            assert!(!owner.states.player_trades.transitioning(admitted[0].game_session_id));
+            assert!(owner.states.player_trades.open(admitted[0].game_session_id));
+        } else {
+            move_peer_out_of_range(owner, admitted[0], admitted[1]).await?;
+            blocker.rollback().await?;
+            assert_eq!(accept.await?, ResultCode::TooFar);
+        }
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
+            .fetch_one(&h.pool).await?, 0);
+        return Ok(());
+    }
+    if matches!(case, TradeReadCase::FrozenReceipt | TradeReadCase::RecoveryChanged) {
         use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
 
         let mut blocker = lock_trade_table(h, "LOCK TABLE game_player_trades IN ACCESS EXCLUSIVE MODE").await?;
-        let accept = reserved_trade_command(
-            owner,
-            admitted[1],
-            &mut streams[1],
-            2,
-            Intent::Accept { trade_id },
-            None,
-        );
-        let mut accept = std::pin::pin!(accept);
-        let pid = wait_for_trade_read(h, &mut blocker, accept.as_mut()).await?;
-        assert!(sqlx::query_scalar::<_, bool>("SELECT pg_cancel_backend($1)")
-            .bind(pid).fetch_one(&h.pool).await?);
-        assert!(accept.await.is_err(), "settlement must finish without a verdict");
+        {
+            let accept = reserved_trade_command(
+                owner,
+                admitted[1],
+                &mut streams[1],
+                2,
+                Intent::Accept { trade_id },
+                None,
+            );
+            let mut accept = std::pin::pin!(accept);
+            let pid = wait_for_trade_read(h, &mut blocker, accept.as_mut()).await?;
+            assert!(sqlx::query_scalar::<_, bool>("SELECT pg_cancel_backend($1)")
+                .bind(pid).fetch_one(&h.pool).await?);
+        }
         assert!(owner.states.player_trades.transitioning(admitted[1].game_session_id));
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             while !h.root.is_ready() {
@@ -1423,6 +1561,18 @@ async fn read_priority_case(
             Ok::<(), crate::durability::DurabilityError>(())
         }).await??;
 
+        if matches!(case, TradeReadCase::RecoveryChanged) {
+            let refresh = owner.trade_observation(admitted[0].game_session_id);
+            let mut refresh = std::pin::pin!(refresh);
+            wait_for_trade_read(h, &mut blocker, refresh.as_mut()).await?;
+            move_peer_out_of_range(owner, admitted[0], admitted[1]).await?;
+            blocker.rollback().await?;
+            let (_, state, inventory_changed) = refresh.await.ok_or("reconciled refusal")?;
+            assert_eq!((state.phase, state.reason, inventory_changed), (4, 2, false));
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
+                .fetch_one(&h.pool).await?, 0);
+            return Ok(());
+        }
         let actor = admitted[2].runtime_actor.ok_or("unrelated actor")?;
         let destination = {
             let runtime = owner.runtime.lock().await;
@@ -1463,6 +1613,23 @@ async fn read_priority_case(
             ResultCode::Completed,
         );
     }
+    if matches!(case, TradeReadCase::InventoryChanged) {
+        let mut view = crate::gameplay_transport::item_view::SessionItemView::resume(
+            admitted[0].continuity.item_view,
+        );
+        let before = view.continuity();
+        let result = trade_read_with_interleaving(h,
+            owner.trade_inventory_deltas(admitted[0], &mut view, None),
+            async {
+                let (revision, _, _) = owner.trade_observation(admitted[0].game_session_id)
+                    .await.ok_or("settled projection")?;
+                owner.trade_delivered(admitted[0].game_session_id, revision);
+                Ok(())
+            },
+        ).await?;
+        assert!(result.is_none());
+        assert_eq!(view.continuity(), before);
+    }
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
             .fetch_one(&h.pool)
@@ -1471,6 +1638,45 @@ async fn read_priority_case(
         "one atomic exchange"
     );
     Ok(())
+}
+
+async fn move_peer_out_of_range(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    partner: AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("trade actor")?;
+    let mut runtime = owner.runtime.lock().await;
+    let partner = runtime.read_actor_position(partner.runtime_actor.ok_or("trade partner")?)
+        .map_err(debug)?.position();
+    let start = runtime.read_actor_position(actor).map_err(debug)?.position();
+    let step = if start.x >= partner.x { 1 } else { -1 };
+    for _ in 0..3 {
+        let position = runtime.read_actor_position(actor).map_err(debug)?;
+        runtime.borrow_movement_position().commit_cardinal(
+            position,
+            crate::foundation::MovementLocalPosition {
+                x: position.position().x + step,
+                ..position.position()
+            },
+        ).map_err(debug)?;
+    }
+    Ok(())
+}
+
+async fn trade_read_with_interleaving<T>(
+    h: &Harness,
+    read: impl std::future::Future<Output = T>,
+    change: impl std::future::Future<Output = TestResult>,
+) -> TestResult<T> {
+    let mut blocker = lock_trade_table(h,
+        "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE",
+    ).await?;
+    let mut read = std::pin::pin!(read);
+    wait_for_trade_read(h, &mut blocker, read.as_mut()).await?;
+    change.await?;
+    blocker.rollback().await?;
+    Ok(read.await)
 }
 
 // Wait for PostgreSQL to identify the blocked reader before probing either in-process lock.

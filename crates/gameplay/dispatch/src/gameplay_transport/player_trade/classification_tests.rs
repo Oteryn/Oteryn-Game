@@ -5,6 +5,7 @@ use crate::durability::{DurabilityError, SqlxFailureClass};
 fn player_trade_read_contention_is_unavailable() {
     for error in [
         DurabilityError::RootUnavailable,
+        DurabilityError::RootPassDeadlineExceeded,
         DurabilityError::Database(SqlxFailureClass::RetryableStatement),
     ] {
         assert!(matches!(CheckError::from(error), CheckError::Unavailable));
@@ -12,14 +13,10 @@ fn player_trade_read_contention_is_unavailable() {
 }
 
 #[test]
-fn player_trade_pass_deadline_keeps_its_cause() {
-    // A pass deadline outlasts the command window and is not retried.
-    let error = CheckError::from(DurabilityError::RootPassDeadlineExceeded);
-    assert!(matches!(error, CheckError::Caused(_)));
-    let outcome = CommandOutcome::from(error);
-    assert_eq!(outcome.code, ResultCode::Rejected);
-    assert!(outcome.cause.starts_with("durability_"), "{}", outcome.cause);
-    assert_ne!(outcome.cause, "retry_budget_exhausted");
+fn player_trade_contention_exhaustion_is_retryable() {
+    let outcome = CommandOutcome::from(CheckError::from(DurabilityError::RootPassDeadlineExceeded));
+    assert_eq!(outcome.code, ResultCode::PartnerBusy);
+    assert_eq!(outcome.cause, "retry_budget_exhausted");
 }
 
 #[test]

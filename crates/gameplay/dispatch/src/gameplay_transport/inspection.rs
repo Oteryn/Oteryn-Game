@@ -157,6 +157,7 @@ pub(super) async fn inspect(
                 count,
             )
             .await??;
+            let item = project(owner, 0, &definition, count, Some(&metadata)).await?;
             let after = owner
                 .inspection_trade_item(admitted, counter, index)
                 .await?;
@@ -167,7 +168,7 @@ pub(super) async fn inspect(
                 status: 1,
                 requests: Vec::new(),
                 catalogue: None,
-                items: vec![project(owner, 0, &definition, count, Some(&metadata)).await?],
+                items: vec![item],
             })
         }
         Request::Permission { action, target } => permission(owner, admitted, action, target).await,
