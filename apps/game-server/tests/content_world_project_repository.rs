@@ -86,14 +86,15 @@ const SUCCESSOR_TREE_MARKERS: [&str; 10] = [
 /// `worlds/`. Legacy lookups of `worlds/world.json` scan that directory, so this exception is
 /// bounded to exactly one shard and is counted in the scan budget of `filesystem_limits`.
 const SHARED_DIRECTORY_SUCCESSOR_SHARDS: [&str; 1] = ["worlds/worlds-00000-00000.json"];
+const CRYSTAL_ITEM_COLLISION: &str = "terrain/crystal-item-collision.bin";
 /// Successor family shards (written by `tools/content-schema/world-authoring`) are likewise
 /// never WorldProject locators. They sit only in a successor directory that holds no legacy
 /// locator, so legacy locator lookups scan no additional directory entries, except for the
 /// single explicit `SHARED_DIRECTORY_SUCCESSOR_SHARDS` entry.
 fn is_successor_shard(locator: &str) -> bool {
-    // Native Activity definitions belong to the compiled successor World, never
-    // to the manifest-listed legacy editable package.
+    // Native Activity definitions and Crystal collision are inputs to the compiled World.
     locator == "source-static-definitions.json"
+        || locator == CRYSTAL_ITEM_COLLISION
         || SHARED_DIRECTORY_SUCCESSOR_SHARDS.contains(&locator)
         || is_unshared_successor_shard(locator)
         || is_spawn_family_file(locator)
@@ -326,6 +327,7 @@ fn tracked_package_has_exact_inventory_digests_and_no_runtime_identity_layer() {
             .iter()
             .any(|path| path == "source-static-definitions.json")
     );
+    assert!(files_seen.iter().any(|path| path == CRYSTAL_ITEM_COLLISION));
     let (successors, mut actual): (Vec<_>, Vec<_>) = files.into_iter().partition(|locator| {
         SUCCESSOR_TREE_MARKERS.contains(&locator.as_str()) || is_successor_shard(locator)
     });
