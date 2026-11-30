@@ -534,6 +534,27 @@
         "addon_only": {
           "type": "boolean"
         },
+        "blessing_purchase": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["service", "discount_gold"],
+          "properties": {
+            "service": { "type": "string", "pattern": "^oteryn:service\\.blessing\\.[a-z0-9_]+$" },
+            "discount_gold": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 }
+          }
+        },
+        "blessing_turn_in": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["required", "refund_below_level"],
+          "properties": {
+            "required": {
+              "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+              "items": { "type": "string", "pattern": "^oteryn:blessing\\.[a-z0-9_]+$" }
+            },
+            "refund_below_level": { "type": "integer", "minimum": 2, "maximum": 4294967295 }
+          }
+        },
         "requires_premium": {
           "type": "boolean"
         },

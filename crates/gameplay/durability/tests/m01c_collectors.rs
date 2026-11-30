@@ -49,7 +49,7 @@ impl durability::item_transfer::ItemWeightLookup for PremiumWeights<'_> {
 }
 
 #[test]
-fn m01c_pilgrimage_collector_delivers_twenty_platinum_once_postgres() -> f::TestResult {
+fn m01c_pilgrimage_paid_stages_reject_the_quest_reward_bypass_postgres() -> f::TestResult {
     let Some(admin) = f::configured_admin() else {
         return Ok(());
     };
@@ -161,87 +161,36 @@ async fn pilgrimage(h: &f::Harness) -> f::TestResult {
         matches!(early, QuestTransitionOutcome::Refused(_)),
         "early collector must refuse"
     );
-    let out_of_order = slot
+    let started = slot
         .commit_quest_reward(
             &h.root,
             &authority,
             &h.node,
             f::fence(1)?,
-            request(3, 20001)?,
+            request(1, 20001)?,
             Arc::clone(&catalogue),
             admission,
             &premium,
         )
         .await
         .map_err(f::debug)?;
-    assert!(matches!(out_of_order, QuestTransitionOutcome::Refused(_)));
-    for stage in 1..=8_u8 {
-        let req = request(stage, 20010 + u64::from(stage))?;
-        let result = slot
-            .commit_quest_reward(
-                &h.root,
-                &authority,
-                &h.node,
-                f::fence(u64::from(stage))?,
-                req.clone(),
-                Arc::clone(&catalogue),
-                admission,
-                &premium,
-            )
-            .await
-            .map_err(f::debug)?;
-        assert!(
-            matches!(result, QuestTransitionOutcome::Committed(_)),
-            "stage {stage}: {result:?}"
-        );
-        let replay = slot
-            .commit_quest_reward(
-                &h.root,
-                &authority,
-                &h.node,
-                f::fence(u64::from(stage))?,
-                req,
-                Arc::clone(&catalogue),
-                admission,
-                &premium,
-            )
-            .await
-            .map_err(f::debug)?;
-        assert!(matches!(
-            replay,
-            QuestTransitionOutcome::AlreadyCommitted(_)
-        ));
-        let coins:i64=sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.definition_production_key='oteryn:item.tibia.i3035' AND i.lifecycle=1")
-            .bind(f::id(f::CHARACTER).as_slice()).bind(f::id(f::WORLD).as_slice()).fetch_one(&h.pool).await?;
-        assert_eq!(
-            coins,
-            if stage == 8 { 20 } else { 0 },
-            "value only at collector completion"
-        );
-    }
-    let again = slot
+    assert!(matches!(started, QuestTransitionOutcome::Committed(_)));
+    let bypass = slot
         .commit_quest_reward(
             &h.root,
             &authority,
             &h.node,
-            f::fence(9)?,
-            request(8, 20030)?,
+            f::fence(2)?,
+            request(2, 20002)?,
             Arc::clone(&catalogue),
             admission,
             &premium,
         )
-        .await
-        .map_err(f::debug)?;
-    assert!(
-        matches!(again, QuestTransitionOutcome::Refused(_)),
-        "new command cannot claim a second reward"
-    );
-    let completed:bool=sqlx::query_scalar("SELECT completed_character_revision=9 FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.pilgrimage_of_ashes'")
-        .bind(f::id(f::CHARACTER).as_slice()).fetch_one(&h.pool).await?;
-    assert!(completed);
-    eprintln!(
-        "M01C_PILGRIMAGE ordered8 early_refused reordered_refused platinum20 completion9 replay_once"
-    );
+        .await;
+    assert!(matches!(
+        bypass,
+        Err(durability::character_progression::CharacterProgressionError::InvalidInput)
+    ));
     Ok(())
 }
 

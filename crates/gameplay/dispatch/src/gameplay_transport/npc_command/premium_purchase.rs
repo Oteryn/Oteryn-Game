@@ -5,11 +5,13 @@ use crate::content::npc_catalogue::premium_services::PremiumNpcService;
 use crate::durability::item_fee_burn::FeeChangeFacts;
 use crate::durability::npc_purchase::{
     NpcPurchaseRequest, PurchaseOutcome, PurchaseReceipt, PurchaseRefusal, PurchaseService,
+    QuestBlessingOffer, quest_blessing_price,
 };
 use crate::foundation::{CommandId, CommandRef};
 
 pub(super) struct PendingPurchase {
-    service: PremiumNpcService,
+    service: PurchaseService,
+    quest_stage: Option<QuestBlessingOffer>,
     context: (u64, u64, String),
     npc: EntityRef,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
@@ -28,6 +30,7 @@ pub(super) fn prepare(
     command: UseCommand,
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
+    quest_level: Option<u32>,
 ) -> Option<Step> {
     let context = admission.states.npc_conversations.current_npc(
         &admission.states.chat,
@@ -38,6 +41,18 @@ pub(super) fn prepare(
     )?;
     let book = admission.states.chat.npc_talk()?;
     let entry = book.get(&context.2)?;
+    let quest_callback = quest_callback(admission, &context.2, &intent.text);
+    let quest_tracks = quest_callback.and_then(|(catalogue, _)| {
+        admission
+            .states
+            .quest_sessions
+            .lock()
+            .ok()?
+            .get(&command.game_session_id)?
+            .copy
+            .as_ref()?
+            .read_tracks(catalogue)
+    });
     let mut sessions = admission.states.npc_conversations.sessions.lock().ok()?;
     let state = sessions.get_mut(&command.game_session_id)?;
     let pending = state.premium.take();
@@ -47,6 +62,12 @@ pub(super) fn prepare(
             let valid = pending.context == context
                 && pending.npc == intent.npc_actor
                 && Some(pending.fence) == command.item_fence
+                && pending.quest_stage.as_ref().is_none_or(|offer| {
+                    admission
+                        .quest_catalogue
+                        .as_ref()
+                        .is_some_and(|current| std::sync::Arc::ptr_eq(current, &offer.catalogue))
+                })
                 && pending.node
                     == (
                         *admission.holder.fact().node_id().as_bytes(),
@@ -62,13 +83,60 @@ pub(super) fn prepare(
         }
         return None;
     }
-    let service =
-        oteryn_gameplay_npc::npc_promotion::select(&intent.text, &entry.premium_services)?;
+    let (service, quest_stage, line) = if let Some((catalogue, callback)) = quest_callback {
+        let terms = callback.blessing_purchase.as_ref()?;
+        let transition = catalogue.transition(&callback.key)?;
+        if catalogue.evaluate(transition, &quest_tracks?, 0).is_err() {
+            return Some(Step::Reply("You have another stop to make first.".into()));
+        }
+        let source = entry
+            .premium_services
+            .iter()
+            .find(|service| match service {
+                PremiumNpcService::PhoenixPreparation => {
+                    terms.service
+                        == crate::content::npc_catalogue::premium_services::PHOENIX_PREPARATION
+                }
+                PremiumNpcService::Blessing(blessing) => blessing.service == terms.service,
+                _ => false,
+            })?;
+        let (price, line) = match source {
+            PremiumNpcService::Blessing(blessing) => {
+                let price =
+                    quest_blessing_price(blessing.price(quest_level?), terms.discount_gold)?;
+                (
+                    price,
+                    format!(
+                        "Will you continue? {} costs {price} gold if you do not already hold it.",
+                        blessing.name
+                    ),
+                )
+            }
+            _ => (0, oteryn_gameplay_npc::npc_promotion::prompt(source)),
+        };
+        (
+            purchase_service(source),
+            Some(QuestBlessingOffer {
+                catalogue: catalogue.clone(),
+                transition: callback.key.clone(),
+                price,
+            }),
+            line,
+        )
+    } else {
+        let source =
+            oteryn_gameplay_npc::npc_promotion::select(&intent.text, &entry.premium_services)?;
+        (
+            purchase_service(source),
+            None,
+            oteryn_gameplay_npc::npc_promotion::prompt(source),
+        )
+    };
     let fence = command.item_fence?;
-    let line = oteryn_gameplay_npc::npc_promotion::prompt(service);
     state.bank = None;
     state.premium = Some(PendingPurchase {
-        service: service.clone(),
+        service,
+        quest_stage,
         context,
         npc: intent.npc_actor,
         fence,
@@ -79,6 +147,44 @@ pub(super) fn prepare(
         ),
     });
     Some(Step::Reply(line))
+}
+
+pub(super) fn quest_callback<'a>(
+    admission: &'a ComposedFreshAdmission<'_, '_, '_>,
+    npc: &str,
+    text: &str,
+) -> Option<(
+    &'a std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>,
+    &'a oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+)> {
+    let catalogue = admission.quest_catalogue.as_ref()?;
+    let callback = catalogue
+        .authored_bindings()?
+        .reward_callbacks()
+        .find(|callback| {
+            callback.npc == npc
+                && callback.blessing_purchase.is_some()
+                && callback
+                    .keywords
+                    .iter()
+                    .any(|keyword| text.trim().eq_ignore_ascii_case(keyword))
+        })?;
+    Some((catalogue, callback))
+}
+
+fn purchase_service(service: &PremiumNpcService) -> PurchaseService {
+    match service {
+        PremiumNpcService::PhoenixPreparation => PurchaseService::Blessing(
+            crate::content::npc_catalogue::premium_services::PHOENIX_PREPARATION.into(),
+        ),
+        PremiumNpcService::Henricus => {
+            PurchaseService::Blessing("oteryn:service.blessing.henricus".into())
+        }
+        PremiumNpcService::Promotion { service } => PurchaseService::Promotion(service.clone()),
+        PremiumNpcService::Blessing(blessing) => {
+            PurchaseService::Blessing(blessing.service.clone())
+        }
+    }
 }
 
 pub(super) async fn apply(
@@ -161,18 +267,7 @@ pub(super) async fn apply(
     else {
         return rejected();
     };
-    let service = match &pending.service {
-        PremiumNpcService::PhoenixPreparation => PurchaseService::Blessing(
-            crate::content::npc_catalogue::premium_services::PHOENIX_PREPARATION.into(),
-        ),
-        PremiumNpcService::Henricus => {
-            PurchaseService::Blessing("oteryn:service.blessing.henricus".into())
-        }
-        PremiumNpcService::Promotion { service } => PurchaseService::Promotion(service.clone()),
-        PremiumNpcService::Blessing(blessing) => {
-            PurchaseService::Blessing(blessing.service.clone())
-        }
-    };
+    let service = pending.service;
     let derive = |slot: u8| {
         let tag = format!("oteryn:npc-premium-purchase:v1:{}:{slot}", service.key());
         super::super::npc_trade_command::derived(
@@ -200,6 +295,7 @@ pub(super) async fn apply(
         npc_identity: intent.npc_actor.identity,
         npc_generation: intent.npc_actor.generation,
         service: service.clone(),
+        quest_stage: pending.quest_stage,
         coins: FeeChangeFacts {
             item_instance_ids: [derive(3), derive(4)],
             gold,
@@ -226,7 +322,13 @@ pub(super) async fn apply(
         )
         .await
     {
-        Ok(PurchaseOutcome::Committed(receipt)) => completion(&intent, &receipt),
+        Ok(PurchaseOutcome::Committed(receipt)) => {
+            drop(slot);
+            if receipt.quest_transition.is_some() {
+                Box::pin(admission.refresh_quest_session(command.game_session_id, false)).await;
+            }
+            completion(admission, &intent, &receipt)
+        }
         Ok(PurchaseOutcome::Refused(reason)) => NpcConversations::bank_reply(
             &intent,
             match reason {
@@ -246,6 +348,7 @@ pub(super) async fn apply(
                 }
                 PurchaseRefusal::AlreadyHeld => "You already have this blessing.",
                 PurchaseRefusal::PremiumRequired => "You need current Premium for this service.",
+                PurchaseRefusal::QuestOfferChanged => "The price changed. Ask for a new offer.",
                 PurchaseRefusal::InsufficientFunds => {
                     "You do not have enough gold for this service."
                 }
@@ -262,7 +365,11 @@ pub(super) async fn apply(
     }
 }
 
-fn completion(intent: &NpcTalkIntent, receipt: &PurchaseReceipt) -> NpcTalkOutcome {
+fn completion(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    intent: &NpcTalkIntent,
+    receipt: &PurchaseReceipt,
+) -> NpcTalkOutcome {
     let preparation = receipt.service.key()
         == crate::content::npc_catalogue::premium_services::PHOENIX_PREPARATION;
     let line = match receipt.service {
@@ -273,11 +380,31 @@ fn completion(intent: &NpcTalkIntent, receipt: &PurchaseReceipt) -> NpcTalkOutco
         PurchaseService::Blessing(ref key) if key == "oteryn:service.blessing.henricus" => {
             "You have received the blessings of the Inquisition."
         }
+        PurchaseService::Blessing(_)
+            if receipt.quest_transition.is_some() && receipt.price == 0 =>
+        {
+            "You already hold this blessing. Continue your pilgrimage."
+        }
         PurchaseService::Blessing(_) => "You have received the blessing.",
     };
+    let line = receipt
+        .quest_transition
+        .as_deref()
+        .and_then(|key| {
+            admission
+                .quest_catalogue
+                .as_ref()?
+                .authored_bindings()?
+                .reward_callbacks()
+                .find(|callback| callback.key == key)
+        })
+        .map_or_else(
+            || line.to_owned(),
+            |callback| format!("{line} {}", callback.reply.join(" ")),
+        );
     NpcTalkOutcome {
-        inventory_changed: !preparation,
-        ..NpcConversations::bank_reply(intent, line.into())
+        inventory_changed: receipt.price > 0,
+        ..NpcConversations::bank_reply(intent, line)
     }
 }
 
@@ -300,16 +427,23 @@ pub(in crate::gameplay_transport) async fn resume_premium_talk(
         .reconcile_premium_purchase(admission.character, admission.holder, fence, reference)
         .await
     {
-        Ok(Some(receipt)) => Some(completion(
-            &NpcTalkIntent {
-                npc_actor: EntityRef {
-                    identity: receipt.npc_identity,
-                    generation: receipt.npc_generation,
+        Ok(Some(receipt)) => {
+            drop(_slot);
+            if receipt.quest_transition.is_some() {
+                Box::pin(admission.refresh_quest_session(command.game_session_id, false)).await;
+            }
+            Some(completion(
+                admission,
+                &NpcTalkIntent {
+                    npc_actor: EntityRef {
+                        identity: receipt.npc_identity,
+                        generation: receipt.npc_generation,
+                    },
+                    text: String::new(),
                 },
-                text: String::new(),
-            },
-            &receipt,
-        )),
+                &receipt,
+            ))
+        }
         Ok(None) => None,
         Err(_) => Some(held_bank_outcome()),
     }

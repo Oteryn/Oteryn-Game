@@ -185,6 +185,15 @@ impl Bindings {
             }
             if let Some(admission) = &quest.admission {
                 admission.validate(&quest.quest)?;
+                if let Some(key) = &admission.premium_at
+                    && !(admission.premium && quest.stages.iter().any(|stage| {
+                        matches!(&stage.trigger, Trigger::NpcDialogue { callback, alternatives }
+                            if alternatives.is_empty() && callback.key == *key
+                                && callback.requires_premium && callback.blessing_purchase.is_some())
+                    }))
+                {
+                    return Err("scoped Premium admission requires its exact NPC blessing purchase".into());
+                }
             }
             let mut tracks = BTreeSet::new();
             for track in &quest.tracks {
@@ -492,6 +501,19 @@ impl Bindings {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
             catalogue.predecessors.remove(&quest.quest);
+            if quest.quest == "oteryn:quest.pilgrimage_of_ashes" {
+                // The visit-only route used the same track and stage values.
+                // Preserve completed saves and let unfinished pilgrims retain their stops.
+                catalogue.predecessors.insert(
+                    quest.quest.clone(),
+                    vec![super::NpcDefinitionPredecessor {
+                        hash: super::published_quest_pins::hash(
+                            b"0ade3e6fa8048134c119ece949eb80c9807bc4a8b6131d131a48c59125ee1790",
+                        ),
+                        defaults: Default::default(),
+                    }],
+                );
+            }
             // The first Threatened Dreams bindings extend the published NPC
             // route. Shared-track and transition validation above preserves its
             // original state and defaults, including in-progress characters.

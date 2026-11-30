@@ -253,6 +253,26 @@ pub struct NativeClaimBinding {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct BlessingPurchase {
+    pub service: String,
+    pub discount_gold: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BlessingTurnIn {
+    pub required: Vec<String>,
+    pub refund_below_level: u32,
+}
+
+impl BlessingTurnIn {
+    pub fn refund_applies(&self, level: i64) -> bool {
+        level < i64::from(self.refund_below_level)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct RewardCallback {
     #[serde(default, skip_serializing_if = "is_false")]
     pub completes: bool,
@@ -312,6 +332,10 @@ pub struct RewardCallback {
     pub creation_sex: Option<CreationSex>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub requires_premium: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blessing_purchase: Option<BlessingPurchase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blessing_turn_in: Option<BlessingTurnIn>,
     /// This hand-in earns only the listed addon bits.
     #[serde(default, skip_serializing_if = "is_false")]
     pub addon_only: bool,
@@ -683,7 +707,9 @@ pub fn load_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback>, 
 pub fn offered_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback>, String> {
     let mut callbacks = load_for(catalogue)?;
     // A replacement can retire a source offer only in a catalogue that admits it.
-    callbacks.retain(|callback| catalogue.transition(&callback.key).is_some());
+    callbacks.retain(|callback| {
+        callback.blessing_purchase.is_none() && catalogue.transition(&callback.key).is_some()
+    });
     retain_offered_callbacks(&mut callbacks);
     Ok(callbacks)
 }
@@ -1157,6 +1183,62 @@ fn validate_document_with_capacity(
         {
             return Err(format!("invalid reward value extension {}", c.key));
         }
+        if c.blessing_purchase.as_ref().is_some_and(|purchase| {
+            !slug(&purchase.service, "oteryn:service.blessing.", b"_", 128)
+                || purchase.discount_gold > i64::MAX as u64
+                || c.storage.len() != 1
+                || c.storage[0].minimum != c.storage[0].maximum
+                || c.storage[0].minimum.checked_add(1) != Some(c.storage[0].set)
+                || c.storage[0].preserve
+                || c.storage[0].at_least
+                || c.completes
+                || c.repeatable
+                || c.topic != 0
+                || c.next_topic != 0
+                || c.world_claim.is_some()
+                || c.carried_item.is_some()
+                || c.requirements.is_some()
+                || !c.requires.is_empty()
+                || !c.required_claims.is_empty()
+                || !c.required_receipts.is_empty()
+                || !c.requires_completed_quests.is_empty()
+                || !c.requires_outfits.is_empty()
+                || !c.forbids_outfits.is_empty()
+                || !c.requires_addons.is_empty()
+                || !c.forbids_addons.is_empty()
+                || !c.requires_actor_conditions.is_empty()
+                || c.creation_sex.is_some()
+                || !c.inventory.is_empty()
+                || !c.present.is_empty()
+                || c.map_mark.is_some()
+                || c.account_reservation.is_some()
+                || c.blessing_turn_in.is_some()
+                || c.give.is_some()
+                || c.fee.is_some()
+                || !c.take.is_empty()
+                || !c.state_ops.is_empty()
+                || !c.participants.is_empty()
+                || !c.weighted_rewards.is_empty()
+                || c.counter.is_some()
+                || c.cosmetic_targets().next().is_some()
+                || c.achievement.is_some()
+                || !c.achievement_progress.is_empty()
+                || c.experience.is_some()
+        }) || c.blessing_turn_in.as_ref().is_some_and(|turn_in| {
+            !c.completes
+                || c.repeatable
+                || c.give.is_none()
+                || !c.weighted_rewards.is_empty()
+                || turn_in.refund_below_level <= 1
+                || !(1..=8).contains(&turn_in.required.len())
+                || turn_in.required.iter().collect::<BTreeSet<_>>().len() != turn_in.required.len()
+                || turn_in
+                    .required
+                    .iter()
+                    .any(|key| !slug(key, "oteryn:blessing.", b"_", 128))
+        }) {
+            return Err(format!("invalid quest blessing terms {}", c.key));
+        }
         let tracks: BTreeSet<_> = c.storage.iter().map(|s| &s.track).collect();
         let op_keys: BTreeSet<_> = c.state_ops.iter().map(|s| &s.track).collect();
         let participant_keys: BTreeSet<_> = c
@@ -1533,7 +1615,9 @@ fn validate_document_with_capacity(
 // changes the owning unfinished quest pin; speech/citations are not reward terms.
 /// Optional binding of newly gated admission/value terms; absent legacy gates keep old hashes.
 pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, String> {
-    if callback.minimum_level.is_none()
+    if callback.blessing_purchase.is_none()
+        && callback.blessing_turn_in.is_none()
+        && callback.minimum_level.is_none()
         && callback.inventory.is_empty()
         && callback.world_claim.is_none()
         && callback.peer_requires.is_none()
