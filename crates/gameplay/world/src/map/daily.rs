@@ -1,6 +1,7 @@
 //! SP02: reset-epoch map projection, before collision, floor, spell and view owners are built.
 //! Source: Crystal 201189f world_changes/{their_masters_voice,oriental_trader}.lua.
 use super::*;
+use oteryn_gameplay_world_change::variants;
 use oteryn_world_bundle::sector::{Attrs, Item, Tile};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -15,6 +16,7 @@ pub struct DailyMap {
     pub items: Vec<(u16, (u16, u16, i8))>,
     /// One of the three committed `oriental_trader/<town>` layer keys.
     pub trader: Option<&'static str>,
+    pub variants: Option<variants::Projection>,
 }
 
 impl DailyMap {
@@ -112,6 +114,11 @@ impl Projection {
                 }
             }
         }
+        for tile in variant_tiles(daily).filter(|tile| in_world(&manifest, tile.position)) {
+            for &(appearance, _, _) in &tile.entries {
+                needed.entry(appearance).or_insert(None);
+            }
+        }
         for (appearance, terrain) in needed {
             if manifest
                 .palette
@@ -146,11 +153,24 @@ struct Layer {
     key: String,
     tiles: Vec<LayerTile>,
 }
-#[derive(Deserialize)]
-struct LayerTile {
-    position: (u16, u16, i8),
-    flags: Option<u32>,
-    entries: Vec<(u16, Option<u16>, Option<u16>)>,
+type LayerTile = variants::Tile;
+
+fn variant_tiles(daily: &DailyMap) -> impl Iterator<Item = &LayerTile> {
+    daily.variants.iter().flat_map(|projection| {
+        projection.group.inactive_tiles.iter().chain(
+            projection
+                .active()
+                .into_iter()
+                .flat_map(|variant| &variant.tiles),
+        )
+    })
+}
+
+fn in_world(manifest: &Manifest, (x, y, z): (u16, u16, i8)) -> bool {
+    (manifest.world.min_x..manifest.world.max_x).contains(&x)
+        && (manifest.world.min_y..manifest.world.max_y).contains(&y)
+        && z.checked_neg()
+            .is_some_and(|floor| manifest.world.floors.contains(&floor))
 }
 
 fn refusal(message: &str) -> Error {
@@ -184,21 +204,20 @@ fn source_layer(town: &str) -> Result<Layer, Error> {
 }
 
 fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>, Error> {
-    let Some(town) = daily.trader else {
-        return Ok(BTreeMap::new());
-    };
-    let layer = source_layer(town)?;
-    let mut out = BTreeMap::<u32, Sector>::new();
-    for tile in layer.tiles {
-        let (x, y, z) = tile.position;
-        if x < manifest.world.min_x
-            || x >= manifest.world.max_x
-            || y < manifest.world.min_y
-            || y >= manifest.world.max_y
-            || !manifest.world.floors.contains(&-z)
-        {
+    let trader = daily.trader.map(source_layer).transpose()?;
+    let mut tiles = BTreeMap::new();
+    for tile in trader.iter().flat_map(|layer| &layer.tiles) {
+        if !in_world(manifest, tile.position) {
             return Err(refusal("trader layer outside world"));
         }
+        tiles.insert(tile.position, tile);
+    }
+    // Inactive geometry applies first. The selected member replaces it at its own cells.
+    for tile in variant_tiles(daily).filter(|tile| in_world(manifest, tile.position)) {
+        tiles.insert(tile.position, tile);
+    }
+    let mut out = BTreeMap::<u32, Sector>::new();
+    for (&(x, y, z), tile) in &tiles {
         let sector = Sector {
             floor: -z,
             sx: x / 32,
@@ -207,8 +226,8 @@ fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>
         };
         let items = tile
             .entries
-            .into_iter()
-            .map(|(appearance, action, unique)| {
+            .iter()
+            .map(|&(appearance, action, unique)| {
                 Ok(Item {
                     palette: index(manifest, appearance)?,
                     depth: 0,
@@ -228,6 +247,9 @@ fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>
             zones: Vec::new(),
             items,
         });
+    }
+    for sector in out.values_mut() {
+        sector.tiles.sort_by_key(|tile| (tile.y, tile.x));
     }
     Ok(out)
 }
@@ -366,7 +388,7 @@ fn project(
                     .get(&(tile.y, tile.x))
                     .is_some_and(|base| base.house != 0)
                 {
-                    return Err(refusal("trader layer overlaps a house"));
+                    return Err(refusal("daily layer overlaps a house"));
                 }
                 tiles.insert((tile.y, tile.x), tile);
             }
@@ -476,4 +498,53 @@ pub(super) fn grimvale_spawns(
         }
     }
     Some(sources)
+}
+
+/// Replace only the managed species at authored spawn points. Other base sources
+/// and non-selected variants do not enter the runtime respawn owner.
+pub(super) fn variant_spawns(
+    world: &super::boot::BundleWorld,
+    projection: &variants::Projection,
+    sources: &mut Vec<super::boot::BundleSpawnFacts>,
+    profile: impl Fn(&str) -> Option<(u64, bool)>,
+) -> Option<()> {
+    let position = |spawn: &variants::Spawn| {
+        let (x, y, z) = spawn.position;
+        (i32::from(x), i32::from(y), i16::from(z))
+    };
+    let managed: std::collections::BTreeSet<_> = projection
+        .group
+        .replaced_spawns
+        .iter()
+        .map(|spawn| (position(spawn), spawn.creature.as_str()))
+        .collect();
+    for (points, _) in sources.iter_mut() {
+        points.retain(|point| !managed.contains(&(point.position, point.creature.as_str())));
+    }
+    sources.retain(|(points, _)| !points.is_empty());
+    for spawn in projection
+        .active()
+        .into_iter()
+        .flat_map(|variant| &variant.spawns)
+    {
+        let (x, y, z) = spawn.position;
+        if !world.enterable(super::overlay::TilePos { x, y, floor: -z }) {
+            continue;
+        }
+        let (health, blockable) = profile(&spawn.creature)?;
+        sources.push((
+            vec![
+                (
+                    position(spawn),
+                    u64::from(spawn.respawn_ms),
+                    spawn.creature.clone(),
+                    health,
+                    blockable,
+                )
+                    .into(),
+            ],
+            super::boot::BUNDLE_OCCUPANCY_RETRY_MS,
+        ));
+    }
+    Some(())
 }

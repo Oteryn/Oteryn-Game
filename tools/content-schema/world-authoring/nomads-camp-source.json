@@ -1,0 +1,127 @@
+{
+  "key": "nomads",
+  "chance_permille": 799,
+  "source": "Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+  "assumption": "Owner-authorized conservative camp assignment: donor four surface spawn groups assigned to wiki four camps; female group matches count, other geographic pairing inferred. Blue counts5/4/3 and dog follow wiki; missing positions are bounded offsets near donor anchor. Camp tents/mats/chests/fur bags are removed when camp unselected; Tarpit has no chest. Original inactive ground and vegetation are retained. No new chest rewards are minted.",
+  "inactive_tiles": [
+    {"position": [33200, 32613, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33201, 32613, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33205, 32613, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33200, 32614, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33201, 32614, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33202, 32614, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33200, 32615, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33201, 32615, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33203, 32616, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33204, 32616, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33205, 32616, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33203, 32617, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33204, 32617, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33205, 32617, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33200, 32618, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33202, 32619, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33203, 32619, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33202, 32620, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33203, 32620, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33123, 32658, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33124, 32658, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33123, 32659, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33124, 32659, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33122, 32662, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33123, 32662, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33122, 32663, 7], "flags": null, "entries": [[231, null, null]]},
+    {"position": [33123, 32663, 7], "flags": null, "entries": [[231, null, null]]}
+  ],
+  "variants": [
+    {
+      "key": "northeast_shadow_tomb",
+      "weight": 1,
+      "layers": [],
+      "tiles": [],
+      "tags": [],
+      "spawns": [
+        {"position": [33208, 32590, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33207, 32594, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33207, 32595, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33209, 32592, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33210, 32592, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33208, 32593, 7], "creature": "oteryn:creature.dog", "respawn_ms": 90000}
+      ],
+      "npcs": [],
+      "portals": []
+    },
+    {
+      "key": "northeast_ancient_ruins_tomb",
+      "weight": 1,
+      "layers": [],
+      "tiles": [
+        {"position": [33200, 32613, 7], "flags": null, "entries": [[231, null, null], [257, null, null]]},
+        {"position": [33201, 32613, 7], "flags": null, "entries": [[231, null, null], [258, null, null]]},
+        {"position": [33205, 32613, 7], "flags": null, "entries": [[231, null, null], [7343, null, null]]},
+        {"position": [33200, 32614, 7], "flags": null, "entries": [[231, null, null], [259, null, null]]},
+        {"position": [33201, 32614, 7], "flags": null, "entries": [[231, null, null], [260, null, null]]},
+        {"position": [33202, 32614, 7], "flags": null, "entries": [[231, null, null], [2472, null, null]]},
+        {"position": [33200, 32615, 7], "flags": null, "entries": [[231, null, null], [2511, null, null]]},
+        {"position": [33201, 32615, 7], "flags": null, "entries": [[231, null, null], [2512, null, null]]},
+        {"position": [33203, 32616, 7], "flags": null, "entries": [[231, null, null], [2513, null, null]]},
+        {"position": [33204, 32616, 7], "flags": null, "entries": [[231, null, null], [253, null, null]]},
+        {"position": [33205, 32616, 7], "flags": null, "entries": [[231, null, null], [254, null, null]]},
+        {"position": [33203, 32617, 7], "flags": null, "entries": [[231, null, null], [2514, null, null]]},
+        {"position": [33204, 32617, 7], "flags": null, "entries": [[231, null, null], [255, null, null]]},
+        {"position": [33205, 32617, 7], "flags": null, "entries": [[231, null, null], [256, null, null]]},
+        {"position": [33200, 32618, 7], "flags": null, "entries": [[231, null, null], [2512, null, null]]},
+        {"position": [33202, 32619, 7], "flags": null, "entries": [[231, null, null], [257, null, null]]},
+        {"position": [33203, 32619, 7], "flags": null, "entries": [[231, null, null], [258, null, null]]},
+        {"position": [33202, 32620, 7], "flags": null, "entries": [[231, null, null], [259, null, null]]},
+        {"position": [33203, 32620, 7], "flags": null, "entries": [[231, null, null], [260, null, null]]}
+      ],
+      "tags": [],
+      "spawns": [
+        {"position": [33204, 32614, 7], "creature": "oteryn:creature.nomad_female", "respawn_ms": 90000},
+        {"position": [33202, 32615, 7], "creature": "oteryn:creature.nomad_female", "respawn_ms": 90000},
+        {"position": [33206, 32615, 7], "creature": "oteryn:creature.nomad_female", "respawn_ms": 90000},
+        {"position": [33202, 32618, 7], "creature": "oteryn:creature.nomad_female", "respawn_ms": 90000}
+      ],
+      "npcs": [],
+      "portals": []
+    },
+    {
+      "key": "south_tarpit_tomb",
+      "weight": 1,
+      "layers": [],
+      "tiles": [
+        {"position": [33123, 32658, 7], "flags": null, "entries": [[231, null, null], [253, null, null]]},
+        {"position": [33124, 32658, 7], "flags": null, "entries": [[231, null, null], [254, null, null]]},
+        {"position": [33123, 32659, 7], "flags": null, "entries": [[231, null, null], [255, null, null]]},
+        {"position": [33124, 32659, 7], "flags": null, "entries": [[231, null, null], [256, null, null]]},
+        {"position": [33122, 32662, 7], "flags": null, "entries": [[231, null, null], [253, null, null]]},
+        {"position": [33123, 32662, 7], "flags": null, "entries": [[231, null, null], [254, null, null]]},
+        {"position": [33122, 32663, 7], "flags": null, "entries": [[231, null, null], [255, null, null]]},
+        {"position": [33123, 32663, 7], "flags": null, "entries": [[231, null, null], [256, null, null]]}
+      ],
+      "tags": [],
+      "spawns": [
+        {"position": [33120, 32660, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33121, 32660, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33124, 32665, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33124, 32661, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000}
+      ],
+      "npcs": [],
+      "portals": []
+    },
+    {
+      "key": "south_ancient_ruins_tomb",
+      "weight": 1,
+      "layers": [],
+      "tiles": [],
+      "tags": [],
+      "spawns": [
+        {"position": [33141, 32657, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33143, 32659, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000},
+        {"position": [33142, 32662, 7], "creature": "oteryn:creature.nomad_blue", "respawn_ms": 90000}
+      ],
+      "npcs": [],
+      "portals": []
+    }
+  ]
+}
