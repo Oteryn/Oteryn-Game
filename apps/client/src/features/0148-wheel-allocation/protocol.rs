@@ -15,3 +15,10 @@ impl Outbox {
         }
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+impl Outbox {
+    pub(crate) fn bevy_wheel_result(&self, response: &WheelResponse) {
+        self.wheel_result(response);
+    }
+}

@@ -70,7 +70,7 @@ pub(super) fn render(
     skin: &Skins,
     widgets: &mut Widgets,
     key: Key,
-    model: &Panel,
+    (model, view): (&Panel, &crate::play::PlayView),
     selection: bool,
     (selected_index, outfit): (usize, bool),
 ) {
@@ -228,6 +228,46 @@ pub(super) fn render(
     {
         text(commands, skin, scroll, "Select an item to inspect");
     }
+    if model.selected
+        && let Some(requests) = &model.permission_requests
+    {
+        if requests.is_empty() {
+            text(commands, skin, scroll, "No pending inspection requests");
+        }
+        for &target in requests {
+            let name = view.inspection_requester_name(target).map_or_else(
+                || format!("Player {:032x}", u128::from_be_bytes(target.identity)),
+                str::to_owned,
+            );
+            let row = commands
+                .spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(8.),
+                    flex_shrink: 0.,
+                    ..default()
+                })
+                .id();
+            commands.entity(scroll).add_child(row);
+            text(
+                commands,
+                skin,
+                row,
+                format!("Inspection request from {name}"),
+            );
+            button(
+                commands,
+                skin,
+                row,
+                Control {
+                    key,
+                    kind: Kind::Grant(target),
+                },
+                "Grant",
+                !model.pending,
+                60.,
+            );
+        }
+    }
     if !model.feedback.is_empty() {
         text(commands, skin, content, &model.feedback);
     }
@@ -268,6 +308,34 @@ pub(super) fn render(
         commands.entity(button).add_child(caption);
         commands.entity(footer).add_child(button);
     }
+    if ask_target(model).is_some() {
+        button(
+            commands,
+            skin,
+            footer,
+            Control {
+                key,
+                kind: Kind::Ask,
+            },
+            "Ask",
+            true,
+            60.,
+        );
+    }
+    if model.selected {
+        button(
+            commands,
+            skin,
+            footer,
+            Control {
+                key,
+                kind: Kind::Requests,
+            },
+            "Requests",
+            !model.pending,
+            78.,
+        );
+    }
     for (kind, label, enabled, width) in [
         (
             Kind::Inspect,
@@ -278,7 +346,7 @@ pub(super) fn render(
         (
             Kind::Refresh,
             "Refresh",
-            model.selected && !model.pending && model.last_request.is_some_and(read_request),
+            model.selected && !model.pending && refresh_request(model).is_some(),
             72.,
         ),
         (
@@ -317,22 +385,39 @@ pub(super) fn render(
         (Kind::Copy, "Copy", copy_text(model).is_some(), 60.),
         (Kind::Close, "Close", true, 60.),
     ] {
-        let button = commands
-            .spawn((
-                Control { key, kind },
-                source::button(skin.buttons.clone(), width),
-            ))
-            .observe(activate)
-            .id();
-        if !enabled {
-            commands
-                .entity(button)
-                .insert(bevy::ui::InteractionDisabled);
-        }
-        let label = commands
-            .spawn(source::button_caption(label, skin.font.clone()))
-            .id();
-        commands.entity(button).add_child(label);
-        commands.entity(footer).add_child(button);
+        button(
+            commands,
+            skin,
+            footer,
+            Control { key, kind },
+            label,
+            enabled,
+            width,
+        );
     }
+}
+
+fn button(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    control: Control,
+    label: &str,
+    enabled: bool,
+    width: f32,
+) {
+    let button = commands
+        .spawn((control, source::button(skin.buttons.clone(), width)))
+        .observe(activate)
+        .id();
+    if !enabled {
+        commands
+            .entity(button)
+            .insert(bevy::ui::InteractionDisabled);
+    }
+    let label = commands
+        .spawn(source::button_caption(label, skin.font.clone()))
+        .id();
+    commands.entity(button).add_child(label);
+    commands.entity(parent).add_child(button);
 }
