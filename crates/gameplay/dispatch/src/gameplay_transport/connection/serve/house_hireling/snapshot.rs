@@ -54,15 +54,9 @@ impl State {
         } else {
             None
         };
-        let mut world_map =
-            selected
-                .contains(oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
-                .then(|| {
-                    SessionMapView::starting_after(admitted.continuity.world_map_revision)
-                        .with_training_statues(selected.contains(
-                            oteryn_protocol_oteryn::loop_training::CAPABILITY_TRAINING_V1,
-                        ))
-                });
+        let mut world_map = selected
+            .contains(oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
+            .then(|| SessionMapView::for_session(admitted.continuity.world_map_revision, selected));
         let mut payloads = Vec::new();
         let mut containers = None;
         if let Some(view) = items.as_mut() {

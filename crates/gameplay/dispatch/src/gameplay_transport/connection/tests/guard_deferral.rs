@@ -678,6 +678,7 @@ fn assert_invalid_guard_close(structured: bool) -> Result<(), Box<dyn Error>> {
                         },
                         failure: Cell::new(Some(|| DurabilityError::InvalidStoredState)),
                         activity: true,
+                        retry: false,
                         commands: Default::default(),
                     };
                     let (end, frames) = drive_session(

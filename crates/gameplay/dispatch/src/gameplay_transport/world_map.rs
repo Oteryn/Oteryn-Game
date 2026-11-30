@@ -32,6 +32,7 @@
 mod house;
 pub(super) use house::{DecoratedFacts, HouseBaseMapEntry};
 
+use super::capabilities::SelectedCapabilities;
 use super::item_view::{
     ItemHandleTable, ItemKey, ItemViewDelta, ItemViewError, ItemViewSnapshotDomain, SessionItemView,
 };
@@ -42,6 +43,7 @@ use crate::map::view::{
 };
 use oteryn_gameplay_world::map_view_diff::{Planned, SentView, encode};
 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+use oteryn_protocol_oteryn::loop_training::CAPABILITY_TRAINING_V1;
 use oteryn_protocol_oteryn::world_map::{
     DELTA_TYPE_WORLD_MAP_VIEW_DELTA_V1, MAP_TARGET_BYTES, MAX_MAP_VIEW_HANDLES, MapDefinition,
     MapItem, MapOrigin, MapTile, MapViewHeader, SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
@@ -280,7 +282,7 @@ fn plan_with<F: MapFacts>(
     actor: ActorPosition,
     buffers: PlanBuffers,
 ) -> Result<MapPlan, MapViewError> {
-    plan_with_house(source, actor, buffers, None, training_targets, &[])
+    plan_with_house(source, actor, buffers, None, false, &[])
 }
 
 fn plan_with_house<F: MapFacts>(

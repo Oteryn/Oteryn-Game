@@ -168,7 +168,9 @@ where
         record_join_progress("trade_open", admitted.first_entry);
         retry_projection(async || authority.player_trade_open(*admitted).await)
             .await
-            .ok_or_else(|| unavailable("trade_open", admitted))?;
+            .ok_or_else(|| {
+                JoinFailure::Unprepared(unavailable("trade_open", admitted), "trade_open")
+            })?;
         record_join_progress("trade_observation", admitted.first_entry);
         let (revision, state, _) = retry_projection(async || {
             authority
@@ -176,7 +178,12 @@ where
                 .await
         })
         .await
-        .ok_or_else(|| unavailable("trade_observation", admitted))?;
+        .ok_or_else(|| {
+            JoinFailure::Unprepared(
+                unavailable("trade_observation", admitted),
+                "trade_observation",
+            )
+        })?;
         payloads.push(
             crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
                 domain_id: oteryn_protocol_oteryn::player_trade::STATE_DOMAIN_PLAYER_TRADE,

@@ -58,7 +58,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             false
         };
         let context = {
-            let (runtime, mut states) = super::super::lock_runtime_and_spell_states(
+            let (mut runtime, mut states) = super::super::lock_runtime_and_spell_states(
                 &self.runtime,
                 &self.states.spell_states,
             )

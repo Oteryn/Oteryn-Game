@@ -1,14 +1,23 @@
 //! Decode, reserve and execute one command before producing its ordered output.
 
 use super::*;
-use crate::gameplay_transport::hotkey_equip::RejectionStage;
+use crate::gameplay_transport::{charm_progression::observe_guard, hotkey_equip::RejectionStage};
 use oteryn_protocol_oteryn::chat::{
     COMMAND_TYPE_CHAT_INTENT, ChatDisposition, encode_chat_intent_result,
 };
 use oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
+use std::cell::Cell;
+
+tokio::task_local! {
+    static DISCONNECT_COMMAND: Cell<Option<u64>>;
+}
 
 pub(super) fn disconnected(stage: &'static str, error: impl std::fmt::Display) -> ServeEnd {
-    ServeEnd::failure(stage, format_args!("{error}"))
+    let end = ServeEnd::failure(stage, format_args!("{error}"));
+    match DISCONNECT_COMMAND.try_with(Cell::get) {
+        Ok(Some(id)) => end.for_command(id),
+        _ => end,
+    }
 }
 
 pub(super) struct CommandOutcome {
@@ -44,7 +53,6 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let started = Instant::now();
     let inbound::Input {
         frame,
         arrived_while_buffered,
@@ -91,7 +99,7 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
-    DISCONNECT_COMMAND.with(|context| context.set(Some((command.command_id, started))));
+    DISCONNECT_COMMAND.with(|context| context.set(Some(command.command_id)));
     #[cfg(feature = "qualification-clock")]
     if command.command_type == COMMAND_TYPE_CHAT_INTENT {
         static ORIGIN: std::sync::OnceLock<tokio::time::Instant> = std::sync::OnceLock::new();
@@ -668,7 +676,8 @@ pub(super) fn busy_guard_reply(
         return crate::gameplay_transport::boss_activity::refusal(
             command.command_id,
             ActivityRefusal::Retryable,
-        );
+        )
+        .ok();
     }
     let core = matches!(
         command.command_type,
@@ -697,8 +706,6 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<bool, ServeEnd> {
-    use crate::gameplay_transport::charm_progression::observe_guard;
-
     let generation = admitted.continuity.connection_generation;
     let logout = command.command_type == COMMAND_TYPE_LOGOUT_INTENT
         && admitted

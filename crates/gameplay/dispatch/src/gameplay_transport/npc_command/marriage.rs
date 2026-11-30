@@ -162,7 +162,7 @@ pub(super) async fn replay(
     );
     let mut attempted = false;
     let receipt = crate::gameplay_transport::loop_move::projection_read(
-        admission.root,
+        Some(admission.root),
         async || {
             if attempted {
                 crate::gameplay_transport::transport_diagnostic(
@@ -176,8 +176,10 @@ pub(super) async fn replay(
                 .await
         },
         crate::gameplay_transport::root_holder_busy,
+        false,
     )
-    .await;
+    .await
+    .ok();
     match receipt {
         Some(Some(receipt)) => {
             if let Some(intent) = intent {

@@ -799,31 +799,28 @@ pub(super) enum GroundProjectionError {
 /// A view may overlap the same connection's inventory refresh on the bounded
 /// durability holder. Retry only that temporary resource refusal, within one
 /// deadline; stored-state and authority errors still close the view.
-async fn projection_read<T, E, F, Fut>(
-    mut read: F,
+pub(super) async fn projection_read<T, E>(
+    root: Option<&super::DurabilityRoot>,
+    mut read: impl AsyncFnMut() -> Result<T, E>,
     busy: impl Fn(&E) -> bool,
     background: bool,
-) -> Result<T, GroundProjectionError>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<T, E>>,
-{
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            match read().await {
-                Ok(value) => return Ok(value),
-                Err(error) if background && busy(&error) => {
-                    return Err(GroundProjectionError::Busy);
-                }
-                Err(error) if busy(&error) => {
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await
-                }
-                Err(_) => return Err(GroundProjectionError::Unavailable),
-            }
+) -> Result<T, GroundProjectionError> {
+    let map_error = |error| {
+        if busy(&error) {
+            GroundProjectionError::Busy
+        } else {
+            GroundProjectionError::Unavailable
         }
-    })
-    .await
-    .map_err(|_| GroundProjectionError::Busy)?
+    };
+    if background {
+        return read().await.map_err(map_error);
+    }
+    let budget =
+        super::AdmissionRetryBudget::for_holder_window(root, std::time::Duration::from_secs(10));
+    tokio::time::timeout_at(budget.deadline, budget.retry_borrowing_holder(read, &busy))
+        .await
+        .map_err(|_| GroundProjectionError::Busy)?
+        .map_err(map_error)
 }
 
 /// Movement shares the runtime's static collision index with Ground USE-WITH.
@@ -864,7 +861,7 @@ pub(super) async fn reconcile_cask_collision(
         pin
     };
     let retired = projection_read(
-        admission.root,
+        Some(admission.root),
         async || {
             admission
                 .root
@@ -877,14 +874,8 @@ pub(super) async fn reconcile_cask_collision(
                 )
                 .await
         },
-        |error| {
-            matches!(
-                error,
-                crate::durability::map_item_mint::MapItemMintError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable
-                )
-            )
-        },
+        map_item_holder_busy,
+        false,
     )
     .await
     .ok()?;
@@ -945,7 +936,8 @@ pub(super) async fn loop_ground_projection(
     }
     let index = index.ok_or(Unavailable)?;
     let items = projection_read(
-        || async {
+        Some(admission.root),
+        async || {
             if synchronize_sculpture {
                 admission
                     .root
@@ -971,14 +963,18 @@ pub(super) async fn loop_ground_projection(
     } = scope
     {
         projection_read(
-            || {
-                admission.root.read_map_item_mint_placement_states(
-                    world_id,
-                    channel_id,
-                    base.digest(),
-                    admission.reset_epoch,
-                    base.entry_count(),
-                )
+            Some(admission.root),
+            async || {
+                admission
+                    .root
+                    .read_map_item_mint_placement_states(
+                        world_id,
+                        channel_id,
+                        base.digest(),
+                        admission.reset_epoch,
+                        base.entry_count(),
+                    )
+                    .await
             },
             |error| {
                 matches!(
@@ -1954,7 +1950,7 @@ async fn observe_container_with_house_capacity_inner(
     let carried = if requested {
         let mut attempted = false;
         projection_read(
-            admission.root,
+            Some(admission.root),
             async || {
                 if attempted {
                     super::transport_diagnostic(
@@ -1965,8 +1961,10 @@ async fn observe_container_with_house_capacity_inner(
                 read_carried().await
             },
             super::root_holder_busy,
+            false,
         )
-        .await?
+        .await
+        .ok()?
     } else {
         read_carried().await.ok()?
     };
@@ -2293,6 +2291,7 @@ mod tests {
             .block_on(async {
                 let attempts = std::cell::Cell::new(0);
                 let result = projection_read(
+                    None,
                     || {
                         let attempt = attempts.get() + 1;
                         attempts.set(attempt);
@@ -2306,6 +2305,7 @@ mod tests {
                 assert_eq!(attempts.get(), 3);
                 let attempts = std::cell::Cell::new(0);
                 let result = projection_read(
+                    None,
                     || {
                         attempts.set(attempts.get() + 1);
                         std::future::ready(Err::<u8, _>(false))

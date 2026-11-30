@@ -510,17 +510,11 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 Ok(None)
             }
             Case::CubeExhausted | Case::AidProbeExhausted => {
-                send_use(
-                    &mut client,
-                    1,
-                    1,
-                    UseTarget::ItemByDefinition(definition(DROME_CUBE_KEY)?),
-                )
-                .await?;
-                assert_eq!(
-                    read_use(&mut client, 1).await?,
-                    (CommandStatus::Rejected, UseDisposition::Rejected)
-                );
+                let target = UseTarget::ItemByDefinition(definition(DROME_CUBE_KEY)?);
+                for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+                    send_use(&mut client, 1, 1, target.clone()).await?;
+                    assert_eq!(read_use(&mut client, 1).await?, (status, UseDisposition::Rejected));
+                }
                 client.shutdown().await?;
                 Ok(None)
             }
@@ -560,15 +554,6 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                     read_use(&mut client, 2).await?,
                     (CommandStatus::Accepted, UseDisposition::Committed),
                 );
-                client.shutdown().await?;
-                Ok(None)
-            }
-            Case::CubeExhausted | Case::AidProbeExhausted => {
-                let target = UseTarget::ItemByDefinition(definition(DROME_CUBE_KEY)?);
-                for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
-                    send_use(&mut client, 1, 1, target.clone()).await?;
-                    assert_eq!(read_use(&mut client, 1).await?, (status, UseDisposition::Rejected));
-                }
                 client.shutdown().await?;
                 Ok(None)
             }

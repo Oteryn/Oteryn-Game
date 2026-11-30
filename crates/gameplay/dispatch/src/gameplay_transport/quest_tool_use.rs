@@ -279,7 +279,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         inventory: &inventory,
                     }),
                 )
-                .await;
+                .await
+                .map_err(Into::into);
         };
         let Some(item) = inventory
             .backpack
@@ -321,7 +322,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if bound.is_empty() {
             return if corpse.is_some() || intent.use_with.is_some() {
-                use_selected().await
+                use_selected().await.map_err(Into::into)
             } else {
                 Ok(None)
             };
@@ -404,7 +405,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && c.carried_item.as_deref() == Some(&item.definition.production_key)
                 })
             {
-                return use_selected().await;
+                return use_selected().await.map_err(Into::into);
             }
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };

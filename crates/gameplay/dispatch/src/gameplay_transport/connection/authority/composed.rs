@@ -1530,7 +1530,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return self
                 .use_event_item_impl(actor, command, intent, source, visible_target)
-                .await;
+                .await
+                .map_err(Into::into);
         }
         if let Some(outcome) = self
             .use_bundle_dropdown(

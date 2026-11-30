@@ -9,21 +9,13 @@ from pathlib import Path
 from summer_ground import APPEARANCES_SHA256, ROOT, ground_records, read_appearances
 
 sys.path.insert(0, str(ROOT / "tools/content-schema/native-gameplay"))
+from build_crystal_item_collision import load_source
 from build_source_world import fields, policies
 
 SHARD = ROOT / "content/world/terrain/terrain-09000-09476.json"
 PLACEMENTS = ROOT / "content/world/placements/index.json"
-DONOR_DIGESTS = {
-    "appearances.dat": "17a72b30b5c3c9ca8c1283cfb2febd2a93a145ff8ab66916f7a412d0f1dee5a1",
-    "items.xml": "8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509",
-}
-
-
-def load_source(source, name):
-    raw = (source / name).read_bytes()
-    if hashlib.sha256(raw).hexdigest() != DONOR_DIGESTS[name]:
-        raise ValueError(f"Crystal source digest: {name}")
-    return raw
+# An existing traversal record also carries Crystal's known sight flag for this ground.
+SHARED_GROUND = {54061}
 
 
 def regenerate(source, check):
@@ -32,7 +24,7 @@ def regenerate(source, check):
     identifiers = {fields(record)[1][0] for record in fields(appearance_bytes)[1]}
     donor = {
         item["server_item_id"]: item
-        for item in policies(appearance_bytes, xml, identifiers)
+        for item in policies(appearance_bytes, xml, identifiers, crystal_blocking=True)
     }
     artifact = f"content/assets/files/appearances-{APPEARANCES_SHA256}.dat"
     official_bytes = (ROOT / artifact).read_bytes()
@@ -43,6 +35,7 @@ def regenerate(source, check):
         record["provenance"]["source_item_id"]
         for record in json.loads(SHARD.read_bytes())["records"]
     } if SHARD.exists() else set()
+    previously_covered = previous | SHARED_GROUND
     index = json.loads(PLACEMENTS.read_bytes())
     # The scoped overlay owns these IDs and restricts their placements.
     scoped = {
@@ -60,7 +53,7 @@ def regenerate(source, check):
         identifier = row["source_item_id"]
         if identifier in scoped:
             continue
-        if not row["provisional"] and identifier not in previous:
+        if not row["provisional"] and identifier not in previously_covered:
             continue
         source_item = donor.get(identifier)
         appearance = official.get(identifier)

@@ -39,37 +39,47 @@ where
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
     cooldowns::refresh(stream, authority, session).await?;
-    let Some((to, value)) = current
-        .filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        })
-        .or(changed.filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        }))
-    else {
-        return Ok(());
-    };
-    // The tick can capture lethal vitals before the activity owner retires the
-    // actor. Recheck after the other awaited work, including for the fallback.
-    if !authority
-        .vitals_publication_current(session.actor, session.admitted)
-        .await
+    let sent = session.admitted.continuity.vitals_revision;
+    let mut observations = authority
+        .hit_vitals_after(session.actor, session.admitted.game_session_id, sent)
+        .await;
+    if let Some(latest) = current
+        .filter(|(revision, _)| *revision > sent)
+        .or(changed.filter(|(revision, _)| *revision > sent))
+        && observations
+            .back()
+            .is_none_or(|(revision, _)| *revision < latest.0)
     {
-        return Ok(());
+        observations.push_back(latest);
     }
-    let Some((delta_sequence, delta)) = vitals_delta(
-        session.generation,
-        session.sequence,
-        session.admitted.continuity.vitals_revision,
-        to,
-        &value,
-    ) else {
-        return Err(ServeEnd::Disconnected);
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &delta).await.is_err() {
-        return Err(ServeEnd::Disconnected);
+    for (to, value) in observations {
+        if to <= session.admitted.continuity.vitals_revision {
+            continue;
+        }
+        // A captured hit can precede actor retirement. Check after the awaited
+        // observations and before sending the next revision.
+        if !authority
+            .vitals_publication_current(session.actor, session.admitted)
+            .await
+        {
+            break;
+        }
+        let Some((delta_sequence, delta)) = vitals_delta(
+            session.generation,
+            session.sequence,
+            session.admitted.continuity.vitals_revision,
+            to,
+            &value,
+        ) else {
+            return Err(command::disconnected("refresh.serene.vitals_delta", "none"));
+        };
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &delta)
+            .await
+            .map_err(|error| command::disconnected("refresh.serene.write_vitals", error.kind()))?;
+        session.admitted.continuity.vitals_revision = to;
+        inventory_capacity::reread_after_vitals(session, &value);
     }
     Ok(())
 }

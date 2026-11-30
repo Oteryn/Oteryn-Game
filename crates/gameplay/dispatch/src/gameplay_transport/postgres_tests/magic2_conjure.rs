@@ -258,6 +258,9 @@ async fn scenario(
             .await,
         "source-map initialization before conjure"
     );
+    if combat_room_only {
+        owner.rooms = SeamRooms::new(None, Some(room));
+    }
     // A pending response keeps the original command outstanding. The direct test
     // owner must resubmit that command to obtain its terminal result.
     let cast = async |command| {

@@ -467,10 +467,20 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         use crate::durability::character_progression::CharacterProgressionError as Error;
         let ruleset = self.wheel_ruleset.as_ref().ok_or(Error::InvalidInput)?;
         let gate = self.premium_coordinator.ok_or(Error::InvalidInput)?;
-        let fence = self
-            .current_quest_fence(session)
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        let fence = budget
+            .retry_holder(
+                async || self.current_quest_fence_durable(session).await,
+                super::root_holder_busy,
+            )
             .await
-            .map_err(|_| Error::AuthorityRejected)?
+            .map_err(|error| {
+                if super::root_holder_busy(&error) {
+                    Error::Unavailable(error)
+                } else {
+                    Error::AuthorityRejected
+                }
+            })?
             .ok_or(Error::AuthorityRejected)?;
         if expected.is_some_and(|expected| {
             expected.character_id != fence.character_id
@@ -545,18 +555,39 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             )),
         };
         // Reload current committed rows, including on receipt replay after a lost acknowledgement.
-        let allocation = self
-            .root
-            .read_character_wheel(
-                self.character,
-                fence.character_id,
-                std::sync::Arc::clone(ruleset),
+        let projection_error = |error| {
+            if super::progression_holder_busy(&error) {
+                Error::Unavailable(crate::durability::DurabilityError::Unavailable)
+            } else {
+                error
+            }
+        };
+        let allocation = budget
+            .retry_holder(
+                async || {
+                    self.root
+                        .read_character_wheel(
+                            self.character,
+                            fence.character_id,
+                            std::sync::Arc::clone(ruleset),
+                        )
+                        .await
+                },
+                super::progression_holder_busy,
             )
-            .await?;
-        let atelier = self
-            .root
-            .read_character_atelier(self.character, fence.character_id)
-            .await?;
+            .await
+            .map_err(projection_error)?;
+        let atelier = budget
+            .retry_holder(
+                async || {
+                    self.root
+                        .read_character_atelier(self.character, fence.character_id)
+                        .await
+                },
+                super::progression_holder_busy,
+            )
+            .await
+            .map_err(projection_error)?;
         self.states
             .atelier_sessions
             .lock()

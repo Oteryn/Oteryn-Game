@@ -213,7 +213,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
                     false,
                 )
                 .await
-                .map_err(|()| "item USE")?;
+                .map_err(|error| format!("item USE: {error:?}"))?;
             let lines = owner.states.chat.drain(fence.game_session_id);
             match case {
                 Case::CarriedLanternClue { has_key } => {

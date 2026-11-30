@@ -270,7 +270,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::TooFar)));
             }
             if watch {
-                return self.use_channel_watch(&runtime, actor, command, fence, intent);
+                return self
+                    .use_channel_watch(&runtime, actor, command, fence, intent)
+                    .map_err(Into::into);
             }
             let plan = plan.ok_or(())?;
             if facts.house_tile(pos) || before.bound || before.count != 1 || before.sub_type != 0 {

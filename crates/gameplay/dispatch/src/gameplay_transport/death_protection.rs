@@ -48,7 +48,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = query_fence(admitted)?;
         let mut attempted = false;
         let death = super::loop_move::projection_read(
-            self.root,
+            Some(self.root),
             async || {
                 if attempted {
                     super::transport_diagnostic(
@@ -61,8 +61,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
             },
             super::progression_holder_busy,
+            false,
         )
-        .await?;
+        .await
+        .ok()?;
         let Some((death, pvp, _)) = death else {
             return Some(vec![0]);
         };

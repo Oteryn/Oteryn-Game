@@ -148,7 +148,7 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
     })
     .await
     .map_err(|_| ServeEnd::failure(source, std::io::ErrorKind::TimedOut))?
-    .map_err(|error| ServeEnd::failure(source, error.kind()))
+    .map_err(|(stage, error)| ServeEnd::failure(stage, error.kind()))
 }
 
 pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(

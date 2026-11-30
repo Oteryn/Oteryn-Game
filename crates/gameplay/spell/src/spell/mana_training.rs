@@ -6,7 +6,6 @@ use crate::durability::character_build::{
     DurableBuildState, MAX_BUILD_PROGRESS,
 };
 
-use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
 use oteryn_gameplay_progression::hit_training::{HitTrainingCounters, SkillFamily};
 
 pub use crate::content::training_formula::{CompiledTrainingFormula, TrainingError};

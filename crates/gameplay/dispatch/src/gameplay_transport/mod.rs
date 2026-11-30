@@ -1584,6 +1584,21 @@ const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 /// its lane meanwhile, so the window stays short of the root recovery window.
 const COMMAND_HOLDER_WINDOW: Duration = Duration::from_secs(1);
 
+fn root_holder_busy(error: &crate::durability::DurabilityError) -> bool {
+    matches!(error, crate::durability::DurabilityError::RootUnavailable)
+}
+
+fn progression_holder_busy(
+    error: &crate::durability::character_progression::CharacterProgressionError,
+) -> bool {
+    matches!(
+        error,
+        crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            crate::durability::DurabilityError::RootUnavailable,
+        )
+    )
+}
+
 #[cfg(test)]
 tokio::task_local! {
     static FIRST_ADMISSION_DEADLINE: std::cell::Cell<Option<
@@ -1614,6 +1629,17 @@ impl<'r> AdmissionRetryBudget<'r> {
             stale_rounds: FRESH_ADMISSION_ROUNDS,
             root: Some(root),
             _foreground: root.foreground_demand().ok(),
+            waiter: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn for_holder_window(root: Option<&'r DurabilityRoot>, window: Duration) -> Self {
+        Self {
+            deadline: tokio::time::Instant::now() + window,
+            backoff: RECONCILE_BACKOFF,
+            stale_rounds: FRESH_ADMISSION_ROUNDS,
+            root,
+            _foreground: root.and_then(|root| root.foreground_demand().ok()),
             waiter: std::sync::OnceLock::new(),
         }
     }
@@ -1692,7 +1718,6 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             return false;
         }
-        on_retry();
         on_retry();
         self.wait_before_retry(now, now + self.backoff).await;
         true

@@ -263,7 +263,7 @@ fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn
     assert_eq!(authority.hits.get(), 0, "corpse USE probed a carried receipt");
     assert!(matches!(
         dispatch,
-        Some(Dispatch::UseItem(OpenDecision::Open, Some(_)))
+        Ok(Dispatch::UseItem(OpenDecision::Open, Some(_)))
     ));
     Ok(())
 }
