@@ -898,9 +898,19 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        let shared_offering = context.is_some()
+            && matches!(request.cause, QuestCause::Use(_))
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key
+                    && oteryn_gameplay_quests::quest::world_callbacks::shared_offerings::registered_callback(callback)
+            })
+            && catalogue.transition(&request.transition_key).is_some_and(
+                oteryn_gameplay_quests::quest::world_callbacks::shared_offerings::registered_transition,
+            );
         if reward_callback.is_none()
             && benevola.is_none()
             && !shared_entrance
+            && !shared_offering
             && catalogue
                 .transition(&request.transition_key)
                 .is_some_and(|t| t.effects.is_empty() && !t.completes)
