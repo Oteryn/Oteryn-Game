@@ -29,6 +29,7 @@ pub(super) async fn assert_committed_moves(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     boot_item: [u8; 16],
+    shield: [u8; 16],
     f: crate::durability::item_transfer::CurrentCharacterItemFence,
     drunk: &ConditionDefinition,
     facts: &ApplicationFacts<'_>,
@@ -46,11 +47,22 @@ pub(super) async fn assert_committed_moves(
                 &runtime,
                 actor,
                 session,
-                crate::gameplay_transport::actor_spell::tests::FACTS,
+                crate::spell::cast::CharacterCastFacts {
+                    vocation: crate::spell::Vocation::Knight,
+                    level: 80,
+                    max_health: 1_200,
+                    ..crate::gameplay_transport::actor_spell::tests::FACTS
+                },
                 (0, 0),
                 owner.owner_now(),
             )
             .ok_or("spell state")?;
+        let build = crate::durability::character_build::DurableBuildState::new(
+            "knight",
+            (0, 0),
+            [(10, 0); 7],
+        )?;
+        assert!(states.load_owned_build(&runtime, actor, session, &build));
         states
             .get_mut(&runtime, actor, session)
             .ok_or("state")?
@@ -66,7 +78,7 @@ pub(super) async fn assert_committed_moves(
     }
     for (command_id, request, speed, suppressed) in [
         (
-            3,
+            4,
             EquipmentMove::Equip {
                 item: ItemKey::Instance(boot_item),
                 to: WireSlot::Feet,
@@ -75,7 +87,7 @@ pub(super) async fn assert_committed_moves(
             true,
         ),
         (
-            4,
+            5,
             EquipmentMove::Unequip {
                 item: ItemKey::Instance(boot_item),
                 from: WireSlot::Feet,
@@ -130,5 +142,36 @@ pub(super) async fn assert_committed_moves(
             assert!(result.is_ok());
         }
     }
+    assert_eq!(
+        move_equipment(
+            owner,
+            actor,
+            UseCommand {
+                game_session_id: session,
+                command_id: 6,
+                item_fence: Some(f),
+            },
+            EquipmentMove::Equip {
+                item: ItemKey::Instance(shield),
+                to: WireSlot::LeftHand,
+            },
+        )
+        .await,
+        EquipmentMoveResult::Committed
+    );
+    let runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let hit = states
+        .apply_creature_damage_native(
+            &runtime,
+            actor,
+            session,
+            1_000,
+            crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+                owner.owner_now().get(),
+            ),
+        )
+        .ok_or("creature hit")?;
+    assert_eq!(hit.damage.applied, 989);
     Ok(())
 }
