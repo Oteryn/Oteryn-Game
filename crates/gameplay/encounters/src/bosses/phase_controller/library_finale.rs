@@ -41,17 +41,19 @@ const POSITIONS: [MovementLocalPosition; 6] = [
 ];
 const RAID: &[&str] = &[
     "oteryn:creature.rift_spawn",
-    "oteryn:creature.invading_demon",
     "oteryn:creature.rift_minion",
+    "oteryn:creature.imp_intruder",
     "oteryn:creature.ravenous_beyondling",
     "oteryn:creature.yalahari_despoiler",
+    "oteryn:creature.invading_demon",
 ];
-const CENTRAL_WAVE: [MovementLocalPosition; 5] = [
+const CENTRAL_WAVE: [MovementLocalPosition; 6] = [
     room(32725, 32725),
     room(32726, 32725),
     room(32727, 32725),
     room(32729, 32725),
     room(32730, 32725),
+    room(32731, 32725),
 ];
 const RAID_DELAY_US: u64 = 30_000_000;
 const BREACH_DELAY_US: u64 = 60_000_000;
@@ -161,14 +163,9 @@ impl Finale {
             self.breach_at = None;
         }
         if self.raid_at.is_some_and(|due| now >= due) {
-            let wave = match self.gate {
-                0 => 0,
-                1 => 1,
-                3 => 2,
-                15 => 3,
-                _ => 4,
-            };
-            let creatures: Vec<_> = RAID[..=wave]
+            // The Invading Demon joins the raid after the first wing falls.
+            let count = RAID.len() - usize::from(self.gate == 0);
+            let creatures: Vec<_> = RAID[..count]
                 .iter()
                 .enumerate()
                 .map(|(i, &key)| {
