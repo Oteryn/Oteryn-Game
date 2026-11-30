@@ -237,7 +237,7 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
-    connect_session_recording(request, None).await
+    connect_session_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES).await
 }
 
 pub async fn connect_session_recording(
@@ -260,6 +260,24 @@ pub async fn connect_session_recording_with_capabilities(
     supported_capabilities: &[u32],
     capture: Option<WireCapture>,
 ) -> Result<DevClientSession, DevClientError> {
+    connect_session_inner(request, supported_capabilities, capture, None).await
+}
+
+/// Collect exact admission frames without recording the rest of the session.
+pub async fn connect_session_with_admission_frames(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+    frames: &mut Vec<Vec<u8>>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_inner(request, supported_capabilities, None, Some(frames)).await
+}
+
+async fn connect_session_inner(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+    capture: Option<WireCapture>,
+    frames: Option<&mut Vec<Vec<u8>>>,
+) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -269,11 +287,8 @@ pub async fn connect_session_recording_with_capabilities(
     })
     .await
     .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::admit(
-        RecordingStream {
-            inner: stream,
-            capture,
-        },
+    let session = Session::admit_recording(
+        RecordingStream { inner: stream, capture },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -283,6 +298,7 @@ pub async fn connect_session_recording_with_capabilities(
             supported_capabilities,
             deadline: request.deadline,
         },
+        frames,
     )
     .await
     .map_err(|error| {

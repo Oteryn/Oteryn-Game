@@ -19,14 +19,19 @@ pub(super) fn snapshot<A: FreshAdmissionAuthority>(
     }
     let deadlines = feed
         .and_then(CooldownFeed::take_snapshot)
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("cooldowns.snapshot.deadlines", "none"))?;
     let row = rows
         .iter_mut()
         .find(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS)
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("cooldowns.snapshot.domain", "none"))?;
     row.revision = admitted.continuity.cooldown_revision;
-    row.payload = owner::payload(&deadlines, authority.cooldown_clock_us(), true, None)
-        .map_err(|_| ServeEnd::Disconnected)?;
+    row.payload =
+        owner::payload(&deadlines, authority.cooldown_clock_us(), true, None).map_err(|error| {
+            command::disconnected(
+                "cooldowns.snapshot.encode_payload",
+                format_args!("{error:?}"),
+            )
+        })?;
     Ok(())
 }
 
@@ -58,11 +63,11 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
         let revision = next
             .cooldown_revision
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("cooldowns.frames.revision", "none"))?;
         let sequence = next
             .server_sequence
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("cooldowns.frames.sequence", "none"))?;
         let now_us = authority.cooldown_clock_us();
         #[cfg(test)]
         let now_us = owner::TEST_PUBLICATION_DELAY_US
@@ -95,7 +100,7 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             revision,
             &value,
         )
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| command::disconnected("cooldowns.frames.rescue_vitals", "none"))?;
         next.server_sequence = sequence;
         next.vitals_revision = revision;
         frames.push(frame);
@@ -132,8 +137,14 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
     }
     tokio::time::timeout(IDLE_LIVENESS.interval, async {
         use tokio::io::AsyncWriteExt;
-        stream.write_all(&bytes).await?;
-        stream.flush().await
+        stream
+            .write_all(&bytes)
+            .await
+            .map_err(|error| ("cooldowns.write_batch.write_all", error))?;
+        stream
+            .flush()
+            .await
+            .map_err(|error| ("cooldowns.write_batch.flush", error))
     })
     .await
     .map_err(|_| ServeEnd::failure(source, std::io::ErrorKind::TimedOut))?

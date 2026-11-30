@@ -819,7 +819,7 @@ class ChristmasFixtureTests(unittest.TestCase):
     def test_world_seam_passes_normalized_row_batch_to_journeys(self):
         script = r"""
 set -Eeuo pipefail
-GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
+GAME_SOURCE=$PWD; WORK=$PWD; NODE_BOOT_LIBTEST=$1
 export OTERYN_E2E_ROW_BATCH=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1

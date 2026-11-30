@@ -685,6 +685,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .commit_fresh_session_at(reservation, now)
             .map_err(|_| AdmissionRefusal::Unavailable)?;
         drop(runtime);
+        super::super::log_monster_target_protection_start("fresh_login", now);
         super::super::protection_window(
             "fresh_login",
             now,

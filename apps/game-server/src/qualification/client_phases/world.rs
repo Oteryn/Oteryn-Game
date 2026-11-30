@@ -10,6 +10,9 @@ pub(super) mod harness_support;
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
 
+#[path = "death_custody.rs"]
+mod death_custody;
+
 #[path = "full_e2ef6.rs"]
 mod full_e2ef6;
 
@@ -57,6 +60,8 @@ include!("client_row_c18a_mount.rs");
 include!("client_row_c18b_mount.rs");
 include!("client_row_c20a_mount.rs");
 include!("client_row_c20b_mount.rs");
+#[path = "full_e2ef6.rs"]
+mod full_e2ef6;
 include!("client_row_c20c_mount.rs");
 include!("client_row_c20d_mount.rs");
 include!("client_row_e01_mount.rs");
@@ -336,8 +341,6 @@ include!("full_e2ef5_mount.rs");
 #[path = "map_journey.rs"]
 mod map_journey;
 include!("native_content.rs");
-#[path = "character_prep.rs"]
-mod character_prep;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");
@@ -2005,9 +2008,18 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            if e2e_row_selected(230) {
+                verdict::indexed("C20b.full", async {
+                    full_e2ef6::run_item_loss(clients, world, &metadata.spawns, &metadata.npcs)
+                        .await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
             if e2e_row_selected(110) {
                 verdict::indexed("C20b.client", async {
-                    client_row_c20b::run_packet(clients).await;
+                    client_row_c20b::run_packet(clients, world, &metadata.spawns, &metadata.npcs)
+                        .await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -3642,6 +3654,23 @@ pub(super) async fn connect_character_with_capabilities(
     tag: u8,
     index: usize,
     supported_capabilities: &[u32],
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_recording(
+        clients,
+        tag,
+        index,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+        None,
+    )
+    .await
+}
+
+pub(super) async fn connect_character_recording(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    supported_capabilities: &[u32],
+    frames: Option<&mut Vec<Vec<u8>>>,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
     connect_released_character_with_options(clients, tag, index, supported_capabilities, None).await

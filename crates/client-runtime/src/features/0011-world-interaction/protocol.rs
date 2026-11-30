@@ -269,6 +269,7 @@ fn decode_response(
         UseDisposition::NoRoom => "no room",
         UseDisposition::NotPossible => "not possible",
         UseDisposition::Occupied => "occupied",
+        UseDisposition::TemporarilyUnavailable => "temporarily unavailable, try again",
         UseDisposition::Rejected => "refused",
     };
     Response::Feedback(format!("{label}: {text}"))

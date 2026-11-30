@@ -125,3 +125,7 @@ impl crate::play::mailbox::Mailbox {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/e2e_c20b.rs"]
+mod e2e_c20b;

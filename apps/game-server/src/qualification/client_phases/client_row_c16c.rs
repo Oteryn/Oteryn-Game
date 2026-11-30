@@ -10,7 +10,7 @@ async fn place_buyer(clients: &SeamClients<'_>, at: TilePos, purpose: &str) -> T
         return Err("C16c fixture needs a saved position for the released buyer".into());
     }
     evidence(&format!(
-        "FIXTURE_PLACEMENT row=C16c purpose={purpose} tile={at:?}"
+        "FIXTURE_PLACEMENT row={row} purpose={purpose} tile={at:?}"
     ));
     Ok(())
 }
@@ -135,7 +135,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, directory: &Pat
     let origin = tile(client.world_spatial().actor_position)?;
     full_e2ef5::player_logout(&mut client).await?;
     drop(client);
-    place_buyer(clients, at, SELLER).await?;
+    place_released_character(clients, C16C_CHARACTER, at, "C16c", SELLER).await?;
     let mut client = connect_character(clients, 0xd5, C16C_CHARACTER).await?;
     if tile(client.world_spatial().actor_position)? != at {
         return Err("C16c admission did not restore the buyer beside Alexander".into());
@@ -143,7 +143,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld, directory: &Pat
     let rune = buy_rune(&mut client, seller).await?;
     full_e2ef5::player_logout(&mut client).await?;
     drop(client);
-    place_buyer(clients, origin, "hunt-start").await?;
+    place_released_character(clients, C16C_CHARACTER, origin, "C16c", "hunt-start").await?;
     let mut client = connect_character(clients, 0xd5, C16C_CHARACTER).await?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         world

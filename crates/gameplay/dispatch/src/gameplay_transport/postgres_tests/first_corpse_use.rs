@@ -39,32 +39,50 @@ use tokio::io::{AsyncWriteExt, DuplexStream};
 const GOLD: &str = "oteryn:item.tibia.i3031";
 const BAG: &str = "oteryn:item.tibia.i2854";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scenario {
+    Open,
+    InvalidateGround,
+    BlockContents,
+    OutOfReach,
+}
+
 #[test]
 fn first_command_corpse_use_opens_container() -> TestResult {
-    run(false)
+    run(Scenario::Open)
+}
+
+#[test]
+fn first_command_corpse_use_survives_ground_cache_invalidation() -> TestResult {
+    run(Scenario::InvalidateGround)
+}
+
+#[test]
+fn first_command_corpse_use_reports_blocked_contents_as_retryable() -> TestResult {
+    run(Scenario::BlockContents)
 }
 
 #[test]
 fn corpse_use_refusal_keeps_session() -> TestResult {
-    run(true)
+    run(Scenario::OutOfReach)
 }
 
-fn run(out_of_reach: bool) -> TestResult {
+fn run(scenario: Scenario) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     scenario_thread::run_async(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "first_corpse_use", true, false).await?;
-        let result = exercise(&h, out_of_reach).await;
+        let result = exercise(&h, scenario).await;
         let cleanup = h.cleanup().await;
         result?;
         cleanup?;
-        eprintln!("POSTGRES_CASE_COMPLETED first_corpse_use out_of_reach={out_of_reach}");
+        eprintln!("POSTGRES_CASE_COMPLETED first_corpse_use scenario={scenario:?}");
         Ok(())
     })
 }
 
-async fn exercise(h: &Harness, out_of_reach: bool) -> TestResult {
+async fn exercise(h: &Harness, scenario: Scenario) -> TestResult {
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -170,6 +188,7 @@ async fn exercise(h: &Harness, out_of_reach: bool) -> TestResult {
         .ok_or("rat loot definition")?;
     let corpse = definition(&corpse_item.production_key)?;
     let gold = definition(GOLD)?;
+    let out_of_reach = scenario == Scenario::OutOfReach;
     let x = if out_of_reach {
         start.x + 4
     } else {
@@ -279,13 +298,24 @@ async fn exercise(h: &Harness, out_of_reach: bool) -> TestResult {
     let client_flow = async {
         let result = async {
             let handle = snapshot_corpse(&mut client, corpse).await?;
-            // The corpse is independent of a Drome Cube receipt. Hold that table
-            // busy while testing refusal to reproduce the server's no-reply exit.
-            let mut blocked_cube = h.pool.begin().await?;
+            let mut blocked = h.pool.begin().await?;
             if out_of_reach {
+                // The corpse is independent of a Drome Cube receipt.
                 sqlx::query("LOCK TABLE game_drome_cube_uses IN ACCESS EXCLUSIVE MODE")
-                    .execute(&mut *blocked_cube)
+                    .execute(&mut *blocked)
                     .await?;
+            }
+            if scenario == Scenario::BlockContents {
+                sqlx::query(
+                    "LOCK TABLE game_item_corpse_container_entries IN ACCESS EXCLUSIVE MODE",
+                )
+                .execute(&mut *blocked)
+                .await?;
+            }
+            if scenario == Scenario::InvalidateGround {
+                // A different Ground writer invalidates the shared projection
+                // after publication. The rat and its loot remain committed.
+                owner.states.loop_ground.invalidate();
             }
             let generation = admitted.continuity.connection_generation;
             send_use(&mut client, generation, 1, handle).await?;
@@ -294,7 +324,14 @@ async fn exercise(h: &Harness, out_of_reach: bool) -> TestResult {
             } else {
                 UseDisposition::Committed
             };
-            read_use(&mut client, 1, expected).await?;
+            if scenario == Scenario::BlockContents {
+                read_use(&mut client, 1, UseDisposition::TemporarilyUnavailable).await?;
+                blocked.rollback().await?;
+                send_use(&mut client, generation, 2, handle).await?;
+                read_use(&mut client, 2, expected).await?;
+            } else {
+                read_use(&mut client, 1, expected).await?;
+            }
             if !out_of_reach {
                 read_open(&mut client, handle, gold).await?;
             }
@@ -321,7 +358,14 @@ async fn exercise(h: &Harness, out_of_reach: bool) -> TestResult {
             continuity.next_command_id, continuity.server_sequence,
         )
     })?;
-    assert_eq!(continuity.next_command_id, if out_of_reach { 3 } else { 2 });
+    assert_eq!(
+        continuity.next_command_id,
+        if out_of_reach || scenario == Scenario::BlockContents {
+            3
+        } else {
+            2
+        }
+    );
     Ok(())
 }
 
@@ -351,9 +395,10 @@ async fn snapshot_corpse(
                 {
                     let map = decode_world_map_snapshot(domain.payload).map_err(debug)?;
                     for item in map.tiles.iter().flat_map(|tile| &tile.items) {
-                        if item.definition == MapDefinition::Item(definition)
-                            && let MapOrigin::Handle(found) = item.origin
-                        {
+                        if item.definition == MapDefinition::Item(definition) {
+                            let MapOrigin::Handle(found) = item.origin else {
+                                return Err("published corpse is missing its item handle".into());
+                            };
                             assert!(handle.replace(found).is_none());
                         }
                     }
@@ -394,6 +439,12 @@ async fn send_use(
 }
 
 async fn read_use(client: &mut DuplexStream, id: u64, expected: UseDisposition) -> TestResult {
+    let expected =
+        oteryn_protocol_oteryn::world_object::encode_use_result(expected).map_err(debug)?;
+    read_use_payload(client, id, &expected).await
+}
+
+async fn read_use_payload(client: &mut DuplexStream, id: u64, expected: &[u8]) -> TestResult {
     loop {
         let bytes = read_frame(client)
             .await
@@ -401,13 +452,13 @@ async fn read_use(client: &mut DuplexStream, id: u64, expected: UseDisposition) 
         let frame = decode_wire_envelope(&bytes)?;
         if frame.message_type() == MessageType::CommandResult {
             let result = decode_command_result(frame.payload())?;
-            let actual = (
-                result.command_id,
-                result.status,
-                decode_use_result(result.payload).map_err(debug)?,
-            );
+            let actual = (result.command_id, result.status, result.payload);
             if actual != (id, CommandStatus::Accepted, expected) {
-                return Err(format!("USE {id}: expected {expected:?}, received {actual:?}").into());
+                return Err(format!(
+                    "USE {id}: expected {expected:?}, received {actual:?} ({:?})",
+                    decode_use_result(result.payload)
+                )
+                .into());
             }
             return Ok(());
         }

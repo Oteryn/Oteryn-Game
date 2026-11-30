@@ -846,6 +846,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Some((started_owner_us, started_unix_ms)) = protection_start {
             use oteryn_gameplay_entities::runtime_actor_carrier::runtime_actor_reentry::REENTRY_PROTECTION_MICROS;
+            super::log_monster_target_protection_start("reentry", started_owner_us);
             super::protection_window(
                 "reentry",
                 started_owner_us,

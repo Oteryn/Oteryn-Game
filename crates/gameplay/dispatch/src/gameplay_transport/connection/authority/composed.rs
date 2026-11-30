@@ -1744,6 +1744,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_vitals(actor, game_session_id).await
     }
 
+    async fn hit_vitals_after(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        sent: u64,
+    ) -> std::collections::VecDeque<(u64, actor_spell::ActorVitals)> {
+        let runtime = self.runtime.lock().await;
+        if runtime
+            .player_control_facts(actor, game_session_id)
+            .is_err()
+        {
+            return Default::default();
+        }
+        self.states
+            .spell_states
+            .lock()
+            .await
+            .hit_vitals_after(actor, game_session_id, sent)
+    }
+
     async fn vitals_publication_current(
         &self,
         actor: ExactActorRef,
@@ -2252,7 +2272,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         target: item_view::ItemKey,
     ) -> Option<item_view::ItemTargetObservation> {
-        item_ref_admission::observe_item_target(self, actor, target).await
+        item_ref_admission::observe_item_target(self, actor, target)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn observe_corpse_use(
+        &self,
+        actor: ExactActorRef,
+        target: item_view::ItemKey,
+    ) -> Result<Option<item_view::ItemTargetObservation>, &'static str> {
+        item_ref_admission::observe_corpse_use(self, actor, target).await
     }
 
     /// MAP-ITEM-REF-1 Part B: command 9's corpse-entry TRANSFER into the main backpack.

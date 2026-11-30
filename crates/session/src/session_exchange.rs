@@ -184,8 +184,7 @@ impl<S: SessionStream> Session<S> {
         })
     }
 
-    /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
-    pub(super) async fn send_and_read_result(
+    pub(super) async fn write_next_command(
         &mut self,
         command_type: u32,
         payload: &[u8],
@@ -217,6 +216,18 @@ impl<S: SessionStream> Session<S> {
             write_frame(&mut self.stream, &frame),
         )
         .await?;
+
+        self.record_replay_exchange(true, &frame)?;
+        Ok(command_id)
+    }
+
+    /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
+    pub(super) async fn send_and_read_result(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<ReceivedResult, SessionError> {
+        let command_id = self.write_next_command(command_type, payload).await?;
 
         loop {
             let (message_type, server_sequence, result_payload) = self
@@ -371,6 +382,7 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
+            self.record_replay_exchange(false, &frame)?;
             if let Some(error) = self.terminal_protocol_error(&envelope)? {
                 return Err(error);
             }

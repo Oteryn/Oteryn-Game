@@ -87,7 +87,9 @@ where
             // retried at the next cadence, without repeating the warning.
             LogoutReply::NoLogout
             | LogoutReply::Result(LogoutResult::InFight { .. } | LogoutResult::Busy) => {}
-            LogoutReply::Unknown => return Err(ServeEnd::Disconnected),
+            LogoutReply::Unknown => {
+                return Err(command::disconnected("idle.tick.logout_unknown", "unknown"));
+            }
         }
     }
     Ok(())

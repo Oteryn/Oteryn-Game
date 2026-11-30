@@ -297,6 +297,7 @@ pub struct LoopGroundOverlay {
     native_pickup_cells: HashMap<[u8; 16], Vec<u8>>,
     committed_corpses: HashSet<[u8; 16]>,
     retirement_tracked_corpses: HashSet<[u8; 16]>,
+    player_corpses: HashSet<[u8; 16]>,
     field_pin: ([u8; 32], [u8; 32], u64),
     taken_sources: std::collections::BTreeSet<u64>,
     ground_push_definition: Option<NonZeroU32>,
@@ -353,6 +354,8 @@ impl LoopGroundOverlay {
         let mut native_pickup_cells = HashMap::new();
         let mut committed_corpses = HashSet::new();
         let mut retirement_tracked_corpses = HashSet::new();
+        let mut player_corpses = HashSet::new();
+        let player_death_map = field_revision.replacen("sha256:", "map:", 1);
         for entry in items {
             let ordinal = entry.stack_ordinal;
             let mut item = entry.item;
@@ -365,6 +368,16 @@ impl LoopGroundOverlay {
                     .ground
                     .corpse_ref
                     .starts_with(crate::durability::item_loop_move::ITEM_LOOP_DROP_REF_PREFIX);
+            // The durable death receipt already proves the scope, death cell and
+            // map binding. Adapt its view to the current map's native axes.
+            if entry.player_corpse {
+                if item.ground.map_revision != player_death_map {
+                    continue;
+                }
+                item.ground.map_revision.clone_from(&field_revision);
+                item.ground.content_revision.clone_from(&field_content);
+                item.ground.native_room_placement_context = field_pin.1.to_vec();
+            }
             // A native MINT uses runtime coordinates. After an ordinary loop
             // move, the same nonportable corpse uses the loop's map coordinates.
             let native_axes = entry.field_collision.is_some()
@@ -482,6 +495,9 @@ impl LoopGroundOverlay {
                 if entry.source_plain_corpse || dragged_rat {
                     retirement_tracked_corpses.insert(id);
                 }
+                if entry.player_corpse {
+                    player_corpses.insert(id);
+                }
                 facts.insert(id, entry_facts);
                 ordinals.insert(id, ordinal);
                 if let Some(cell) = native_cell {
@@ -496,6 +512,7 @@ impl LoopGroundOverlay {
             native_pickup_cells,
             committed_corpses,
             retirement_tracked_corpses,
+            player_corpses,
             field_pin,
             taken_sources: Default::default(),
             ground_push_definition,
@@ -521,6 +538,17 @@ impl LoopGroundOverlay {
             return None;
         }
         self.ground_entry(item).map(|(tile, _)| tile)
+    }
+
+    pub(super) fn player_corpse_cell(
+        &self,
+        item: &[u8; 16],
+    ) -> Option<crate::durability::spell_items_abi::SpellItemCell> {
+        if !self.player_corpses.contains(item) {
+            return None;
+        }
+        crate::durability::spell_items_abi::decode_ground_cell(self.native_pickup_cells.get(item)?)
+            .ok()
     }
 
     /// Preserve the durable source bytes while reach is checked in map coordinates.
@@ -731,6 +759,7 @@ impl LoopGroundCache {
                     && current
                         .retirement_tracked_corpses
                         .iter()
+                        .chain(&current.player_corpses)
                         .any(|item| !live.contains(item))
             })
         {
@@ -2161,6 +2190,7 @@ mod tests {
         let pin = ([7; 32], [8; 32], 2);
         let item = LoopGroundItem {
             native_corpse: true,
+            player_corpse: false,
             source_native_ground: false,
             source_plain_corpse: false,
             field_collision: None,

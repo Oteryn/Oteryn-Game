@@ -968,7 +968,7 @@ async fn prepare_build(
             native,
             deadline,
             &[(3456, 1), (10310, 1)],
-            false,
+            None,
         )
         .await;
     }
@@ -981,8 +981,8 @@ async fn prepare_build(
             &current,
             native,
             deadline,
-            &[item],
-            true,
+            &[],
+            Some(item),
         )
         .await;
     }
@@ -1031,6 +1031,8 @@ async fn prepare_build(
                 | CHALLENGE_ACCOUNT
                 | LIGHT_ACCOUNT
                 | PARTY_CASTER_ACCOUNT,
+                | PARTY_CASTER_ACCOUNT
+                | "01934f10-7c00-7000-8000-000000000004",
             ) => {
                 if !config
                     .premium_activation
@@ -1049,8 +1051,8 @@ async fn prepare_build(
                     &current,
                     native,
                     deadline,
-                    &[(3043, 1)],
-                    true,
+                    &[],
+                    Some((3043, 1)),
                 )
                 .await;
             }
@@ -1116,7 +1118,7 @@ async fn prepare_build(
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
     prepare_items(
-        root, authority, proof, &current, native, deadline, gear, false,
+        root, authority, proof, &current, native, deadline, gear, None,
     )
     .await
 }
@@ -1170,7 +1172,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
-    named: bool,
+    named: Option<(u32, u32)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -1206,7 +1208,7 @@ async fn prepare_items(
         .map_err(|error| format!("qualification inventory: {error:?}"))
     };
     let mut inventory = read_inventory().await?;
-    if inventory.backpack.is_none() && !named {
+    if inventory.backpack.is_none() && named.is_none() {
         use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
         let template = StarterTemplate {
             key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
@@ -1243,7 +1245,8 @@ async fn prepare_items(
     let index = native
         .item_index()
         .ok_or("qualification Item index missing")?;
-    for (ordinal, &(id, count)) in item_ids.iter().enumerate() {
+    let grants = named.as_slice().iter().chain(item_ids);
+    for (ordinal, &(id, count)) in grants.enumerate() {
         let key = format!("oteryn:item.tibia.i{id}");
         let definition = TypedDefinitionRef {
             family: "Item".into(),
@@ -1253,7 +1256,7 @@ async fn prepare_items(
                 .ok_or("qualification Item absent")?
                 .into(),
         };
-        if !named
+        if named.is_none()
             && inventory
                 .equipment
                 .iter()
@@ -1993,13 +1996,16 @@ mod tests {
         );
         let stack = CommittedRewardClaimMint {
             quantity: 20,
-            ..receipt
+            ..receipt.clone()
         };
         assert!(
             fixture_item_committed(RewardClaimMintOutcome::Committed(stack.clone()), 1).is_err()
         );
         assert!(
             fixture_item_committed(RewardClaimMintOutcome::AlreadyCommitted(stack), 20).is_ok()
+        );
+        assert!(
+            fixture_item_committed(RewardClaimMintOutcome::Committed(receipt.clone()), 1).is_err()
         );
     }
 

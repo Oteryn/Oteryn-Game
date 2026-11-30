@@ -7,6 +7,10 @@ use oteryn_protocol_oteryn::chat::{
 };
 use oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
 
+pub(super) fn disconnected(stage: &'static str, error: impl std::fmt::Display) -> ServeEnd {
+    ServeEnd::failure(stage, format_args!("{error}"))
+}
+
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
     pub(super) lost_while_logging_out: bool,
@@ -14,7 +18,23 @@ pub(super) struct CommandOutcome {
     pub(super) training_logged_out: bool,
 }
 
-pub(super) async fn execute<S, A>(
+pub(super) fn execute<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    input: inbound::Input,
+) -> impl std::future::Future<Output = Result<(), ServeEnd>> + 'a
+where
+    S: AsyncRead + AsyncWrite + Unpin + 'a,
+    A: FreshAdmissionAuthority + 'a,
+{
+    DISCONNECT_COMMAND.scope(
+        Cell::new(None),
+        execute_inner(stream, authority, session, input),
+    )
+}
+
+async fn execute_inner<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
@@ -24,6 +44,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let started = Instant::now();
     let inbound::Input {
         frame,
         arrived_while_buffered,
@@ -69,6 +90,7 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
+    DISCONNECT_COMMAND.with(|context| context.set(Some((command.command_id, started))));
     #[cfg(feature = "qualification-clock")]
     if command.command_type == COMMAND_TYPE_CHAT_INTENT {
         static ORIGIN: std::sync::OnceLock<tokio::time::Instant> = std::sync::OnceLock::new();
@@ -260,7 +282,10 @@ where
             .training_activity(session.admitted, command.command_type)
             .await
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(disconnected(
+            "command.execute.training_activity",
+            "unavailable",
+        ));
     }
     let mut outcome = CommandOutcome {
         second_logout,
@@ -490,7 +515,10 @@ where
                 None,
             ),
             oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
-                Dispatch::Use(UseOutcome::rejected())
+                Dispatch::Use(UseOutcome {
+                    disposition: oteryn_protocol_oteryn::world_object::UseDisposition::TemporarilyUnavailable,
+                    ..UseOutcome::rejected()
+                })
             }
             COMMAND_TYPE_CHAT_INTENT => Dispatch::Reply(
                 crate::foundation::CommandStatus::Rejected,
@@ -544,7 +572,7 @@ where
             &TutorialNotice::StatusText("There is no way.".into()),
         )
         .await
-        .ok_or(ServeEnd::Disconnected)?;
+        .ok_or_else(|| disconnected("command.execute.no_path_notice", "none"))?;
     }
     Ok(())
 }
@@ -572,11 +600,17 @@ where
                     )
                     .await
                     else {
-                        return Err(ServeEnd::Disconnected);
+                        return Err(disconnected(
+                            "command.bank_inventory.observe_inventory",
+                            "none",
+                        ));
                     };
-                    let Ok(delta) = view.inventory_committed(inventory) else {
-                        return Err(ServeEnd::Disconnected);
-                    };
+                    let delta = view.inventory_committed(inventory).map_err(|error| {
+                        disconnected(
+                            "command.bank_inventory.inventory_committed",
+                            format_args!("{error:?}"),
+                        )
+                    })?;
                     session.admitted.continuity.item_view = view.continuity();
                     deltas.extend(delta);
                 }

@@ -144,7 +144,10 @@ where
             .await
             {
                 Ok(Some(())) => Ok(None),
-                Ok(None) => Err(ServeEnd::Disconnected),
+                Ok(None) => Err(command::disconnected(
+                    "inbound.receive_inner.server_messages_drain",
+                    "none",
+                )),
                 Err(_) => Err(ServeEnd::ControlLost("server_message_timeout")),
             };
         }
@@ -265,10 +268,14 @@ where
                     &mut session.sequence,
                 )
                 .await
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| {
+                    command::disconnected("inbound.receive_inner.server_save_countdown", "none")
+                })?;
                 super::party_membership::refresh(stream, authority, session)
                     .await
-                    .ok_or(ServeEnd::Disconnected)?;
+                    .ok_or_else(|| {
+                        command::disconnected("inbound.receive_inner.party_membership", "none")
+                    })?;
                 super::native_cues::refresh(stream, authority, session).await?;
                 achievement_notices::refresh(stream, authority, session).await
             };

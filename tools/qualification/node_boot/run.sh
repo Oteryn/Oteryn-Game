@@ -237,7 +237,14 @@ PY_ROW_SELECTION
 NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
 case "$NODE_BOOT_WORLD_PROFILE" in
   # Real Thais/town outskirts and the default-start and seller regions.
-  town) WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt")" ;;
+  town)
+    WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt");125,124"
+    selected_groups="${NODE_BOOT_E2E_ONLY:-}"
+    case ",${selected_groups//[[:space:]]/}," in
+      # Alexander for C16c and Eremo for C20b.
+      ,,|*,rows,*) WORLD_REGIONS+=";131,122;130,124" ;;
+    esac
+    ;;
   quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
   *) blocked invalid_world_profile ;;
 esac
@@ -319,6 +326,22 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
     ancestor="${ancestor%/*}"
     ancestor="${ancestor:-/}"
   done
+fi
+
+if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
+  node_boot_ports="$(python3 "$GAME_SOURCE/tools/qualification/game_platform/prepare.py" --select-ports)" \
+    || blocked listener_port_allocation_failed
+  while IFS= read -r node_boot_port; do
+    export "$node_boot_port"
+  done <<< "$node_boot_ports"
+  printf 'NODE_BOOT_PORTS %s NODE_BOOT_PVP_GAME_PORT=%s\n' "${node_boot_ports//$'\n'/ }" "$PVP_GAME_PORT"
+fi
+
+# The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
+  && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
+  && "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
+  NODE_BOOT_WORLD=0 bash "$GAME_SOURCE/tools/qualification/node_boot/run.sh"
 fi
 NODE_BOOT_LIBTEST=""
 WORLD_COMPILER=(cargo +1.100.0 run --locked --release -p oteryn-world-bundle-compiler --)
@@ -1388,7 +1411,8 @@ stage() { # name prerequisite... -- function
     fi
     "$@"
   ) 2>&1 | tee "$WORK/stage-$name.log" |
-    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
+    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=C20b\.full status=)/\1e2e_server \2/' \
+      -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
       -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client status=)/\1e2e_server \2/'
   local -a stage_pipeline=("${PIPESTATUS[@]}")
   local rc=${stage_pipeline[0]}
@@ -1700,8 +1724,13 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
-    operation="${INTENT_OPERATIONS[$index]}"
-    name="${INTENT_NAMES[$index]}"
+    if [[ "$account" == "$W11_ACCOUNT_ID" ]]; then
+      operation=01934f10-7c04-7028-805b-3b1122334428
+      name="Boss Chain Knight"
+    else
+      operation="${INTENT_OPERATIONS[$index]}"
+      name="${INTENT_NAMES[$index]}"
+    fi
     index=$((index + 1))
     requested_vocation="$vocation"
     case "$account" in

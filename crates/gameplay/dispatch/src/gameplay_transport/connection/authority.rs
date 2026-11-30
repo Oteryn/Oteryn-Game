@@ -1201,6 +1201,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// For a published corpse USE, distinguish unavailable observations from stale targets.
+    fn observe_corpse_use(
+        &self,
+        actor: ExactActorRef,
+        target: ItemKey,
+    ) -> impl Future<Output = Result<Option<ItemTargetObservation>, &'static str>> {
+        async move { Ok(self.observe_item_target(actor, target).await) }
+    }
+
     fn look_item(
         &self,
         _actor: ExactActorRef,
@@ -1687,6 +1696,15 @@ pub trait FreshAdmissionAuthority {
         _game_session_id: GameSessionId,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async { None }
+    }
+
+    fn hit_vitals_after(
+        &self,
+        _actor: ExactActorRef,
+        _game_session_id: GameSessionId,
+        _sent: u64,
+    ) -> impl Future<Output = std::collections::VecDeque<(u64, ActorVitals)>> {
+        async { Default::default() }
     }
 
     /// Validates the actor and transport after the refresh has collected its vitals.

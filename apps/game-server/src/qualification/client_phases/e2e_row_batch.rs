@@ -21,7 +21,8 @@ fn e2e_row_selected(index: usize) -> bool {
         evidence("e2e_row_batch invalid OTERYN_E2E_ROW_BATCH; running no rows");
         return false;
     };
-    index >= start && index - start < len
+    let selected = |row| row >= start && row - start < len;
+    selected(index) || (index == 110 && selected(230))
 }
 
 fn batch_selects_c20c_full(value: Option<&str>) -> bool {

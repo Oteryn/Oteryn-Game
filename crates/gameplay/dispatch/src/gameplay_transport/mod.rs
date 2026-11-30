@@ -1671,6 +1671,7 @@ impl<'r> AdmissionRetryBudget<'r> {
             return false;
         }
         on_retry();
+        on_retry();
         self.wait_before_retry(now, now + self.backoff).await;
         true
     }

@@ -17,9 +17,7 @@ use super::item_view::{
     inventory_from_backpack,
 };
 use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
-use super::{
-    AdmissionRefusal, AdmissionRetryBudget, FreshAdmissionStore, GameSessionId, GameSessionState,
-};
+use super::{AdmissionRetryBudget, FreshAdmissionStore, GameSessionId, GameSessionState};
 use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
@@ -171,17 +169,51 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
+const GROUND_PROJECTION_UNAVAILABLE: &str = "ground_projection_unavailable";
+
+/// A published map handle can outlive a Ground cache invalidation. Rebuild through the same
+/// owner that publishes the map before deciding whether the corpse is still on Ground.
+pub(super) async fn observe_corpse_use(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    target: ItemKey,
+) -> Result<Option<ItemTargetObservation>, &'static str> {
+    let observed = observe_item_target(admission, actor, target).await;
+    let (Err(GROUND_PROJECTION_UNAVAILABLE), Some(map)) = (&observed, admission.bundle_map())
+    else {
+        return observed;
+    };
+    {
+        let _permit = admission
+            .try_spell_lane_permit()
+            .await
+            .map_err(|_| "ground_owner_unavailable")?;
+        let index = {
+            let runtime = admission.runtime.lock().await;
+            pinned_index(&runtime, admission.active_generation).ok_or("ground_index_unavailable")?
+        };
+        super::loop_move::loop_ground(admission, map.overlay.base(), Some(index))
+            .await
+            .ok_or(GROUND_PROJECTION_UNAVAILABLE)?;
+    }
+    observe_item_target(admission, actor, target).await
+}
+
 /// A bound spatial corpse or a committed World Map corpse and its durable contents.
-/// An absent target or unavailable observation is reflected as a stale USE.
+/// Only an observation that proves the target absent reports it as gone.
 pub(super) async fn observe_item_target(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     target: ItemKey,
-) -> Option<ItemTargetObservation> {
+) -> Result<Option<ItemTargetObservation>, &'static str> {
     let (actor_position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
-        let index = pinned_index(&runtime, admission.active_generation)?;
-        let snapshot = runtime.borrow_movement_position().read(actor).ok()?;
+        let Some(index) = pinned_index(&runtime, admission.active_generation) else {
+            return Ok(None);
+        };
+        let Ok(snapshot) = runtime.borrow_movement_position().read(actor) else {
+            return Ok(None);
+        };
         let position = snapshot.position();
         let corpse = match target {
             ItemKey::Entity(identity) => runtime.bound_corpse(identity).map(|corpse| {
@@ -196,13 +228,16 @@ pub(super) async fn observe_item_target(
             }),
             ItemKey::Instance(item) => {
                 if snapshot.context() != runtime.pinned_movement_context() {
-                    return None;
+                    return Ok(None);
                 }
-                let map = admission.bundle_map()?;
+                let Some(map) = admission.bundle_map() else {
+                    return Ok(None);
+                };
                 let ground = admission
                     .states
                     .loop_ground
-                    .current_for(&runtime, map.overlay.base())?;
+                    .current_for(&runtime, map.overlay.base())
+                    .ok_or(GROUND_PROJECTION_UNAVAILABLE)?;
                 ground.corpse_tile(&item).map(|tile| {
                     (
                         item,
@@ -214,7 +249,7 @@ pub(super) async fn observe_item_target(
                     )
                 })
             }
-            _ => return None,
+            _ => return Ok(None),
         };
         (
             ActorPosition {
@@ -227,32 +262,41 @@ pub(super) async fn observe_item_target(
         )
     };
     let Some((corpse, position)) = corpse else {
-        return Some(ItemTargetObservation {
+        return Ok(Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
-        });
+        }));
     };
-    let retry = AdmissionRetryBudget::for_command(admission.root);
-    let entries = loop {
-        match admission
-            .root
-            .read_corpse_contents(admission.character, corpse)
-            .await
-        {
-            Ok(entries) => break entries,
-            Err(ItemTransferError::Unavailable(
-                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded,
-            )) if retry
-                .retries_unavailable(AdmissionRefusal::Unavailable)
-                .await => {}
-            Err(_) => return None,
-        }
-    };
+    let entries = AdmissionRetryBudget::for_command(admission.root)
+        .retry_holder(
+            async || {
+                admission
+                    .root
+                    .read_corpse_contents(admission.character, corpse)
+                    .await
+            },
+            |error| {
+                matches!(
+                    error,
+                    ItemTransferError::Unavailable(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded)
+                )
+            },
+        )
+        .await
+        .map_err(|error| match error {
+            ItemTransferError::Unavailable(DurabilityError::RootUnavailable) => {
+                "contents_holder_busy"
+            }
+            ItemTransferError::Unavailable(DurabilityError::RootPassDeadlineExceeded) => {
+                "contents_read_deadline"
+            }
+            _ => "contents_read_failed",
+        })?;
     let Some(entries) = entries else {
-        return Some(ItemTargetObservation {
+        return Ok(Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
-        });
+        }));
     };
     let contents = entries
         .iter()
@@ -265,11 +309,12 @@ pub(super) async fn observe_item_target(
                 sub_type: 0,
             })
         })
-        .collect::<Option<Vec<_>>>()?;
-    Some(ItemTargetObservation {
+        .collect::<Option<Vec<_>>>()
+        .ok_or("contents_projection_failed")?;
+    Ok(Some(ItemTargetObservation {
         actor: actor_position,
         target: UseItemTarget::Corpse { position, contents },
-    })
+    }))
 }
 
 /// D1211: resolve every locked carried definition from this exact admitted native generation.
