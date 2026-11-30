@@ -73,6 +73,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
         // release this placement for a new close.
+        if callback.level_only_step().is_some_and(|minimum| {
+            states
+                .get(runtime, actor, session)
+                .is_none_or(|state| state.character_facts().level < minimum)
+        }) {
+            return UseDisposition::Rejected;
+        }
         if self.scene_receipt_pending(map, key) {
             return UseDisposition::Rejected;
         }

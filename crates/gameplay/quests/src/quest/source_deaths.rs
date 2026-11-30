@@ -62,6 +62,8 @@ pub struct Rule {
     /// Crystal onDeathForParty uses the present top-damage player's shared-XP roster.
     #[serde(default)]
     pub top_damage_party: bool,
+    #[serde(default)]
+    pub protected_victory: Option<bool>,
     define_transition: bool,
     /// Only mission-start guards are revision predecessors for cumulative counters.
     /// Counter increments from earlier queued deaths must not invalidate later ones.
@@ -70,6 +72,13 @@ pub struct Rule {
     pub quest: String,
 }
 impl Rule {
+    /// False requires an admitted protected encounter victory, either outcome.
+    /// True requires all of the exact protected actors to survive that victory.
+    pub fn admits_protected_survivors(&self, observed: Option<bool>) -> bool {
+        self.protected_victory
+            .is_none_or(|preserved| observed.is_some_and(|survived| !preserved || survived))
+    }
+
     pub fn matches_creature(&self, creature: &str) -> bool {
         self.creature == creature || self.creature_aliases.iter().any(|alias| alias == creature)
     }
@@ -165,6 +174,9 @@ const DOCUMENTS: &[&[u8]] = &[
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-the_primal_ordeal.json"
     ),
+    include_bytes!(
+        "../../../../../content/quests/native-death-bindings/royal-bounacean-advisor.json"
+    ),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
 ];
@@ -213,6 +225,7 @@ fn documents() -> Result<Vec<Document>, String> {
                 room: None,
                 top_damage_only: false,
                 top_damage_party: false,
+                protected_victory: None,
                 define_transition: true,
                 epoch_tracks: None,
                 quest: String::new(),
@@ -271,6 +284,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         room: None,
         top_damage_only: false,
         top_damage_party: false,
+        protected_victory: None,
         define_transition: true,
         epoch_tracks: None,
         quest: ARBAZILOTH_QUEST.into(),
@@ -320,6 +334,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         room: None,
         top_damage_only: false,
         top_damage_party: false,
+        protected_victory: None,
         define_transition: true,
         epoch_tracks: Some(vec![DOOR.into()]),
         quest: ARBAZILOTH_QUEST.into(),
@@ -607,4 +622,28 @@ mod tests {
         tracks.insert(HARD_KILLS.into(), 10);
         assert_eq!(arbaziloth_hard_counter(&tracks), None);
     }
+}
+
+#[test]
+fn royal_bounacean_victories_require_room_proof_and_second_win_preservation() -> Result<(), String>
+{
+    let prefix = "oteryn:quest-transition/royal-bounacean-advisor/";
+    let first = rule(&format!("{prefix}first-victory")).ok_or("base victory")?;
+    let preserved = rule(&format!("{prefix}preserved-victory")).ok_or("preserved victory")?;
+    assert!(first.admits_protected_survivors(Some(false)));
+    assert!(!first.admits_protected_survivors(None));
+    assert!(!preserved.admits_protected_survivors(None));
+    assert!(!preserved.admits_protected_survivors(Some(false)));
+    assert!(preserved.admits_protected_survivors(Some(true)));
+    assert!(!preserved.active(&BTreeMap::new()));
+    let catalogue = super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(
+        catalogue
+            .catalogue()
+            .transition(&preserved.transition)
+            .is_some()
+    );
+    super::log::loader::load_embedded_quest_log(&catalogue)?;
+    Ok(())
 }

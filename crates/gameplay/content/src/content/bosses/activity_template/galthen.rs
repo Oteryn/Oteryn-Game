@@ -1,6 +1,58 @@
 //! Exact Crystal Galthen BossLever closure; no generic unknown-hook admission.
 use super::*;
 
+pub const YSELDA: &str = "oteryn:creature.megasylvan_yselda";
+pub const SAPLING_PROFILE: &str = "oteryn:creature.carnisylvan_sapling";
+
+// Crystal 201189f item_unmovable.lua:103–106. The map objects occupy the
+// original cells. The live targets use the nearest admitted cell to each.
+const SAPLINGS: [[i32; 3]; 4] = [
+    [32609, 32489, 12],
+    [32609, 32504, 12],
+    [32628, 32488, 12],
+    [32629, 32506, 12],
+];
+
+pub(super) fn yselda(candidate: &BossLeverCandidate) -> bool {
+    candidate.creature_key.as_deref() == Some(YSELDA)
+        && candidate.path
+            == "data-global/scripts/quests/adventures_of_galthen/actions_megasylvan_yselda.lua"
+        && candidate.sha256 == "05364bbfda9d9a6cb980de237face8c576286c82ff8523eac9705a5d79b6958b"
+        && candidate.required_callbacks.is_empty()
+        && candidate.blockers.is_empty()
+}
+
+pub(super) fn saplings(
+    project: impl Fn([i32; 3]) -> Result<LogicalCell, ActivityTemplateRefusal>,
+    admits: impl Fn(LogicalCell) -> bool,
+) -> Result<Vec<LogicalCell>, ActivityTemplateRefusal> {
+    let mut positions = Vec::with_capacity(SAPLINGS.len());
+    for source in SAPLINGS {
+        let origin = project(source)?;
+        let position = [
+            (0, 0),
+            (0, 1),
+            (1, 0),
+            (0, -1),
+            (-1, 0),
+            (1, 1),
+            (-1, 1),
+            (1, -1),
+            (-1, -1),
+        ]
+        .into_iter()
+        .map(|(dx, dy)| LogicalCell {
+            x: origin.x + dx,
+            y: origin.y + dy,
+            z: origin.z,
+        })
+        .find(|cell| admits(*cell) && !positions.contains(cell))
+        .ok_or(ActivityTemplateRefusal::UnknownPlacement)?;
+        positions.push(position);
+    }
+    Ok(positions)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct BossCallbackSourceClosure {

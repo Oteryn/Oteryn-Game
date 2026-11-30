@@ -41,6 +41,10 @@ pub(super) fn capture(
     let Ok(census) = runtime.positioned_melee_census() else {
         return Vec::new();
     };
+    let protected_victory = entry
+        .activity_death
+        .as_ref()
+        .and_then(|death| Some((death.died_at_unix_ms, death.protected_survivors?)));
     let scope = entry.facts.death.runtime_scope();
     let generation = entry.facts.death.scope_ownership_generation().get();
     let principal = entry.facts.principal;
@@ -65,7 +69,15 @@ pub(super) fn capture(
             continue;
         };
         let at = at.position();
-        let position = [at.x, at.y, -i32::from(at.floor)];
+        let position = [
+            at.x,
+            at.y,
+            if protected_victory.is_some() {
+                i32::from(at.floor)
+            } else {
+                -i32::from(at.floor)
+            },
+        ];
         let damaged = entry.damage_shares.iter().any(|share| {
             share.character.as_bytes() == &snapshot.character
                 && share.total > 0
@@ -77,6 +89,7 @@ pub(super) fn capture(
                 continue;
             };
             if !rule.matches_creature(&entry.creature)
+                || !rule.admits_protected_survivors(protected_victory.map(|(_, survived)| survived))
                 // Party rules retain only actors and quest starts seen at death.
                 // The World owner supplies the ordered roster before settlement.
                 || !rule.recipient_with_party(position, damaged, principal_present)
@@ -107,6 +120,7 @@ pub(super) fn capture(
                         lease_generation: snapshot.lease_generation,
                         position,
                         dealt_damage: damaged,
+                        protected_victory: rule.protected_victory.and(protected_victory),
                         top_damage_character: (rule.top_damage_only || rule.top_damage_party)
                             .then_some(*principal.character.as_bytes()),
                     }),

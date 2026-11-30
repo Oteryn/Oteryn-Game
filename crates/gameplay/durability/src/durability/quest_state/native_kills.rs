@@ -105,6 +105,13 @@ impl NativeQuestDeath {
                     && death.runtime_scope() == fence.runtime_scope
                     && death.scope_ownership_generation() == fence.scope_ownership_generation
             }
+            NativeDeathSource::Source(source) if source.protected_victory.is_some() => {
+                matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
+                    && source.scope == fence.runtime_scope
+                    && source.scope_generation == fence.scope_ownership_generation.get()
+                    && oteryn_gameplay_quests::quest::source_deaths::rule(&self.transition)
+                        .is_some_and(|rule| rule.protected_victory.is_some())
+            }
             _ => matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }),
         }
     }

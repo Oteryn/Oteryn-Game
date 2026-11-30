@@ -125,6 +125,18 @@ impl<'a> Staged<'a> {
                 self.inventory.equipped.get(slot) == Some(item)
             }
             NpcRuleGuard::Level { op, value } => op.holds(i64::from(input.level), *value, None),
+            NpcRuleGuard::HourlyWindow {
+                start_minute,
+                end_minute,
+            } => {
+                let minute = input.now_epoch_seconds.div_euclid(60).rem_euclid(60);
+                let (start, end) = (i64::from(*start_minute), i64::from(*end_minute));
+                if start < end {
+                    (start..end).contains(&minute)
+                } else {
+                    minute >= start || minute < end
+                }
+            }
             NpcRuleGuard::CalendarMonth { value } => input.calendar_month == *value,
             NpcRuleGuard::CalendarWindow {
                 start_month,

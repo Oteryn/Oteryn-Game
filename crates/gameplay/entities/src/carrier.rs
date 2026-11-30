@@ -1214,6 +1214,7 @@ pub struct ScopeRuntimeV1 {
     /// SPAWN-1a: the pending respawn occurrences of the realized spawn sources (§6.3).
     spawn_schedule: spawn::RespawnSchedule,
     boss_spawns: Vec<BossSpawn>,
+    protected_boss: Option<activity_boss_spawn::ProtectedBoss>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
@@ -1364,6 +1365,7 @@ impl ChannelRuntimeV1 {
                 ),
             spawn_schedule: spawn::RespawnSchedule::default(),
             boss_spawns: Vec::new(),
+            protected_boss: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
             world_change_cycles: None,
             daily_boost: None,

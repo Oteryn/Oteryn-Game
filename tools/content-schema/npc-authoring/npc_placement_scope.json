@@ -447,6 +447,8 @@
     "oteryn:npc.kendra",
     "oteryn:npc.kendra_thais",
     "oteryn:npc.kepar",
+    "oteryn:npc.kesar_the_younger_day",
+    "oteryn:npc.kesar_the_younger_night",
     "oteryn:npc.kevin",
     "oteryn:npc.khanna",
     "oteryn:npc.king_tibianus",
@@ -9949,6 +9951,7 @@
     }
   },
   "wiki_br_cells": {
+    "oteryn:npc.kesar_the_younger_night": {"x": 32368, "y": 32473, "z": 3},
     "oteryn:npc.lesser_messenger_of_heaven": {
       "x": 33193,
       "y": 31644,
