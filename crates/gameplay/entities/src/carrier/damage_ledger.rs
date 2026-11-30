@@ -699,7 +699,7 @@ impl ChannelActorCarrier {
                 )
             } else {
                 hooks
-                    .blocks_staged_damage(actor, now_ms)
+                    .contains(actor)
                     .then_some(Err(CarrierError::PositionContextMismatch))
             };
             self.encounter_hooks = Some(hooks);
@@ -847,7 +847,7 @@ impl ChannelActorCarrier {
         if spell_combat
             .encounter_vulnerability_ms
             .as_ref()
-            .is_some_and(|interval| !now_ms.is_some_and(|now| interval.contains(&now)))
+            .is_some_and(|(interval, _)| !now_ms.is_some_and(|now| interval.contains(&now)))
         {
             return Err(CarrierError::PlanConflict);
         }
@@ -908,10 +908,10 @@ impl ChannelActorCarrier {
             }
             _ => return Err(CarrierError::NotCreature),
         };
-        let minimum_health = self
-            .encounter_hooks
+        let minimum_health = spell_combat
+            .encounter_vulnerability_ms
             .as_ref()
-            .map_or(0, |hooks| hooks.minimum_health(ExactActorRef(actor_ref)));
+            .map_or(0, |(_, minimum_health)| *minimum_health);
         let effective_damage = if minimum_health > 0 {
             effective_damage.min(health.saturating_sub(minimum_health).max(0))
         } else {

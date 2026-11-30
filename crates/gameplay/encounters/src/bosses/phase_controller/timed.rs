@@ -1,5 +1,5 @@
 //! Encounter-local rule state. Callers supply monotonic milliseconds and exact admitted actors.
-use oteryn_gameplay_entities::ExactActorRef;
+use oteryn_gameplay_entities::{CarrierError, ChannelRuntimeV1, ExactActorRef};
 
 #[derive(Debug)]
 pub struct TileWindow {
@@ -117,26 +117,6 @@ impl TransferableCurse {
         self.visited.clear();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn q115_timed_tiles_cool_independently_and_cannot_extend_open_window() {
-        let mut window = TileWindow::new(3, 3, 10, 60);
-        assert_eq!(window.press(0, 0), None);
-        assert_eq!(window.press(0, 1), None);
-        assert_eq!(window.press(1, 1), None);
-        assert_eq!(window.press(2, 1), Some(61));
-        assert_eq!(window.press(0, 60), None);
-        assert_eq!(window.press(0, 61), None);
-        assert_eq!(window.press(1, 61), None);
-        assert_eq!(window.press(2, 61), Some(121));
-    }
-}
-//! Owner-clock rules for repeatable shield phases and simultaneous objectives.
-use oteryn_gameplay_entities::{CarrierError, ChannelRuntimeV1, ExactActorRef};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
@@ -350,6 +330,19 @@ impl<const N: usize> Simultaneous<N> {
 mod tests {
     use super::*;
     use crate::bosses::summer_2026;
+
+    #[test]
+    fn q115_timed_tiles_cool_independently_and_cannot_extend_open_window() {
+        let mut window = TileWindow::new(3, 3, 10, 60);
+        assert_eq!(window.press(0, 0), None);
+        assert_eq!(window.press(0, 1), None);
+        assert_eq!(window.press(1, 1), None);
+        assert_eq!(window.press(2, 1), Some(61));
+        assert_eq!(window.press(0, 60), None);
+        assert_eq!(window.press(0, 61), None);
+        assert_eq!(window.press(1, 61), None);
+        assert_eq!(window.press(2, 61), Some(121));
+    }
 
     #[test]
     fn timed_crystals_expire_and_filled_cannons_open_one_window() -> Result<(), CarrierError> {

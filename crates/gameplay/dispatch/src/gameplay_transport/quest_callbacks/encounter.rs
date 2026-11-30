@@ -653,6 +653,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if let Some((stage, _)) = encounter
                 .phase
+                .as_ref()
                 .and_then(oteryn_gameplay_quests::quest::podzilla::room)
                 && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
                     sessions

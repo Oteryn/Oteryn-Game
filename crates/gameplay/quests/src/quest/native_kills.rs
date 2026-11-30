@@ -379,7 +379,8 @@ mod tests {
         tracks.insert(counter.track.into(), 0);
         tracks.insert(counter.gate.into(), 2);
         assert!(active(&tracks).is_empty());
-        assert!(!tracks_creature("oteryn:creature.rat"));
+        assert!(tracks_creature("oteryn:creature.rat"));
+        assert!(!tracks_creature("oteryn:creature.butterfly"));
     }
     #[test]
     fn m18_first_dragon_death_requires_both_trials_and_completes_selected_access_once()

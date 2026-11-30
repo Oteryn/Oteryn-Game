@@ -3,10 +3,10 @@ use super::*;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::{overlay::TilePos, view};
+use oteryn_gameplay_durability::durability::world_event::creature_cycle::HORSE_STATION;
 use oteryn_gameplay_quests::quest::capture_pickup::{
     OVERHUNTING_CAPTURE, OVERHUNTING_CREATURE, OVERHUNTING_TRAP,
 };
-use oteryn_gameplay_durability::durability::world_event::creature_cycle::HORSE_STATION;
 
 pub fn step_in(
     runtime: &mut ChannelRuntimeV1,

@@ -177,7 +177,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let room_action = super::super::encounter_phases::room_action(&callback.key);
         let action_time = self.owner_now().get();
-        if let Some(action) = room_action
+        if let Some(action) = room_action.as_ref()
             && !states.encounter_phases.interact(
                 runtime,
                 (actor, session),
@@ -2100,7 +2100,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, snapshot.position()),
             );
         }
-        if let Some(action) = room_action
+        if let Some(action) = room_action.as_ref()
             && !states.encounter_phases.interact(
                 runtime,
                 (actor, session),

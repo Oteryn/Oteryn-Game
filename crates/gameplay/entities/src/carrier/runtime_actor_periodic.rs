@@ -225,15 +225,12 @@ impl ChannelRuntimeV1 {
         }
         if self
             .encounter_hooks()
-            .is_some_and(|hooks| hooks.blocks_staged_damage(actor, Some(now_us / 1_000)))
+            .is_some_and(|hooks| hooks.contains(actor))
         {
             return Err(
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::PositionContextMismatch,
             );
         }
-        let minimum_health = self
-            .encounter_hooks()
-            .map_or(0, |hooks| hooks.minimum_health(actor));
         if !before.state.conditions.accepts_time(now_us) {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
@@ -241,18 +238,21 @@ impl ChannelRuntimeV1 {
         let Slot::CreatureOccupied {
             committed,
             damage_contributors,
+            spell_combat,
             ..
         } = &self.carrier.slots[index]
         else {
             return Err(CarrierError::NotCreature);
         };
-        let (soulpit, mut activity_boss_forms) = match &self.carrier.slots[index] {
-            Slot::CreatureOccupied { spell_combat, .. } => (
-                spell_combat.soulpit,
-                spell_combat.activity_boss_forms.clone(),
-            ),
-            _ => return Err(CarrierError::NotCreature),
+        let minimum_health = match &spell_combat.encounter_vulnerability_ms {
+            Some((interval, minimum_health)) if interval.contains(&(now_us / 1_000)) => {
+                *minimum_health
+            }
+            Some(_) => return Err(CarrierError::PositionContextMismatch),
+            None => 0,
         };
+        let soulpit = spell_combat.soulpit;
+        let mut activity_boss_forms = spell_combat.activity_boss_forms.clone();
         let ordinal = committed.next_ordinal;
         let mut contributors_after = damage_contributors.clone();
         contributors_after

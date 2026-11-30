@@ -1532,7 +1532,7 @@ impl DurabilityRoot {
                             }
                         }
                     }
-                    if !matches!(&native, Some(Death(death)) if death.proves_authored_checkpoint(&catalogue))
+                    if !matches!(&native, Some(Death(death, _)) if death.proves_authored_checkpoint(&catalogue))
                         && !super::authored_admission::prerequisites_hold(&mut tx, id, &catalogue, &transition.quest).await? {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
@@ -1976,7 +1976,7 @@ impl DurabilityRoot {
                         }
                     };
 
-                    if let Some(Death(death)) = &native
+                    if let Some(Death(death, _)) = &native
                         && !death.apply_outfit(&mut tx, fence, &request, &catalogue).await? {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
@@ -2198,7 +2198,7 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
-                    if let Some(super::native_events::NativeQuestEvent::Death(death)) = &native
+                    if let Some(super::native_events::NativeQuestEvent::Death(death, _)) = &native
                         && let Some(achievement) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
                             .and_then(|rule| rule.achievement.as_deref())
                     {

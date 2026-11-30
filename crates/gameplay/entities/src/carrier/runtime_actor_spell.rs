@@ -151,7 +151,7 @@ pub struct ActorCombatState {
     pub echo: Option<oteryn_gameplay_domain::domain::echo_warden::EchoVariant>,
     pub soulpit: Option<super::soulpit::SoulpitCreatureTag>,
     /// None for ordinary creatures, an empty range while an encounter shield is raised.
-    pub(super) encounter_vulnerability_ms: Option<std::ops::Range<u64>>,
+    pub(super) encounter_vulnerability_ms: Option<(std::ops::Range<u64>, i64)>,
     pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     pub(super) linked_wave_parent: Option<(ExactActorRef, [u8; 32])>,
     pub(super) linked_waves: Option<super::native_encounter_waves::LinkedWaves>,

@@ -336,7 +336,9 @@ fn freeze(
     creature: &str,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
-    freeze_at(source, principal, present, creature, None, None, snapshots, None)
+    freeze_at(
+        source, principal, present, creature, None, None, snapshots, None,
+    )
 }
 
 /// Membership in the pinned Grizzly catalogue permits capture only, never a reward

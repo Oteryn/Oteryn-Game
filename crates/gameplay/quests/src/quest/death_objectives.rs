@@ -35,14 +35,14 @@ pub struct GuardianSpawn {
     pub respawn_ms: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<GuardianPhase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_waves: Option<LinkedWaves>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GuardianPhase {
     Ferumbras,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub linked_waves: Option<LinkedWaves>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

@@ -59,8 +59,11 @@ impl TimedEncounter {
             spawn_at: due,
             reset_at: due,
             attempted_spawn: true,
+            offering_count: None,
+            despawn_at: None,
             spawned,
             merchant_loot: None,
+            ritual_waves: VecDeque::new(),
         }
     }
 
@@ -243,6 +246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             despawn_at: None,
             spawned: Vec::new(),
             merchant_loot: None,
+            ritual_waves: VecDeque::new(),
         });
         UseDisposition::Committed
     }
@@ -359,6 +363,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             spawn_at: 0,
             reset_at: u64::from(ritual.cooldown_ms) * 1000,
             attempted_spawn: true,
+            offering_count: None,
+            despawn_at: None,
             spawned: Vec::new(),
             merchant_loot: None,
             ritual_waves: waves,

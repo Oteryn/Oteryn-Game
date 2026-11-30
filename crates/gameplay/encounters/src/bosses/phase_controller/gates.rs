@@ -9,16 +9,9 @@ const MAX_PROTECTED_ACTORS: usize = 1024;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct DamageGates {
-    actors: Vec<DamageGate>,
+    actors: Vec<ExactActorRef>,
     scales: Vec<(ExactActorRef, u8)>,
     linked: Vec<LinkedLife>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct DamageGate {
-    actor: ExactActorRef,
-    deadline_ms: u64,
-    minimum_health: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +36,7 @@ pub(super) fn release(
             }
             gates.scales.push((actor, percent));
         }
-        gates.actors.retain(|gate| gate.actor != actor);
+        gates.actors.retain(|protected| *protected != actor);
         Ok(())
     })
 }
@@ -104,7 +97,7 @@ pub fn protect(
     runtime.with_encounter_hooks::<DamageGates, _, CarrierError>(|runtime, gates| {
         gates
             .actors
-            .retain(|gate| runtime.contains_live_creature(gate.actor));
+            .retain(|actor| runtime.contains_live_creature(*actor));
         if gates.actors.len().saturating_add(actors.len()) > MAX_PROTECTED_ACTORS {
             return Err(CarrierError::CapacityExceeded);
         }
@@ -114,11 +107,7 @@ pub fn protect(
             .map_err(|_| CarrierError::AllocationFailed)?;
         for actor in actors {
             if !gates.contains(*actor) {
-                gates.actors.push(DamageGate {
-                    actor: *actor,
-                    deadline_ms: 0,
-                    minimum_health: 0,
-                });
+                gates.actors.push(*actor);
             }
         }
         Ok(())
@@ -133,16 +122,8 @@ pub fn open_until(
     minimum_health: i64,
 ) -> Result<(), CarrierError> {
     runtime.with_encounter_hooks::<DamageGates, _, CarrierError>(|runtime, gates| {
-        if !runtime.contains_live_creature(actor) {
-            return Err(CarrierError::CreatureTargetMismatch);
-        }
-        let gate = gates
-            .actors
-            .iter_mut()
-            .find(|gate| gate.actor == actor)
-            .ok_or(CarrierError::PlanConflict)?;
-        gate.deadline_ms = deadline_ms;
-        gate.minimum_health = minimum_health;
+        runtime.set_encounter_damage_window(actor, 0..deadline_ms, minimum_health)?;
+        gates.actors.retain(|protected| *protected != actor);
         Ok(())
     })
 }
@@ -154,7 +135,7 @@ pub fn unprotect(
 ) -> Result<(), CarrierError> {
     runtime.owner_fence()?;
     runtime.with_encounter_hooks::<DamageGates, _, CarrierError>(|_, gates| {
-        gates.actors.retain(|gate| !actors.contains(&gate.actor));
+        gates.actors.retain(|actor| !actors.contains(actor));
         Ok(())
     })
 }
@@ -173,7 +154,7 @@ impl EncounterHooks for DamageGates {
         self
     }
     fn contains(&self, actor: ExactActorRef) -> bool {
-        self.actors.iter().any(|gate| gate.actor == actor)
+        self.actors.contains(&actor)
             || self.scales.iter().any(|(a, _)| *a == actor)
             || self
                 .linked
@@ -188,17 +169,6 @@ impl EncounterHooks for DamageGates {
             .iter()
             .find(|group| group.actors.contains(&actor))
             .map(|group| group.actors)
-    }
-    fn blocks_staged_damage(&self, actor: ExactActorRef, now_ms: Option<u64>) -> bool {
-        self.actors
-            .iter()
-            .any(|gate| gate.actor == actor && now_ms.is_none_or(|now| now >= gate.deadline_ms))
-    }
-    fn minimum_health(&self, actor: ExactActorRef) -> i64 {
-        self.actors
-            .iter()
-            .find(|gate| gate.actor == actor)
-            .map_or(0, |gate| gate.minimum_health)
     }
     #[allow(
         clippy::too_many_arguments,
@@ -217,7 +187,7 @@ impl EncounterHooks for DamageGates {
         now_ms: Option<u64>,
     ) -> Option<Result<OwnerDamageResult, CarrierError>> {
         let exact = ExactActorRef(actor);
-        if self.blocks_staged_damage(exact, now_ms) {
+        if self.actors.contains(&exact) {
             return Some(Err(CarrierError::PlanConflict));
         }
         if let Some((_, scale)) = self.scales.iter().find(|(a, _)| *a == exact) {

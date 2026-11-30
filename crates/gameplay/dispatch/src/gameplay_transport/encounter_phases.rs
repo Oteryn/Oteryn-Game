@@ -7,8 +7,8 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
     arbaziloth::{self, ArbazilothEncounter},
     court_warlock::CourtWarlock,
     cults::{self, CultsEncounter},
-    king_zelos::{self, KingZelosEncounter},
     interactions::{Action, InteractionEncounter, Rules},
+    king_zelos::{self, KingZelosEncounter},
 };
 use oteryn_gameplay_quests::quest::podzilla;
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
@@ -43,10 +43,10 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    Interactions(Box<InteractionEncounter>),
+    KingZelos(Box<KingZelosEncounter>),
     Sequence(Box<sequence::Fight>),
     Timed(Box<TimedFight>),
-    KingZelos(Box<KingZelosEncounter>),
-    Interactions(Box<InteractionEncounter>),
 }
 
 impl Fight {
@@ -55,10 +55,10 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::Interactions(fight) => fight.is_current(runtime),
+            Self::KingZelos(fight) => fight.is_current(runtime),
             Self::Sequence(fight) => fight.is_current(runtime),
             Self::Timed(fight) => fight.is_current(runtime),
-            Self::KingZelos(fight) => fight.is_current(runtime),
-            Self::Interactions(fight) => fight.is_current(runtime),
         }
     }
 
@@ -67,10 +67,10 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::Interactions(fight) => fight.contains(actor),
+            Self::KingZelos(fight) => fight.contains(actor),
             Self::Sequence(_) => false,
             Self::Timed(fight) => fight.contains(actor),
-            Self::KingZelos(fight) => fight.contains(actor),
-            Self::Interactions(fight) => fight.contains(actor),
         }
     }
 
@@ -79,10 +79,10 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::Interactions(_) => false,
+            Self::KingZelos(fight) => fight.contains_terminal(actor),
             Self::Sequence(fight) => fight.terminal(actor),
             Self::Timed(fight) => fight.contains(actor),
-            Self::KingZelos(fight) => fight.contains_terminal(actor),
-            Self::Interactions(_) => false,
         }
     }
 
@@ -97,10 +97,10 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::Interactions(fight) => fight.projected_death(runtime, actor, now_us),
+            Self::KingZelos(fight) => fight.projected_death(runtime, actor, now_ms),
             Self::Sequence(_) => Ok(false),
             Self::Timed(fight) => fight.projected_death(runtime, actor),
-            Self::KingZelos(fight) => fight.projected_death(runtime, actor, now_ms),
-            Self::Interactions(fight) => fight.projected_death(runtime, actor, now_us),
         }
     }
 
@@ -112,10 +112,10 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::Interactions(_) => Ok(None),
+            Self::KingZelos(fight) => fight.victors(runtime),
             Self::Sequence(_) => Ok(None),
             Self::Timed(fight) => fight.victors(runtime),
-            Self::KingZelos(fight) => fight.victors(runtime),
-            Self::Interactions(_) => Ok(None),
         }
     }
 }
@@ -221,7 +221,10 @@ impl Registry {
             if !phase.fight.is_current(runtime) {
                 return !phase.clear_fire();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::KingZelos(_) | Fight::Sequence(_) | Fight::Timed(_)) {
+            if matches!(
+                phase.fight,
+                Fight::CourtWarlock(_) | Fight::KingZelos(_) | Fight::Sequence(_) | Fight::Timed(_)
+            ) {
                 return true;
             }
             match phase.fight.victors(runtime) {
@@ -272,7 +275,10 @@ impl Registry {
             return;
         };
         for phase in active.iter_mut().filter(|p| p.fight.contains(actor)) {
-            if phase.fight.projected_death(runtime, actor, now_ms, now_us).is_ok()
+            if phase
+                .fight
+                .projected_death(runtime, actor, now_ms, now_us)
+                .is_ok()
                 && let Fight::Cults(fight) = &mut phase.fight
             {
                 let _ = fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at));
@@ -531,11 +537,12 @@ pub(super) fn bind(
     }
     if let Some(phase) = encounter
         .phase
-        .filter(|phase| podzilla::room(*phase).is_some())
+        .as_ref()
+        .filter(|phase| podzilla::room(phase).is_some())
     {
         let (mut prerequisites, mut protected) = (Vec::new(), Vec::new());
         for (&actor, definition) in actors.iter().zip(&encounter.monsters) {
-            if phase == EncounterPhase::PodzillaRootkraken
+            if *phase == EncounterPhase::PodzillaRootkraken
                 && matches!(
                     definition.creature.as_str(),
                     podzilla::ROOTKRAKEN_ACTOR | podzilla::MARROW
@@ -547,12 +554,12 @@ pub(super) fn bind(
             }
         }
         if actors.len() != encounter.monsters.len()
-            || (phase == EncounterPhase::PodzillaRootkraken && protected.len() != 2)
+            || (*phase == EncounterPhase::PodzillaRootkraken && protected.len() != 2)
         {
             return Err(CarrierError::PlanConflict);
         }
         let rules = Rules {
-            cuts: if phase == EncounterPhase::PodzillaRoots {
+            cuts: if *phase == EncounterPhase::PodzillaRoots {
                 13
             } else {
                 0
@@ -564,12 +571,12 @@ pub(super) fn bind(
             },
             window_us: 45_000_000,
             cut_interval_us: 3_000_000,
-            duration_us: if phase == EncounterPhase::PodzillaRootkraken {
+            duration_us: if *phase == EncounterPhase::PodzillaRootkraken {
                 900_000_000
             } else {
                 600_000_000
             },
-            charge_required: phase == EncounterPhase::PodzillaRootkraken,
+            charge_required: *phase == EncounterPhase::PodzillaRootkraken,
         };
         let fight =
             InteractionEncounter::bind(runtime, players, prerequisites, protected, rules, now_us)?;
@@ -1037,10 +1044,21 @@ fn tick_phases(
             };
         }
         let advance = match &mut phase.fight {
-            Fight::Timed(_) => match phase.tick_timed(runtime, states, now_ms, &mut feedback) {
-                Ok(keep) => return keep,
-                Err(error) => Err(error),
-            },
+            Fight::Arbaziloth(fight) => fight
+                .advance(runtime, now_ms, |runtime, at| {
+                    placement(&phase.cells, runtime, at)
+                })
+                .map(|_| ()),
+            Fight::CourtWarlock(fight) => {
+                match tick_court_warlock(runtime, fight, &phase.cells, now_us) {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
+            }
+            Fight::Cults(fight) => {
+                fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at))
+            }
+            Fight::Interactions(_) => Ok(()),
             Fight::KingZelos(fight) => {
                 let occupied = phase.participants.iter().any(|&(actor, session)| {
                     !states.is_dead(actor)
@@ -1050,11 +1068,12 @@ fn tick_phases(
                         })
                 });
                 if occupied && !fight.exit_due(now_ms) {
-                    if let Err(error) =
-                        fight.advance(runtime, now_ms, |runtime, at| placement(&phase.cells, runtime, at))
-                    {
+                    if let Err(error) = fight.advance(runtime, now_ms, |runtime, at| {
+                        placement(&phase.cells, runtime, at)
+                    }) {
                         super::operator_event(&format!(
-                            "encounter_phase_deferred key={} reason={error:?}", phase.key
+                            "encounter_phase_deferred key={} reason={error:?}",
+                            phase.key
                         ));
                     }
                     return true;
@@ -1071,22 +1090,13 @@ fn tick_phases(
                     Err(error) => Err(error),
                 }
             }
-            Fight::Arbaziloth(fight) => fight
-                .advance(runtime, now_ms, |runtime, at| {
-                    placement(&phase.cells, runtime, at)
-                })
-                .map(|_| ()),
-            Fight::CourtWarlock(fight) => {
-                match tick_court_warlock(runtime, fight, &phase.cells, now_us) {
+            Fight::Sequence(fight) => {
+                match fight.tick(runtime, &phase.room, &phase.cells, now_us) {
                     Ok(keep) => return keep,
                     Err(error) => Err(error),
                 }
             }
-            Fight::Interactions(_) => Ok(()),
-            Fight::Cults(fight) => {
-                fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at))
-            }
-            Fight::Sequence(fight) => match fight.tick(runtime, &phase.room, &phase.cells, now_us) {
+            Fight::Timed(_) => match phase.tick_timed(runtime, states, now_ms, &mut feedback) {
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
@@ -1192,7 +1202,7 @@ impl Registry {
         &self,
         runtime: &mut ChannelRuntimeV1,
         player: (ExactActorRef, GameSessionId),
-        interaction: (EncounterPhase, Action),
+        interaction: &(EncounterPhase, Action),
         now: u64,
         publish: bool,
     ) -> bool {
@@ -1206,7 +1216,7 @@ impl Registry {
             let Fight::Interactions(fight) = &mut phase.fight else {
                 return false;
             };
-            phase.room.phase == Some(interaction.0)
+            phase.room.phase.as_ref() == Some(&interaction.0)
                 && super::quest_callbacks::room_contains(&phase.room, at.position())
                 && fight.allows(runtime, player, interaction.1, now)
                 && (!publish || fight.apply(runtime, player, interaction.1, now).is_ok())
@@ -1236,6 +1246,7 @@ fn tick_interaction_room(
     let (_, exit) = phase
         .room
         .phase
+        .as_ref()
         .and_then(podzilla::room)
         .ok_or(CarrierError::PlanConflict)?;
     let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =

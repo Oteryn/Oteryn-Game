@@ -17,7 +17,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
 // The merged source cohorts and native callbacks share a separate boot bound.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1280;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS;
@@ -98,9 +98,10 @@ mod treasure_source;
 mod treasure_source_tests;
 pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
-    EncounterPlayer, EncounterRecovery, EncounterSequence, EncounterTiming, EncounterWave, Facing, ItemCycle,
-    ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer,
-    Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetTransform, TimedInteraction, TimedMechanic,
+    EncounterPlayer, EncounterRecovery, EncounterSequence, EncounterTiming, EncounterWave, Facing,
+    ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation,
+    PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform,
+    TargetTransform, TimedInteraction, TimedMechanic,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,

@@ -227,7 +227,6 @@ fn scenario_case(
         trigger
     } else if erayo {
         Position { x: trigger.x + 1, ..trigger }
-    } else if vampire_coffin {
     } else if yakchal {
         Position { y: trigger.y - 1, ..trigger }
     } else if vampire_coffin {
@@ -839,7 +838,6 @@ fn scenario_case(
     }
     let world = if cartography {
         super::super::cartography_101_fixtures::world()?
-    } else if ghost_cliff {
     } else if yakchal {
         let source = callback.selector.native.as_ref().ok_or("sarcophagus")?;
         let ritual = callback.effects.shared_ritual.as_ref().ok_or("ritual")?;

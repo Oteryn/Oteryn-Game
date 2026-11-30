@@ -397,6 +397,7 @@ fn iceberg_raid_counter_captures_only_a_raid_actor_identity() -> Result<(), Stri
             None,
             raid,
             &observed,
+            None,
         )
     };
     assert!(capture(None).native.is_empty());

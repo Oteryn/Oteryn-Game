@@ -274,7 +274,7 @@ async fn ritual_damage(
         let mut deaths = runtime.borrow_combat_death();
         let receipt = deaths.committed_lethal_receipt(actor).map_err(debug)?;
         deaths.project_committed_lethal(receipt).map_err(debug)?;
-        states.encounter_phases.note_projected_death(&mut runtime, actor, now / 1000);
+        states.encounter_phases.note_projected_death(&mut runtime, actor, now / 1000, now);
     }
     Ok(())
 }

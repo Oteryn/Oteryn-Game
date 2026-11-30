@@ -921,6 +921,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.marlin_trophy_quest",
         "oteryn:quest.outfit_and_addon_quests",
         "oteryn:quest.kilmaresh_quest",
+        "oteryn:quest.sea_of_light_quest",
         "oteryn:quest.the_ape_city_quest",
         "oteryn:quest.the_beginning_quest",
         "oteryn:quest.the_djinn_war_efreet_faction",
@@ -1374,6 +1375,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             "oteryn:quest.draconia_quest",
             Some("oteryn:quest-npc-program.draconia"),
         ),
+        ("oteryn:quest.sea_of_light_quest", None),
         ("oteryn:quest.the_order_of_the_stag_quest", None),
         (
             questpc2_gnomus_source::QUEST,

@@ -73,14 +73,6 @@ pub trait EncounterHooks: std::fmt::Debug + Send + Sync + std::any::Any {
     fn as_any(&self) -> &dyn std::any::Any;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
     fn contains(&self, actor: ExactActorRef) -> bool;
-    /// Hooks that require a custom commit refuse staged and periodic paths by default.
-    fn blocks_staged_damage(&self, actor: ExactActorRef, _now_ms: Option<u64>) -> bool {
-        self.contains(actor)
-    }
-    /// Applied after replay lookup so the receipt retains the original requested hit.
-    fn minimum_health(&self, _actor: ExactActorRef) -> i64 {
-        0
-    }
     /// Hooks installed by the current phase owner may handle a melee or staged spell
     /// commit whose carrier has already checked its caller and target generations.
     fn supports_local_damage(&self, _: ExactActorRef) -> bool {
@@ -813,8 +805,18 @@ impl ChannelRuntimeV1 {
         actor: ExactActorRef,
         interval: std::ops::Range<u64>,
     ) -> Result<(), CarrierError> {
+        self.set_encounter_damage_window(actor, interval, 0)
+    }
+
+    /// Publish an exact actor's vulnerability interval and its damage floor.
+    pub fn set_encounter_damage_window(
+        &mut self,
+        actor: ExactActorRef,
+        interval: std::ops::Range<u64>,
+        minimum_health: i64,
+    ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        if interval.start > interval.end {
+        if interval.start > interval.end || minimum_health < 0 {
             return Err(CarrierError::PlanConflict);
         }
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
@@ -825,7 +827,7 @@ impl ChannelRuntimeV1 {
                 spell_combat,
                 ..
             } if *health > 0 => {
-                spell_combat.encounter_vulnerability_ms = Some(interval);
+                spell_combat.encounter_vulnerability_ms = Some((interval, minimum_health));
                 Ok(())
             }
             _ => Err(CarrierError::CreatureTargetMismatch),

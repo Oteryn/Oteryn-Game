@@ -955,7 +955,7 @@ fn definition_hash(
             // Offering receipts change custody and Channel state, without a quest-state write.
             transition.quest == quest
                 && !world_callbacks::shared_offerings::registered_transition(transition)
-            && !(transition.effects.is_empty()
+                && !(transition.effects.is_empty()
                     && world_callbacks::shared_ritual::registered_transition(transition))
         })
         .collect();

@@ -468,6 +468,14 @@ pub enum EncounterPhase {
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
     Cults,
+    #[serde(rename = "king_zelos")]
+    KingZelos,
+    #[serde(rename = "podzilla_coin_toss")]
+    PodzillaCoinToss,
+    #[serde(rename = "podzilla_rootkraken")]
+    PodzillaRootkraken,
+    #[serde(rename = "podzilla_roots")]
+    PodzillaRoots,
     #[serde(rename = "timed_interaction")]
     TimedInteraction(TimedInteraction),
 }
@@ -500,14 +508,6 @@ pub enum TimedMechanic {
         cast_interval_ms: u32,
         pole_reuse_ms: u32,
     },
-    #[serde(rename = "king_zelos")]
-    KingZelos,
-    #[serde(rename = "podzilla_coin_toss")]
-    PodzillaCoinToss,
-    #[serde(rename = "podzilla_rootkraken")]
-    PodzillaRootkraken,
-    #[serde(rename = "podzilla_roots")]
-    PodzillaRoots,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -636,7 +636,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
-        encounter.phase.is_some_and(|phase| {
+        encounter.phase.as_ref().is_some_and(|phase| {
             super::super::podzilla::room(phase).is_some()
                 && callback.key == super::super::podzilla::entry(phase)
                 && callback.quest == super::super::podzilla::QUEST
@@ -1321,8 +1321,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let foreign_podzilla = !podzilla_room
             && encounter
                 .phase
+                .as_ref()
                 .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
-        if foreign_podzilla || sequence_invalid
+        if foreign_podzilla
+            || sequence_invalid
             || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0
