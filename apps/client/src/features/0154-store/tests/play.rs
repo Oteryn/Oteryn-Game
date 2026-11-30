@@ -494,3 +494,47 @@ fn store_inbox_waits_for_pending_browse_before_requesting_claims()
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn store_notice_respects_the_server_log_unread_filter() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        cui3::store::{StoreCataloguePage, encode_catalogue_page},
+        server_mechanic::{CommandStatus, ServerMechanicResponse},
+    };
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, ConsoleTab};
+
+    let (link, mut incoming, outbox) = play_channel();
+    outbox.store_initialize(true, false);
+    let tab = ChannelTab::ServerLog;
+    link.chat_open_entry(&ChannelEntry::Local(tab.clone()));
+    assert_eq!(link.chat_panel().console.current, Some(tab.clone()));
+    link.chat_console_tab(ConsoleTab::All);
+    let payload = encode_catalogue_page(&StoreCataloguePage {
+        catalog_revision: "rev-1".into(),
+        offers: Vec::new(),
+        next_page_cursor: String::new(),
+        total_coins: 0,
+        transferable_coins: 0,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    for (sequence, visible) in [(1, false), (2, true)] {
+        crate::play::mailbox::lock(&link.mailbox)
+            .chat
+            .console
+            .filters
+            .store = visible;
+        link.store_request(183, Vec::new());
+        assert!(matches!(
+            incoming.try_recv()?,
+            crate::combat_input::PlayCommand::ServerMechanic(_)
+        ));
+        outbox.store_result(&ServerMechanicResponse {
+            command_id: sequence,
+            server_sequence: sequence,
+            status: CommandStatus::Accepted,
+            payload: payload.clone(),
+        });
+        assert_eq!(link.chat_panel().console.tab_unread(Some(&tab)), visible);
+    }
+    Ok(())
+}

@@ -1001,14 +1001,15 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/spells.manifest.json"
     )))?;
-    for (field, pin) in [
+    let fields = [
         "item_profiles",
         "item_profile_updates",
         "starting_loadout_item_profiles",
-    ]
-    .into_iter()
-    .zip(custody["inputs"].as_array().ok_or("custody input pins")?)
-    {
+        "library_corpse_item_profiles",
+    ];
+    let pins = custody["inputs"].as_array().ok_or("custody input pins")?;
+    assert_eq!(pins.len(), fields.len());
+    for (field, pin) in fields.into_iter().zip(pins) {
         assert_eq!(
             pin["path"],
             format!(

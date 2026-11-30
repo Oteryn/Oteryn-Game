@@ -110,21 +110,15 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn store_open_premium_time(&self) {
+    pub(crate) fn store_open_blessings(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let store = &mut mailbox.store;
+        if let Some(command) = oteryn_client_ui::store::open_blessings(store)
+            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
         {
-            let mut mailbox = lock(&self.mailbox);
-            if !mailbox.store.selected
-                || mailbox.store.pending
-                || mailbox.store.confirmed_purchase.is_some()
-                || mailbox.store.gift.confirmed.is_some()
-                || mailbox.store.gift.pending.is_some()
-            {
-                return;
-            }
-            mailbox.store.open = true;
-            mailbox.store.page = oteryn_client_ui::store::StorePage::Catalogue;
+            store.pending = false;
+            store.feedback = Some(tr!("The session has ended").into());
         }
-        self.store_browse("premium-time", "", 0, 0);
     }
 
     pub fn store_select_product(&self, index: usize) -> bool {

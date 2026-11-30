@@ -133,6 +133,7 @@ impl PlayLink {
             panel.loot_tracked.clear();
             panel.auto_tracked.clear();
             panel.pending_drop_values.clear();
+            panel.pending_drop_groups.clear();
             panel.feedback = None;
         }
     }

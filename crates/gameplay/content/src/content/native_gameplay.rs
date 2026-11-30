@@ -14,6 +14,7 @@ mod boss_reward_bindings;
 mod galthen_furniture;
 #[path = "native_gameplay/galthen_loot.rs"]
 mod galthen_loot;
+mod library_corpse_items;
 #[path = "native_gameplay/m25_corpse_items.rs"]
 mod m25_corpse_items;
 
@@ -212,6 +213,8 @@ struct ProvisioningManifest {
     starting_loadout_item_profiles: Option<FilePin>,
     #[serde(default)]
     item_profile_updates: Option<FilePin>,
+    #[serde(default)]
+    library_corpse_item_profiles: Option<FilePin>,
     #[serde(default)]
     spell_appearances: Option<FilePin>,
     #[serde(default)]
@@ -952,6 +955,36 @@ impl NativeGameplayInput {
             }
             None => native_cosmetics::unavailable(),
         };
+        let item_keys = manifest
+            .item_keys
+            .map(|pin| load(pin, MAX_PROFILES))
+            .transpose()?;
+        let library_corpses = manifest
+            .library_corpse_item_profiles
+            .map(|pin| load(pin, MAX_PROFILES))
+            .transpose()?;
+        let item_profiles = library_corpse_items::merge(
+            starting_loadout_input::merge(
+                item_profile_updates::merge(
+                    manifest
+                        .item_profiles
+                        .map(|pin| load(pin, MAX_ITEM_PROFILES))
+                        .transpose()?,
+                    manifest
+                        .item_profile_updates
+                        .map(|pin| load(pin, MAX_PROFILES))
+                        .transpose()?,
+                )?,
+                manifest
+                    .starting_loadout_item_profiles
+                    .map(|pin| load(pin, MAX_PROFILES))
+                    .transpose()?,
+            )?,
+            library_corpses,
+            item_keys
+                .as_ref()
+                .filter(|_| manifest.loot_tables.is_some()),
+        )?;
         Ok(Self {
             cosmetics,
             native_map_profile: manifest.native_map_profile,
@@ -975,10 +1008,7 @@ impl NativeGameplayInput {
                 .progression
                 .map(|pin| load(pin, MAX_PROGRESSION_SECTION_BYTES))
                 .transpose()?,
-            item_keys: manifest
-                .item_keys
-                .map(|pin| load(pin, MAX_PROFILES))
-                .transpose()?,
+            item_keys,
             loot_tables: manifest
                 .loot_tables
                 .map(|pin| load(pin, MAX_PROFILES))
@@ -987,22 +1017,7 @@ impl NativeGameplayInput {
             source_selection: load(manifest.source_selection, MAX_SELECTION)?,
             creature_profiles: load(manifest.creature_profiles, MAX_CREATURE_PROFILES)?,
             presentation_profiles: load(manifest.presentation_profiles, MAX_PROFILES)?,
-            item_profiles: starting_loadout_input::merge(
-                item_profile_updates::merge(
-                    manifest
-                        .item_profiles
-                        .map(|pin| load(pin, MAX_ITEM_PROFILES))
-                        .transpose()?,
-                    manifest
-                        .item_profile_updates
-                        .map(|pin| load(pin, MAX_PROFILES))
-                        .transpose()?,
-                )?,
-                manifest
-                    .starting_loadout_item_profiles
-                    .map(|pin| load(pin, MAX_PROFILES))
-                    .transpose()?,
-            )?,
+            item_profiles,
             spell_appearances: manifest
                 .spell_appearances
                 .map(|pin| load(pin, MAX_PROFILES))
@@ -1559,6 +1574,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         m25_corpse_items::admit_exact_bindings(&mut admitted, &m25_items)?;
         source_reward_items.extend(m25_items);
         source_reward_items.extend(galthen_furniture::qualified_records()?);
+        source_reward_items.extend(library_corpse_items::qualified_records()?);
         let galthen_source = galthen_loot::qualified_records()?;
         let galthen_global = galthen_loot::qualified_global_records(&galthen_source)?;
         source_reward_items.extend(galthen_source);
@@ -1988,6 +2004,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         .then(|| super::creature_reward::LootTablesSection::decode(sections[11], &creatures))
         .transpose()?;
     if let (Some(loot), Some(items)) = (&mut loot, &items) {
+        library_corpse_items::apply_loot_facts(loot, items);
         apply_loot_item_stack_policies(loot, items);
     }
     let reward_table = Arc::new(
@@ -3845,6 +3862,49 @@ mod tests {
             serde_json::from_slice::<ItemProfilesDocument>(&pin.bytes)? == source,
             "compaction must round-trip every known and unknown fact"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn library_corpse_profiles_require_the_manifest_pin() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
+        let path = root.join("spells.manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        let pinned = NativeGameplayInput::from_manifest(&path)?;
+        let fields = manifest.as_object_mut().ok_or("manifest fields")?;
+        let supplement = fields.remove("library_corpse_item_profiles");
+        let scratch =
+            std::env::temp_dir().join(format!("oteryn-library-manifest-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch)?;
+        // Resolve each original locator against the shipped manifest before copying it.
+        for value in fields.values_mut() {
+            if let Some(relative) = value["path"].as_str() {
+                value["path"] = root
+                    .join(relative)
+                    .canonicalize()?
+                    .to_string_lossy()
+                    .into_owned()
+                    .into();
+            }
+        }
+        let legacy_path = scratch.join("manifest.json");
+        std::fs::write(&legacy_path, serde_json::to_vec(&manifest)?)?;
+        let legacy = NativeGameplayInput::from_manifest(&legacy_path);
+        std::fs::remove_dir_all(scratch)?;
+        let legacy = legacy?;
+        let profiles = |input: NativeGameplayInput| -> Result<ItemProfilesDocument, Box<dyn std::error::Error>> {
+            Ok(serde_json::from_slice(&input.item_profiles.ok_or("Item provider")?.bytes)?)
+        };
+        let added = library_corpse_items::qualified_records()?;
+        let mut expected = profiles(legacy)?;
+        assert!(expected.records.iter().all(|row| !added.contains(row)));
+        assert!(
+            supplement.is_some(),
+            "the shipped manifest must pin the supplement"
+        );
+        expected.records.extend(added);
+        assert_eq!(profiles(pinned)?.records, expected.records);
         Ok(())
     }
 

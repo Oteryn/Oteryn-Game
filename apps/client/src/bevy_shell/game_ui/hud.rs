@@ -203,6 +203,18 @@ fn activate(
                 match filter {
                     battle::Filter::Players => list.players = !list.players,
                     battle::Filter::Monsters => list.creatures = !list.creatures,
+                    battle::Filter::Npcs => list.hide_npcs = !list.hide_npcs,
+                    battle::Filter::NonSkull => list.hide_non_skull = !list.hide_non_skull,
+                    battle::Filter::Party => list.hide_party = !list.hide_party,
+                    battle::Filter::Guild => {
+                        use crate::play::feature_0017_attack::view::GuildFilter;
+                        list.guild = if list.guild == GuildFilter::OutsideGuild {
+                            GuildFilter::Any
+                        } else {
+                            GuildFilter::OutsideGuild
+                        };
+                    }
+                    battle::Filter::Summons => list.hide_summons = !list.hide_summons,
                 }
             } else {
                 list.filters_collapsed = !list.filters_collapsed;
@@ -218,18 +230,23 @@ fn activate(
         return;
     }
     match action.command {
-        Command::Attack(target) => play.link.battle_request(
-            if play
-                .link
-                .battle_panel()
-                .combat
-                .is_some_and(|combat| combat.target == Some(target))
-            {
-                Action::Stop
-            } else {
-                Action::Attack(target)
-            },
-        ),
+        Command::Attack(target) => {
+            if play.view.battle_row_use_with(&play.link, target) {
+                return;
+            }
+            play.link.battle_request(
+                if play
+                    .link
+                    .battle_panel()
+                    .combat
+                    .is_some_and(|combat| combat.target == Some(target))
+                {
+                    Action::Stop
+                } else {
+                    Action::Attack(target)
+                },
+            );
+        }
         Command::BattleCycle(previous) => {
             // Target cycling follows the primary list even while editing another list.
             let rows = play.link.filtered_battle_rows(0);
