@@ -14,6 +14,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
 
+mod waves;
+use waves::WaveFight;
+
 mod rebirth;
 mod shared_deaths;
 
@@ -40,6 +43,7 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    Waves(Box<WaveFight>),
     Rebirth(Box<rebirth::Rebirth>),
     Interactions(Box<InteractionEncounter>),
 }
@@ -50,6 +54,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::Waves(fight) => fight.is_current(runtime),
             Self::Rebirth(fight) => fight.is_current(runtime),
             Self::Interactions(fight) => fight.is_current(runtime),
         }
@@ -60,6 +65,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::Waves(fight) => fight.contains(actor),
             Self::Rebirth(fight) => fight.contains(actor),
             Self::Interactions(fight) => fight.contains(actor),
         }
@@ -70,6 +76,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::Waves(fight) => fight.contains_terminal(actor),
             Self::Rebirth(fight) => fight.is_boss(actor),
             Self::Interactions(_) => false,
         }
@@ -85,6 +92,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::Waves(fight) => Ok(fight.projected_death(actor)),
             Self::Rebirth(fight) => Ok(fight.projected_death(actor)),
             Self::Interactions(fight) => fight.projected_death(runtime, actor, now_us),
         }
@@ -98,6 +106,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::Waves(fight) => Ok(fight.victors()),
             Self::Rebirth(fight) => fight.victors(runtime),
             Self::Interactions(_) => Ok(None),
         }
@@ -253,17 +262,29 @@ impl Registry {
             let (_, recipients) = phase.frozen.get_or_insert_with(|| {
                 (
                     entry.target,
-                    grizzly_kills::freeze_encounter_credit(
-                        runtime,
-                        states,
-                        &entry.creature,
-                        &phase.credits,
-                        &entry.damage_shares,
-                        matches!(phase.fight, Fight::Arbaziloth(_)).then_some(entry.facts.death),
-                    ),
+                    if matches!(phase.fight, Fight::Waves(_)) {
+                        grizzly_kills::freeze_reward_room_credit(
+                            runtime,
+                            states,
+                            entry,
+                            &phase.credits,
+                        )
+                    } else {
+                        grizzly_kills::freeze_encounter_credit(
+                            runtime,
+                            states,
+                            &entry.creature,
+                            &phase.credits,
+                            &entry.damage_shares,
+                            matches!(phase.fight, Fight::Arbaziloth(_))
+                                .then_some(entry.facts.death),
+                        )
+                    },
                 )
             });
-            grizzly_kills::replace_encounter_native_credit(entry, recipients.clone());
+            if !matches!(phase.fight, Fight::Waves(_)) || !recipients.is_empty() {
+                grizzly_kills::replace_encounter_native_credit(entry, recipients.clone());
+            }
         }
     }
 }
@@ -282,6 +303,21 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if let Some(EncounterPhase::WaveSequence(sequence)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::Waves(Box::new(WaveFight::bind(
+                runtime, sequence, actors, players, &cells, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
     if let Some(EncounterPhase::Rebirth(plan)) = &encounter.phase {
         return Ok(ActivePhase {
             key,
@@ -861,6 +897,10 @@ fn tick_phases(
             Fight::Cults(fight) => {
                 fight.advance(runtime, |runtime, at| placement(cells, runtime, at))
             }
+            Fight::Waves(fight) => match fight.advance(runtime, states, cells, room, now_us) {
+                Ok(keep) => return keep,
+                Err(error) => Err(error),
+            },
         };
         if let Err(error) = advance {
             super::operator_event(&format!(

@@ -96,8 +96,8 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    ActorRelativeSpawn, CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
-    EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
+    ActorRelativeSpawn, CallbackEffectSet, CallbackEffects, Encounter, EncounterCreatureMorph, EncounterMonster, EncounterPhase,
+    EncounterPlayer, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
     MagicEffect, MountReward, PairedTransform, PartyStation, PartyTransfer, Portal, PortalPair,
     QuestCompletion, RebirthPhase, RewardDoor, SharedLatch, StartupTransform, TargetTransform,
 };
@@ -927,6 +927,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/source-outfits.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/the-first-dragon.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/spirithunters.json"

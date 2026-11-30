@@ -1,15 +1,14 @@
 //! World callbacks share the existing transaction-clock state language.
 use super::{Callback, QuestEffect, QuestEffectKind, QuestTrack};
-use crate::quest::reward_callbacks::{StateCondition, StateMutation, StateOperation};
+use crate::quest::reward_callbacks::{StateMutation, StateOperation};
 
 pub(super) fn mutates(operation: &StateOperation) -> bool {
     !matches!(operation.effect, StateMutation::Add { value: 0 })
 }
 pub(super) fn refreshes_clock(callback: &Callback) -> bool {
-    callback.operations().any(|operation| {
-        matches!(operation.from, StateCondition::ElapsedAtLeast { seconds } if seconds > 0)
-            && matches!(operation.effect, StateMutation::SetNow)
-    })
+    callback
+        .operations()
+        .any(StateOperation::advances_reward_clock)
 }
 pub(super) fn valid(callback: &Callback) -> bool {
     callback.operations().all(StateOperation::valid)
@@ -73,7 +72,7 @@ pub(super) fn append_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::quest::{QuestComparison, admission_binding};
+    use crate::quest::{QuestComparison, admission_binding, reward_callbacks::StateCondition};
 
     #[test]
     fn elapsed_clock_binding_cannot_be_stripped_or_retargeted() -> Result<(), String> {

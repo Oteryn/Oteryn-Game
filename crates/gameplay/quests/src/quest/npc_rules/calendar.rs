@@ -46,12 +46,81 @@ impl NpcUtcCalendar {
     }
 }
 
-pub(super) fn within(seconds: i64, start: (u8, u8), end: (u8, u8)) -> Result<bool, NpcRuleError> {
+pub(in crate::quest) fn within(
+    seconds: i64,
+    start: (u8, u8),
+    end: (u8, u8),
+) -> Result<bool, NpcRuleError> {
     let calendar = NpcUtcCalendar::from_epoch(seconds)?;
     let date = (calendar.month, calendar.day);
-    Ok(if start <= end {
+    Ok(in_window(date, start, end))
+}
+
+fn in_window(date: (u8, u8), start: (u8, u8), end: (u8, u8)) -> bool {
+    if start <= end {
         start <= date && date <= end
     } else {
         date >= start || date <= end
-    })
+    }
+}
+
+pub(in crate::quest) fn valid_window(start: (u8, u8), end: (u8, u8)) -> bool {
+    valid_date(start.0, start.1) && valid_date(end.0, end.1)
+}
+
+pub(in crate::quest) fn new_annual_window(
+    previous: i64,
+    now: i64,
+    start: (u8, u8),
+    end: (u8, u8),
+) -> bool {
+    let Ok(current) = NpcUtcCalendar::from_epoch(now) else {
+        return false;
+    };
+    if !valid_window(start, end)
+        || !in_window((current.month, current.day), start, end)
+        || previous >= now
+    {
+        return false;
+    }
+    let epoch = |date: NpcUtcCalendar| {
+        i64::from(date.year) - i64::from(start > end && (date.month, date.day) < start)
+    };
+    previous <= 0
+        || NpcUtcCalendar::from_epoch(previous).is_ok_and(|date| epoch(date) < epoch(current))
+}
+
+#[cfg(test)]
+mod annual_window_tests {
+    use super::new_annual_window;
+
+    #[test]
+    fn annual_window_resets_at_opening_and_rejects_repeated_and_out_of_season_claims() {
+        let start = (1, 14);
+        let end = (2, 12);
+        let opening_2026 = 1_768_348_800;
+        let closing_2026 = opening_2026 + 29 * 86_400;
+        assert!(new_annual_window(-1, opening_2026, start, end));
+        assert!(!new_annual_window(-1, opening_2026 - 1, start, end));
+        assert!(!new_annual_window(-1, closing_2026 + 86_400, start, end));
+        assert!(!new_annual_window(opening_2026, closing_2026, start, end));
+        assert!(new_annual_window(
+            closing_2026,
+            opening_2026 + 365 * 86_400,
+            start,
+            end
+        ));
+        assert!(!new_annual_window(
+            opening_2026 - 14 * 86_400,
+            opening_2026,
+            (12, 20),
+            end
+        ));
+        assert!(new_annual_window(
+            opening_2026 - 30 * 86_400,
+            opening_2026,
+            (12, 20),
+            end
+        ));
+    }
 }
