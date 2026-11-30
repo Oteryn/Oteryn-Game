@@ -13,7 +13,7 @@ pub(super) fn capture_prefix(scenario: &str) -> ReplayResult<&'static str> {
 pub(super) fn selects_m01(batch: &str, scenario: &str) -> bool {
     let index = match scenario {
         "M01.client" => 128,
-        "M01.full" => 307,
+        "M01.full" => 308,
         _ => return false,
     };
     if batch == "all" {

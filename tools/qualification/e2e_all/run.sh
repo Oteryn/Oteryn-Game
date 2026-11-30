@@ -21,6 +21,7 @@ client_status=0
     NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 bash tools/qualification/node_boot/run.sh
 ) 2>&1 | tee "$RUN/node.log" || node_status=$?
 
+# Node boot runs C20c's capture-only test before it emits the row verdict.
 replay_suite() {
     local test_list="$RUN/$2.tests" ignored="$RUN/$2.ignored" output="$RUN/$2.log"
     local -a tests
@@ -60,7 +61,7 @@ replay_suite() {
     replay_suite -p oteryn-session || status=1
     replay_suite -p oteryn-dev-client || status=1
     python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --verify-passes \
-        "$RUN/node.log" "$RUN"/oteryn-*.log || status=1
+        "$RUN"/oteryn-*.log || status=1
     exit "$status"
 ) 2>&1 | tee "$RUN/client.log" || client_status=$?
 

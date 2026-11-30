@@ -4,7 +4,7 @@
 //! 3. Set the guest list through the panel and re-query to prove the ACL revision advances.
 //! 4. Log out, freshly admit, re-query and require the durable ACL revision/ownership to agree.
 //!
-//! The disposable fixture prepares an ended authored auction. The live owner settles it.
+//! The disposable qualification database starts this journey with the authored house settled.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::{
@@ -13,6 +13,28 @@ use oteryn_dev_client::client_runtime::{
 };
 use oteryn_dev_client::client_ui::house as panel_ui;
 use sqlx::Connection;
+
+const TOWNS: [&str; 5] = ["thais", "carlin", "venore", "edron", "ab_dendriel"];
+
+/// Query every town until a catalogue page carries rows; returns the town key used.
+async fn catalogue(
+    client: &mut DevClientSession,
+    panel: &mut panel_ui::Panel,
+) -> TestResult<Option<String>> {
+    for town in TOWNS {
+        panel.town = format!("oteryn:content.area.city.{town}");
+        let reply = send(client, panel, None, false).await?;
+        if reply.status != CommandStatus::Accepted {
+            return Err(
+                format!("step=query town={town} observed=status:{:?}", reply.status).into(),
+            );
+        }
+        if !panel.page.rows.is_empty() {
+            return Ok(Some(panel.town.clone()));
+        }
+    }
+    Ok(None)
+}
 
 pub(super) const HOUSE: &str = "oteryn:content.house.upper_swamp_lane_4";
 
@@ -84,6 +106,69 @@ pub(super) async fn fixture_character(
     Ok(character.as_slice().try_into()?)
 }
 
+/// Reproduce the post-settlement rows from S7 in the disposable World.
+/// These three rows share the same acquisition receipt and content pin.
+pub(super) async fn seed_settled_house(clients: &SeamClients<'_>) -> TestResult {
+    let house = authored_house()?;
+    let rent = house["rent_gold"]
+        .as_i64()
+        .filter(|rent| *rent > 0 && house["kind"] == "private_house")
+        .ok_or("house fixture requires authored private rent")?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut tx = database.begin().await?;
+    let seeded = sqlx::query(
+        "WITH activation AS (
+            SELECT world_id,server_artifact_digest FROM game_content_activations
+            WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
+            ORDER BY activation_sequence DESC LIMIT 1
+         ), property AS (
+            INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest,
+                owner_character_id,owner_account_id,acquisition_receipt_ref,paid_until)
+            SELECT a.world_id,$3,'private_house',3,$4,a.server_artifact_digest,
+                c.character_id,c.account_id,game_character_uuid_v7(),statement_timestamp()+interval '30 days'
+            FROM activation a JOIN game_character_roots c USING(world_id)
+            WHERE c.character_id=encode($5,'hex')::uuid AND c.account_id=$6::text::uuid
+            ON CONFLICT (world_id,house_key) DO NOTHING RETURNING *
+         ), slot AS (
+            INSERT INTO game_account_housing_slots(account_id,world_id,house_key)
+            SELECT owner_account_id,world_id,house_key FROM property
+         )
+         INSERT INTO game_house_ownership(world_id,house_key,owner_character_id,ownership_revision,acquisition_receipt_ref)
+         SELECT world_id,house_key,owner_character_id,ownership_generation,acquisition_receipt_ref FROM property",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .bind(HOUSE)
+    .bind(rent)
+    .bind(clients.characters[0].as_slice())
+    .bind(&clients.accounts[0])
+    .execute(&mut *tx)
+    .await?;
+    if seeded.rows_affected() == 0 {
+        let owned: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_house_properties p
+             WHERE p.world_id=encode($1,'hex')::uuid AND p.house_key=$2 AND p.state=3
+               AND p.owner_character_id=encode($3,'hex')::uuid AND p.owner_account_id=$4::text::uuid
+               AND p.content_digest=(SELECT server_artifact_digest FROM game_content_activations
+                   WHERE world_id=p.world_id AND channel_id=encode($5,'hex')::uuid
+                   ORDER BY activation_sequence DESC LIMIT 1))",
+        )
+        .bind(clients.world.as_slice())
+        .bind(HOUSE)
+        .bind(clients.characters[0].as_slice())
+        .bind(&clients.accounts[0])
+        .bind(clients.channel.as_slice())
+        .fetch_one(&mut *tx)
+        .await?;
+        if !owned {
+            return Err("house fixture did not establish settled ownership".into());
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+
 const AUCTION: &str = "01934f10-7c04-7021-805b-3b1122334491";
 
 async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
@@ -130,19 +215,6 @@ async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
     sqlx::query("INSERT INTO game_house_bids VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,1,$5,1,1,$5+1)")
         .bind(AUCTION).bind(&clients.accounts[0]).bind(&world).bind(&character).bind(rent).execute(&mut *tx).await?;
     tx.commit().await?;
-    Ok(())
-}
-
-async fn catalogue(client: &mut DevClientSession, panel: &mut panel_ui::Panel) -> TestResult {
-    let authored = authored_house()?;
-    let town = authored["town"]["key"]
-        .as_str()
-        .ok_or("house fixture town")?;
-    panel.town = town.into();
-    let reply = send(client, panel, None, false).await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("step=catalogue observed={:?}", reply.status).into());
-    }
     Ok(())
 }
 
@@ -205,30 +277,36 @@ pub(super) async fn prepare_owned_house(
         }
         client = prepared;
     }
-    evidence(&format!(
-        "G01_CHECK step=served-ownership status=PASS house={HOUSE}"
-    ));
+    evidence(&format!("G01_CHECK step=served-ownership status=PASS house={HOUSE}"));
     Ok(client)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let guest = *clients.characters.first().ok_or("G01 guest character")?;
-    character_prep::declare_seeded(
-        "G01",
-        "level 20 and ended authored auction",
-        "owner settlement eligibility",
-    );
-    let identity = character_prep::dedicated_character(clients, "NODE_BOOT_G01_ACCOUNT").await?;
-    let clients = &identity.clients(clients);
-    let mut client = prepare_owned_house(clients, 0xc1).await?;
+    let accounts = [required("NODE_BOOT_G01_ACCOUNT")?];
+    let characters = [fixture_character(clients, &accounts[0]).await?];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    seed_settled_house(clients).await?;
+    let mut client = connect_character(clients, 0xc1, 0).await?;
     if !client.selected_capabilities().contains(&49) {
         return Err("step=admit observed=house-capability-not-selected".into());
     }
     let world = WorldId::decode(&clients.world)?;
     let mut panel = panel_ui::Panel::default();
     panel.admitted(*world.as_bytes(), client.selected_capabilities());
-    catalogue(&mut client, &mut panel).await?;
-    let town = panel.town.clone();
+    let authored = authored_house()?;
+    let town = authored["town"]["key"]
+        .as_str()
+        .ok_or("house fixture town")?;
+    panel.town = town.into();
+    let query = send(&mut client, &mut panel, None, false).await?;
+    if query.status != CommandStatus::Accepted {
+        return Err(format!("step=catalogue observed={:?}", query.status).into());
+    }
     panel.index = panel
         .page
         .rows
@@ -264,7 +342,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=set-guests observed=acl-revision-missing-from-catalogue".into());
     }
-    let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+    let (result, detail, _, _) = harness_support::asserted_logout(&mut client, clients.url).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -272,7 +350,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut fresh = connect_character(clients, 0xc2, 0).await?;
     let mut again = panel_ui::Panel::default();
     again.admitted(*world.as_bytes(), fresh.selected_capabilities());
-    again.town = town;
+    again.town = town.into();
     send(&mut fresh, &mut again, None, false).await?;
     let durable = again
         .page
@@ -280,7 +358,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .find(|row| row.house == HOUSE && row.owned)
         .map(|row| row.acl_revision);
-    let (result, detail, _, _) = logout_retrying_busy(&mut fresh).await?;
+    let (result, detail, _, _) = harness_support::asserted_logout(&mut fresh, clients.url).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }

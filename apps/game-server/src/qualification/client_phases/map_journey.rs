@@ -72,7 +72,7 @@ async fn walk_map_route(
     path: &[StepDirection],
     bounds: TilePos,
 ) -> TestResult {
-    let world = world.clone();
+    let world = BundleWorld::clone(world);
     walk_with_landing_budget(
         client,
         path,

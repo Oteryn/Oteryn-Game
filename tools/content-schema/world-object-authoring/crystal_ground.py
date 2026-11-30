@@ -6,14 +6,16 @@ import json
 import sys
 from pathlib import Path
 
-from summer_ground import APPEARANCES_SHA256, ROOT, ground_record, read_appearances
+from summer_ground import APPEARANCES_SHA256, ROOT, ground_records, read_appearances
 
 sys.path.insert(0, str(ROOT / "tools/content-schema/native-gameplay"))
 from build_crystal_item_collision import load_source
 from build_source_world import fields, policies
 
-SHARD = ROOT / "content/world/terrain/terrain-09000-09492.json"
+SHARD = ROOT / "content/world/terrain/terrain-09000-09476.json"
 PLACEMENTS = ROOT / "content/world/placements/index.json"
+# An existing traversal record also carries Crystal's known sight flag for this ground.
+SHARED_GROUND = {54061}
 
 
 def regenerate(source, check):
@@ -22,7 +24,7 @@ def regenerate(source, check):
     identifiers = {fields(record)[1][0] for record in fields(appearance_bytes)[1]}
     donor = {
         item["server_item_id"]: item
-        for item in policies(appearance_bytes, xml, identifiers)
+        for item in policies(appearance_bytes, xml, identifiers, crystal_blocking=True)
     }
     artifact = f"content/assets/files/appearances-{APPEARANCES_SHA256}.dat"
     official_bytes = (ROOT / artifact).read_bytes()
@@ -33,6 +35,7 @@ def regenerate(source, check):
         record["provenance"]["source_item_id"]
         for record in json.loads(SHARD.read_bytes())["records"]
     } if SHARD.exists() else set()
+    previously_covered = previous | SHARED_GROUND
     index = json.loads(PLACEMENTS.read_bytes())
     # The scoped overlay owns these IDs and restricts their placements.
     scoped = {
@@ -44,12 +47,13 @@ def regenerate(source, check):
         if shard != SHARD
         for record in json.loads(shard.read_bytes())["records"]
     }
-    records = []
+    covered = []
+    retained = []
     for row in index["palette"]:
         identifier = row["source_item_id"]
         if identifier in scoped:
             continue
-        if not row["provisional"] and identifier not in previous:
+        if not row["provisional"] and identifier not in previously_covered:
             continue
         source_item = donor.get(identifier)
         appearance = official.get(identifier)
@@ -61,13 +65,14 @@ def regenerate(source, check):
             or source_item["block_solid"] != ("unpass" in appearance.flags)
         ):
             continue
-        record = ground_record(ROOT, artifact, appearance, identifier)
-        row.update(key=record["identity"]["key"], provisional=False)
-        if record["identity"]["key"] not in existing:
-            records.append(record)
-    # Sixteen appearance-only ground records are owned by the Dawnport and Blood Vestibule shards.
-    if len(records) != 477 or not any(r["provenance"]["source_item_id"] == 53066 for r in records):
-        raise ValueError(f"Crystal ground catalogue coverage changed: {len(records)}")
+        key = f"oteryn:terrain.tibia.i{identifier}"
+        row.update(key=key, provisional=False)
+        covered.append(identifier)
+        if key not in existing:
+            retained.append(identifier)
+    records = ground_records(retained, allow_blocking=True)
+    if len(covered) != 477 or 53066 not in covered:
+        raise ValueError(f"Crystal ground catalogue coverage changed: {len(covered)}")
     for path, document in (
         (SHARD, {"family": "Terrain", "records": records}),
         (PLACEMENTS, index),

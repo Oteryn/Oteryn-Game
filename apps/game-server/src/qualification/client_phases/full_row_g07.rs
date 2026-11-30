@@ -77,8 +77,8 @@ async fn first_entry(client: &mut DevClientSession) -> TestResult<Option<wire::E
     }
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let (result, detail, _, _) = logout_retrying_busy(client).await?;
+async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    let (result, detail, _, _) = harness_support::asserted_logout(client, clients.url).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -137,6 +137,7 @@ async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+
 async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
     use full_row_g01::HOUSE;
     use oteryn_dev_client::client_runtime::house_transfer as transfer;
@@ -157,7 +158,6 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
     })
     .ok_or("step=house-entry observed=no-route-to-authored-entrance")?;
     walk(client, world, &path).await?;
-    evidence("G07_CHECK step=authored-house-entrance status=PASS");
     let request = transfer::encode_house_transfer_intent(&transfer::HouseTransferIntent {
         exit: false,
         house: HOUSE.into(),
@@ -185,21 +185,22 @@ async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    character_prep::declare_seeded(
-        "G07",
-        "settled authored house",
-        "furniture scope requires an owner",
-    );
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_G01_ACCOUNT").await?;
-    let clients = &dedicated.clients(clients);
-    let mut client = full_row_g01::prepare_owned_house(clients, 0xc9).await?;
+    let accounts = [required("NODE_BOOT_G01_ACCOUNT")?];
+    let characters = [full_row_g01::fixture_character(clients, &accounts[0]).await?];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    full_row_g01::seed_settled_house(clients).await?;
     assign_fixture_scope(clients).await?;
+    let mut client = connect_character(clients, 0xc9, 0).await?;
     if !client
         .selected_capabilities()
         .contains(&wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1)
     {
         let selected = format!("{:?}", client.selected_capabilities());
-        logout(&mut client).await?;
+        logout(&mut client, clients).await?;
         return Err(format!(
             "step=admit observed=capability-445-not-selected;selected={selected};needed=house-capability"
         )
@@ -214,7 +215,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 Ok(_) => "empty-catalogue;needed=owned-house-with-rotatable-furniture".to_owned(),
                 Err(error) => error.to_string(),
             };
-            logout(&mut client).await?;
+            logout(&mut client, clients).await?;
             return Err(format!("step=query observed={observed}").into());
         }
     };
@@ -229,7 +230,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step=rotate observed=revision:{before}->{after};needed=advance").into(),
         );
     }
-    logout(&mut client).await?;
+    logout(&mut client, clients).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xca, 0).await?;
     // Fresh admission may restore the saved House scope. Enter from the
@@ -242,7 +243,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         enter_house(&mut fresh, clients).await?;
     }
     let durable = first_entry_with(&mut fresh, &key).await;
-    logout(&mut fresh).await?;
+    logout(&mut fresh, clients).await?;
     if durable? != after {
         return Err("step=fresh observed=revision-not-durable".into());
     }

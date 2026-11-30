@@ -369,6 +369,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match outcome {
             Ok((snapshot, duration)) => {
+                self.states.quest_callbacks.retire_koshei_visit(
+                    &runtime,
+                    actor,
+                    session,
+                    Some(snapshot.position()),
+                );
                 // Crystal hazard_primal.lua:23-55: actual accepted STEP consumes
                 // the exact physical pod, with HP owned by this same player turn.
                 super::primal_pods::step(

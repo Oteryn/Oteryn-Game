@@ -36,6 +36,58 @@ async fn set(client: &mut DuplexStream, id: u64, state: ExpertFightModes) -> Tes
     Ok(())
 }
 
+pub(super) async fn context_retry(
+    client: &mut DuplexStream,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    async fn assert_busy(client: &mut DuplexStream, id: u64, expert: ExpertMode) -> TestResult {
+        let result = command_observing(
+            client,
+            id,
+            COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+            &encode_expert_fight_modes(&modes(expert)),
+            |frame| {
+                if frame.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(frame.payload()).map_err(debug)?;
+                    assert_eq!(result.status, oteryn_protocol_oteryn::CommandStatus::Rejected);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        assert_eq!(result, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL);
+        Ok(())
+    }
+
+    let holder = owner.root.try_issue_background_semantic_pass().map_err(debug)?;
+    assert_busy(client, 1, ExpertMode::RedFist).await?;
+    drop(holder);
+    assert_eq!(
+        owner.states.attack.lock().await.expert_modes(actor, session),
+        ExpertFightModes::default()
+    );
+
+    set(client, 2, modes(ExpertMode::RedFist)).await?;
+    delta(client, modes(ExpertMode::RedFist)).await?;
+
+    // Block the policy read on PostgreSQL while leaving the shared holder
+    // free to check out. A failed read must leave accepted modes intact.
+    let mut blocker = pool.begin().await?;
+    sqlx::query("LOCK TABLE game_spell_field_world_policies IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    assert_busy(client, 3, ExpertMode::WhiteHand).await?;
+    blocker.rollback().await?;
+    assert_eq!(
+        owner.states.attack.lock().await.expert_modes(actor, session),
+        modes(ExpertMode::RedFist)
+    );
+    Ok(())
+}
+
 async fn delta(client: &mut DuplexStream, expected: ExpertFightModes) -> TestResult {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -92,24 +144,6 @@ pub(super) async fn drive(
     entity: EntityRef,
     scenario: i16,
 ) -> TestResult {
-    if scenario == 15 {
-        let mut tx = pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3359','definition-r1',1,1,encode($1,'hex')::uuid)")
-            .bind(id(70).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,4,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
-            .bind(id(101).as_slice()).bind(id(42).as_slice()).bind(id(70).as_slice()).execute(&mut *tx).await?;
-        tx.commit().await?;
-        wait_live(client, Duration::from_millis(10_100)).await?;
-        set(client, 1, modes(ExpertMode::RedFist)).await?;
-        delta(client, modes(ExpertMode::RedFist)).await?;
-        target(client, 2, Some(&entity), Accepted).await?;
-        wait_live(client, Duration::from_secs(5)).await?;
-        target(client, 3, None, Accepted).await?;
-        return Ok(());
-    }
     if scenario == 14 {
         // Constraint fixture only; the companion party-skull case joins through real commands.
         let mut tx = pool.begin().await?;

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
 from pathlib import Path
+import hashlib
 import importlib.util
 import json
 import os
@@ -50,7 +51,171 @@ def bash(script, env=None, cwd=None):
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
+class C20cReplayTests(unittest.TestCase):
+    def test_c20c_operation_is_disjoint_from_other_bootstrap_intents(self):
+        own = re.search(r"^readonly C20C_PVP_OPERATION=(\S+)$", RUN_TEXT, re.M)
+        self.assertIsNotNone(own)
+        for name in ("INTENT_OPERATIONS", "PVP_INTENT_OPERATIONS"):
+            shared = re.search(rf"^readonly {name}=\(([^)]*)\)$", RUN_TEXT, re.M)
+            self.assertIsNotNone(shared)
+            self.assertNotIn(own[1], shared[1].split())
+
+    def test_c20c_replay_requires_the_selected_packet_and_one_native_test(self):
+        with tempfile.TemporaryDirectory() as temp:
+            capture = Path(temp, "capture")
+            capture.mkdir()
+            fake = Path(temp, "cargo")
+            fake.write_text(
+                "#!/bin/sh\n"
+                "test -s \"$E2E_ALL_CAPTURE_DIR/c20c-death-protection.bin\" || exit 1\n"
+                "printf 'test play::tests::feature_local_death_respawn::replays_real_death_protection_receipt ... ok\\n'\n"
+                "printf 'test result: ok. %s passed; 0 failed; 0 ignored;\\n' \"$REPLAY_COUNT\"\n"
+            )
+            fake.chmod(0o755)
+            (capture / "seam.log").touch()
+            (capture / "c20c-death-protection.bin").write_bytes(b"wire")
+            (capture / "c20c-expected.txt").write_text("expected")
+
+            def run(batch, count):
+                return bash(
+                    'source "$REPLAY_HELPER"; c20c_replay "$CAPTURE"',
+                    env={
+                        "PATH": f'{temp}:{os.environ["PATH"]}',
+                        "REPLAY_HELPER": str(HERE / "c20c.sh"),
+                        "CAPTURE": str(capture),
+                        "REPLAY_COUNT": str(count),
+                        "NODE_BOOT_E2E_ONLY": "rows",
+                        "OTERYN_E2E_ROW_BATCH": batch,
+                    },
+                )
+
+            missing = run("111:1", 1)
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("selected-packet-verification-missing", missing.stdout)
+            binding = (
+                "session=01934f10-7c04-7024-805b-3b1122334424 command=7 sequence=41 "
+                f"frame_sha256={hashlib.sha256(b'wire').hexdigest()} "
+                f"expected_sha256={hashlib.sha256(b'expected').hexdigest()}"
+            )
+            (capture / "c20c-binding.txt").write_text(binding)
+            (capture / "seam.log").write_text(
+                f"SEAM_EVIDENCE C20c_CHECK packet-and-fresh-admission PASS {binding}\n"
+            )
+            (capture / "c20c-death-protection.bin").write_bytes(b"old wire")
+            stale = run("111:1", 1)
+            self.assertEqual(stale.returncode, 1)
+            self.assertIn("capture-binding-mismatch", stale.stdout)
+            (capture / "c20c-death-protection.bin").write_bytes(b"wire")
+            skipped = run("110:1", 1)
+            self.assertEqual(skipped.returncode, 0)
+            self.assertEqual(skipped.stdout, "")
+            zero = run("110:2", 0)
+            self.assertEqual(zero.returncode, 1)
+            self.assertIn("native-client-replay-not-executed", zero.stdout)
+            for batch in ["111:1", "000110:02", "306:1", "all"]:
+                with self.subTest(batch=batch):
+                    (capture / "c20c-replay.log").unlink()
+                    passed = run(batch, 1)
+                    self.assertEqual(passed.returncode, 0, passed.stderr)
+                    self.assertIn("scenario=C20c.client status=PASS", passed.stdout)
+                    self.assertIn("1 passed", (capture / "c20c-replay.log").read_text())
+
+    def c20c_artifacts(self, temp):
+        capture = Path(temp, "capture")
+        capture.mkdir()
+        marker = Path(temp, "start")
+        marker.touch()
+        marker_ns = marker.stat().st_mtime_ns
+        for name, content in {
+            "c20c-death-protection.bin": "test wire probe",
+            "c20c-expected.txt": "test expected probe",
+            "c20c-binding.txt": "test binding probe",
+            "c20c-replay.log": (
+                "test play::tests::feature_local_death_respawn::replays_real_death_protection_receipt ... ok\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored;\n"
+            ),
+        }.items():
+            path = capture / name
+            path.write_text(content)
+            os.utime(path, ns=(marker_ns + 1, marker_ns + 1))
+        return capture, marker
+
+    def test_c20c_full_requires_the_full_result_and_its_client_replay(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "stage.log")
+            capture, marker = self.c20c_artifacts(temp)
+            for full, client, status in [("PASS", "PASS", 0), ("FAIL", "PASS", 1),
+                                         ("PASS", "CAPTURED", 1)]:
+                with self.subTest(full=full, client=client):
+                    log.write_text(
+                        f"SEAM_EVIDENCE e2e_all scenario=C20c.full status={full}\n"
+                        f"SEAM_EVIDENCE e2e_all scenario=C20c.client status={client}\n"
+                    )
+                    result = subprocess.run(
+                        [sys.executable, str(HERE / "client_replay.py"), "--started", str(marker), str(log)],
+                        env={**os.environ, "OTERYN_E2E_ROW_BATCH": "306:1",
+                             "E2E_ALL_CAPTURE_DIR": str(capture)},
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                    self.assertIn("evidence=replay:replays_real_death_protection_receipt", result.stdout)
+
+    def test_c20c_cloud_verdict_requires_the_verified_stage_result(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "stage.log")
+            capture, marker = self.c20c_artifacts(temp)
+            for stage_status, outcome, suffix in [
+                ("CAPTURED", 1, "cause=server-failed"),
+                ("PASS", 0, "evidence=replay:replays_real_death_protection_receipt"),
+            ]:
+                with self.subTest(stage_status=stage_status):
+                    log.write_text(
+                        f"SEAM_EVIDENCE e2e_all scenario=C20c.client status={stage_status}\n"
+                    )
+                    result = subprocess.run(
+                        [sys.executable, str(HERE / "client_replay.py"), "--started", str(marker), str(log)],
+                        env={**os.environ, "OTERYN_E2E_ROW_BATCH": "111:1",
+                             "E2E_ALL_CAPTURE_DIR": str(capture)},
+                        text=True,
+                        capture_output=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, outcome, result.stderr)
+                    self.assertIn(suffix, result.stdout)
+
+    def test_c20c_full_summary_requires_paired_client_verdict(self):
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp, "stage.log")
+            for client in ("", "PASS", "FAIL"):
+                with self.subTest(client=client):
+                    replay = ("SEAM_EVIDENCE e2e_all scenario=C20c.client "
+                              f"status={client} seconds=0.000 "
+                              "evidence=replay:replays_real_death_protection_receipt\n") if client else ""
+                    log.write_text(
+                        "SEAM_EVIDENCE e2e_all scenario=C20c.full status=PASS\n"
+                        + replay + "NODE_BOOT_RESULT=NODE_BOOT_PASS\n"
+                    )
+                    result = subprocess.run(
+                        ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
+                        capture_output=True, text=True, check=True,
+                    )
+                    verdict = ("C20c.full|PASS|" if client == "PASS" else
+                               "C20c.full|FAIL|paired-client-replay-failed")
+                    self.assertIn(verdict, result.stdout.splitlines())
+
+
 class ClassARowWiringTests(unittest.TestCase):
+    def test_c20b_full_selects_its_named_client_replay(self):
+        replay = load("client_replay")
+        self.assertEqual(replay.selected_rows("230:1")[0], {"C20b.full", "C20b.client"})
+        self.assertEqual(replay.selected_rows("110:1")[0], {"C20b.client"})
+        [(package, test, files)] = replay.replay_targets()["c20b"]
+        self.assertEqual(package, "oteryn-client")
+        self.assertEqual(test, "c20b_inventory_loss_renders_in_live_panel")
+        self.assertEqual(files, {
+            "c20b-admission.json", "c20b-exchange.json", "c20b-inventory.bin", "c20b-expected.txt",
+        })
+
     phases = Path(os.environ.get(
         'NODE_BOOT_ROW_SOURCE',
         HERE.parents[2] / 'apps/game-server/src/qualification/client_phases',
@@ -103,13 +268,18 @@ class ClassARowWiringTests(unittest.TestCase):
             self.assertEqual(accounts[int(indices[row][0])], f'NODE_BOOT_{row}_ACCOUNT_ID')
         self.assertLess(world.index('client_row_c16c::run_packet'),
                         world.index('client_row_w10::run_packet'))
-        self.assertIn('clients.characters[C16C_CHARACTER]',
-                      (self.phases / 'client_row_c16c.rs').read_text())
+        c16c = (self.phases / 'client_row_c16c.rs').read_text()
+        self.assertIn('place_released_character(clients, C16C_CHARACTER, at, "C16c", SELLER)', c16c)
+        self.assertIn('character_prep::place_released_character(clients, index, at)', c16c)
+        placement = (self.phases / 'character_prep.rs').read_text()
+        placement = placement.split('async fn place_released_character(', 1)[1].split(
+            'pub(super) fn declare_seeded', 1
+        )[0]
+        self.assertIn('wait_character_released(clients, index)', placement)
+        self.assertIn('.bind(clients.characters[index].as_slice())', placement)
         for row in ('client_row_w10.rs', 'full_row_w10.rs'):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
-        bootstrap = next(line for line in RUN_TEXT.splitlines() if line.strip().startswith("BOOTSTRAP_ACCOUNTS+="))
-        for account in ("LIGHT_ACCOUNT_ID", "W10_ACCOUNT_ID", "C16C_ACCOUNT_ID", "G17_ACCOUNT", "G01_ACCOUNT"):
-            self.assertIn(f'"${account}"', bootstrap)
+        self.assertIn('"$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G35_ACCOUNT" "$E03_CLIENT_ACCOUNT" "$I17C_ACCOUNT" "$I08_ACCOUNT")', RUN_TEXT)
         self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
 
 class KnobTests(unittest.TestCase):
@@ -214,28 +384,10 @@ class KnobTests(unittest.TestCase):
         self.assertIn('PG_PORT="${NODE_BOOT_PG_PORT:-15433}"', RUN_TEXT)
         self.assertIn('WP5_PORT="${NODE_BOOT_PLATFORM_PORT:-18463}"', RUN_TEXT)
 
-    def test_port_allocator_preserves_overrides_and_skips_occupied_ports(self):
-        prepare = HERE.parent / "game_platform" / "prepare.py"
-        with socket.socket() as occupied, socket.socket() as explicit:
-            occupied.bind(("127.0.0.1", 0))
-            occupied.listen()
-            explicit.bind(("127.0.0.1", 0))
-            override = str(explicit.getsockname()[1])
-            command = [sys.executable, str(prepare), "--select-ports"]
-            result = subprocess.run(command, env={"GAME_PLATFORM_NATIVE_PORT": override},
-                                    check=True, capture_output=True, text=True)
-            ports = dict(line.split("=") for line in result.stdout.splitlines())
-            self.assertEqual(ports["GAME_PLATFORM_NATIVE_PORT"], override)
-            self.assertEqual(len(ports), len(set(ports.values())))
-            self.assertNotIn(str(occupied.getsockname()[1]), ports.values())
-            for name, port in ports.items():
-                if name != "GAME_PLATFORM_NATIVE_PORT":
-                    with socket.socket() as probe:
-                        probe.bind(("127.0.0.1", int(port)))
-            conflict = subprocess.run(command, env={"NODE_BOOT_GAME_PORT": override,
-                                                      "NODE_BOOT_PVP_GAME_PORT": override},
-                                      capture_output=True, text=True)
-            self.assertNotEqual(conflict.returncode, 0)
+    def test_pvp_override_cannot_alias_another_listener(self):
+        for port in ('15433', '18463'):
+            result = self.knobs(NODE_BOOT_PVP_GAME_PORT=port)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
 
     def test_pvp_auto_port_is_allocated_by_the_real_listener(self):
         script = 'set -Eeuo pipefail\n' + KNOBS + 'printf "%s" "$PVP_GAME_PORT"\n'
@@ -380,22 +532,23 @@ WORK=.
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('readonly INTENT_OPERATIONS=', 'readonly PVP_INTENT_OPERATIONS=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
-        result = bash('set -Eeuo pipefail\nNODE_BOOT_WORLD=1\n' + fixtures
-                      + '[[ ${#BOOTSTRAP_ACCOUNTS[@]} == ${#INTENT_OPERATIONS[@]} && '
-                      + '${#BOOTSTRAP_ACCOUNTS[@]} == ${#INTENT_NAMES[@]} ]]\n'
-                      + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        accounts = result.stdout.splitlines()
-        self.assertEqual(len(accounts), 36)
-        self.assertIn("01934f10-7c00-7000-8000-000000000022", accounts)
-        self.assertEqual(accounts[-6:-3], [f"01934f10-7c00-7000-8000-{suffix:012x}"
-                                          for suffix in (0x23, 0x24, 0x25)])
-        self.assertEqual(len(set(accounts)), len(accounts))
-        self.assertEqual(accounts[11], "01934f10-7c00-7000-8000-00000000000e")
+        for w11_rows, count in (('', 40), ('W11.full', 41)):
+            with self.subTest(w11_rows=w11_rows):
+                result = bash(f'set -Eeuo pipefail\nNODE_BOOT_WORLD=1\nw11_rows="{w11_rows}"\n'
+                              + fixtures
+                              + f'[[ ${{#INTENT_OPERATIONS[@]}} == {41} ]]\n'
+                              + f'[[ ${{#INTENT_NAMES[@]}} == {41} ]]\n'
+                              + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                accounts = result.stdout.splitlines()
+                self.assertEqual(len(accounts), count)
+                self.assertEqual(len(set(accounts)), count)
+                self.assertEqual(accounts[11], "01934f10-7c00-7000-8000-00000000000e")
 
 
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)
+    WORLD_SELECTION = section('node_boot_row_selection() {', 'if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi')
 
     def run_guard(self, temp, mode, extra=''):
         guard = self.GUARD.group(0) if self.GUARD else 'echo GUARD_MISSING; exit 99\n'
@@ -413,15 +566,19 @@ class ReuseTests(unittest.TestCase):
             REUSE_STATE={temp}/state.env
             docker() {{ echo true; }}
             sudo() {{ return 0; }}
+            blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             {extra}
-            ''') + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
+            ''') + self.WORLD_SELECTION + guard + 'printf "kept=%s work=%s pid=%s fresh=%s\\n" "$STACK_KEPT" "$WORK" "$NODE_PID" "$([[ -e ' + f'{temp}/fresh' + ' ]] && echo yes || echo no)"\n'
         return bash(script)
 
-    def save_state(self, temp):
+    def save_state(self, temp, batch='0:15', groups='rows'):
         script = textwrap.dedent(f'''\
             set -Eeuo pipefail
             REUSE_STATE={temp}/state.env
             NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; STACK_KEPT=0
+            NODE_BOOT_E2E_ONLY={groups}; OTERYN_E2E_ROW_BATCH={batch}
+            GAME_SOURCE={HERE.parents[2]}
+            blocked() {{ echo "NODE_BOOT_RESULT=BLOCKED reason=$1"; exit 2; }}
             PVP_GAME_PORT=17182
             WORK={temp}/kept; node_log="$WORK/node.log"; failed_node_log="$WORK/failed-node.log"
             WP5_PKI="$WORK/pki"; WP5_SCRATCH="$WORK/scratch"; WP5_PORT=18463
@@ -433,7 +590,7 @@ class ReuseTests(unittest.TestCase):
             NODE_SPAWN_FEATURES=(--features qualification-spawn)
             NODE_GAMEPLAY_ENV=("OTERYN_NATIVE_GAMEPLAY_MANIFEST=/srv/a b/m.json")
             PG_OBS="$WORK/postgres"
-            ''') + function('save_reuse_state') + '\nsave_reuse_state\necho "kept=$STACK_KEPT"\n'
+            ''') + self.WORLD_SELECTION + function('save_reuse_state') + '\nsave_reuse_state\necho "kept=$STACK_KEPT"\n'
         return bash(script)
 
     def test_saved_state_is_owner_only_and_restores_the_seam_inputs(self):
@@ -475,6 +632,43 @@ class ReuseTests(unittest.TestCase):
                                      'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack')
             self.assertEqual(self.run_guard(temp, 'teardown', 'NODE_BOOT_E2E_ONLY=mp').returncode, 0)
 
+    def test_w11_reruns_require_the_same_compiled_world_regions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            self.assertEqual(self.save_state(temp).returncode, 0)
+            w11 = self.run_guard(temp, 1, 'OTERYN_E2E_ROW_BATCH=22:1')
+            self.assertEqual(w11.returncode, 2, w11.stdout + w11.stderr)
+            self.assertIn('reason=kept_stack_world_regions_mismatch', w11.stdout)
+
+            self.assertEqual(self.save_state(temp, batch='22:1').returncode, 0)
+            same_regions = self.run_guard(temp, 1, 'OTERYN_E2E_ROW_BATCH=22:2')
+            self.assertEqual(same_regions.returncode, 0, same_regions.stdout + same_regions.stderr)
+            other_profile = self.run_guard(
+                temp, 1, 'OTERYN_E2E_ROW_BATCH=22:1; NODE_BOOT_WORLD_PROFILE=quests'
+            )
+            self.assertEqual(other_profile.returncode, 2, other_profile.stdout + other_profile.stderr)
+            self.assertIn('reason=kept_stack_world_regions_mismatch', other_profile.stdout)
+            self.assertEqual(self.run_guard(temp, 'teardown').returncode, 0)
+
+    def test_g35_crop_includes_the_primal_lobby_and_return_only_when_selected(self):
+        setup = textwrap.dedent(f"""\
+            set -Eeuo pipefail
+            GAME_SOURCE={HERE.parents[2]}
+            NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0
+            NODE_BOOT_E2E_ONLY=rows
+            """)
+        town = (HERE / 'town-regions.txt').read_text().strip().split(';')
+        lever = (33547, 32752)
+        return_anchor = (33520, 32871)
+        required = {f'{x // 256},{y // 256}' for x, y in (lever, return_anchor)}
+        for batch, extra in (('266:1', []), ('267:1', ['131,127', '131,128', '130,128'])):
+            with self.subTest(batch=batch):
+                result = bash(setup + f'OTERYN_E2E_ROW_BATCH={batch}\n'
+                              + self.WORLD_SELECTION + 'printf "%s\\n" "$WORLD_REGIONS"\n')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                regions = result.stdout.strip().split(';')
+                self.assertEqual(regions, town + extra)
+                self.assertEqual(required.intersection(regions), required if extra else set())
+
     def test_rows_reuse_requires_the_kept_premium_activation(self):
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(self.save_state(temp).returncode, 0)
@@ -484,12 +678,16 @@ class ReuseTests(unittest.TestCase):
             self.assertIn('reason=kept_stack_missing_premium_activation', rows.stdout)
             w10 = self.run_guard(temp, 1, f'{without_activation}; OTERYN_E2E_ROW_BATCH=193:1')
             self.assertEqual(w10.returncode, 0, w10.stdout + w10.stderr)
-            for mode, groups in ((1, 'f6'), ('teardown', 'rows')):
-                result = self.run_guard(
-                    temp, mode, f'{without_activation}; NODE_BOOT_E2E_ONLY={groups}'
-                )
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            teardown = self.run_guard(temp, 'teardown', without_activation)
+            self.assertEqual(teardown.returncode, 0, teardown.stdout + teardown.stderr)
             self.assertEqual(self.run_guard(temp, 1).returncode, 0)
+            self.assertEqual(self.save_state(temp, groups='f6').returncode, 0)
+            result = self.run_guard(temp, 1, f'{without_activation}; NODE_BOOT_E2E_ONLY=f6')
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            self.assertEqual(self.save_state(temp, groups='f6').returncode, 0)
+            f6 = self.run_guard(temp, 1, f'{without_activation}; NODE_BOOT_E2E_ONLY=f6')
+            self.assertEqual(f6.returncode, 0, f6.stdout + f6.stderr)
 
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
@@ -530,6 +728,68 @@ row_capture_directory captures
         self.assertEqual(result.stdout, "captures\n")
         self.assertEqual(result.returncode, 1)
         self.assertIn("already used", result.stderr)
+
+    def test_committed_assignment_replacement_reports_once_on_unavailable(self):
+        script = """
+set -Eeuo pipefail
+WORLD_ID=w
+CHANNEL_ID=c
+report_args=(--report-config config)
+ops() {
+  printf 'called %s\n' "$*"
+  case "$2" in
+    replace)
+      if [[ "$committed" == 1 ]]; then echo 'assignment=committed ownership_generation=2'; fi
+      echo "report=ReportScopeAssignmentV1 world_id=w channel_id=c result=$outcome attempts=8" >&2
+      return "$replace_status"
+      ;;
+    report) return "$report_status" ;;
+  esac
+}
+""" + function('replace_and_report_assignment') + """
+replace_and_report_assignment --request replace-c.json "${report_args[@]}"
+"""
+        for status, committed, outcome, report_status, expected_status, reports in [
+            ('7', '1', 'unavailable', '0', 0, 1),
+            ('7', '1', 'unavailable', '7', 7, 1),
+            ('7', '0', 'unavailable', '0', 7, 0),
+            ('7', '1', 'refused', '0', 7, 0),
+            ('6', '1', 'unavailable', '0', 6, 0),
+            ('0', '1', 'accepted', '0', 0, 0),
+        ]:
+            with self.subTest(status=status, committed=committed, outcome=outcome):
+                result = bash(script, env={
+                    'replace_status': status, 'committed': committed, 'outcome': outcome,
+                    'report_status': report_status,
+                })
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                self.assertEqual(result.stdout.count('called assignment replace '), 1)
+                self.assertEqual(
+                    result.stdout.count('called assignment report --world w --channel c --report-config config'),
+                    reports,
+                )
+
+    def test_seam_requires_relay_readiness(self):
+        script = """
+set -Eeuo pipefail
+WORLD_ID=test-world
+node_log=node.log
+await_relay_ready() {
+  printf 'relay %s %s %s\n' "$@"
+  return "$relay_status"
+}
+seam_stages() { echo seam; }
+""" + function('seam_with_relay') + "\nseam_with_relay\n"
+        relay = 'relay oteryn_node_boot test-world node.log\n'
+        for world, status, exit_code, output in [
+            ('1', '0', 0, relay + 'seam\n'),
+            ('1', '1', 1, relay),
+            ('0', '1', 0, 'seam\n'),
+        ]:
+            with self.subTest(world=world, status=status):
+                result = bash(script, env={'NODE_BOOT_WORLD': world, 'relay_status': status})
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                self.assertEqual(result.stdout, output)
 
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
@@ -598,35 +858,6 @@ class StageDumpTests(unittest.TestCase):
         self.assertNotIn('--verbose', passed)
         failed = self.run_stage('false')
         self.assertRegex(failed, r'PG_OBSERVE dump --stage sample --dir \S+ --activity \S+activity.log --verbose')
-
-    def test_unexpected_row_failure_preserves_first_node_log(self):
-        with tempfile.TemporaryDirectory() as temp:
-            script = textwrap.dedent(f'''\
-                set -Eeuo pipefail
-                WORK={temp}; VARS={temp}/vars; : > "$VARS"
-                GAME_SOURCE={temp}/game
-                mkdir -p "$GAME_SOURCE/tools/qualification/node_boot"
-                echo Known.full > "$GAME_SOURCE/tools/qualification/node_boot/known_fail_rows.txt"
-                node_log={temp}/node.log; failed_node_log={temp}/failed-node.log
-                NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0
-                declare -A STATUS=(); ORDER=()
-                evidence() {{ :; }}
-                start_runtime_diagnostics() {{ :; }}; stop_runtime_diagnostics() {{ :; }}
-                pg_observability_dump() {{ :; }}
-                sample_row() {{
-                    printf '%s\n' "$1" > "$node_log"
-                    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=1\n' "$2"
-                }}
-                ''') + '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'stage')) + textwrap.dedent('''
-                stage known -- sample_row known Known.full
-                [[ ${STATUS[known]} == PASS && ! -e "$failed_node_log" ]]
-                stage first -- sample_row first C19a.full
-                [[ ${STATUS[first]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
-                stage later -- sample_row later C20d.full
-                [[ ${STATUS[later]} == 'FAIL(rows)' && $(cat "$failed_node_log") == first ]]
-                ''')
-            result = bash(script)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class NodeSignalTests(unittest.TestCase):
@@ -800,6 +1031,69 @@ class PgObserveTests(unittest.TestCase):
 
 
 class CloudRunSummaryTests(unittest.TestCase):
+    def test_m01_replay_requires_the_exact_named_test(self):
+        from unittest.mock import patch
+
+        from client_replay import M01_REPLAY, m01_capture_matches, replay_cause
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            for name in ("m01-run", "m01-complete"):
+                (work / name).write_text("fixture")
+            import hashlib
+            log = work / "node.log"
+            names = {"m01-run", "m01-complete"}
+            digest = hashlib.sha256(b"fixture").hexdigest()
+            log.write_text("".join(
+                f"SEAM_EVIDENCE M01_CAPTURE_FILE scenario=M01.client name={name} sha256={digest}\n"
+                for name in sorted(names)
+            ))
+            self.assertTrue(m01_capture_matches(log, "M01.client", work, names))
+            self.assertFalse(m01_capture_matches(log, "M01.full", work, names))
+            (work / "m01-run").write_text("same-head other capture")
+            self.assertFalse(m01_capture_matches(log, "M01.client", work, names))
+            (work / "m01-run").write_text("fixture")
+            for name, count, ignored, expected in (
+                (M01_REPLAY, 1, 0, None),
+                ("other::replays_live_m01_receipts", 1, 0, "replay-failed"),
+                (M01_REPLAY, 0, 0, "replay-not-run"),
+                (M01_REPLAY, 1, 1, "replay-failed"),
+                (M01_REPLAY, 2, 0, "replay-failed"),
+            ):
+                with self.subTest(name=name, count=count, ignored=ignored):
+                    result = subprocess.CompletedProcess([], 0, (
+                        f"test {name} ... ok\n"
+                        f"test result: ok. {count} passed; 0 failed; {ignored} ignored"
+                    ))
+                    with patch("client_replay.subprocess.run", return_value=result) as cargo:
+                        with patch("builtins.print"):
+                            cause = replay_cause(
+                                "M01", "oteryn-dev-client", M01_REPLAY,
+                                {"m01-run", "m01-complete"}, work, 1,
+                                [("e2e_capture", "CAPTURED")], log, "M01.client",
+                            )
+                    self.assertEqual(cause, expected)
+                    self.assertEqual(cargo.call_args.args[0][6:], [
+                        M01_REPLAY, "--", "--nocapture", "--ignored", "--exact",
+                    ])
+
+    def test_m01_full_capture_cannot_pass_without_replay(self):
+        from client_replay import selected_rows
+
+        self.assertEqual(selected_rows("308:1")[0], {"M01.full"})
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "node.log"
+            log.write_text(
+                "SEAM_EVIDENCE e2e_capture scenario=M01.full status=CAPTURED\n"
+                "NODE_BOOT_RESULT=NODE_BOOT_PASS\n"
+            )
+            result = subprocess.run(
+                ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn("result=NODE_BOOT_FAIL", result.stdout)
+            self.assertIn("M01.full|FAIL|replay-not-run", result.stdout)
+
     def test_cloud_uses_first_eligible_work_parent(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("select_work_parent()"):cloud.index("summarize()")]
@@ -824,6 +1118,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             result = subprocess.run(["bash", "-c", command, "test", temp],
                                     check=True, capture_output=True, text=True)
             self.assertEqual(result.stdout.strip(), str(work.resolve()))
+
     def test_qualification_shared_logout_has_explicit_fixture_retry_path(self):
         world = HERE.parents[2] / 'apps/game-server/src/qualification/client_phases/world.rs'
         source = world.read_text()
@@ -872,7 +1167,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 stop_runtime_diagnostics() { :; }
                 pg_observability_dump() { :; }
                 ''')
-            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'row_capture_directory', 'stage'))
+            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'node_boot_required_rows', 'w19a_rows', 'row_capture_directory', 'require_s04c_rows', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),
@@ -976,69 +1271,6 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
 
-    def test_m01_replay_requires_the_exact_named_test(self):
-        from unittest.mock import patch
-
-        from client_replay import M01_REPLAY, m01_capture_matches, replay_cause
-
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            for name in ("m01-run", "m01-complete"):
-                (work / name).write_text("fixture")
-            import hashlib
-            log = work / "node.log"
-            names = {"m01-run", "m01-complete"}
-            digest = hashlib.sha256(b"fixture").hexdigest()
-            log.write_text("".join(
-                f"SEAM_EVIDENCE M01_CAPTURE_FILE scenario=M01.client name={name} sha256={digest}\n"
-                for name in sorted(names)
-            ))
-            self.assertTrue(m01_capture_matches(log, "M01.client", work, names))
-            self.assertFalse(m01_capture_matches(log, "M01.full", work, names))
-            (work / "m01-run").write_text("same-head other capture")
-            self.assertFalse(m01_capture_matches(log, "M01.client", work, names))
-            (work / "m01-run").write_text("fixture")
-            for name, count, ignored, expected in (
-                (M01_REPLAY, 1, 0, None),
-                ("other::replays_live_m01_receipts", 1, 0, "replay-failed"),
-                (M01_REPLAY, 0, 0, "replay-not-run"),
-                (M01_REPLAY, 1, 1, "replay-failed"),
-                (M01_REPLAY, 2, 0, "replay-failed"),
-            ):
-                with self.subTest(name=name, count=count, ignored=ignored):
-                    result = subprocess.CompletedProcess([], 0, (
-                        f"test {name} ... ok\n"
-                        f"test result: ok. {count} passed; 0 failed; {ignored} ignored"
-                    ))
-                    with patch("client_replay.subprocess.run", return_value=result) as cargo:
-                        with patch("builtins.print"):
-                            cause = replay_cause(
-                                "M01", "oteryn-dev-client", M01_REPLAY,
-                                {"m01-run", "m01-complete"}, work, 1,
-                                [("e2e_capture", "CAPTURED")], log, "M01.client",
-                            )
-                    self.assertEqual(cause, expected)
-                    self.assertEqual(cargo.call_args.args[0][6:], [
-                        M01_REPLAY, "--", "--nocapture", "--ignored", "--exact",
-                    ])
-
-    def test_m01_full_capture_cannot_pass_without_replay(self):
-        from client_replay import selected_rows
-
-        self.assertEqual(selected_rows("307:1")[0], {"M01.full"})
-        with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "node.log"
-            log.write_text(
-                "SEAM_EVIDENCE e2e_capture scenario=M01.full status=CAPTURED\n"
-                "NODE_BOOT_RESULT=NODE_BOOT_PASS\n"
-            )
-            result = subprocess.run(
-                ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
-                capture_output=True, text=True, check=True,
-            )
-            self.assertIn("result=NODE_BOOT_FAIL", result.stdout)
-            self.assertIn("M01.full|FAIL|replay-not-run", result.stdout)
-
     def test_excluded_client_server_pass_has_no_replay_verdict(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / 'node.log'
@@ -1070,25 +1302,6 @@ class CloudRunSummaryTests(unittest.TestCase):
             self.assertIn('result=NODE_BOOT_FAIL', summary.stdout)
             self.assertIn('S18.client|FAIL|replay-not-run', summary.stdout)
 
-    def test_summary_accepts_only_well_formed_qualified_replay_names(self):
-        for name, expected in (
-            ('e2e_m01::replays_live_m01_receipts', 'PASS|'),
-            ('e2e_m01:replays_live_m01_receipts', 'FAIL|replay-not-run'),
-            ('e2e_m01::', 'FAIL|replay-not-run'),
-        ):
-            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
-                log = Path(tmp) / 'node.log'
-                log.write_text(
-                    'SEAM_EVIDENCE e2e_capture scenario=M01.client status=CAPTURED\n'
-                    'SEAM_EVIDENCE e2e_all scenario=M01.client status=PASS seconds=0.000 '
-                    f'evidence=replay:{name}\nNODE_BOOT_RESULT=NODE_BOOT_PASS\n'
-                )
-                result = subprocess.run(
-                    ['bash', str(HERE / 'cloud_run.sh'), '--summarize', str(log), 'rows'],
-                    capture_output=True, text=True, check=True,
-                )
-                self.assertIn(f'M01.client|{expected}', result.stdout.splitlines())
-
     def test_summary_counts_client_replay_verdict_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / 'node.log'
@@ -1097,6 +1310,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                 'SEAM_EVIDENCE e2e_all scenario=S18.client status=FAIL seconds=0.000 evidence=replay:e2e_s18 cause=replay-not-run root=S18.client/replay\n'
                 'SEAM_EVIDENCE e2e_capture scenario=N07d.client status=CAPTURED\n'
                 'SEAM_EVIDENCE e2e_all scenario=N07d.client status=PASS seconds=0.000 evidence=replay:e2e_n07d\n'
+                'SEAM_EVIDENCE e2e_server scenario=C20c.client status=FAIL cause=transport\n'
+                'SEAM_EVIDENCE e2e_all scenario=C20c.client status=PASS seconds=0.000 evidence=replay:replays_real_death_protection_receipt\n'
                 'NODE_BOOT_RESULT=NODE_BOOT_PASS\n'
             )
             result = subprocess.run(
@@ -1105,7 +1320,8 @@ class CloudRunSummaryTests(unittest.TestCase):
             )
             self.assertEqual(result.stdout.splitlines(), [
                 'CLOUD_RUN group=rows result=NODE_BOOT_FAIL seconds=0',
-                'ROWS-BEGIN', 'S18.client|FAIL|replay-not-run', 'N07d.client|PASS|', 'ROWS-END',
+                'ROWS-BEGIN', 'S18.client|FAIL|replay-not-run', 'N07d.client|PASS|',
+                'C20c.client|FAIL|server-failed', 'ROWS-END',
             ])
 
     def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):

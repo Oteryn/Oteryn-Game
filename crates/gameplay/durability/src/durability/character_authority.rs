@@ -156,21 +156,28 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
-        self.read_current_character_until(authority, character_id, None).await
+        let recovery = authority.record_for(self)?;
+        Self::read_character_pass(self.try_issue_semantic_pass()?, recovery, character_id).await
     }
 
-    pub async fn read_current_character_until(
+    /// Admission's first Character read waits for the holder to be returned or recovered.
+    /// Acquire the actual pass so another owner cannot take it between readiness and the read.
+    pub async fn read_current_character_when_ready(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
-        checkout_deadline: Option<tokio::time::Instant>,
+    ) -> Result<CharacterAuthorityRecord> {
+        let recovery = authority.record_for(self)?;
+        let pass = self.issue_ready_semantic_pass().await?;
+        Self::read_character_pass(pass, recovery, character_id).await
+    }
+
+    async fn read_character_pass(
+        pass: super::db::IssuedSemanticPass,
+        recovery: CharacterRecoveryFenceV1,
+        character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
         let character = *character_id.as_bytes();
-        let recovery = authority.record_for(self)?;
-        let pass = match checkout_deadline {
-            Some(deadline) => self.issue_foreground_pass_until(deadline).await?,
-            None => self.try_issue_semantic_pass()?,
-        };
         pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
@@ -190,8 +197,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         session: crate::foundation::GameSessionId,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
-        self.read_gameplay_fence(authority, session, false, true, None)
-            .await
+        self.read_gameplay_fence(authority, session, false, true, false).await
     }
 
     /// Current session and Character revision for advisory projections.
@@ -201,20 +207,16 @@ impl DurabilityRoot {
         session: crate::foundation::GameSessionId,
         reconnectable: bool,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
-        self.read_gameplay_fence(authority, session, true, reconnectable, None)
-            .await
+        self.read_gameplay_fence(authority, session, true, reconnectable, false).await
     }
 
-    /// Foreground logout reads the exact active session and build revision in
-    /// one pass. Queue only for checkout, without rerunning the transaction.
-    pub async fn read_logout_gameplay_fence(
+    /// Current Active command fence with the connection's bounded holder hand-off.
+    pub async fn read_command_gameplay_fence(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         session: crate::foundation::GameSessionId,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
-        let deadline = tokio::time::Instant::now() + super::ROOT_RECOVERY_WINDOW;
-        self.read_gameplay_fence(authority, session, false, false, Some(deadline))
-            .await
+        self.read_gameplay_fence(authority, session, false, false, true).await
     }
 
     async fn read_gameplay_fence(
@@ -223,13 +225,14 @@ impl DurabilityRoot {
         session: crate::foundation::GameSessionId,
         observation: bool,
         reconnectable: bool,
-        checkout_deadline: Option<tokio::time::Instant>,
+        command: bool,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        let pass = match checkout_deadline {
-            Some(deadline) => self.issue_foreground_pass_until(deadline).await?,
-            None => self.try_issue_semantic_pass()?,
+        let pass = if command {
+            self.issue_command_semantic_pass().await?
+        } else {
+            self.try_issue_semantic_pass()?
         };
         pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = if observation {

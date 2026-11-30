@@ -148,7 +148,7 @@ pub(super) struct ConnectionInputs {
 
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
-    pub(super) capture_attackers: std::collections::BTreeSet<Option<oteryn_session::EntityRef>>,
+    pub(super) capture_player_hits: crate::screenshots::PlayerHits,
     pub(super) capture_boss_tracker:
         Option<oteryn_client_runtime::cyclopedia_tracker::TrackerSnapshot>,
     pub(super) combat_capture: crate::screenshots::CombatCaptureFacts,
@@ -212,6 +212,7 @@ pub(super) struct Mailbox {
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,
     pub(super) inventory_shutdown: bool,
     pub(super) item_movement: oteryn_client_ui::inventory::movement::Movement,
+    pub(super) rune_use_selected: bool,
     pub(super) item_count_selected: bool,
     /// Tibia Global's Manual Sort Mode of this session (capability 510).
     pub(super) container_manual_sort: oteryn_client_ui::container_manual_sort::ManualSort,

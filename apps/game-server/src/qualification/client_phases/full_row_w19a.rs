@@ -7,7 +7,6 @@
 //!    the character can afford two bags. Return on foot and open the shop again.
 //! 2. BUY each red Christmas bundle separately; expect two accepted purchases
 //!    and verify the exact inventory and gold change after each.
-//! An uncovered World without the seller emits a purchase gap before later checks.
 //! 3. Send USE-WITH-POSITION for one bundle; expect Accepted/NothingToUse and no
 //!    inventory change (the refusal must not consume or mint anything).
 //! 4. Send ordinary USE for one bundle; expect Accepted/Committed and an inventory
@@ -48,10 +47,7 @@ fn gold_and_goods(
     mut items: BTreeMap<u32, u64>,
     coins: &[(u32, u64); 3],
 ) -> (u64, BTreeMap<u32, u64>) {
-    let gold = coins
-        .iter()
-        .map(|(key, value)| items.remove(key).unwrap_or(0) * value)
-        .sum();
+    let gold = coins.iter().map(|(key, value)| items.remove(key).unwrap_or(0) * value).sum();
     (gold, items)
 }
 
@@ -72,14 +68,7 @@ async fn earn_price(
             )
             .into());
         }
-        super::full_row_w22a::travel_to_named_spawn(
-            client,
-            world,
-            spawns,
-            "oteryn:creature.rat",
-            "Rat",
-        )
-        .await?;
+        super::full_row_w22a::travel_to_named_spawn(client, world, spawns, "oteryn:creature.rat", "Rat").await?;
         let entries = super::full_row_w22a::kill_and_open(client, "Rat").await?;
         super::full_row_w22a::move_loot(client, &entries).await?;
     }
@@ -131,7 +120,7 @@ fn bag_handle(
                 .find(|entry| entry.item_definition_ref == reference)
         })
         .map(|entry| entry.handle)
-        .ok_or_else(|| "step 3: red Christmas bundle has no server-issued handle".into())
+        .ok_or_else(|| "step 3: purchased red Christmas bundle has no server-issued handle".into())
 }
 
 async fn use_intent(
@@ -140,7 +129,10 @@ async fn use_intent(
 ) -> TestResult<(CommandStatus, use_wire::UseDisposition, u64)> {
     let payload = use_wire::encode_item_use_intent(&intent)
         .map_err(|error| format!("W19a USE encode: {error:?}"))?;
-    let reply = client.session_mut().world_context_use(&payload).await?;
+    let reply = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await?;
     let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
         .map_err(|error| format!("W19a refusal detail: {error:?}"))?;
     let disposition = use_wire::decode_use_result(payload)
@@ -158,15 +150,10 @@ fn is_messenger_in_talk_range(
                 .is_ok_and(|shown| shown.eq_ignore_ascii_case(MESSENGER_NAME))
         })
         && entity.position.floor == at.floor
-        && entity
-            .position
-            .x
-            .abs_diff(at.x)
-            .max(entity.position.y.abs_diff(at.y))
+        && entity.position.x.abs_diff(at.x).max(entity.position.y.abs_diff(at.y))
             <= npc::TALK_RANGE_TILES
 }
 
-const MESSENGER: &str = "oteryn:npc.messenger_of_santa";
 async fn quote(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -176,42 +163,26 @@ async fn quote(
     let seller = npcs
         .npcs
         .iter()
-        .find(|entry| entry.key == MESSENGER && !entry.placements.is_empty())
-        .ok_or("step 2: compiled world has no Messenger of Santa placement")?;
-    let near_placement = |at: TilePos, placement: TilePos| {
-        at.floor == placement.floor
-            && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
-    };
-    let placements = seller.placements.iter().map(|p| TilePos {
-        x: p.x,
-        y: p.y,
-        floor: p.floor,
-    });
+        .find(|entry| entry.key == "oteryn:npc.messenger_of_santa" && !entry.placements.is_empty())
+        .ok_or("step 2: compiled world has no Messenger of Santa acquisition actor")?;
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        placements
-            .clone()
-            .any(|placement| near_placement(at, placement))
+        seller
+            .placements
+            .iter()
+            .any(|p| {
+                p.floor == at.floor
+                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)))
+                        + MESSENGER_WANDER_RADIUS <= npc::TALK_RANGE_TILES
+            })
     })
-    .ok_or("step 2: no player-walk route within three tiles of a compiled Messenger placement")?;
+    .ok_or("step 2: no player-walk route to Messenger of Santa")?;
     walk(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     verdict::Harness::global().bounded_wait(deadline, "Messenger in talk range");
     let actor = loop {
         let at = client.world_spatial().actor_position;
         if let Some(merchant) = client.world_entities().and_then(|entities| {
-            let mut matches = entities.iter().filter(|entry| {
-                is_messenger_in_talk_range(entry, at)
-                    && tile(entry.position).is_ok_and(|at| {
-                        placements.clone().any(|placement| {
-                            at.floor == placement.floor
-                                && u32::from(
-                                    at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)),
-                                ) <= MESSENGER_WANDER_RADIUS
-                        })
-                    })
-            });
-            let actor = matches.next()?;
-            matches.next().is_none().then_some(actor)
+            entities.iter().find(|entry| is_messenger_in_talk_range(entry, at))
         }) {
             break merchant.entity;
         }
@@ -262,10 +233,7 @@ async fn quote(
             offer.side == npc::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()
         })
         .ok_or("step 2: live Messenger trade window has no red Christmas bundle")?;
-    evidence(&format!(
-        "W19A_CHECK live_shop=open unit_price={}",
-        offer.unit_price
-    ));
+    evidence(&format!("W19A_CHECK live_shop=open unit_price={}", offer.unit_price));
     Ok((
         npc::NpcTradeIntent {
             npc_actor: actor,
@@ -289,36 +257,24 @@ async fn acquire(
     let unit_price = u64::from(intent.expected_unit_price);
     let cost = unit_price * u64::from(BUNDLES_TO_BUY);
     if wanted.0 < cost {
-        return Err(format!(
-            "step 2: two bundles require {cost} gold; starter earned {}",
-            wanted.0
-        )
-        .into());
+        return Err(format!("step 2: two bundles require {cost} gold; starter earned {}", wanted.0).into());
     }
     let reference = bag_reference()?.get();
     let mut previous_sequence = 0;
     for purchase in 1..=BUNDLES_TO_BUY {
         client.take_events();
-        let reply =
-            oteryn_dev_client::client_runtime::npc_shop::buy(client.session_mut(), intent).await?;
+        let reply = oteryn_dev_client::client_runtime::npc_shop::buy(client.session_mut(), intent)
+            .await?;
         if reply != npc::NpcIntentDisposition::Ok {
-            return Err(format!(
-                "step 2: BUY bundle {purchase} observed={reply:?} unit_price={unit_price}"
-            )
-            .into());
+            return Err(format!("step 2: BUY bundle {purchase} observed={reply:?} unit_price={unit_price}").into());
         }
         wanted.0 -= unit_price;
         *wanted.1.entry(reference).or_default() += u64::from(count);
         let sequence = wait_quantities(client, &wanted, &coins).await?;
         if sequence <= previous_sequence {
-            return Err(format!(
-                "step 2: BUY bundle {purchase} did not advance inventory sequence"
-            )
-            .into());
+            return Err(format!("step 2: BUY bundle {purchase} did not advance inventory sequence").into());
         }
-        evidence(&format!(
-            "W19A_CHECK bundle_purchase={purchase} inventory_sequence={sequence}"
-        ));
+        evidence(&format!("W19A_CHECK bundle_purchase={purchase} inventory_sequence={sequence}"));
         previous_sequence = sequence;
     }
     Ok(previous_sequence)
@@ -353,10 +309,7 @@ pub(super) fn random_outcome_matches(
     gains == picks
 }
 
-pub(super) async fn acquire_bundles(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-) -> TestResult<u64> {
+pub(super) async fn acquire_bundles(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult<u64> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin: serde_json::Value =
@@ -377,15 +330,8 @@ pub(super) async fn acquire_bundles(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W19A_ACCOUNT").await?;
-    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
-    let clients = &SeamClients {
-        accounts: &accounts,
-        characters: &characters,
-        ..*clients
-    };
     let mut client = connect_world(clients, 0xa9).await?;
-    let source_sequence = acquire_bundles(&mut client, clients).await?;
+    let purchase_sequence = acquire_bundles(&mut client, clients).await?;
     let before_refusal = quantities(&client)?;
     let position = client.world_spatial().actor_position;
     let source = bag_handle(&client)?;
@@ -474,7 +420,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step 5: final LOGOUT refused".into());
     }
     evidence(&format!(
-        "W19A_CHECK source_sequence={source_sequence} purchased=true refusal_sequence={} committed_sequence={} durable_outcomes={}",
+        "W19A_CHECK purchase_sequence={purchase_sequence} refusal_sequence={} committed_sequence={} durable_outcomes={}",
         refused.2, committed.result_server_sequence, rule.picks
     ));
     Ok(())
@@ -482,16 +428,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", String::new()),
         Ok(Err(error)) => ("FAIL", error.to_string()),
-        Err(_) => (
-            "FAIL",
-            "step=journey observed=timeout-after-180s".to_owned(),
-        ),
+        Err(_) => ("FAIL", "step=journey observed=timeout-after-180s".to_owned()),
     };
     let suffix = if detail.is_empty() {
         String::new()
@@ -514,26 +455,14 @@ mod tests {
         use oteryn_dev_client::{EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
         use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 
-        let at = ActorPosition {
-            x: 100,
-            y: 100,
-            floor: 7,
-        };
+        let at = ActorPosition { x: 100, y: 100, floor: 7 };
         let mut merchant = WorldSpatialEntity {
             motion: None,
-            display_name: Some(
-                EntityDisplayName::new("Messenger Of Santa")
-                    .map_err(|error| format!("Messenger name: {error:?}"))?,
-            ),
+            display_name: Some(EntityDisplayName::new("Messenger Of Santa")
+                .map_err(|error| format!("Messenger name: {error:?}"))?),
             kind: EntityKind::Npc,
-            entity: EntityRef {
-                identity: [1; 16],
-                generation: 1,
-            },
-            position: ActorPosition {
-                x: at.x + i32::try_from(npc::TALK_RANGE_TILES)?,
-                ..at
-            },
+            entity: EntityRef { identity: [1; 16], generation: 1 },
+            position: ActorPosition { x: at.x + i32::try_from(npc::TALK_RANGE_TILES)?, ..at },
             detail: EntityDetail::Actor {
                 direction: StepDirection::South,
                 appearance_ref: 1,
@@ -544,10 +473,8 @@ mod tests {
         merchant.position.x += 1;
         assert!(!is_messenger_in_talk_range(&merchant, at));
         merchant.position = at;
-        merchant.display_name = Some(
-            EntityDisplayName::new("Santa Claus")
-                .map_err(|error| format!("Santa name: {error:?}"))?,
-        );
+        merchant.display_name = Some(EntityDisplayName::new("Santa Claus")
+            .map_err(|error| format!("Santa name: {error:?}"))?);
         assert!(!is_messenger_in_talk_range(&merchant, at));
         Ok(())
     }
@@ -556,18 +483,8 @@ mod tests {
     fn journey_regression_rejects_loss_of_unrelated_inventory() {
         let consumed = BTreeMap::from([(6506, 1), (3031, 20)]);
         let rewards = BTreeMap::from([(6570, (1, 1))]);
-        assert!(!random_outcome_matches(
-            &consumed,
-            &BTreeMap::from([(6506, 1), (6570, 1)]),
-            &rewards,
-            1
-        ));
-        assert!(random_outcome_matches(
-            &consumed,
-            &BTreeMap::from([(6506, 1), (3031, 20), (6570, 1)]),
-            &rewards,
-            1
-        ));
+        assert!(!random_outcome_matches(&consumed, &BTreeMap::from([(6506, 1), (6570, 1)]), &rewards, 1));
+        assert!(random_outcome_matches(&consumed, &BTreeMap::from([(6506, 1), (3031, 20), (6570, 1)]), &rewards, 1));
     }
 
     #[test]
@@ -579,4 +496,5 @@ mod tests {
         assert!(random_outcome_matches(&consumed, &observed, &rewards, 7));
         assert!(!random_outcome_matches(&consumed, &observed, &rewards, 6));
     }
+
 }

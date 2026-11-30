@@ -76,6 +76,7 @@ pub enum OwnedFactsError {
     UnavailableWheel,
     UnavailableEquipment,
     UnknownItemPolicy,
+    UnknownCombatMode,
 }
 impl OwnedCastFacts {
     pub fn current_black_skull(&self, now: u64) -> Option<&CurrentProjection<bool>> {
@@ -197,17 +198,6 @@ impl OwnedCastFacts {
             .as_ref()
             .filter(|p| p.current(&self.binding, now))
             .map(|p| p.value)
-    }
-    pub fn elemental_stance_for_cast(
-        &self,
-        now: u64,
-    ) -> Result<super::native_combat::ElementalStance, OwnedFactsError> {
-        match &self.access.elemental_stance {
-            Some(projection) if projection.current(&self.binding, now) => Ok(projection.value),
-            Some(_) => Err(OwnedFactsError::StaleBinding),
-            // Crystal 201189f8 energy_beam.lua:46–53 uses the base element until a stance is set.
-            None => Ok(super::native_combat::ElementalStance::None),
-        }
     }
     pub fn has_current_wheel(&self, now: u64) -> bool {
         self.access
@@ -356,8 +346,20 @@ impl OwnedCastFacts {
         harmony: HarmonyMultiplier,
         now: u64,
     ) -> Result<CasterState, OwnedFactsError> {
-        self.caster_projection(state, spell, content, harmony, now, true)
+        self.caster_projection(state, spell, content, harmony, now, (true, true))
     }
+    /// Leave absent equipment to the ordered cast admission rules.
+    pub fn caster_for_admission(
+        &self,
+        state: &PlayerSpellState,
+        spell: &SpellDefinition,
+        content: &NativeGameplayState,
+        harmony: HarmonyMultiplier,
+        now: u64,
+    ) -> Result<CasterState, OwnedFactsError> {
+        self.caster_projection(state, spell, content, harmony, now, (true, false))
+    }
+
     /// An already accepted chain callback reads current numerical owners without
     /// re-running the initial premium/learning admission. It cannot pay a cast.
     pub fn numerical_caster(
@@ -368,7 +370,7 @@ impl OwnedCastFacts {
         harmony: HarmonyMultiplier,
         now: u64,
     ) -> Result<CasterState, OwnedFactsError> {
-        self.caster_projection(state, spell, content, harmony, now, false)
+        self.caster_projection(state, spell, content, harmony, now, (false, true))
     }
     fn caster_projection(
         &self,
@@ -377,7 +379,7 @@ impl OwnedCastFacts {
         content: &NativeGameplayState,
         harmony: HarmonyMultiplier,
         now: u64,
-        require_cast_access: bool,
+        (require_cast_access, require_equipment): (bool, bool),
     ) -> Result<CasterState, OwnedFactsError> {
         let facts = state.character_facts();
         let vitals = state.vitals();
@@ -439,10 +441,8 @@ impl OwnedCastFacts {
         let mut shield = None;
         // Source-defined first shield is left hand then right. The snapshot is the actual owner.
         for slot in [6_u8, 5] {
-            let reads_weapon = needs_attack && slot == 5;
-            let reads_shield = spell.needs_shield && shield.is_none();
-            if !reads_weapon && !reads_shield {
-                continue;
+            if !needs_attack && !spell.needs_shield {
+                break;
             }
             if let Some(item) = self.equipment.items.iter().find(|i| i.slot == slot) {
                 let policy = content
@@ -451,16 +451,19 @@ impl OwnedCastFacts {
                         &item.definition.revision_ref,
                     )
                     .ok_or(OwnedFactsError::UnknownItemPolicy)?;
-                let weapon = match &policy.record().semantics.weapon {
-                    ReferenceItemField::Known(weapon) => weapon,
-                    ReferenceItemField::NotApplicable => continue,
-                    _ => return Err(OwnedFactsError::UnavailableEquipment),
+                if slot == 6
+                    && policy.record().semantics.weapon == ReferenceItemField::NotApplicable
+                {
+                    continue;
+                }
+                let ReferenceItemField::Known(weapon) = &policy.record().semantics.weapon else {
+                    return Err(OwnedFactsError::UnavailableEquipment);
                 };
                 let ReferenceItemField::Known(kind) = weapon.weapon_type else {
                     return Err(OwnedFactsError::UnavailableEquipment);
                 };
                 if kind == ReferenceWeaponType::Shield {
-                    if reads_shield {
+                    if shield.is_none() {
                         let ReferenceItemField::Known(defense) = weapon.defense else {
                             return Err(OwnedFactsError::UnavailableEquipment);
                         };
@@ -469,7 +472,7 @@ impl OwnedCastFacts {
                                 .map_err(|_| OwnedFactsError::UnavailableEquipment)?,
                         );
                     }
-                } else if reads_weapon {
+                } else if slot == 5 {
                     let skill = match kind {
                         ReferenceWeaponType::Fist => Some(0),
                         ReferenceWeaponType::Club => Some(1),
@@ -525,7 +528,7 @@ impl OwnedCastFacts {
         }
         // Initial casts admit equipment in source order with the other cast rules.
         // An already accepted callback has no admission phase to check required inputs.
-        if !require_cast_access
+        if require_equipment
             && ((spell.needs_weapon && attack.is_none())
                 || (spell.needs_shield && shield.is_none()))
         {

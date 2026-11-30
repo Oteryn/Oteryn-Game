@@ -1,4 +1,4 @@
-//! Gated legacy USE adapter: current direct-backpack custody selects the existing Rune caster.
+//! Gated legacy USE adapter: current carried custody selects the existing Rune caster.
 //! Child modules compose native replay and current Item revision resolution;
 //! the spell executor, payment and retained-batch cache remain with their owners.
 
@@ -19,6 +19,7 @@ use super::item_view::{ItemKey, SessionItemView};
 use super::world_spatial::SessionVisibility;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::spell::SpellDefinition;
+use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{direct_rune, player_support_rune};
 use oteryn_protocol_oteryn::actor_spell::{
     SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
 };
@@ -38,7 +39,6 @@ pub(super) mod test_faults {
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub(in crate::gameplay_transport) enum Point {
         BeforeCommit,
-        SessionReadBusy,
         AfterCommit,
     }
     thread_local! {
@@ -66,6 +66,20 @@ pub struct LegacyRuneUse {
 }
 
 impl LegacyRuneUse {
+    pub(super) fn targets_player(&self, runtime: &ChannelRuntimeV1, selected: u64) -> bool {
+        self.original
+            .use_with
+            .zip(self.creature)
+            .is_some_and(|(wanted, resolved)| {
+                wanted == resolved
+                    && runtime.visible_entities().players.iter().any(|player| {
+                        u64::from(player.actor.actor_local_id()) == selected
+                            && player.actor.placement_identity() == resolved.identity
+                            && player.generation == resolved.generation
+                    })
+            })
+    }
+
     pub(super) fn binding(
         &self,
     ) -> Result<Vec<u8>, oteryn_protocol_oteryn::world_object::WorldObjectError> {
@@ -76,7 +90,9 @@ impl LegacyRuneUse {
 
 pub(super) fn routes(intent: &UseIntent, selected: &SelectedCapabilities) -> bool {
     selected.contains(CAPABILITY_RUNE_USE_V1)
-        && matches!(intent.target, UseTarget::Item(_))
+        && (matches!(intent.target, UseTarget::Item(_))
+            || (matches!(intent.target, UseTarget::ItemByDefinition(_))
+                && (intent.use_with.is_some() || intent.use_with_position.is_some())))
         && intent.use_with_map_item.is_none()
 }
 
@@ -90,9 +106,13 @@ pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
     selected: &SelectedCapabilities,
 ) -> Option<UseOutcome> {
     let key = match intent.target {
-        UseTarget::Item(handle) => {
-            view.and_then(|v| v.resolve(handle).filter(|key| v.is_backpack_entry(key)))
-        }
+        UseTarget::Item(handle) => view.and_then(|v| {
+            v.resolve(handle).filter(|key| {
+                intent.use_with.is_some()
+                    || intent.use_with_position.is_some()
+                    || v.is_backpack_entry(key)
+            })
+        }),
         _ => None,
     };
     let visible = intent
@@ -173,6 +193,7 @@ fn target(
         spell.carrier,
         crate::spell::Carrier::Rune { item: 3152, .. }
     );
+    let heals_player = original.use_with.is_some() && player_support_rune(spell);
     let entity = |a: ExactActorRef| {
         entities
             .creatures
@@ -183,10 +204,13 @@ fn target(
                 generation: c.generation,
             })
             .or_else(|| {
-                entities
-                    .players
-                    .iter()
-                    .find(|p| p.actor == a)
+                (matches!(
+                    spell.carrier,
+                    crate::spell::Carrier::Rune { item: 3165, .. }
+                ) || heals_player
+                    || (intense_healing && a == actor))
+                    .then(|| entities.players.iter().find(|p| p.actor == a))
+                    .flatten()
                     .map(|p| EntityRef {
                         identity: a.placement_identity(),
                         generation: p.generation,
@@ -290,22 +314,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             position.floor = self.runtime_floor(position.floor);
         }
-        let store =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone());
-        let read_session = async || {
-            #[cfg(test)]
-            if test_faults::take(test_faults::Point::SessionReadBusy) {
-                return Err(crate::durability::DurabilityError::RootUnavailable);
-            }
-            store.current_session_at(command.game_session_id).await
-        };
-        let budget = super::AdmissionRetryBudget::for_root(&command.game_session_id, self.root);
-        let (current, _) = match budget.retry_command_guard(read_session).await {
-            Ok(current) => current,
-            Err(error) => {
-                super::operator_event(&format!("event=rune_session_read_failed error={error:?}"));
-                return None;
-            }
+        let Ok((current, _)) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
+                .current_session_at(command.game_session_id)
+                .await
+        else {
+            return None;
         };
         if current.session_state() != crate::foundation::GameSessionState::Active
             || super::item_fence_of(current) != command.item_fence
@@ -339,27 +353,79 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (rune, legacy)
         } else {
-            let Some(ItemKey::Instance(instance)) = key else {
-                return Some(outcome(UseDisposition::StaleState));
-            };
             let Some(fence) = command.item_fence else {
                 return Some(UseOutcome::rejected());
             };
             let Some(native) = self.active_generation.and_then(|a| a.native_gameplay()) else {
                 return Some(UseOutcome::rejected());
             };
-            let backpack = self
-                .root
-                .read_character_backpack(self.character, fence.character_id)
-                .await
-                .ok()??;
-            let entry = backpack
-                .entries
-                .iter()
-                .find(|e| e.item.item_instance_id == instance);
             let plain_use = intent.use_with.is_none()
                 && intent.use_with_map_item.is_none()
                 && intent.use_with_position.is_none();
+            let (instance, entry) = if plain_use {
+                let Some(ItemKey::Instance(instance)) = key else {
+                    return Some(outcome(UseDisposition::StaleState));
+                };
+                let backpack = self
+                    .root
+                    .read_character_backpack(self.character, fence.character_id)
+                    .await
+                    .ok()??;
+                let entry = backpack
+                    .entries
+                    .iter()
+                    .find(|entry| entry.item.item_instance_id == instance);
+                (instance, entry.map(|entry| entry.item.definition.clone()))
+            } else {
+                let inventory = self
+                    .root
+                    .read_item_use_inventory(self.character, self.holder, fence)
+                    .await
+                    .ok()?;
+                let instance = match (&intent.target, key) {
+                    (UseTarget::Item(_), Some(ItemKey::Instance(instance))) => instance,
+                    (UseTarget::ItemByDefinition(reference), None) => {
+                        let runtime = self.runtime.lock().await;
+                        let Some((key, revision)) = super::item_ref_admission::pinned_index(
+                            &runtime,
+                            self.active_generation,
+                        )
+                        .and_then(|index| index.definition_at(*reference)) else {
+                            return Some(outcome(UseDisposition::StaleState));
+                        };
+                        let definition = crate::durability::item_mint::TypedDefinitionRef {
+                            family: "Item".into(),
+                            production_key: key.into(),
+                            revision_ref: revision.into(),
+                        };
+                        let states = self.states.spell_states.lock().await;
+                        let reserved = states
+                            .item_uses
+                            .reserved_sources(actor, command.game_session_id);
+                        let Ok(instance) = inventory.first_unreserved(&definition, reserved) else {
+                            return Some(outcome(UseDisposition::NothingToUse));
+                        };
+                        instance
+                    }
+                    _ => return Some(outcome(UseDisposition::StaleState)),
+                };
+                if !self
+                    .states
+                    .player_trades
+                    .physical(command.game_session_id, Some(instance))
+                {
+                    return Some(UseOutcome::rejected());
+                }
+                let entry = inventory
+                    .backpack
+                    .iter()
+                    .flat_map(|bag| &bag.entries)
+                    .chain(inventory.nested.iter().map(|(_, entry)| entry))
+                    .map(|entry| &entry.item)
+                    .chain(&inventory.equipment)
+                    .find(|item| item.item_instance_id == instance);
+                (instance, entry.map(|item| item.definition.clone()))
+            };
             // The original instance can still be named by the connection when its coin stack
             // has already been consumed. Check the receipt before refusing the absent entry.
             if plain_use
@@ -373,42 +439,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(entry) = entry else {
                 return Some(outcome(UseDisposition::StaleState));
             };
-            let policy = native.item_policy(
-                &entry.item.definition.production_key,
-                &entry.item.definition.revision_ref,
-            );
+            let policy = native.item_policy(&entry.production_key, &entry.revision_ref);
             let spell = policy
                 .and_then(|p| p.record().production_binding.external_id.parse().ok())
                 .and_then(|id| self.spells.rune(id));
+            let entity_healing =
+                intent.use_with.is_some() && spell.is_some_and(player_support_rune);
             let Some(spell) = spell.filter(|s| {
-                oteryn_gameplay_spell_rules::dispatch_plans::rune_use::direct_rune(s)
+                direct_rune(s)
+                    || entity_healing
                     || matches!(
                         s.carrier,
                         crate::spell::Carrier::Rune {
-                            item: 3165 | 3177 | 3178,
+                            item: 3155 | 3165 | 3177 | 3178,
                             ..
                         }
                     )
             }) else {
                 if plain_use {
                     let item = ItemKey::Instance(instance);
-                    if crate::domain::currency::Coin::from_production_key(
-                        &entry.item.definition.production_key,
-                    )
-                    .is_some()
+                    if crate::domain::currency::Coin::from_production_key(&entry.production_key)
+                        .is_some()
                         && let Some(outcome) = self.use_coin(actor, command, item, false).await
                     {
                         return outcome;
                     }
-                    return Some(self.use_backpack_item(actor, command, item).await);
+                    // The rune offer extends USE. A plain non-rune use still
+                    // reaches the ordinary fenced item owners.
+                    let outcome = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        self.use_item_completion(actor, command, ItemKey::Instance(instance)),
+                    )
+                    .await
+                    .ok()
+                    .flatten()?;
+                    if self.item_use_pending(actor, command.game_session_id).await {
+                        return None;
+                    }
+                    return Some(outcome);
                 }
                 return Some(outcome(UseDisposition::NothingToUse));
             };
             if !field_runes
+                && !entity_healing
                 && !matches!(
                     spell.carrier,
                     crate::spell::Carrier::Rune {
-                        item: 3152 | 3165 | 3174 | 3177 | 3178 | 3188 | 3189 | 3197 | 3200 | 17512,
+                        item: 3152 | 3155 | 3165 | 3174 | 3177 | 3178 | 3188 | 3197 | 17512,
                         ..
                     }
                 )

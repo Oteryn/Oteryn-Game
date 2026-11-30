@@ -222,7 +222,9 @@ async fn step_once(
     };
     let before = own_motion(client).ok_or("M01 STEP forecast absent")?;
     let forecast = before.prewalk_ms[forecast_index];
-    let outcome = harness_support::route_step(client, direction, expected).await?;
+    let outcome =
+        harness_support::route_step_observed(client, direction, tile(start)?, tile(expected)?)
+            .await?;
     let committed = own_motion(client).ok_or("M01 STEP motion absent")?;
     verify_step_duration(forecast, outcome.step_wait_ms, committed.step_duration_ms)?;
     if committed.translation_revision <= before.translation_revision {

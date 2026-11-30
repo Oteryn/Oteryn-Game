@@ -257,14 +257,11 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
         {
             view = view.with_equip_drop();
         }
-        let Some(inventory) =
+        let inventory = super::setup::retry_projection(async || {
             item_move::observe_inventory(authority, actor, admitted.game_session_id, &view).await
-        else {
-            return Err(super::setup::failed(
-                "event=join_prepare_failed phase=inventory",
-                ServeEnd::Disconnected,
-            ));
-        };
+        })
+        .await
+        .ok_or_else(|| super::setup::unavailable("items", admitted))?;
         let reopen = match view.carried_open_corpse() {
             Some(key) => authority.observe_item_target(actor, key).await,
             None => None,
@@ -291,18 +288,27 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
     let mut appearances = SessionAppearance::new(selected_capabilities);
     let mut visibility = None;
     if selected_capabilities.contains(CAPABILITY_WORLD_SPATIAL_ENTITIES) {
-        let Some(channel) = crate::gameplay_transport::entity_names::observe(
-            authority,
-            actor,
-            selected_capabilities,
-        )
+        let channel = super::setup::retry_projection(async || {
+            match crate::gameplay_transport::entity_names::observe_result(
+                authority,
+                actor,
+                selected_capabilities,
+            )
+            .await
+            {
+                Err(AdmissionRefusal::Unavailable) => None,
+                result => Some(result),
+            }
+        })
         .await
-        else {
-            return Err(super::setup::failed(
-                "event=join_prepare_failed phase=visibility",
-                ServeEnd::Disconnected,
+        .ok_or_else(|| super::setup::unavailable("visibility", admitted))?
+        .map_err(|error| {
+            operator_event(&format!(
+                "event=join_prepare_failed phase=visibility error={error:?} command_id={}",
+                admitted.continuity.next_command_id,
             ));
-        };
+            ServeEnd::Disconnected
+        })?;
         let mut view = SessionVisibility::with_objects(item_view.is_some())
             .lit(selected_capabilities.contains(CAPABILITY_WORLD_LIGHT_V1))
             .with_motion(
@@ -608,7 +614,10 @@ pub(super) async fn world<A: FreshAdmissionAuthority>(
             .selected_capabilities
             .domain_selected(STATE_DOMAIN_WORLD_MAP_VIEW)
     }) {
-        let mut view = SessionMapView::starting_after(admitted.continuity.world_map_revision);
+        let mut view = SessionMapView::for_session(
+            admitted.continuity.world_map_revision,
+            selected_capabilities,
+        );
         let observed = authority.observe_world_map(actor, &mut view, items).await;
         admitted.continuity.item_view = items.continuity();
         let Some(Ok(Some(MapUpdate::Snapshot(snapshot)))) = observed else {

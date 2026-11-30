@@ -1543,7 +1543,7 @@ impl PreparedMagnitudeOwner {
         } else {
             None
         };
-        let apply_base_augments = |mut value: i64, element| -> Result<i64, Error> {
+        let apply_raw_bonuses = |mut value: i64, element| -> Result<(i64, i64), Error> {
             // Item base bonuses precede critical, target mitigation and Wheel flat stages.
             for augment in &self.selected_item_augments {
                 use oteryn_gameplay_content::content::item_spell_augments::ItemSpellAugmentKind as K;
@@ -1557,9 +1557,7 @@ impl PreparedMagnitudeOwner {
                         .ok_or(Error::InvalidMagnitude)?;
                 }
             }
-            Ok(value)
-        };
-        let apply_after_base = |mut value: i64| -> Result<i64, Error> {
+            let augmented = value;
             if let Some(bonus) = critical_bonus {
                 value = signed_truncate(value as f64 * (1.0 + f64::from(bonus) / 10000.0))?;
             }
@@ -1568,9 +1566,9 @@ impl PreparedMagnitudeOwner {
                     .checked_add(signed_round(value as f64 * 0.6)?)
                     .ok_or(Error::InvalidMagnitude)?;
             }
-            Ok(value)
+            Ok((value, augmented))
         };
-        let augmented = apply_base_augments(raw, element)?;
+        let (mut value, _augmented) = apply_raw_bonuses(raw, element)?;
         #[cfg(feature = "qualification-cast-evidence")]
         if element != Element::Healing
             && self
@@ -1580,9 +1578,8 @@ impl PreparedMagnitudeOwner {
             && self.base_damage_evidence.len() < MAX_EFFECTS
         {
             self.base_damage_evidence
-                .push((binding.actor, raw, augmented));
+                .push((binding.actor, raw, _augmented));
         }
-        let mut value = apply_after_base(augmented)?;
         let party = self
             .caster
             .virtue_party_bonuses(self.now_ms.saturating_mul(1_000));
@@ -1632,7 +1629,7 @@ impl PreparedMagnitudeOwner {
         }
         let mut secondary = secondary
             .map(|(element, raw)| {
-                apply_after_base(apply_base_augments(raw, element)?).map(|value| (element, value))
+                apply_raw_bonuses(raw, element).map(|(value, _)| (element, value))
             })
             .transpose()?;
         let offence = self.caster.equipped_offence();
@@ -1876,10 +1873,13 @@ impl PreparedMagnitudeOwner {
             };
             let armor_value =
                 signed_round(f64::from(base) * (1.0 - f64::from(penetration) / 10000.0))?;
-            let blocked = if armor_value > 3 {
-                checked_draw(draw, armor_value / 2, armor_value - (armor_value % 2 + 1))?
+            // TibiaWiki's Armor Reduction bounds, as in ordinary weapon combat.
+            let minimum = armor_value / 2;
+            let maximum = (2 * minimum - 1).max(0);
+            let blocked = if minimum == maximum {
+                minimum
             } else {
-                i64::from(armor_value > 0)
+                checked_draw(draw, minimum, maximum)?
             };
             value = value.saturating_sub(blocked).max(0);
         }
@@ -2224,6 +2224,8 @@ mod tests {
     use crate::spell::Vocation;
     use crate::spell::cast::CharacterCastFacts;
     use crate::spell::native_combat::CombatPlan;
+
+    mod armor_reduction;
 
     fn id(n: u8) -> [u8; 16] {
         let mut id = [n; 16];

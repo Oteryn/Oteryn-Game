@@ -34,6 +34,8 @@ const TOPICS: [&str; 4] = ["job", "offer", "trade", "travel"];
 
 const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/chosen-reward-callbacks.json"),
+    include_str!("../../../../content/quests/npc-callbacks/qc-programmes.json"),
+    include_str!("../../../../content/quests/npc-callbacks/qc-twenty-miles.json"),
     include_str!("../../../../content/quests/npc-callbacks/ape-city.json"),
     include_str!("../../../../content/quests/npc-callbacks/beginning.json"),
     include_str!("../../../../content/quests/npc-callbacks/battle-mage-completions.json"),
@@ -45,6 +47,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../content/quests/npc-callbacks/m39-stories.json"),
     include_str!("../../../../content/quests/npc-callbacks/nomads-land.json"),
+    include_str!("../../../../content/quests/npc-callbacks/numbered-keys.json"),
     include_str!("../../../../content/quests/shared-reward-callbacks.json"),
     include_str!("../../../../content/quests/npc-callbacks/outfit-completions.json"),
     include_str!("../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
@@ -60,6 +63,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../content/quests/npc-callbacks/tibia-tales.json"),
+    include_str!("../../../../content/quests/npc-callbacks/travora-tickets.json"),
 ];
 #[cfg(test)]
 mod m09_rookie_tests;
@@ -263,14 +267,18 @@ impl NpcTalkEntry {
         self.bank
     }
 
-    /// A pending route's matching decline. Crystal keyword children match
-    /// substrings, and a fallback child gives the confirmation keyword priority.
+    /// A pending route's matching decline. An exact destination such as Venore
+    /// can replace a quote even when it contains the Crystal decline substring.
     pub fn travel_decline(&self, route: &str, lowercase: &str) -> Option<&TravelDecline> {
         self.travel_declines.get(route).filter(|decline| {
             if decline.fallback {
                 !lowercase.contains("yes")
             } else {
                 lowercase.contains("no")
+                    && !self
+                        .travel_routes
+                        .iter()
+                        .any(|route| route.matches_keyword(lowercase))
             }
         })
     }
@@ -521,10 +529,16 @@ impl NpcTalkBook {
         native_npcs: &[&str],
         source: &str,
     ) -> Self {
+        // Chip buys wood at the Fields of Glory clearing (TibiaWiki 76247, rev 893906).
+        // Stan's February prices are from Dia das Máscaras, rev 419853.
+        const EVENT_TRADE: &str = include_str!("../../../../content/npcs/event-trade.json");
+        // Malformed authored offers admit no event trade, as for the journal keys below.
+        let event_offers: HashMap<String, Vec<ProjectV2ServiceOffer>> =
+            serde_json::from_str(EVENT_TRADE).unwrap_or_default();
         let journal_npcs = world_change_journals::npc_keys(source).unwrap_or_default();
         let mut book = Self {
             catalogue_revision: revision_of(&format!(
-                "npc-trade-3:v1|npc-marriage-1|oriental-trader-v1|al-dee-exchange-v1|uzgod-knife-v1|seymour-present-v1|sinatuki-fish-v1|c16-shops-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
+                "npc-trade-3:v1|npc-marriage-1|oriental-trader-v1|al-dee-exchange-v1|uzgod-knife-v1|seymour-present-v1|sinatuki-fish-v1|c16-shops-v1|valentina-focus-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
                 crate::content::npc_catalogue::quest_access::book_digest(
                     &crate::content::npc_catalogue::quest_shops::book_digest(
                         &crate::content::npc_catalogue::grizzly_shop::book_digest(
@@ -556,13 +570,14 @@ impl NpcTalkBook {
                 YASIR_NAME,
                 YASIR_PASSAGE,
                 format_args!(
-                    "{}\0{}\0{}\0{}\0{}\0{}",
+                    "{}\0{}\0{}\0{}\0{}\0{}\0{}",
                     literal_contacts::REVISION_MATERIAL,
                     source_dialogue::SOURCE,
                     source_dialogue::TRAVEL_DECLINES,
                     literal_contacts::REGIONAL_SOURCE,
                     regional_contacts::DATA,
                     crate::content::npc_catalogue::subtype_trades::REGIONAL_DATA,
+                    EVENT_TRADE,
                 ),
             )),
             ..Self::default()
@@ -608,6 +623,7 @@ impl NpcTalkBook {
                 &reference.key,
                 &npc.services,
             );
+            let rotem_valos = reference.key == crate::content::npc_catalogue::rotem_valos::NPC;
             // The paid-travel owner checks these quest gates against locked
             // durable progress at quote and commit, independently of NPC scripts.
             let travel_routes = crate::content::npc_catalogue::travel::resolve(
@@ -680,6 +696,7 @@ impl NpcTalkBook {
                     })
             };
             let mut merged_regional_keywords = false;
+            let valentina = reference.key == "oteryn:npc.valentina";
             let literal_shop_focus = matches!(
                 reference.key.as_str(),
                 "oteryn:npc.alexander"
@@ -689,6 +706,7 @@ impl NpcTalkBook {
                     | "oteryn:npc.carlos"
                     | "oteryn:npc.dixi"
                     | "oteryn:npc.frodo"
+                    | "oteryn:npc.galuna"
                     | "oteryn:npc.hyacinth"
                     | "oteryn:npc.lily"
                     | MORDECAI
@@ -945,6 +963,28 @@ impl NpcTalkBook {
                     passage,
                     messages.keywords,
                 )
+            } else if valentina {
+                // Crystal 201189f8 valentina.lua:80-85. Prices still come from the
+                // ordinary trade Service in the native catalogue.
+                let Some(dialogue) = &npc.bank_dialogue else {
+                    continue;
+                };
+                let ([greet], [farewell]) =
+                    (dialogue.greet.as_slice(), dialogue.farewell.as_slice())
+                else {
+                    continue;
+                };
+                (
+                    greet.clone(),
+                    farewell.clone(),
+                    None,
+                    dialogue
+                        .keywords
+                        .iter()
+                        .filter(|keyword| keyword.key == "job" && literal_keyword(keyword))
+                        .cloned()
+                        .collect(),
+                )
             } else if let Some(replies) = &npc.generated_replies {
                 let mut lines: Vec<&str> = Vec::new();
                 for (_, line) in &replies.services {
@@ -965,7 +1005,7 @@ impl NpcTalkBook {
                     Some("Ask me for a passage to your destination.".into()),
                     Vec::new(),
                 )
-            } else if !premium_services.is_empty() {
+            } else if !premium_services.is_empty() && !rotem_valos {
                 (
                     format!("Greetings, I am {}.", npc.name),
                     "Farewell.".into(),
@@ -1133,6 +1173,23 @@ impl NpcTalkBook {
                 }));
                 dialogue_keywords = keywords;
             }
+            if rotem_valos {
+                greeting_reply = literal_contacts::ROTEM_GREETING.into();
+                literal_contacts::add_promotion_alias(&mut dialogue_keywords);
+            }
+            let mut offers: Vec<_> = npc
+                .services
+                .iter()
+                .filter_map(|service| model.services().get(service))
+                .flat_map(|service| &service.offers)
+                .cloned()
+                .collect();
+            for offer in event_offers.get(&reference.key).into_iter().flatten() {
+                if !offers.contains(offer) {
+                    offers.push(offer.clone());
+                }
+            }
+            offers.retain(|offer| !held_rune_shop_offer(&reference.key, offer));
             book.npcs.insert(
                 reference.key.clone(),
                 NpcTalkEntry {
@@ -1140,7 +1197,7 @@ impl NpcTalkBook {
                     admitted_dialogue: !journal_fallback
                         && !matches!(reference.key.as_str(), YASIR | OROCKLE)
                         && (npc.dialogue.is_some() || regional.is_some())
-                        && premium_services.is_empty()
+                        && (premium_services.is_empty() || rotem_valos)
                         && travel_routes.is_empty(),
                     travel_declines,
                     travel_routes,
@@ -1217,7 +1274,7 @@ impl NpcTalkBook {
                         Some(line)
                     } else if dark_messages.is_some() {
                         Some(dark_trails::WALKAWAY.into())
-                    } else if rune_shop || reference.key == MORDECAI {
+                    } else if rune_shop || reference.key == MORDECAI || valentina {
                         npc.bank_dialogue
                             .as_ref()
                             .and_then(|dialogue| dialogue.walkaway.first().cloned())
@@ -1246,14 +1303,7 @@ impl NpcTalkBook {
                     topic_reply,
                     dialogue_keywords,
                     source_keyword_count: source_dialogue.map_or(0, |source| source.keywords.len()),
-                    offers: npc
-                        .services
-                        .iter()
-                        .filter_map(|service| model.services().get(service))
-                        .flat_map(|service| &service.offers)
-                        .filter(|offer| !held_rune_shop_offer(&reference.key, offer))
-                        .cloned()
-                        .collect(),
+                    offers,
                 },
             );
         }
@@ -1520,6 +1570,61 @@ fn start<K: Copy + PartialEq>(
 #[allow(clippy::expect_used, reason = "test fixtures")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotem_valos_promotion_dialogue() -> Result<(), String> {
+        use crate::content::npc_catalogue::premium_services::PremiumNpcService;
+        use crate::npc_promotion::{prompt, select};
+
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let model = catalogue
+            .service_model_for_project()
+            .map_err(|error| format!("{error:?}"))?;
+        let book = NpcTalkBook::from_model(&model);
+        let entry = book
+            .get("oteryn:npc.rotem_valos")
+            .ok_or("Rotem Valos has no production dialogue")?;
+        let position = at(100);
+        let npcs = [TalkNpc {
+            id: "rotem_valos",
+            position,
+            entry,
+        }];
+        let mut engaged = None;
+        let greeting = talk(position, "hi", &npcs, &mut engaged).ok_or("Rotem Valos greeting")?;
+        let service = select("advancement", &entry.premium_services)
+            .ok_or("Rotem Valos does not offer advancement")?;
+        assert_eq!(
+            greeting.text,
+            "Welcome to the Adventurers' Guild, my friend."
+        );
+        assert_eq!(
+            service,
+            &PremiumNpcService::Promotion {
+                service: "oteryn:service.promotion.rotem_valos".into(),
+            }
+        );
+        assert_eq!(
+            prompt(service),
+            "Do you want to be promoted in your vocation for 20000 gold?"
+        );
+        for topic in ["promotion", "promotions"] {
+            assert!(select(topic, &entry.premium_services).is_none());
+            let reply = talk(position, topic, &npcs, &mut engaged).ok_or(topic)?;
+            assert_eq!(
+                reply.text,
+                "A promotion is available to premium account adventurers with some basic experience, at level 20. ... A promotion will increase your health and mana regeneration, help you lose less experience and training if you die, and will give you access to additional useful and powerful spells. ... A promotion is available from me or one of the great leaders of the nations for the cost of 20.000 gold. ... If you are prepared for your promotion, let us talk about your advancement."
+            );
+        }
+        assert!(select("yes", &entry.premium_services).is_none());
+        assert!(talk(position, "depot", &npcs, &mut engaged).is_some());
+        Ok(())
+    }
 
     #[test]
     fn m04_native_terminal_npcs_have_talk_entries_without_static_keyword_authority()
@@ -2109,6 +2214,54 @@ mod tests {
                     "{key}: {item_key}"
                 );
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn seasonal_merchants_admit_the_donor_shop_and_focus() -> Result<(), String> {
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let model = catalogue
+            .service_model_for_project()
+            .map_err(|error| format!("{error:?}"))?;
+        let book = NpcTalkBook::from_model(&model);
+        let valentina = "oteryn:npc.valentina";
+        let entry = book
+            .get(valentina)
+            .ok_or("Valentina's source shop must open focus")?;
+        assert_eq!(
+            entry.greeting_reply,
+            "Welcome to Valentine's Store. Let's {trade} something?"
+        );
+        assert_eq!(entry.farewell_reply, "Please come back from time to time.");
+        assert_eq!(
+            entry.source_walkaway.as_deref(),
+            Some(entry.farewell_reply.as_str())
+        );
+        assert_eq!(entry.offers().len(), 8);
+        assert!(
+            entry
+                .offers()
+                .iter()
+                .any(|offer| offer.item.key == "oteryn:item.tibia.i21953"
+                    && offer.unit_price == 1000)
+        );
+        let stan = "oteryn:npc.stan";
+        let entry = book.get(stan).ok_or("Stan's source shop must open focus")?;
+        assert_eq!(entry.offers().len(), 5);
+        for (id, price) in [(653, 500), (654, 1000), (655, 1500)] {
+            assert!(
+                entry
+                    .offers()
+                    .iter()
+                    .any(|offer| offer.item.key == format!("oteryn:item.tibia.i{id}")
+                        && offer.unit_price == price)
+            );
         }
         Ok(())
     }

@@ -36,6 +36,7 @@ pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpd
 
 /// The instants of the talk intents of the last second of one session.
 type RecentIntents = VecDeque<u64>;
+mod bank_balance;
 mod bank_robbery;
 #[path = "benevola.rs"]
 mod benevola;
@@ -56,6 +57,7 @@ mod hero_of_bounac;
 pub(super) mod hireling_services;
 mod hive_shared;
 mod isle_of_evil;
+pub(super) mod jimmy;
 mod liquid_black;
 mod magic_effects;
 mod marriage;
@@ -70,7 +72,7 @@ pub(super) mod reward_callbacks;
 pub use reward_callbacks::validate_quest_reward_offers;
 mod reward_facts;
 mod seasonal;
-mod service_context;
+pub(super) mod service_context;
 mod session_transfer;
 mod stag_beaks;
 mod threatened_dreams;
@@ -138,12 +140,15 @@ pub struct PendingBank {
 /// an await and is taken after the runtime lock.
 #[derive(Default)]
 pub struct NpcConversations {
+    jimmy_assassins: Mutex<Vec<ExactActorRef>>,
     sessions: Mutex<HashMap<GameSessionId, SessionNpc>>,
     #[cfg(test)]
     fixture_callback_rows:
         std::sync::OnceLock<Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>>,
     #[cfg(test)]
     fixture_offer_rows: std::sync::OnceLock<Vec<reward_callbacks::Offer>>,
+    #[cfg(test)]
+    pub(super) test_rashid_utc_ms: std::sync::atomic::AtomicI64,
 }
 
 #[cfg(test)]
@@ -154,6 +159,19 @@ pub use oteryn_gameplay_npc::npc_command::{NpcTradeOffer, NpcTradeRefusal};
 use oteryn_gameplay_economy::npc_trade::NPC_TRADE_QUANTITY_MAX as MAX_TRADE_QUANTITY;
 
 impl NpcConversations {
+    pub(super) fn schedule_now(&self) -> Option<i64> {
+        #[cfg(test)]
+        {
+            let fixed = self
+                .test_rashid_utc_ms
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if fixed != 0 {
+                return Some(fixed);
+            }
+        }
+        crate::world_clock::now_utc_ms().and_then(|now| i64::try_from(now).ok())
+    }
+
     #[allow(
         dead_code,
         reason = "D1220: A2 NPC caller must retrieve the retained confirmed choice; preserve this authored port until D1173 integration."
@@ -229,6 +247,16 @@ impl NpcConversations {
             state.vocation = None;
         }
     }
+    pub(super) fn quest_dialogue_pending(&self, session: GameSessionId) -> Option<bool> {
+        Some(
+            self.sessions
+                .lock()
+                .ok()?
+                .get(&session)
+                .is_some_and(|state| state.quest_dialogue.has_pending_value()),
+        )
+    }
+
     pub fn cancel_bank(&self, session: GameSessionId) {
         if let Ok(mut sessions) = self.sessions.lock()
             && let Some(state) = sessions.get_mut(&session)
@@ -1037,10 +1065,61 @@ pub(super) async fn npc_bank_talk(
     }
     // Eligible reward callbacks own their exact keyword before dedicated NPC
     // dialogue; ineligible stages remain with that dialogue's native owner.
-    let needs_inventory =
-        reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
     let context =
         conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent);
+    if let Some((_, _, npc)) = &context
+        && npc == "oteryn:npc.a_sweaty_cyclops"
+        && reward_callbacks::Offer::cyclops_service_message(&intent.text)
+        && admission
+            .states
+            .chat
+            .npc_talk()
+            .and_then(|book| book.get(npc))
+            .is_some_and(|entry| {
+                entry.matches_greeting(&intent.text)
+                    || entry.dialogue_keyword_preempts_trade(npc, &intent.text)
+            })
+    {
+        return ordinary;
+    }
+    let needs_inventory =
+        reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
+    if context
+        .as_ref()
+        .is_some_and(|context| context.2 == "oteryn:npc.jimmy")
+        && admission
+            .states
+            .chat
+            .npc_talk()
+            .and_then(|book| book.get("oteryn:npc.jimmy"))
+            .is_some_and(|entry| entry.matches_greeting(&intent.text))
+    {
+        drop(runtime);
+        let states;
+        (runtime, states) = super::lock_runtime_and_spell_states(
+            &admission.runtime,
+            &admission.states.spell_states,
+        )
+        .await;
+        if states.is_dead(actor)
+            || conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent)
+                != context
+        {
+            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+        }
+        if let Some(remaining) = admission
+            .states
+            .quest_sessions
+            .lock()
+            .ok()
+            .and_then(|sessions| jimmy::remaining(sessions.get(&session)?.copy.as_ref()?.tracks()))
+        {
+            return match jimmy::greet(admission, &mut runtime, remaining) {
+                Ok(line) => NpcConversations::bank_reply(&intent, line.into()),
+                Err(disposition) => NpcTalkOutcome::only(disposition),
+            };
+        }
+    }
     let alternate_opening = context
         .as_ref()
         .zip(admission.quest_catalogue.as_deref())
@@ -1443,7 +1522,7 @@ pub(super) async fn npc_bank_talk(
         return rejected();
     }
     if matches!(parsed, BankNpcIntent::Balance) {
-        return reply(format!("Your account balance is {} gold.", preview.balance));
+        return bank_balance::reply(&intent, preview.balance);
     }
     if preview.junior {
         return reply("You can use the bank once you have left the island.".into());
