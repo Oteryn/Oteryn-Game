@@ -2169,14 +2169,21 @@ impl DurabilityRoot {
         &self,
         deadline: TokioInstant,
     ) -> Result<IssuedSemanticPass, DurabilityError> {
-        let caller = std::panic::Location::caller();
+        self.try_issue_semantic_pass_by_at(deadline, std::panic::Location::caller())
+    }
+
+    fn try_issue_semantic_pass_by_at(
+        &self,
+        deadline: TokioInstant,
+        caller: Site,
+    ) -> Result<IssuedSemanticPass, DurabilityError> {
         let issued = Instant::now();
         let now = TokioInstant::now();
         let deadline = holder_deadline().map_or(deadline, |outer| outer.min(deadline));
         if deadline <= now {
             return Err(DurabilityError::RootPassDeadlineExceeded);
         }
-        let holder = self.try_acquire_ready()?;
+        let holder = self.try_acquire_ready_at(caller)?;
         Ok(IssuedSemanticPass {
             root: self.clone(),
             holder,
@@ -2238,6 +2245,14 @@ impl<T> SemanticPassReturn<T> {
 }
 
 impl IssuedSemanticPass {
+    /// Give one atomic Market expiry time for the deferred custody checks at
+    /// the supported escrow item limit.
+    pub(super) fn with_market_expiry_budget(mut self, end: TokioInstant) -> Self {
+        let expiry_deadline = end.min(TokioInstant::now() + Duration::from_secs(5));
+        self.deadline = holder_deadline().map_or(expiry_deadline, |outer| outer.min(expiry_deadline));
+        self
+    }
+
     pub async fn run<T, F>(self, operation: F) -> Result<T, DurabilityError>
     where
         T: Send,
