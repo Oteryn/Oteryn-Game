@@ -3,8 +3,9 @@
 //! The root supplies independently current acquisition restrictions; absence
 //! of the actual skull/group producer is a refusal before physical allocation.
 use super::*;
+use crate::durability::spell_familiar_group::FamiliarGroupSnapshot;
 use crate::durability::spell_item_transaction as item_tx;
-use crate::durability::spell_items_abi::SpellItemOperation;
+use crate::durability::spell_items_abi::{DurableCorpseReservation, SpellItemOperation};
 use crate::spell::companion_lifecycle::{AcquisitionOwnerFacts, CompanionSpawnReservation};
 
 pub(super) fn applicable(spell: &SpellDefinition) -> bool {
@@ -481,19 +482,58 @@ pub(super) async fn prepare_direct(
         installation: None,
     })
 }
-/// The returned real reservation still needs pre-SQL physical slot reservation
-/// and the matching actual common COMMIT proof before infallible installation.
-#[derive(Debug)]
-pub(super) struct PreparedCorpseCompanion {
-    pub(super) target: TilePosition,
-    pub(super) cast: PreparedNativeCombatCast,
-    pub(super) spawn: CompanionSpawnReservation,
-    pub(super) restrictions: AcquisitionOwnerFacts,
-}
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn prepare_with_current_restrictions(
+pub(super) async fn read_group(
     tx: &mut Transaction<'_, Postgres>,
     root: &crate::durability::DurabilityRoot,
+    authority: &SpellItemAuthority,
+) -> Result<FamiliarGroupSnapshot, SpellCastDisposition> {
+    let group = crate::durability::spell_familiar_group::read_current_group_in_transaction(
+        tx,
+        authority,
+        &crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone()),
+        authority.game_session_id(),
+    )
+    .await
+    .map_err(|_| SpellCastDisposition::NotAvailable)?;
+    #[cfg(test)]
+    crate::gameplay_transport::rune_use_bridge::test_faults::after_read(
+        crate::gameplay_transport::rune_use_bridge::test_faults::Read::Group,
+    )
+    .await;
+    Ok(group)
+}
+
+pub(super) async fn read_corpse(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    content: &NativeGameplayState,
+    address: &SpellGroundTarget,
+) -> Result<DurableCorpseReservation, SpellCastDisposition> {
+    let reference = item_tx::current_top_corpse_definition_in_transaction(tx, authority, address)
+        .await
+        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    let policy = content
+        .item_policy(&reference.production_key, &reference.revision_ref)
+        .ok_or(SpellCastDisposition::NotAvailable)?;
+    let definition =
+        oteryn_gameplay_durability::durability::native_world_items::QualifiedItemDefinition::from_native_policy(policy)
+            .map_err(|_| SpellCastDisposition::NotAvailable)?;
+    let corpse = item_tx::prepare_corpse_in_transaction(tx, authority, address, &definition)
+        .await
+        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    #[cfg(test)]
+    crate::gameplay_transport::rune_use_bridge::test_faults::after_read(
+        crate::gameplay_transport::rune_use_bridge::test_faults::Read::Corpse,
+    )
+    .await;
+    Ok(corpse)
+}
+
+/// The returned real reservation still needs pre-SQL physical slot reservation
+/// and the matching actual common COMMIT proof before infallible installation.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn prepare(
+    tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -509,8 +549,11 @@ pub(super) async fn prepare_with_current_restrictions(
     training_occurrence: BuildOccurrence,
     now: SemanticTimeMicros,
     rune: Option<&ItemSpellCastIntent>,
-    current: &AcquisitionOwnerFacts,
-) -> Result<PreparedCorpseCompanion, SpellCastDisposition> {
+    group: &FamiliarGroupSnapshot,
+    black: Option<bool>,
+    corpse: Result<DurableCorpseReservation, SpellCastDisposition>,
+    staged_tiles: Option<&native_animate_read::AnimateTiles>,
+) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     if !applicable(spell)
         || book.indexed(intent.spell) != Some(spell)
         || content.spell_book().indexed(intent.spell) != Some(spell)
@@ -533,27 +576,11 @@ pub(super) async fn prepare_with_current_restrictions(
     {
         return reject();
     }
-    let group = crate::durability::spell_familiar_group::read_current_group_in_transaction(
-        tx,
-        authority,
-        &crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone()),
-        b.session,
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    if group.flag("HasInfiniteMana") != Some(current.has_infinite_mana)
-        || group.flag("CanSummonAll") != Some(current.can_summon_all)
-        || group.flag("CanConvinceAll") != Some(current.can_convince_all)
-    {
-        return Err(SpellCastDisposition::NotAvailable);
-    }
     let before = states
         .get(runtime, b.actor, b.session)
         .ok_or(SpellCastDisposition::Rejected)?
         .clone();
-    if current.mana != u64::from(before.vitals().mana) {
-        return reject();
-    }
+    let current = current_restrictions(group, black, owned, &before, now)?;
     let caster = owned
         .caster(
             &before,
@@ -576,39 +603,56 @@ pub(super) async fn prepare_with_current_restrictions(
         _ => return Err(SpellCastDisposition::TargetRequired),
     };
     let mut tiles = BTreeMap::new();
-    tiles.insert(
-        origin,
-        read_tile(tx, authority, room, runtime, objects, origin).await?,
-    );
-    // The corpse must be a real existing placed map cell, with the current
-    // initialized map/door owners checked independently of the Item receipt.
-    let target_fact = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-        tx,
-        authority,
-        room,
-        runtime,
-        objects,
-        cell(target),
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let target_flags = TileFlags {
-        projectile: target_fact.block_projectile(),
-        solid: target_fact.block_solid(),
-        floor_change: target_fact.floor_change(),
-        protection: target_fact.protection_zone(),
-        present: target_fact.ground_present(),
+    let (target_flags, cue) = if let Some(staged) = staged_tiles {
+        tiles.insert(origin, staged.get(origin)?);
+        for (position, exempt) in sight_steps(origin, target)? {
+            if !exempt && position != target && !tiles.contains_key(&position) {
+                tiles.insert(position, staged.get(position)?);
+            }
+        }
+        (staged.target_flags, staged.cue.clone())
+    } else {
+        tiles.insert(
+            origin,
+            read_tile(tx, authority, room, runtime, objects, origin).await?,
+        );
+        // Mutable source cells need their committed initialization provenance.
+        let target_fact = crate::spell::world_execution::qualified_combat_tile_in_transaction(
+            tx,
+            authority,
+            room,
+            runtime,
+            objects,
+            cell(target),
+        )
+        .await
+        .map_err(|_| SpellCastDisposition::NotAvailable)?;
+        let flags = TileFlags {
+            projectile: target_fact.block_projectile(),
+            solid: target_fact.block_solid(),
+            floor_change: target_fact.floor_change(),
+            protection: target_fact.protection_zone(),
+            present: target_fact.ground_present(),
+        };
+        let cue =
+            crate::gameplay_transport::spell_presentations::QualifiedCueTile::from_current_tile(
+                room,
+                runtime,
+                &target_fact,
+            )
+            .map_err(|_| SpellCastDisposition::NotAvailable)?;
+        for (position, exempt) in sight_steps(origin, target)? {
+            if !exempt && position != target && !tiles.contains_key(&position) {
+                tiles.insert(
+                    position,
+                    read_tile(tx, authority, room, runtime, objects, position).await?,
+                );
+            }
+        }
+        (flags, cue)
     };
     if !target_flags.present {
         return Err(SpellCastDisposition::TargetIllegal);
-    }
-    for (p, exempt) in sight_steps(origin, target)? {
-        if !exempt && p != target && !tiles.contains_key(&p) {
-            tiles.insert(
-                p,
-                read_tile(tx, authority, room, runtime, objects, p).await?,
-            );
-        }
     }
     tiles.insert(target, target_flags);
     let sight = sight_steps(origin, target)?
@@ -636,20 +680,7 @@ pub(super) async fn prepare_with_current_restrictions(
         now,
         &caster,
     )?;
-    let address = SpellGroundTarget::for_native_tile_read(room, runtime, cell(target))
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let reference = item_tx::current_top_corpse_definition_in_transaction(tx, authority, &address)
-        .await
-        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
-    let policy = content
-        .item_policy(&reference.production_key, &reference.revision_ref)
-        .ok_or(SpellCastDisposition::NotAvailable)?;
-    let definition =
-        oteryn_gameplay_durability::durability::native_world_items::QualifiedItemDefinition::from_native_policy(policy)
-            .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let corpse = item_tx::prepare_corpse_in_transaction(tx, authority, &address, &definition)
-        .await
-        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    let corpse = corpse?;
     let spawn = crate::spell::companion_lifecycle::prepare_animate_dead(
         runtime,
         room.movement_cells(),
@@ -659,7 +690,7 @@ pub(super) async fn prepare_with_current_restrictions(
             .map_err(|_| SpellCastDisposition::Rejected)?,
         profile,
         &corpse,
-        current,
+        &current,
     )
     .map_err(|_| SpellCastDisposition::TargetIllegal)?;
     if !spawn.consume_rune_charge() {
@@ -682,13 +713,12 @@ pub(super) async fn prepare_with_current_restrictions(
             },
         );
     }
-    cues.push(crate::gameplay_transport::spell_presentations::LocatedCueRequest {
-        binding: "appearance:effect/magic_blue".into(),
-        target: crate::gameplay_transport::spell_presentations::CueTarget::Tile(
-            crate::gameplay_transport::spell_presentations::QualifiedCueTile::from_current_tile(room,runtime,&target_fact)
-                .map_err(|_|SpellCastDisposition::NotAvailable)?,
-        ),
-    });
+    cues.push(
+        crate::gameplay_transport::spell_presentations::LocatedCueRequest {
+            binding: "appearance:effect/magic_blue".into(),
+            target: crate::gameplay_transport::spell_presentations::CueTarget::Tile(cue),
+        },
+    );
     let presentation = states
         .presentations
         .as_mut()
@@ -711,12 +741,17 @@ pub(super) async fn prepare_with_current_restrictions(
         .stage_spell_batch(&batch)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
-    let cast = PreparedNativeCombatCast {
+    Ok(PreparedNativeCombatCast {
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
         direct_companion: None,
-        corpse_companion: None,
+        corpse_companion: Some(PreparedCorpseCompanionState {
+            target,
+            spawn,
+            restrictions: current,
+            group: group.clone(),
+        }),
         field_policy_revision: None,
         carried_target: None,
         item_operations: operations,
@@ -736,12 +771,6 @@ pub(super) async fn prepare_with_current_restrictions(
         equipment: owned.equipment().clone(),
         presentation: Some(presentation),
         installation: None,
-    };
-    Ok(PreparedCorpseCompanion {
-        target,
-        cast,
-        spawn,
-        restrictions: current.clone(),
     })
 }
 
@@ -750,124 +779,20 @@ pub(super) struct PreparedCorpseCompanionState {
     pub(super) target: TilePosition,
     pub(super) spawn: CompanionSpawnReservation,
     pub(super) restrictions: AcquisitionOwnerFacts,
+    pub(super) group: FamiliarGroupSnapshot,
 }
 
-/// Animate's corpse is reserved and revalidated by the Item owner separately.
-/// Its target tile uses the same map facts at preparation and at the write gate.
-pub(super) async fn read_corpse_target_tile(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
-    room: &QualifiedNativeEntryRoom,
-    runtime: &ChannelRuntimeV1,
-    objects: &LocalObjectRuntime,
-    position: TilePosition,
-) -> Result<TileFlags, SpellCastDisposition> {
-    let fact = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-        tx,
-        authority,
-        room,
-        runtime,
-        objects,
-        cell(position),
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    Ok(TileFlags {
-        projectile: fact.block_projectile(),
-        solid: fact.block_solid(),
-        floor_change: fact.floor_change(),
-        protection: fact.protection_zone(),
-        present: fact.ground_present(),
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn prepare(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: &SpellItemAuthority,
-    runtime: &mut ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
-    content: &NativeGameplayState,
+pub(super) fn current_restrictions(
+    group: &FamiliarGroupSnapshot,
+    black: Option<bool>,
     owned: &OwnedCastFacts,
-    book: &SpellBook,
-    spell: &SpellDefinition,
-    intent: &SpellCastIntent,
-    command: CommandRef,
-    occurrence: AbilityOccurrence,
-    training_occurrence: BuildOccurrence,
-    now: SemanticTimeMicros,
-    rune: Option<&ItemSpellCastIntent>,
-    _draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
-) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
-    let restrictions =
-        read_current_restrictions(tx, root, authority, runtime, states, owned, now).await?;
-    let PreparedCorpseCompanion {
-        target,
-        mut cast,
-        spawn,
-        restrictions,
-    } = prepare_with_current_restrictions(
-        tx,
-        root,
-        authority,
-        runtime,
-        states,
-        room,
-        objects,
-        content,
-        owned,
-        book,
-        spell,
-        intent,
-        command,
-        occurrence,
-        training_occurrence,
-        now,
-        rune,
-        &restrictions,
-    )
-    .await?;
-    cast.corpse_companion = Some(PreparedCorpseCompanionState {
-        target,
-        spawn,
-        restrictions,
-    });
-    Ok(cast)
-}
-pub(super) async fn read_current_restrictions(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: &SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
-    owned: &OwnedCastFacts,
+    before: &PlayerSpellState,
     now: SemanticTimeMicros,
 ) -> Result<AcquisitionOwnerFacts, SpellCastDisposition> {
     let b = owned.binding();
-    let before = states
-        .get(runtime, b.actor, b.session)
-        .ok_or(SpellCastDisposition::Rejected)?;
-    let group = crate::durability::spell_familiar_group::read_current_group_in_transaction(
-        tx,
-        authority,
-        &crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone()),
-        b.session,
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::NotAvailable)?;
     let black = match owned.current_black_skull(now.get()) {
         Some(projection) => qualify_current_black_skull(Some(projection), b, now.get())?,
-        // Admitted USE has no cached skull projection. Read the existing PvP
-        // owner under this same current session/scope/Character transaction.
-        None => {
-            crate::durability::pvp_live::read_expert_pvp_context_in_transaction(tx, root, authority)
-                .await
-                .map_err(|_| SpellCastDisposition::NotAvailable)?
-                .1
-        }
+        None => black.ok_or(SpellCastDisposition::NotAvailable)?,
     };
     Ok(AcquisitionOwnerFacts {
         mana: u64::from(before.vitals().mana),

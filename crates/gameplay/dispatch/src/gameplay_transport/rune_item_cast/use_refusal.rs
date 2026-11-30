@@ -19,6 +19,7 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
     legacy: &super::super::LegacyRuneUse,
     reason: oteryn_protocol_oteryn::actor_spell::SpellCastDisposition,
     now: oteryn_simulation_determinism::SemanticTimeMicros,
+    staged: Option<&super::super::native_animate_read::AnimateTiles>,
 ) -> oteryn_protocol_oteryn::world_object::UseDisposition {
     use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition as S, SpellTarget};
     use oteryn_protocol_oteryn::world_object::UseDisposition as U;
@@ -43,8 +44,11 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
         return U::Rejected;
     };
     let from = super::super::tile(position.position());
-    let Ok(source) = super::super::read_tile(tx, authority, room, runtime, objects, from).await
-    else {
+    let source = match staged {
+        Some(tiles) => tiles.get(from),
+        None => super::super::read_tile(tx, authority, room, runtime, objects, from).await,
+    };
+    let Ok(source) = source else {
         return U::Rejected;
     };
     let Some(profile) = spell.authored.as_ref() else {
@@ -83,8 +87,11 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
             Some(legality::PositionRefusal::Spatial) => return U::TargetIllegal,
             None => (),
         }
-        let Ok(tile) = super::super::read_tile(tx, authority, room, runtime, objects, target).await
-        else {
+        let tile = match staged {
+            Some(tiles) => tiles.get(target),
+            None => super::super::read_tile(tx, authority, room, runtime, objects, target).await,
+        };
+        let Ok(tile) = tile else {
             return U::Rejected;
         };
         if legality::protection_rejected(profile, tile.protection)
@@ -102,9 +109,14 @@ pub(in crate::gameplay_transport::actor_spell::native_combat_cast) async fn use_
                 if exempt {
                     continue;
                 }
-                let Ok(tile) =
-                    super::super::read_tile(tx, authority, room, runtime, objects, position).await
-                else {
+                let tile = match staged {
+                    Some(tiles) => tiles.get(position),
+                    None => {
+                        super::super::read_tile(tx, authority, room, runtime, objects, position)
+                            .await
+                    }
+                };
+                let Ok(tile) = tile else {
                     return U::Rejected;
                 };
                 if tile.projectile {

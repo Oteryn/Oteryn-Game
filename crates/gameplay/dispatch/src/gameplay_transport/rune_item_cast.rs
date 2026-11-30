@@ -33,7 +33,8 @@ pub(in crate::gameplay_transport) async fn current_revision(
     spell: &SpellDefinition,
     instance: [u8; 16],
 ) -> Result<u64, SpellItemError> {
-    let (rune, placement) = source_context(authority, runtime, room, content, spell)?;
+    let (rune, placement) =
+        source_context(authority.game_session_id(), runtime, room, content, spell)?;
     let source = items::prepare_inventory_consumption_in_transaction(
         tx,
         authority,
@@ -55,14 +56,26 @@ pub(super) async fn reserve(
     spell: &SpellDefinition,
     intent: &ItemSpellCastIntent,
 ) -> Result<DurableRuneUseReservation, SpellItemError> {
-    let (rune, placement) = source_context(authority, runtime, room, content, spell)?;
+    let (rune, placement) =
+        source_context(authority.game_session_id(), runtime, room, content, spell)?;
+    reserve_at(tx, authority, content, intent, &rune, &placement).await
+}
+
+pub(super) async fn reserve_at(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    content: &NativeGameplayState,
+    intent: &ItemSpellCastIntent,
+    rune: &QualifiedRuneDefinition,
+    placement: &crate::durability::item_mint::GroundPlacement,
+) -> Result<DurableRuneUseReservation, SpellItemError> {
     items::prepare_rune_instance_consumption_in_transaction(
         tx,
         authority,
-        &rune,
+        rune,
         intent.rune_item_instance,
         intent.expected_state_revision,
-        &placement,
+        placement,
         &|definition| {
             if definition.family != "Item" {
                 return None;
@@ -76,8 +89,8 @@ pub(super) async fn reserve(
     .await
 }
 
-fn source_context(
-    authority: &SpellItemAuthority,
+pub(super) fn source_context(
+    session: crate::foundation::GameSessionId,
     runtime: &ChannelRuntimeV1,
     room: &QualifiedNativeEntryRoom,
     content: &NativeGameplayState,
@@ -100,7 +113,7 @@ fn source_context(
     let rune = QualifiedRuneDefinition::from_native_policy(policy, item, charges)
         .map_err(SpellItemError::Rejected)?;
     let (_, position) = runtime
-        .positioned_player_for_session(authority.game_session_id())
+        .positioned_player_for_session(session)
         .map_err(|_| SpellItemError::Rejected("Rune current caster absent"))?
         .ok_or(SpellItemError::Rejected(
             "Rune current caster position absent",
