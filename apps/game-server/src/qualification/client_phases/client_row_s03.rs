@@ -251,8 +251,8 @@ async fn assert_committed_guild(
     .bind(invitee.as_slice())
     .fetch_all(&mut db)
     .await?;
-    let invitations: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT character_id::text, inviter::text, expires_at FROM game_guild_invitations
+    let invitations: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT guild_id::text, character_id::text, inviter::text, expires_at FROM game_guild_invitations
          WHERE guild_id = encode($1, 'hex')::uuid OR character_id = encode($2, 'hex')::uuid
          ORDER BY character_id LIMIT 2",
     )
@@ -262,7 +262,26 @@ async fn assert_committed_guild(
     .await?;
     let operations: Vec<(String, String, String, i16, i16, i64, bool)> = sqlx::query_as(
         "SELECT o.game_session_id::text, o.command_id::text, o.target::text,
-                o.action, o.result, o.revision::bigint, e.event_id IS NOT NULL
+                o.action, o.result, o.revision::bigint,
+                COALESCE(e.guild_id = o.guild_id
+                    AND sha256(e.payload) = e.payload_sha256
+                    AND e.payload_sha256 = o.audit_sha256
+                    AND convert_from(e.payload, 'UTF8')::jsonb = jsonb_build_object(
+                        'version', 1,
+                        'occurrence', ARRAY(SELECT get_byte(uuid_send(o.occurrence), n) FROM generate_series(0, 15) AS n ORDER BY n),
+                        'transaction_id', ARRAY(SELECT get_byte(uuid_send(o.transaction_id), n) FROM generate_series(0, 15) AS n ORDER BY n),
+                        'event_id', ARRAY(SELECT get_byte(uuid_send(o.event_id), n) FROM generate_series(0, 15) AS n ORDER BY n),
+                        'guild_id', ARRAY(SELECT get_byte(uuid_send(o.guild_id), n) FROM generate_series(0, 15) AS n ORDER BY n),
+                        'world_id', ARRAY(SELECT get_byte(uuid_send(o.world_id), n) FROM generate_series(0, 15) AS n ORDER BY n),
+                        'actor', ARRAY(SELECT get_byte(uuid_send(o.actor), n) FROM generate_series(0, 15) AS n ORDER BY n),
+                        'target', ARRAY(SELECT get_byte(uuid_send(o.target), n) FROM generate_series(0, 15) AS n ORDER BY n),
+                        'action', o.action,
+                        'previous_revision', o.revision - 1,
+                        'revision', o.revision,
+                        'rank_before', NULL::integer,
+                        'rank_after', CASE WHEN o.action = 6 THEN 1 END,
+                        'removed_invitations', 0,
+                        'occurred_at_unix_ms', e.occurred_at), false)
          FROM game_guild_operations o LEFT JOIN game_guild_event_outbox e
               ON e.occurrence = o.occurrence AND e.event_id = o.event_id
          WHERE o.guild_id = encode($1, 'hex')::uuid
@@ -309,6 +328,7 @@ async fn assert_committed_guild(
         || members != [(uuid_text(founder), 1, String::new())]
         || invitations
             != [(
+                uuid_text(guild),
                 uuid_text(invitee),
                 uuid_text(founder),
                 i64::try_from(expires)?,
