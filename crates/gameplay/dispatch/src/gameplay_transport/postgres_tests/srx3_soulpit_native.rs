@@ -202,7 +202,7 @@ async fn g36_interleave_read(
                 assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Rejected);
                 disposition == AttackIntentDisposition::Ok
             }
-            Read::Companion | Read::CompanionReread => false,
+            Read::AppearanceCapture | Read::AppearancePublication | Read::Companion | Read::CompanionReread => false,
         };
         Ok::<_, Box<dyn std::error::Error>>(accepted)
     });
@@ -214,7 +214,7 @@ async fn g36_interleave_read(
             }
             () = pause.reached.notified() => {}
         }
-        let publication = if hold_publisher {
+        if hold_publisher {
             let spell_states = if point == Read::AppearanceReread {
                 Some(owner.states.spell_states.lock().await)
             } else {
@@ -252,8 +252,7 @@ async fn g36_interleave_read(
         }
         pause.resume.notify_one();
         reading.await
-        };
-        publication
+        }
     }).await??;
     assert!(!accepted, "{point:?} must re-prove player control before publishing");
     Ok(())

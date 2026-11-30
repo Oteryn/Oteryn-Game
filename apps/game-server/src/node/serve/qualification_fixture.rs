@@ -837,7 +837,6 @@ fn refusal_warning(
 }
 
 #[allow(clippy::too_many_arguments)] // Fixture inputs plus the live Premium owner.
-#[allow(clippy::too_many_arguments)] // The operator command borrows the node-owned services.
 async fn prepare_build(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,

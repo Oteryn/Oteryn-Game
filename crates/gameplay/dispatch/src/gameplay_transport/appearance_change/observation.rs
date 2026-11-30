@@ -185,6 +185,11 @@ async fn observe_once(
     failure: &mut Option<ReadFailure>,
 ) -> Option<Observation> {
     let (context, content) = note_none(admission.appearance_context(), "content")?;
+    #[cfg(test)]
+    super::super::character_gameplay_fence::test_pause::after_appearance_read(
+        super::super::character_gameplay_fence::test_pause::Read::AppearanceCapture,
+        session,
+    ).await;
     let (in_house, captured) = {
         let runtime = admission.runtime.lock().await;
         let Ok(states) = admission.states.spell_states.try_lock() else {
@@ -273,6 +278,11 @@ async fn observe_once(
         appearances.insert(entity, (actor, target, house_custody, fence, reread));
     }
 
+    #[cfg(test)]
+    super::super::character_gameplay_fence::test_pause::after_appearance_read(
+        super::super::character_gameplay_fence::test_pause::Read::AppearancePublication,
+        session,
+    ).await;
     let runtime = admission.runtime.lock().await;
     let Ok(states) = admission.states.spell_states.try_lock() else {
         *failure = Some(ReadFailure::ProjectionBusy);

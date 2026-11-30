@@ -4,10 +4,19 @@ use crate::content::native_gameplay::test_support::cosmetics_fixture::{
     activated_with_optional_cosmetics, cosmetics_test_packet,
 };
 use crate::gameplay_transport::appearance_change::observation::{Observation, ObservationError};
+use crate::gameplay_transport::character_gameplay_fence::test_pause::{Pause, READ_PAUSE, Read};
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, FreshAdmissionAttempt, FreshAdmissionAuthority,
 };
 use oteryn_protocol_oteryn::appearance;
+use std::sync::Arc;
+
+#[derive(Clone, Copy)]
+enum Interleaving {
+    Departure,
+    Revision,
+    SpellState(Read),
+}
 
 struct DepartingPeer<'o, 'a, 'f, 's> {
     owner: &'o ComposedFreshAdmission<'a, 'f, 's>,
@@ -15,7 +24,8 @@ struct DepartingPeer<'o, 'a, 'f, 's> {
     session: GameSessionId,
     armed: Cell<bool>,
     skipped: Cell<bool>,
-    revision_writer: Option<&'o Harness>,
+    harness: &'o Harness,
+    interleaving: Interleaving,
 }
 impl FreshAdmissionAuthority for DepartingPeer<'_, '_, '_, '_> {
     async fn observe_character_inventory(
@@ -62,22 +72,56 @@ impl FreshAdmissionAuthority for DepartingPeer<'_, '_, '_, '_> {
         entities: Vec<appearance::EntityRef>,
     ) -> Result<Observation, ObservationError> {
         let armed = self.armed.replace(false);
-        if armed && let Some(harness) = self.revision_writer {
-            use crate::gameplay_transport::character_gameplay_fence::test_pause::{Pause, READ_PAUSE, Read};
-            let pause = std::sync::Arc::new(Pause::for_session(self.session));
+        if armed && matches!(self.interleaving, Interleaving::Revision) {
+            let pause = Arc::new(Pause::for_session(self.session));
             let observation = READ_PAUSE.scope(
                 (Read::Appearance, pause.clone()),
                 self.owner.appearance_observation_projected_result(actor, session, empty, entities),
             );
             let bump_revision = async {
                 pause.reached.notified().await;
-                let result = bump_peer_appearance_revision(harness).await;
+                let result = bump_peer_appearance_revision(self.harness).await;
                 pause.resume.notify_one();
                 result
             };
             let (observation, revision) = tokio::join!(observation, bump_revision);
             revision.map_err(|_| ObservationError::Unavailable)?;
             return observation;
+        }
+        if armed && let Interleaving::SpellState(point) = self.interleaving {
+            let pause = Arc::new(Pause::for_session(session));
+            let observation = READ_PAUSE.scope(
+                (point, pause.clone()),
+                self.owner.appearance_observation_projected_result(actor, session, empty, entities),
+            );
+            let mut observation = std::pin::pin!(observation);
+            let reached = tokio::select! {
+                () = pause.reached.notified() => true,
+                _ = observation.as_mut() => false,
+            };
+            assert!(reached, "wire refresh finished before {point:?}");
+            let spell_states = self.owner.states.spell_states.lock().await;
+            pause.resume.notify_one();
+            let result = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(observation.as_mut(), cx))
+            }).await;
+            assert!(
+                self.owner.runtime.try_lock().is_ok(),
+                "{point:?} held the runtime while spell state was busy",
+            );
+            let result = match result {
+                std::task::Poll::Ready(result) => result,
+                std::task::Poll::Pending => Err(ObservationError::Unavailable),
+            };
+            assert!(
+                matches!(&result, Err(ObservationError::HolderBusy)),
+                "{point:?} must immediately defer the refresh",
+            );
+            drop(spell_states);
+            bump_peer_appearance_revision(self.harness)
+                .await
+                .map_err(|_| ObservationError::Unavailable)?;
+            return result;
         }
         if armed {
             let peer = appearance::EntityRef {
@@ -130,7 +174,7 @@ fn appearance_revision_race_keeps_visible_peer_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(|| scenario(true))
+    super::item_look_fixtures::large_stack(|| scenario(Interleaving::Revision))
 }
 
 #[test]
@@ -138,9 +182,27 @@ fn appearance_census_departure_race_keeps_live_connection_postgres() -> TestResu
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(|| scenario(false))
+    super::item_look_fixtures::large_stack(|| scenario(Interleaving::Departure))
 }
-fn scenario(change_revision: bool) -> TestResult {
+
+#[test]
+fn appearance_capture_spell_state_contention_keeps_wire_connection_live_postgres() -> TestResult {
+    wire_contention(|| scenario(Interleaving::SpellState(Read::AppearanceCapture)))
+}
+
+#[test]
+fn appearance_publication_spell_state_contention_keeps_wire_connection_live_postgres() -> TestResult {
+    wire_contention(|| scenario(Interleaving::SpellState(Read::AppearancePublication)))
+}
+
+fn wire_contention(scenario: fn() -> TestResult) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(scenario)
+}
+
+fn scenario(interleaving: Interleaving) -> TestResult {
     use super::appearance_change_postgres_fixtures::observer_visibility_tests;
     run(async |admin| {
         let harness = Harness::create_appearance(admin, "appearance_census_departure").await?;
@@ -232,7 +294,8 @@ fn scenario(change_revision: bool) -> TestResult {
             session: dependencies.admitted.game_session_id,
             armed: Cell::new(false),
             skipped: Cell::new(false),
-            revision_writer: change_revision.then_some(&harness),
+            harness: &harness,
+            interleaving,
         };
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         tokio::time::timeout(Duration::from_secs(10), async {
@@ -248,7 +311,7 @@ fn scenario(change_revision: bool) -> TestResult {
                 end = &mut serving => return Err(format!("census departure disconnected observer: {end:?}").into()),
                 value = read_appearance_mappings(&mut client) => value?,
             };
-            if change_revision {
+            if !matches!(interleaving, Interleaving::Departure) {
                 assert!(forgotten.forgets.is_empty(), "a changed revision must keep the visible peer");
                 let before = initial.bindings.iter().find(|binding| binding.entity == dead)
                     .ok_or("initial peer appearance binding")?;
@@ -282,10 +345,10 @@ fn scenario(change_revision: bool) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        if change_revision {
-            eprintln!("PG_EXECUTED appearance_revision_race peer_visible=1");
-        } else {
-            eprintln!("PG_EXECUTED appearance_census_departure skipped=1 connection_live=1");
+        match interleaving {
+            Interleaving::Departure => eprintln!("PG_EXECUTED appearance_census_departure skipped=1 connection_live=1"),
+            Interleaving::Revision => eprintln!("PG_EXECUTED appearance_revision_race peer_visible=1"),
+            Interleaving::SpellState(point) => eprintln!("PG_EXECUTED appearance_contention point={point:?} peer_visible=1 connection_live=1"),
         }
         harness.cleanup().await
     })

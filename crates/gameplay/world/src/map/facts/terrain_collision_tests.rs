@@ -164,7 +164,7 @@ fn crystal_map_item_collision_uses_donor_facts_without_a_native_profile() {
 }
 
 #[test]
-fn door_poses_preserve_independent_crystal_collision_flags() {
+fn door_poses_preserve_independent_crystal_collision_flags() -> Result<(), String> {
     let items = |key: &str| {
         let flags = oteryn_world_bundle::crystal_item_collision::for_key(key)?;
         Some(ItemDefinition {
@@ -184,13 +184,33 @@ fn door_poses_preserve_independent_crystal_collision_flags() {
         (8352, false, false, false, true),
         (12249, false, false, true, false),
     ] {
-        let pose = palette_door(&format!("oteryn:item.tibia.i{id}"), &items);
+        let entry = PaletteEntry {
+            key: format!("oteryn:item.tibia.i{id}"),
+            family: Family::Item,
+            id: 0,
+            terrain: None,
+        };
+        let pose = palette_facts(&entry, &items)
+            .map_err(|error| format!("Crystal door {id}: {error:?}"))?
+            .door;
         assert!(
-            matches!(pose, PaletteDoor::Pair { locked, authored_closed, open, open_solid: solid, key_forms, .. }
-                if locked == initially_locked && authored_closed.is_some() == starts_open
+            matches!(pose, PaletteDoor::Pair { locked, starts_open: placed_open, open, open_solid: solid, key_forms, .. }
+                if locked == initially_locked && placed_open == starts_open
                     && solid == open_solid && open.blocks_projectile == open_blocks_projectile
                     && key_forms.is_some() == (id != 12249)),
             "Crystal door {id} has unexpected pose {pose:?}"
         );
+        if let PaletteDoor::Pair {
+            key_forms: Some(forms),
+            ..
+        } = pose
+        {
+            for face in forms {
+                let key = format!("oteryn:item.tibia.i{}", face.appearance_id);
+                let source = items(&key).ok_or_else(|| format!("missing source door {key}"))?;
+                assert_eq!(face.blocks_projectile, source.blocks_projectile, "{key}");
+            }
+        }
     }
+    Ok(())
 }

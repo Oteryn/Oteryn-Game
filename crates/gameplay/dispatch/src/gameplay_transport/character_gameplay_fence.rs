@@ -101,6 +101,8 @@ pub(in crate::gameplay_transport) mod test_pause {
         Mount,
         Appearance,
         AppearanceReread,
+        AppearanceCapture,
+        AppearancePublication,
         Expert,
         ExpertCommand,
         Companion,

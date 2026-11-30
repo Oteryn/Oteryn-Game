@@ -1369,13 +1369,18 @@ fn palette_door(
                 && definition.blocks_projectile == source.blocks_projectile
         })
     };
-    let (closed_solid, closed_projectile) = super::door_registry::closed_collision(closed);
-    if item(key).is_none_or(|definition| {
-        definition.solid.unwrap_or(true) != closed_solid
-            || definition.blocks_projectile != closed_projectile
-    }) {
-        return PaletteDoor::Sealed;
+    let closed_pose_matches = |key: &str, appearance, definition: ItemDefinition, default_solid| {
+        let (solid, projectile) = super::door_registry::closed_collision(appearance);
+        definition.solid.or(default_solid) == Some(solid)
+            && (definition.blocks_projectile == projectile
+                // A pinned Crystal door may still pass projectiles in its solid closed pose.
+                || (solid && projectile && source_collision_matches(key, definition)))
     };
+    if !item(key).is_some_and(|definition| closed_pose_matches(key, closed, definition, Some(true)))
+    {
+        return PaletteDoor::Sealed;
+    }
+    let (closed_solid, _) = super::door_registry::closed_collision(closed);
     let Some(definition) = item(&open_key) else {
         return PaletteDoor::Sealed;
     };
@@ -1388,16 +1393,13 @@ fn palette_door(
     let face = |appearance, default_solid| {
         let key = door::open_key(key, closed, appearance)?;
         let definition = item(&key)?;
-        let (solid, projectile) = super::door_registry::closed_collision(appearance);
-        if definition.solid.or(default_solid) != Some(solid)
-            || definition.blocks_projectile != projectile
-        {
+        if !closed_pose_matches(&key, appearance, definition, default_solid) {
             return None;
         }
         Some(EntryFacts {
             definition: MapDefinition::Item(definition.reference),
             appearance_id: u16::try_from(appearance).ok()?,
-            blocks_projectile: projectile,
+            blocks_projectile: definition.blocks_projectile,
             terrain_kind: None,
             pickupable: false,
             bound: false,

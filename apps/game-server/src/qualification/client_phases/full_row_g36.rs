@@ -321,7 +321,7 @@ async fn provision_instance(clients: &SeamClients<'_>, client: &DevClientSession
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "g36-instance".into(),
+        "g36-instance".to_owned(),
     )
     .await?;
     evidence(&format!(
