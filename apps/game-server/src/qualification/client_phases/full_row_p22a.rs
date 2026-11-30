@@ -385,7 +385,6 @@ async fn discover_rat(clients: &SeamClients<'_>) -> TestResult {
     use oteryn_dev_client::SessionEvent;
     use oteryn_protocol_oteryn::{analyser::AnalyserFact, attack::AttackIntentDisposition};
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -394,7 +393,35 @@ async fn discover_rat(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut client = connect_character(clients, 0xd2, 1).await?;
-    let rat = full_row_p05::wait_for_spawn(&mut client, world, &metadata.spawns, RAT).await?;
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|site| !site.protection_zone())
+    })
+    .ok_or("P22a has no route outside protection")?;
+    walk(&mut client, world, &path).await?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let answer = request_spawn(session, RAT.to_owned())
+        .await
+        .map_err(|reason| format!("P22a Rat placement refused: {reason}"))?;
+    let expected = parse_spawned_entity(&answer)?;
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=P22a creature={RAT} actor={expected:?}"
+    ));
+    let rat = verdict::indexed_timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(rat) = client.world_entities().and_then(|view| view.get(&expected))
+                && rat.kind == oteryn_dev_client::EntityKind::Creature
+            {
+                return Ok::<_, Box<dyn std::error::Error>>(*rat);
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+    })
+    .await
+    .map_err(|_| "P22a fixture Rat was absent from the live spatial stream")??;
+    full_e2ef5::approach_melee(&mut client, world, rat.position).await?;
     expect(
         rat.display_name
             .as_ref()
