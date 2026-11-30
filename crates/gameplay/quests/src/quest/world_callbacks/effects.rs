@@ -57,6 +57,8 @@ pub struct CallbackEffects {
     /// Current native occupants must be absent before a previously started stage commits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear_area: Option<ClearArea>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<Wave>,
     /// Finish this quest only through its bound, irreversible native trial.
     #[serde(default, skip_serializing_if = "is_false")]
     pub completes_quest: bool,
@@ -512,6 +514,13 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || text.trim() != text.as_str()
             || text.chars().any(char::is_control)
     }) {
+        return false;
+    }
+    if effects
+        .wave
+        .as_ref()
+        .is_some_and(|wave| !wave.valid(callback))
+    {
         return false;
     }
     if effects

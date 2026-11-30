@@ -17,6 +17,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 .is_some_and(|tool| tool.selected_instance)
                 && ((callback.requires_world_admission
                     && callback.quest == "oteryn:quest.the_explorer_society_quest")
+                    || callback.effects.wave.is_some()
                     || matches!(
                         callback.key.as_str(),
                         "oteryn:quest-callback/druid-ceiron-waterskin"
