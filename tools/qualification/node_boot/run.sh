@@ -511,6 +511,7 @@ def seed(entity, args):
         raise SystemExit(f"node_boot_mp_seed_failed entity={entity}") from None
 
 seed("world", {"worldId": world, "name": "Open PvP", "region": "local"})
+row_accounts = {}
 for account in accounts:
     credentials = {"email": f"nb-{account}@example.invalid", "password": secrets.token_urlsafe(48)}
     if account.endswith("00000000003e"):
