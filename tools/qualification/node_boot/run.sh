@@ -1464,6 +1464,7 @@ stage() { # name prerequisite... -- function
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
     if [[ -n $new_rows && ${STATUS[$name]} == PASS ]]; then
       STATUS[$name]="FAIL(rows)"
+      [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
     fi
     if [[ "$name" == seam_stages ]]; then

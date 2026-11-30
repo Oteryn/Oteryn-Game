@@ -2709,10 +2709,10 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(200) {
                 // Requires current Premium.
-                if !groups.runs("f7add") {
-                    full_e2ef7::party_rows(clients).await;
-                }
                 verdict::indexed("S13b.client", async {
+                    if !groups.runs("f7add") {
+                        full_e2ef7::party_rows(clients).await;
+                    }
                     client_row_s13b::run_packet(clients).await;
                     release_row_characters(clients).await
                 })

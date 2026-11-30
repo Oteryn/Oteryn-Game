@@ -62,7 +62,10 @@ def selected_rows(batch):
         scenarios.add("C20c.client")
     if "C20b.full" in scenarios:
         scenarios.add("C20b.client")
-    return scenarios, set(rows.values())
+    s13_full = {"S13a.full", "S13b.full"}
+    if "S13b.client" in scenarios:
+        scenarios.update(s13_full)
+    return scenarios, set(rows.values()) | s13_full
 
 
 S04C_ROWS = {"S04c.full", "S04c.client"}
