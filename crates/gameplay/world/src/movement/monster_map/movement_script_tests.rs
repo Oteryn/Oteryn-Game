@@ -56,7 +56,7 @@ fn wolf_move(item: u16, key: &str, reward: u16, captures: bool, relocating: bool
                 })?,
                 solid: Some(false),
                 blocks_projectile: false,
-                pickupable: false,
+                pickupable: k == "oteryn:item.tibia.i12369",
                 door: false,
             })
         },
@@ -232,6 +232,26 @@ fn wolf_move(item: u16, key: &str, reward: u16, captures: bool, relocating: bool
             .count(),
         usize::from(captures && item == 12368)
     );
+    if captures && item == 12368 {
+        let capture = composed
+            .entries
+            .iter()
+            .find_map(|entry| match entry.source {
+                view::EntrySource::Added(id) => bundle.facts.captured_movement_item(id.get()),
+                _ => None,
+            })
+            .ok_or("captured movement item provenance")?;
+        assert_eq!(capture.creature.actor(), wolf);
+        assert_eq!(capture.appearance, reward);
+        assert_eq!(
+            capture.position,
+            TilePos {
+                x: 6,
+                y: 0,
+                floor: -7
+            }
+        );
+    }
     assert_eq!(
         bundle
             .facts

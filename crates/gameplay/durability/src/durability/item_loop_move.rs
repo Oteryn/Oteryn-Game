@@ -2130,12 +2130,14 @@ impl DurabilityRoot {
     }
 
     /// ITEM-LOOP-1 replay first: the loop receipt of `command`, read by its CommandRef alone.
+    /// A capture's MINT receipt also belongs to command 9. Return its exact
+    /// source claim so the map owner can finish publishing an uncertain pickup.
     pub async fn read_item_loop_move_receipt(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> std::result::Result<LoopMoveReplay, DurabilityError> {
+    ) -> std::result::Result<(LoopMoveReplay, Option<String>), DurabilityError> {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -2144,29 +2146,30 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &record).await?;
-                    // An attempt in flight holds this lock, so `Absent` proves none is.
+                    // Both pickup and ordinary movement hold the command lock through COMMIT.
                     lock_loop_command(&mut tx, command).await?;
-                    let row = sqlx::query(
-                        "SELECT character_id::text FROM game_item_loop_move_receipts \
-                          WHERE quick_loot_ordinal = 0 AND game_session_id = encode($1,'hex')::uuid \
-                            AND command_id = $2::text::numeric(20,0)",
+                    let rows: Vec<(sqlx::types::Uuid, Option<String>)> = sqlx::query_as(
+                        "SELECT character_id, NULL::text FROM game_item_loop_move_receipts
+                          WHERE quick_loot_ordinal = 0 AND game_session_id = $1
+                            AND command_id = $2::text::numeric
+                         UNION ALL
+                         SELECT character_id, claim_production_key FROM game_reward_claim_mint_receipts
+                          WHERE game_session_id = $1 AND command_id = $2::text::numeric
+                            AND claim_production_key LIKE 'oteryn:capture-pickup/%'",
                     )
-                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(sqlx::types::Uuid::from_bytes(*command.game_session_id().as_bytes()))
                     .bind(command.command_id().get().to_string())
-                    .fetch_optional(&mut *tx)
+                    .fetch_all(&mut *tx)
                     .await?;
-                    let replay = match row {
-                        None => LoopMoveReplay::Absent,
-                        Some(row) => {
-                            if uuid_text(row.try_get("character_id")?)? == *character_id.as_bytes()
-                            {
-                                LoopMoveReplay::Moved
-                            } else {
-                                LoopMoveReplay::Conflicting
-                            }
-                        }
-                    };
                     super::db::commit_semantic_read(tx, deadline).await?;
+                    let mut rows = rows.into_iter();
+                    let replay = match (rows.next(), rows.next()) {
+                        (None, _) => (LoopMoveReplay::Absent, None),
+                        (Some((owner, claim)), None) if owner.as_bytes() == character_id.as_bytes() => {
+                            (LoopMoveReplay::Moved, claim)
+                        }
+                        _ => (LoopMoveReplay::Conflicting, None),
+                    };
                     Ok(replay)
                 })
             })

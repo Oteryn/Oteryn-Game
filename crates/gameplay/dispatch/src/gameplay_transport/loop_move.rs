@@ -14,6 +14,7 @@
 //! - **Containers (capability 14).** [`observe_container`] reads carried containers and proven
 //!   Ground container trees within one tile on the actor's floor, under the Channel lane.
 
+mod capture_pickup;
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
@@ -994,7 +995,7 @@ pub(super) async fn committed_loop_move(
     };
     let command_id = CommandId::new(command.command_id).ok()?;
     let command = CommandRef::new(command.game_session_id, command_id);
-    let replay = super::AdmissionRetryBudget::for_command(admission.root)
+    let (replay, capture_claim) = super::AdmissionRetryBudget::for_command(admission.root)
         .retry_command_guard(async || {
             admission
                 .root
@@ -1003,6 +1004,11 @@ pub(super) async fn committed_loop_move(
         })
         .await
         .ok()?;
+    if let Some(claim) = capture_claim {
+        return capture_pickup::reconcile(admission, &claim)
+            .await
+            .then_some(replay);
+    }
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, fence.character_id, command).await
@@ -1094,6 +1100,20 @@ pub(super) async fn move_loop_item_with_house_capacity(
             house_capacity_v2,
         )
         .await;
+    }
+    if let ItemKey::MapAdded(key) = request.item
+        && admission
+            .bundle_map()
+            .is_some_and(|map| map.facts.captured_movement_item(key).is_some())
+    {
+        let result = capture_pickup::pickup(admission, actor, command, request, &permit, key).await;
+        drop(permit);
+        if result == LoopMoveResult::Committed {
+            admission
+                .refresh_quest_session(command.game_session_id, false)
+                .await;
+        }
+        return result;
     }
     if matches!(request.item, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)) {
         let result =

@@ -156,6 +156,11 @@ impl RevisionSlot {
         *self.cursor = None;
     }
 
+    /// A capture pickup or its NPC dialogue can advance the root in the item lane.
+    pub fn observe_capture_progress(&mut self) {
+        *self.cursor = None;
+    }
+
     /// A citizenship choice may advance the root. Reload after success or an unknown outcome.
     pub fn observe_home_town(&mut self) {
         *self.cursor = None;
