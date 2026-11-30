@@ -2194,11 +2194,11 @@ mod source_attribute_projection_tests {
         assert_eq!(state.owned_effective_magic_level(0), Ok(0));
         let before = state.clone();
         assert_eq!(
-            OwnedSkillAdjustments::adjust(u32::MAX, 0, Some(M::Add(1))),
+            OwnedSkillAdjustments::adjust(u32::MAX, 0, 0, Some(M::Add(1))),
             None
         );
         assert_eq!(
-            OwnedSkillAdjustments::adjust(10, 0, Some(M::PercentOfBase(101))),
+            OwnedSkillAdjustments::adjust(10, 0, 0, Some(M::PercentOfBase(101))),
             None
         );
         assert_eq!(state, before);
