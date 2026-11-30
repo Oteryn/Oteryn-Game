@@ -106,6 +106,12 @@ pub struct ItemDisguiseRequirement {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_item: Option<GroundAddItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offering_fluid_subtype: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offering_accepts_splash: bool,
     /// Distinct carried definitions consumed atomically by the Quest receipt owner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carried_inputs: Vec<super::super::reward_callbacks::ItemAmount>,
@@ -521,6 +527,57 @@ impl Callback {
                         .all(|monster| monster.creature == "oteryn:creature.travelling_merchant")
             })
     }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GroundAddItem {
+    pub item: String,
+    pub fluid_subtype: u8,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub accepts_splash: bool,
+    pub magic: Vec<CallbackEffect>,
+}
+
+pub(super) fn valid_ground_item_triggers(callback: &Callback) -> bool {
+    if callback.effects.offering_accepts_splash && callback.effects.offering_fluid_subtype.is_none()
+    {
+        return false;
+    }
+    if let Some(subtype) = callback.effects.offering_fluid_subtype
+        && (subtype == 0
+            || callback.trigger != Trigger::StepIn
+            || !callback.requires_world_admission
+            || !callback.return_on_failure
+            || !matches!(callback.offerings.as_slice(), [offering] if offering.count == 1))
+    {
+        return false;
+    }
+    let Some(add) = &callback.effects.add_item else {
+        return callback.trigger != Trigger::AddItem;
+    };
+    callback.trigger == Trigger::AddItem
+        && callback.actor_kind == ActorKind::Player
+        && callback.selector.position.is_some()
+        && callback.selector.appearance.is_some_and(|id| id != 0)
+        && !callback.has_state()
+        && !callback.requires_durable_commit()
+        && callback.passages.is_empty()
+        && callback.teleport.is_none()
+        && callback.lever.is_none()
+        && callback.item_on_target.is_none()
+        && callback.effects.shared
+            == CallbackEffects {
+                add_item: Some(add.clone()),
+                ..CallbackEffects::default()
+            }
+        && super::super::valid_quest_key(&add.item)
+        && add.fluid_subtype != 0
+        && (1..=MAX_EFFECTS).contains(&add.magic.len())
+        && add
+            .magic
+            .iter()
+            .all(|cue| (1..=255).contains(&cue.effect) && (-15..=0).contains(&cue.position.floor))
 }
 
 /// Two rules sharing a selector can differ by exact carried operands.

@@ -1765,6 +1765,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// The ordinary step already holds the spell lane. Release its runtime guard before
     /// acquiring the quest revision slot, then compare the movement snapshot on re-entry.
+    pub(super) fn publish_quest_ground_add(
+        &self,
+        map: &BundleMap,
+        at: TilePos,
+        item: Option<&str>,
+        subtype: u8,
+    ) {
+        let Some(key) = placement_key(at, 0) else {
+            return;
+        };
+        if map.facts.base_hidden(key) {
+            return;
+        }
+        for callback in self.callback_content() {
+            if callback.trigger == Trigger::AddItem
+                && let Some(add) = &callback.effects.add_item
+                && item.map_or(add.accepts_splash, |item| add.item == item)
+                && add.fluid_subtype == subtype
+                && matches(map, callback, key)
+            {
+                for cue in &add.magic {
+                    map.facts
+                        .emit_movement_effect(tile(cue.position), cue.effect);
+                }
+            }
+        }
+    }
+
     pub(super) async fn step_quest_callback(
         &self,
         permit: &SpellLanePermit,

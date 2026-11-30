@@ -38,6 +38,7 @@ pub enum Trigger {
     Use,
     StepIn,
     StepOut,
+    AddItem,
 }
 
 #[cfg(test)]
@@ -1169,7 +1170,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         {
             return Err("invalid startup transform".into());
         }
-        if !completed_quests::valid(callback)
+        if !effects::valid_ground_item_triggers(callback)
+            || !completed_quests::valid(callback)
             || (callback.key == super::dreamer_fire_bug::IGNITE
                 && !super::dreamer_fire_bug::callbacks().contains(callback))
             || (matches!(
@@ -1991,6 +1993,8 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
     Ok(Some(Sha256::digest(bytes).into()))
 }
 
+#[cfg(test)]
+mod ground_item_trigger_tests;
 #[cfg(test)]
 mod ground_requirement_tests;
 

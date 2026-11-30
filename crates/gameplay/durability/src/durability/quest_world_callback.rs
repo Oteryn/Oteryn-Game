@@ -585,6 +585,11 @@ pub(super) async fn consume(
     else {
         return Ok(false);
     };
+    if callback.effects.offering_fluid_subtype.is_some()
+        && !matches!(request.cause, super::quest_state::QuestCause::Step(_))
+    {
+        return Ok(false);
+    }
     let exact = callback
         .item_on_target
         .as_ref()
@@ -1169,6 +1174,9 @@ async fn consume_inputs(
              AND g.runtime_scope_ownership_generation=$7::text::numeric \
              AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$8 \
              AND i.quantity >= $9 AND game_item_loop_drop_ref(g.corpse_ref) \
+             AND ($10::smallint IS NULL OR (i.quantity=1 AND EXISTS (\
+                 SELECT 1 FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id \
+                 AND f.fluid_subtype=$10))) \
              AND ($10::bytea IS NULL OR (i.item_instance_id=encode($10,'hex')::uuid AND i.quantity=1)) \
              ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
         )
@@ -1181,10 +1189,40 @@ async fn consume_inputs(
         .bind(fence.scope_ownership_generation.get().to_string())
         .bind(&offering.item)
         .bind(i64::from(offering.count))
+        .bind(callback.effects.offering_fluid_subtype.map(i16::from))
         .bind(context.survey.as_ref().map(|survey| survey.source.as_slice()))
         .fetch_optional(&mut **tx)
         .await?;
-        let Some(row) = row else { return Ok(false) };
+        let Some(row) = row else {
+            if callback.effects.offering_accepts_splash
+                && let Some(subtype) = callback.effects.offering_fluid_subtype
+                && let Some(digest) = context.map_revision.strip_prefix("sha256:")
+            {
+                // The splash belongs to the exact current map tile, irrespective
+                // of which base entry the player targeted when pouring.
+                let tile_key =
+                    u64::from(x) << 32 | u64::from(y) << 16 | u64::from(floor.unsigned_abs()) << 8;
+                let consumed = sqlx::query(
+                    "DELETE FROM game_item_fluid_splashes WHERE transaction_id=( \
+                     SELECT transaction_id FROM game_item_fluid_splashes \
+                     WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
+                     AND substring(placement FROM 1 FOR 39)=decode($3,'hex') \
+                     AND octet_length(placement)=40 AND fluid_subtype=$4 \
+                     AND expires_at>clock_timestamp() ORDER BY transaction_id LIMIT 1 FOR UPDATE) \
+                     AND expires_at>clock_timestamp()",
+                )
+                .bind(world_id.as_bytes().as_slice())
+                .bind(channel_id.as_bytes().as_slice())
+                .bind(format!("{digest}{:014x}", tile_key >> 8))
+                .bind(i16::from(subtype))
+                .execute(&mut **tx)
+                .await?;
+                if consumed.rows_affected() == 1 {
+                    continue;
+                }
+            }
+            return Ok(false);
+        };
         let item: String = row.try_get("item")?;
         if inputs.iter().any(|input| input.item == item) {
             return Ok(false);

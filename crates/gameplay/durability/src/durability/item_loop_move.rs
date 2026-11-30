@@ -177,7 +177,7 @@ pub enum LoopMoveReplay {
     Conflicting,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopMoveReceipt {
     pub transaction_id: [u8; 16],
     pub event_id: [u8; 16],
@@ -186,6 +186,8 @@ pub struct LoopMoveReceipt {
     pub replayed: bool,
     /// Fresh committed floor consequence only; historical replay has no presentation.
     pub floor_effect: Option<u16>,
+    /// Definition and fluid subtype of a fresh fluid item arriving on ground.
+    pub ground_fluid: Option<(String, u8)>,
 }
 
 /// An observed container: its item, parent (`None` for the main backpack or a Ground root)
@@ -410,6 +412,7 @@ async fn committed_loop_move(
             operation: row.try_get("operation")?,
             replayed: true,
             floor_effect: None,
+            ground_fluid: None,
         })));
     }
     let equipment: bool = sqlx::query_scalar(
@@ -1809,12 +1812,28 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     })
     .execute(&mut **tx)
     .await?;
+    let ground_fluid = if let LoopDestination::Ground(destination) = &request.destination
+        && request.pickup_cell.as_ref() != Some(&destination.spatial_position)
+        && quantity == 1
+    {
+        sqlx::query_scalar::<_, i16>(
+            "SELECT fluid_subtype FROM game_item_fluid_states WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(request.item.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?
+        .and_then(|subtype| u8::try_from(subtype).ok())
+        .map(|subtype| (definition.production_key, subtype))
+    } else {
+        None
+    };
     Ok(LoopMoveReceipt {
         transaction_id,
         event_id,
         operation,
         replayed: false,
         floor_effect: None,
+        ground_fluid,
     })
 }
 
