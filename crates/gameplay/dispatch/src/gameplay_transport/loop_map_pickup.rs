@@ -146,9 +146,7 @@ pub(super) async fn move_map_item(
     if !pickup::within_reach(door_origin.unwrap_or(player), pos) {
         return LoopMoveResult::TooFar;
     }
-    let weights = NativeItemWeights(native)
-        .for_pickup(admission, fence.game_session_id)
-        .await;
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     match admission
         .root
         .preflight_map_item_loop_pickup(

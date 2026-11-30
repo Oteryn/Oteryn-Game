@@ -36,7 +36,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent,
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         let receipt = self
             .root
             .jam_secret_agent_tool(
@@ -467,7 +467,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }),
                 enchanting: None,
             };
-            let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+            let weights = NativeItemWeights(native).for_admission(self);
             self.mark_use_receipt(
                 command,
                 Some(crate::gameplay_transport::session_ingress::UseReceipt::Craft),

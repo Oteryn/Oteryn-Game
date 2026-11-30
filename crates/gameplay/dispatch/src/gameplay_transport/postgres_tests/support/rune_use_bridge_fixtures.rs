@@ -87,6 +87,7 @@ pub(super) enum OffensiveTarget {
     Near,
     Horizontal,
     Vertical,
+    VerticalEmpty,
     Stack,
     HiddenStack,
     Bare,
@@ -325,7 +326,7 @@ async fn client_cast(
                 let opponent = victim_actor.ok_or("live player target")?;
                 match target {
                     OffensiveTarget::Near => (),
-                    OffensiveTarget::Horizontal | OffensiveTarget::Vertical => {
+                    OffensiveTarget::Horizontal | OffensiveTarget::Vertical | OffensiveTarget::VerticalEmpty => {
                         let (source, distant) = if target == OffensiveTarget::Horizontal {
                             let range = owner
                                 .spells
@@ -356,7 +357,15 @@ async fn client_cast(
                             use_with_position: Some(far),
                             ..intent.clone()
                         };
-                        for request in [&intent, &tile_intent] {
+                        if target == OffensiveTarget::VerticalEmpty {
+                            move_rune_actor(owner, opponent, VICTIM).await?;
+                        }
+                        let requests: &[&UseIntent] = if target == OffensiveTarget::VerticalEmpty {
+                            &[&tile_intent]
+                        } else {
+                            &[&intent, &tile_intent]
+                        };
+                        for request in requests {
                             send_use(
                                 client, command_id, request, Expected::Result(UseDisposition::TooFar),
                             ).await?;

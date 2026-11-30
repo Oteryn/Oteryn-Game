@@ -100,3 +100,8 @@ fn hireling_postgres_house_acl_loss_gourmet_logout_and_fresh_refusal_cleanup() -
 fn hireling_postgres_house_fresh_restore_refuses_current_hireling_collision() -> TestResult {
     run_case(Case::PositionOccupied)
 }
+
+#[test]
+fn suspended_featherweight_refuses_hireling_stash_withdrawal() -> TestResult {
+    run_case(Case::StewardSuspendedCapacity)
+}

@@ -216,8 +216,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .active_generation
                 .and_then(crate::content::ActiveGeneration::native_gameplay)
                 .map(|native| {
-                    super::item_ref_admission::NativeItemWeights(native)
-                        .with_wheel(self.premium_coordinator)
+                    super::item_ref_admission::NativeItemWeights(native).for_admission(self)
                 });
             {
                 let mut runtime = self.runtime.lock().await;

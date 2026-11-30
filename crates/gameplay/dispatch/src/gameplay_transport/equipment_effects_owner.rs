@@ -822,9 +822,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         if self
             .states
             .timed_items
-            .imbuements
-            .lock()
-            .await
+            .imbuement_clocks()
             .get(&session)
             .is_some_and(|clock| clock.pending.is_some())
         {

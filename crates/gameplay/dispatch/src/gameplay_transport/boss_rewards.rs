@@ -146,7 +146,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.holder,
                         fence,
                         candidate.clone(),
-                        &super::item_ref_admission::NativeItemWeights(generation_native),
+                        &super::item_ref_admission::NativeItemWeights(generation_native).with_suspended_imbuements(self, None),
                         true,
                     )
                     .await
@@ -217,7 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.holder,
                     fence,
                     candidate.clone(),
-                    &super::item_ref_admission::NativeItemWeights(native),
+                    &super::item_ref_admission::NativeItemWeights(native).with_suspended_imbuements(self, None),
                     false,
                 )
                 .await

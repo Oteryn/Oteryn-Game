@@ -1266,7 +1266,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 admission.character,
                 admission.holder,
                 fence,
-                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                &NativeItemWeights(native).for_admission(admission),
                 crate::durability::item_loop_move::SeedDropProbe {
                     command: command_ref,
                     item,
@@ -1302,7 +1302,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     admission.holder,
                     fence,
                     command_ref,
-                    &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                    &NativeItemWeights(native).for_admission(admission),
                     loop_request.clone(),
                     prepared.target.clone(),
                 )
@@ -1329,7 +1329,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                             admission.holder,
                             fence,
                             CommandRef::new(command.game_session_id, command_id),
-                            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                            &NativeItemWeights(native).for_admission(admission),
                             loop_request.clone(),
                             target,
                         )
@@ -1339,9 +1339,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
             },
         },
     };
-    let weights = NativeItemWeights(native)
-        .for_pickup(admission, fence.game_session_id)
-        .await;
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     let committed = match seed_result {
         Ok(Some(result)) => Ok(result),
         Ok(None) if assembly_target.is_some() => {
@@ -1356,7 +1354,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     admission.holder,
                     fence,
                     command_ref,
-                    &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                    &NativeItemWeights(native).for_admission(admission),
                     native,
                     loop_request,
                     target,
@@ -1693,7 +1691,7 @@ pub(super) async fn relocate_source_item(
             admission.holder,
             &fence,
             CommandRef::new(command.game_session_id, command_id),
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &NativeItemWeights(native).for_admission(admission),
             LoopMoveRequest {
                 item,
                 count: None,

@@ -12,6 +12,13 @@ fn offensive_rune_use_dispatch_refuses_six_tiles_north() -> TestResult {
 }
 
 #[test]
+fn stalagmite_empty_tile_six_north_is_too_far() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        run_case(admin, Case::OffensiveRune(3179, OffensiveTarget::VerticalEmpty)).await
+    })
+}
+
+#[test]
 fn offensive_rune_use_dispatch_hits_the_top_visible_actor() -> TestResult {
     scenario(3179, OffensiveTarget::Stack)
 }

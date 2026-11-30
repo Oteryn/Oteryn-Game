@@ -15,12 +15,37 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct TimedRuntime {
-    pub(super) imbuements:
-        tokio::sync::Mutex<HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
+    imbuements: std::sync::Mutex<HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
+    imbuement_revision: std::sync::atomic::AtomicU64,
     pub(super) magic_converters: tokio::sync::Mutex<HashMap<GameSessionId, MagicConverterClock>>,
     pub(super) sessions: tokio::sync::Mutex<HashMap<GameSessionId, SessionClock>>,
     pub(super) next_tick_ms: std::sync::atomic::AtomicU64,
 }
+impl TimedRuntime {
+    pub(super) fn imbuement_clocks(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>
+    {
+        self.imbuements
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn suspended_imbuements(&self) -> Vec<String> {
+        self.imbuement_clocks()
+            .values()
+            .filter_map(|clock| clock.pending.as_ref())
+            .flat_map(|checkpoint| &checkpoint.changes)
+            .map(|change| change.occurrence.clone())
+            .collect()
+    }
+
+    pub(super) fn next_imbuement_revision(&self) -> u64 {
+        self.imbuement_revision
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 /// A session whose player switched a magic gold converter on (Canary keeps a per-player loop).
 pub(super) struct MagicConverterClock {
     /// The switching transaction; a later switch-on never reuses an earlier tick command.
