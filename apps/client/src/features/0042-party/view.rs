@@ -133,7 +133,7 @@ impl crate::play::PlayView {
             PlayLink::submit_use_with(
                 &mut mailbox,
                 &link.commands,
-                source,
+                oteryn_client_runtime::world_interaction::Action::UseOn(source),
                 Target::Creature(row.entity),
                 None,
             );
