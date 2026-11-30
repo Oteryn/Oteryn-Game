@@ -473,6 +473,23 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
+    def test_pvp_seed_collects_row_credentials(self):
+        source = function("seed_mp_accounts").split("<<'PY_MP_SEED'\n", 1)[1]
+        source = source.split("\nPY_MP_SEED", 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            secrets_dir = work / "portal/secrets"
+            secrets_dir.mkdir(parents=True)
+            (secrets_dir / "env.json").write_text("{}")
+            (work / "identity.json").write_text(json.dumps({"portal_binary": "/bin/true"}))
+            account = "01934f10-7c00-7000-8000-000000000016"
+            result = subprocess.run([sys.executable, "-", directory, "world", account, "last"],
+                                    input=source, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            credentials = json.loads((work / "row-accounts.json").read_text())
+            self.assertEqual(set(credentials), {account})
+            self.assertEqual(credentials[account]["email"], f"nb-{account}@example.invalid")
+
     def test_all_groups_disable_the_unprovisioned_world_event_exporter(self):
         with tempfile.TemporaryDirectory() as work:
             pin = Path(work, 'pin.json')
