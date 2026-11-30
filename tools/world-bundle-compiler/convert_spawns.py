@@ -7,8 +7,8 @@ creature definition `oteryn:creature.<slug(name)>` and placed at the centre plus
 The reconciliation packet supplies the reviewed same-floor corrections against the pinned
 Crystal map. Reconciliation keeps every source key, centre, creature and respawn policy.
 The source is OTS_HYPOTHESIS_ONLY migration evidence: only normalized facts are written. The
-groups listed in the import's `spawns/held-groups.json` stay out (they wait for their owning
-contract). Fails closed on a hash other than the pinned one, an unbound name, a point off its
+groups listed in the import's `spawns/held-groups.json` stay out until their cases are resolved.
+Fails closed on a hash other than the pinned one, an unbound name, a point off its
 source's floor, or a position outside the u16 plane.
 
     python convert_spawns.py [--xml world-monster.xml] [--check]
@@ -60,7 +60,7 @@ DIRECTIONS = {None: "north", "0": "north", "1": "east", "2": "south", "3": "west
 
 # Public quest bosses retain the fixed respawn from the exact World point.
 # Crystal 201189f8 data-global/world/world-monster.xml:
-# Isle of Evil lines 751, 1984, 3883, 6693, 11407, 17706;
+# Isle of Evil lines 751, 1984, 3883, 6693, 11407, 17706; Enusat line 58501;
 # Black Knight line 139459; Ancient Tombs lines 148222, 186588–199168.
 # The pinned Summer XML agrees at these cells.
 FIXED_PUBLIC_BOSSES = {
@@ -70,6 +70,7 @@ FIXED_PUBLIC_BOSSES = {
     "oteryn:creature.dipthrah": (33097, 32589, 15, 90),
     "oteryn:creature.dirtbeard": (32747, 31460, 5, 90),
     "oteryn:creature.doctor_perhaps": (32749, 31452, 6, 90),
+    "oteryn:creature.enusat_the_onyx_wing": (33801, 31548, 8, 60),
     "oteryn:creature.evil_mastermind": (32752, 31458, 1, 90),
     "oteryn:creature.mahrdis": (33191, 32957, 15, 90),
     "oteryn:creature.mephiles": (32760, 31458, 4, 90),
@@ -434,7 +435,8 @@ def convert(xml: bytes) -> dict[str, str]:
         base = f"oteryn:spawn.x{cx}_y{cy}_z{cz}"
         seen[base] = seen.get(base, 0) + 1
         key = base if seen[base] == 1 else f"{base}_{seen[base]}"
-        if ordinal in held:
+        # Enusat was held only because its creature definition was unbound.
+        if ordinal in held and key != "oteryn:spawn.x33801_y31548_z8":
             continue
         points = []
         for point in element:
