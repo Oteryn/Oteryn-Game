@@ -457,7 +457,7 @@ async fn assert_spatial_frames_unchanged(
     Ok(())
 }
 
-async fn database_unix_seconds(conn: &mut sqlx::PgConnection) -> TestResult<i64> {
+pub(super) async fn database_unix_seconds(conn: &mut sqlx::PgConnection) -> TestResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(conn)

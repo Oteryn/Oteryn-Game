@@ -140,9 +140,16 @@ async fn command(
     })
 }
 
-async fn drome(client: &mut DevClientSession, action: DromeAction) -> TestResult<DromeResult> {
+async fn drome(
+    client: &mut DevClientSession,
+    database: &mut sqlx::PgConnection,
+    action: DromeAction,
+) -> TestResult<DromeResult> {
+    use super::client_row_w17::database_unix_seconds;
+
     let payload = wire::encode_match_request(ArenaAction::Drome(action))
         .map_err(|error| format!("Tibiadrome request encoding: {error:?}"))?;
+    let before = database_unix_seconds(database).await?;
     let reply = client
         .session_mut()
         .gated_command(
@@ -158,13 +165,45 @@ async fn drome(client: &mut DevClientSession, action: DromeAction) -> TestResult
         )
         .into());
     }
-    DromeResult::decode(&reply.payload).map_err(|error| {
+    let after = database_unix_seconds(database).await?;
+    let result = DromeResult::decode(&reply.payload).map_err(|error| {
         format!(
             "native Tibiadrome {action:?} malformed reply={:?}: {error:?}",
             reply.payload
         )
-        .into()
-    })
+    })?;
+    assert_drome_rotation(before, after, result.rotation_ends).map_err(|error| {
+        format!(
+            "W17.full Drome {action:?} command_id={} server_sequence={}: {error}",
+            reply.command_id, reply.server_sequence
+        )
+    })?;
+    Ok(result)
+}
+
+fn assert_drome_rotation(before: i64, after: i64, observed: u32) -> TestResult {
+    // https://tibia.fandom.com/wiki/Tibiadrome/Rotation defines the fortnight
+    // anchored to Wednesday July 14, 2021 at 10:00 CEST.
+    const ANCHOR: i64 = 1_626_249_600;
+    const FORTNIGHT: i64 = 14 * 24 * 60 * 60;
+    let next_boundary = |timestamp: u32| {
+        let timestamp = i64::from(timestamp);
+        timestamp + FORTNIGHT - (timestamp - ANCHOR).rem_euclid(FORTNIGHT)
+    };
+    let expected = next_boundary(u32::try_from(before)?);
+    if before > after || next_boundary(u32::try_from(after)?) != expected {
+        return Err(format!(
+            "W17.full cannot establish one Global rotation from database clock {before}..={after}"
+        )
+        .into());
+    }
+    if i64::from(observed) != expected {
+        return Err(format!(
+            "W17.full Global rotation deadline expected={expected} observed={observed}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
@@ -224,8 +263,9 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     }
     journey.pass(3, refused)?;
 
-    let drome_before = drome(&mut client, DromeAction::Status).await?;
-    let drome_enter = drome(&mut client, DromeAction::Enter).await?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let drome_before = drome(&mut client, &mut database, DromeAction::Status).await?;
+    let drome_enter = drome(&mut client, &mut database, DromeAction::Enter).await?;
     if drome_before.disposition != 1
         || (
             drome_before.level,
@@ -370,7 +410,6 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
                 + 100 * count(client, platinum)?
                 + 10_000 * count(client, crystal)?)
         };
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let character = &clients.characters[0];
     let custody_before = super::client_row_w17::durable_custody(&mut database, character).await?;
     let before_inventory = client
@@ -557,7 +596,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     drop(client);
     let mut fresh = connect_character(clients, 0xb9, 0).await?;
     let after = command(&mut fresh, ArenaAction::Status).await?;
-    let drome_after = drome(&mut fresh, DromeAction::Status).await?;
+    let drome_after = drome(&mut fresh, &mut database, DromeAction::Status).await?;
     if fresh.join_snapshot().game_session_id == session
         || after != left
         || drome_after != drome_before
@@ -1269,6 +1308,23 @@ async fn defeat_opponent(client: &mut DevClientSession, pit: u8) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn global_deadline_rejects_a_consistent_unix_epoch_rotation() -> TestResult {
+        let before = 1_795_986_532;
+        let after = 1_795_986_536;
+        assert_drome_rotation(before, after, 1_796_803_200)?;
+        let error = assert_drome_rotation(before, after, 1_796_256_000)
+            .err()
+            .ok_or("the audited Unix-epoch deadline passed")?;
+        assert!(
+            error
+                .to_string()
+                .contains("expected=1796803200 observed=1796256000")
+        );
+        assert!(assert_drome_rotation(1_796_803_199, 1_796_803_200, 1_796_803_200).is_err());
+        Ok(())
+    }
 
     #[test]
     fn wrong_state_does_not_satisfy_arena_entry() {
