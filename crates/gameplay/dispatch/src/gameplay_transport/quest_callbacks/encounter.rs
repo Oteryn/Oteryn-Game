@@ -483,7 +483,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if let Some((stage, _)) = encounter
                 .phase
-                .and_then(oteryn_gameplay_quests::quest::podzilla::room)
+                .as_ref().and_then(oteryn_gameplay_quests::quest::podzilla::room)
                 && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
                     sessions
                         .get(&member_session)
@@ -543,23 +543,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Rejected;
         }
         let mut monsters = Vec::new();
+        let source_forces_spawn = matches!(
+            &encounter.phase,
+            Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::Rebirth(_))
+        );
         for monster in &encounter.monsters {
             let at = local(monster.position);
-            if self.movement_cells.index().lookup(
-                self.movement_cells.scope(),
-                LogicalCell {
-                    x: at.x,
-                    y: at.y,
-                    z: i32::from(at.floor),
-                },
-            ) != Ok(CollisionClass::Walkable)
-                || map.facts.quest_callback_blocked(
-                    map.overlay.base(),
-                    tile(monster.position),
-                    false,
-                )
-                || census.iter().any(|(_, pos, _)| pos.position() == at)
-            {
+            let spawn_cell = tile(monster.position);
+            let admissible = if source_forces_spawn {
+                map.overlay
+                    .base()
+                    .tile(spawn_cell.x, spawn_cell.y, spawn_cell.floor)
+                    .is_some()
+                    && !map.facts.house_tile(spawn_cell)
+            } else {
+                self.movement_cells.index().lookup(
+                    self.movement_cells.scope(),
+                    LogicalCell {
+                        x: at.x,
+                        y: at.y,
+                        z: i32::from(at.floor),
+                    },
+                ) == Ok(CollisionClass::Walkable)
+                    && !map
+                        .facts
+                        .quest_callback_blocked(map.overlay.base(), spawn_cell, false)
+            };
+            if !admissible || census.iter().any(|(_, pos, _)| pos.position() == at) {
                 return UseDisposition::Occupied;
             }
             let Ok(policy) = runtime.companion_policy(&monster.creature) else {

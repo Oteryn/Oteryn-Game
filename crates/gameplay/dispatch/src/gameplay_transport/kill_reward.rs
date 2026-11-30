@@ -2173,6 +2173,14 @@ pub fn record_creature_kill(
         refuse("no_loot_binding", "unknown");
         return;
     };
+    if wild && let Some(states) = sink.prey {
+        states.encounter_phases.shared_deaths.note_death(
+            runtime,
+            target,
+            &creature,
+            now_ms.saturating_mul(1000),
+        );
+    }
     // Retain room victory independently of loot admission. If a personal reward
     // plan is admitted, its existing atomic settlement consumes the room death;
     // otherwise the nonreward descendant still needs this sealed occurrence.

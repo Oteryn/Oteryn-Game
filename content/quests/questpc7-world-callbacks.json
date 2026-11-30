@@ -10623,9 +10623,9 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 32799,
-        "y": 32831,
-        "floor": -14
+        "x": 32786,
+        "y": 32820,
+        "floor": -13
       },
       "storage": [
         {
@@ -10638,7 +10638,7 @@
         {
           "track": "oteryn:quest-progress/questpc7/forgotten/boss_0",
           "minimum": -1,
-          "maximum": -1,
+          "maximum": 0,
           "set": 0
         }
       ],
@@ -10658,8 +10658,341 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
         "content/world/placements/region-z07-x126-y125.b3:1:sha256:b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_entrance_teleport.lua:12-21:sha256:e2f59c283220a2cd003a34584cfecc91b89df9b34af7c9205192ab89bed177da"
       ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-forgotten-replica-diamond",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32792,
+          "y": 32820,
+          "floor": -13
+        },
+        "appearance": 9125,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "The cosmic mechanism starts gathering energy.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_servants_mechanism.lua:1-67:sha256:af0446a4049f824076d20dcd21c052442aff743ae6f1a1e469d57aaf12608dbc",
+        "https://www.tibiawiki.com.br/index.php?oldid=445526"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-forgotten-replica-golden",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32840,
+          "y": 32820,
+          "floor": -13
+        },
+        "appearance": 9125,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        9125,
+        9126
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "The cosmic mechanism starts gathering energy.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_servants_mechanism.lua:1-67:sha256:af0446a4049f824076d20dcd21c052442aff743ae6f1a1e469d57aaf12608dbc",
+        "https://www.tibiawiki.com.br/index.php?oldid=445526"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-forgotten-replica-portal",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32815,
+          "y": 32870,
+          "floor": -13
+        },
+        "appearance": 24057,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32760,
+        "y": 32876,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/forgotten/programme",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": "You have absorbed enough energy.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x128-y128.b3:1:sha256:7650ba15c3448a0959cc5af22d51c9a257666bd05f91c5e072f57b72c1b49647",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_replica_servants.lua:1-40:sha256:d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_servant_teleport.lua:1-31:sha256:19e626c8ab695ba350366451bcf824098d5518f8cd1b9b6ec77abcabfb88445e"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-forgotten-lloyd-lever",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32759,
+          "y": 32867,
+          "floor": -14
+        },
+        "appearance": 8912,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        8911,
+        8912
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "success_message": "The chamber opens.",
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z14-x127-y128.b3:1:sha256:f818c8913aab12300cd2e84dc6593a76215f758a8b83c8ac9c62c5329b29b3e7",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_lloyd.lua:1-85:sha256:2bd54561f922b68fce4759d195fbd885ec8e7beffb2ff771104de12b96f68767",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_lloyd_preparedeath.lua:1-67:sha256:d3154b0f93b93721d510275c3c88e357c4468abd34ab0bacbc0a1af22aaab2c9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_energy_prism_death.lua:1-16:sha256:b0b0d8b382ab3bdfe539b83810a9fb1b69148da5c343cdb49c658438e1863b8e"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [
+            {
+              "from": {
+                "x": 32759,
+                "y": 32868,
+                "floor": -14
+              },
+              "to": {
+                "x": 32800,
+                "y": 32831,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 32759,
+                "y": 32869,
+                "floor": -14
+              },
+              "to": {
+                "x": 32800,
+                "y": 32831,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 32759,
+                "y": 32870,
+                "floor": -14
+              },
+              "to": {
+                "x": 32800,
+                "y": 32831,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 32759,
+                "y": 32871,
+                "floor": -14
+              },
+              "to": {
+                "x": 32800,
+                "y": 32831,
+                "floor": -14
+              }
+            },
+            {
+              "from": {
+                "x": 32759,
+                "y": 32872,
+                "floor": -14
+              },
+              "to": {
+                "x": 32800,
+                "y": 32831,
+                "floor": -14
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.lloyd",
+              "position": {
+                "x": 32799,
+                "y": 32827,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.cosmic_energy_prism_a",
+              "position": {
+                "x": 32801,
+                "y": 32827,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.cosmic_energy_prism_b",
+              "position": {
+                "x": 32798,
+                "y": 32827,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.cosmic_energy_prism_c",
+              "position": {
+                "x": 32803,
+                "y": 32826,
+                "floor": -14
+              }
+            },
+            {
+              "creature": "oteryn:creature.cosmic_energy_prism_d",
+              "position": {
+                "x": 32796,
+                "y": 32826,
+                "floor": -14
+              }
+            }
+          ],
+          "room_min": {
+            "x": 32785,
+            "y": 32814,
+            "floor": -14
+          },
+          "room_max": {
+            "x": 32812,
+            "y": 32838,
+            "floor": -14
+          },
+          "phase": {
+            "rebirth": {
+              "boss": "oteryn:creature.lloyd",
+              "refuge": {
+                "x": 32799,
+                "y": 32826,
+                "floor": -14
+              },
+              "return_to": {
+                "x": 32799,
+                "y": 32829,
+                "floor": -14
+              },
+              "exit": {
+                "x": 32815,
+                "y": 32873,
+                "floor": -13
+              },
+              "heal": 300000,
+              "window_ms": 10000,
+              "attempt_ms": 1800000,
+              "vulnerable_forms": [
+                "oteryn:creature.cosmic_energy_prism_a",
+                "oteryn:creature.cosmic_energy_prism_b",
+                "oteryn:creature.cosmic_energy_prism_c",
+                "oteryn:creature.cosmic_energy_prism_d"
+              ],
+              "dormant_forms": [
+                "oteryn:creature.cosmic_energy_prism_a_invu",
+                "oteryn:creature.cosmic_energy_prism_b_invu",
+                "oteryn:creature.cosmic_energy_prism_c_invu",
+                "oteryn:creature.cosmic_energy_prism_d_invu"
+              ]
+            }
+          }
+        }
+      }
     },
     {
       "key": "oteryn:quest-callback/questpc7-forgotten-passage-0",

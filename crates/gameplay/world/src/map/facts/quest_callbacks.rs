@@ -1387,6 +1387,52 @@ impl BundleFacts {
         )
     }
 
+    /// Materialize a source-owned, attributed step marker. Its quest callback
+    /// owns admission; the marker has no unconditional map destination.
+    pub fn project_quest_death_portal(
+        &self,
+        owner: u64,
+        position: TilePos,
+        appearance: u16,
+        action: u16,
+        close: bool,
+    ) -> bool {
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        facts.bound = true;
+        facts.pickupable = false;
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if self.house_tile(position)
+            || states.position_reserved(position)
+            || (!close && !states.has_capacity(3))
+        {
+            return false;
+        }
+        let states = Arc::make_mut(&mut states);
+        let previous = states.presences.get(&owner).map(|(_, id)| *id);
+        if !states.project(
+            owner,
+            &QuestCallbackProjection::ItemPresence {
+                position,
+                entry: facts,
+            },
+            close,
+        ) {
+            return false;
+        }
+        if close {
+            if let Some(id) = previous {
+                states.actions.remove(&id.get());
+            }
+        } else if let Some((_, id)) = states.presences.get(&owner) {
+            states.actions.insert(id.get(), Some(action));
+        }
+        true
+    }
+
     /// A movement callback may use a served Item even if the bundle never places that state.
     /// Unlike lever callbacks, house furniture movement is explicitly allowed by the source.
     pub fn movement_item_facts(&self, appearance: u16) -> Option<EntryFacts> {

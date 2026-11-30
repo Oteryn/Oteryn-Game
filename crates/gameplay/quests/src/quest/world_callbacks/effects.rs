@@ -482,7 +482,7 @@ pub struct Encounter {
     pub phase: Option<EncounterPhase>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
@@ -490,12 +490,29 @@ pub enum EncounterPhase {
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
     Cults,
+    #[serde(rename = "rebirth")]
+    Rebirth(RebirthPhase),
     #[serde(rename = "podzilla_coin_toss")]
     PodzillaCoinToss,
     #[serde(rename = "podzilla_rootkraken")]
     PodzillaRootkraken,
     #[serde(rename = "podzilla_roots")]
     PodzillaRoots,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RebirthPhase {
+    pub boss: String,
+    pub refuge: Position,
+    pub return_to: Position,
+    pub exit: Position,
+    pub heal: i64,
+    pub window_ms: u32,
+    pub attempt_ms: u32,
+    pub vulnerable_forms: Vec<String>,
+    pub dormant_forms: Vec<String>,
+
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -705,7 +722,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
-        encounter.phase.is_some_and(|phase| {
+        encounter.phase.as_ref().is_some_and(|phase| {
             super::super::podzilla::room(phase).is_some()
                 && callback.key == super::super::podzilla::entry(phase)
                 && callback.quest == super::super::podzilla::QUEST
@@ -1293,9 +1310,36 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
         let source_party = encounter.phase.is_some();
         let delayed = encounter.phase == Some(EncounterPhase::CourtWarlock);
+        if let Some(EncounterPhase::Rebirth(phase)) = &encounter.phase
+            && (encounter
+                .monsters
+                .first()
+                .is_none_or(|boss| boss.creature != phase.boss)
+                || !(1..=8).contains(&phase.vulnerable_forms.len())
+                || encounter.monsters.len() != 1 + phase.vulnerable_forms.len()
+                || phase.dormant_forms.len() != phase.vulnerable_forms.len()
+                || phase
+                    .vulnerable_forms
+                    .iter()
+                    .chain(&phase.dormant_forms)
+                    .any(|key| {
+                        !key.starts_with("oteryn:creature.") || !super::super::valid_quest_key(key)
+                    })
+                || !in_room(phase.refuge)
+                || !in_room(phase.return_to)
+                || phase.refuge == phase.return_to
+                || !pos(phase.exit)
+                || in_room(phase.exit)
+                || !(1..=1_000_000).contains(&phase.heal)
+                || !(1..=60_000).contains(&phase.window_ms)
+                || !(phase.window_ms..=3_600_000).contains(&phase.attempt_ms))
+        {
+            return false;
+        }
         let foreign_podzilla = !podzilla_room
             && encounter
                 .phase
+                .as_ref()
                 .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
         if foreign_podzilla
             || (delayed && !super::court_warlock::exact(callback))
