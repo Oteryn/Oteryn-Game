@@ -1048,6 +1048,82 @@ fn sterling_marker_offer_and_refusal_follow_the_source_topics() -> Result<(), se
 
 #[cfg(test)]
 #[test]
+fn q8_unnatural_selection_lazaran_offers_and_hands_in_the_skull() -> Result<(), String> {
+    use std::collections::BTreeMap;
+
+    const NPC: &str = "oteryn:npc.lazaran";
+    const FRONTIER: &str = "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission03";
+    const QUESTLINE: &str = "oteryn:quest-progress/quest/u8_54/unnatural_selection/questline";
+    const MISSION: &str = "oteryn:quest-progress/quest/u8_54/unnatural_selection/mission02";
+    const SKULL: &str = "oteryn:item.tibia.i10159";
+
+    let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("q8")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
+    let offers = &offers::embedded().ok_or("registered quest offers")?.offers;
+    let callbacks = reward_callbacks::offered_for(catalogue)?;
+    let offer = |topic, text, tracks: &BTreeMap<String, i64>| {
+        offers
+            .iter()
+            .find(|offer| offer.admits(NPC, topic, text, catalogue, tracks, None))
+            .map(|offer| offer.next_topic)
+    };
+    let mut tracks = BTreeMap::from([(FRONTIER.into(), 2)]);
+    assert_eq!(offer(12, "mission", &tracks), None);
+    tracks.insert(FRONTIER.into(), 3);
+    assert_eq!(offer(0, "please help", &tracks), Some(11));
+    assert_eq!(offer(11, "yes", &tracks), Some(12));
+    assert_eq!(offer(12, "mission", &tracks), Some(1));
+
+    let hand_in = callbacks
+        .iter()
+        .find(|callback| {
+            callback.npc == NPC && callback.topic == 4 && matches_reward_keyword(callback, "yes")
+        })
+        .ok_or("Lazaran's viewpoint hand-in")?;
+    let [item] = hand_in.take.as_slice() else {
+        return Err("expected one skull debit".into());
+    };
+    assert_eq!((item.item.as_str(), item.count), (SKULL, 1));
+    tracks.insert(QUESTLINE.into(), 3);
+    tracks.insert(MISSION.into(), 11);
+    assert_eq!(offer(0, "mission", &tracks), Some(4));
+    let transition = catalogue
+        .transition(&hand_in.key)
+        .ok_or("admitted hand-in")?;
+    assert_eq!(
+        catalogue.evaluate(transition, &tracks, 0),
+        Err(oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch)
+    );
+    tracks.insert(MISSION.into(), 12);
+    let changes = catalogue
+        .evaluate(transition, &tracks, 0)
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track == MISSION && change.after == 13)
+    );
+    let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&state)?;
+    let mission = journal
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|quest| quest.key == hand_in.quest && quest.shown_in_quest_log)
+        .and_then(|quest| {
+            quest
+                .missions
+                .iter()
+                .find(|mission| mission.track == MISSION)
+        })
+        .ok_or("All Around the World journal mission")?;
+    assert_eq!((mission.start_value, mission.end_value), (1, 13));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
 fn cwdoor_key_dialogue_follows_native_offer_topics()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let offers = offers::embedded().ok_or("embedded quest reward offers")?;

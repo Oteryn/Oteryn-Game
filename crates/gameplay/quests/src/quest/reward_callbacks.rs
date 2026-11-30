@@ -787,6 +787,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../../content/quests/npc-callbacks/too-hot-to-handle.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tower-defence.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/vampire-hunter.json"),
 ];
 
