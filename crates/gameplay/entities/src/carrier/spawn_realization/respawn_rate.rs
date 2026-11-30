@@ -58,7 +58,10 @@ impl ChannelRuntimeV1 {
             };
             let boost_rate = if boosted { BOOSTED_CREATURE_RATE } else { 0 };
             let rate = event_rate.saturating_add(area_rate + boost_rate);
-            let delay = scale_respawn_delay_micros(point.respawn_delay_micros, self.seasonal_spawn_rate(rate));
+            let delay = scale_respawn_delay_micros(
+                point.respawn_delay_micros,
+                self.seasonal_spawn_rate(rate),
+            );
             return scale_respawn_delay_micros(delay, trial_rate);
         }
 
@@ -68,6 +71,9 @@ impl ChannelRuntimeV1 {
         } else {
             delay
         };
-        scale_respawn_delay_micros(scale_respawn_delay_micros(delay, self.seasonal_spawn_rate(event_rate)), trial_rate)
+        scale_respawn_delay_micros(
+            scale_respawn_delay_micros(delay, self.seasonal_spawn_rate(event_rate)),
+            trial_rate,
+        )
     }
 }

@@ -7,8 +7,8 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
     arbaziloth::{self, ArbazilothEncounter},
     court_warlock::CourtWarlock,
     cults::{self, CultsEncounter},
-    secret_library::LibraryEncounter,
     interactions::{Action, InteractionEncounter, Rules},
+    secret_library::LibraryEncounter,
 };
 use oteryn_gameplay_quests::quest::podzilla;
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
@@ -16,13 +16,12 @@ use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
 
 mod opposed_forces;
-use opposed_forces::OpposedForces;
-
-mod waves;
-use waves::WaveFight;
-
 mod rebirth;
 mod shared_deaths;
+mod waves;
+
+use opposed_forces::OpposedForces;
+use waves::WaveFight;
 
 const MAX_ENCOUNTERS: usize = 64;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
@@ -48,11 +47,11 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
-    SecretLibrary(Box<LibraryEncounter>),
-    OpposedForces(Box<OpposedForces>),
-    Waves(Box<WaveFight>),
-    Rebirth(Box<rebirth::Rebirth>),
     Interactions(Box<InteractionEncounter>),
+    OpposedForces(Box<OpposedForces>),
+    Rebirth(Box<rebirth::Rebirth>),
+    SecretLibrary(Box<LibraryEncounter>),
+    Waves(Box<WaveFight>),
 }
 
 impl Fight {
@@ -61,11 +60,11 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
-            Self::SecretLibrary(fight) => fight.is_current(runtime),
-            Self::OpposedForces(fight) => fight.is_current(runtime),
-            Self::Waves(fight) => fight.is_current(runtime),
-            Self::Rebirth(fight) => fight.is_current(runtime),
             Self::Interactions(fight) => fight.is_current(runtime),
+            Self::OpposedForces(fight) => fight.is_current(runtime),
+            Self::Rebirth(fight) => fight.is_current(runtime),
+            Self::SecretLibrary(fight) => fight.is_current(runtime),
+            Self::Waves(fight) => fight.is_current(runtime),
         }
     }
 
@@ -74,11 +73,11 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
-            Self::SecretLibrary(fight) => fight.contains(actor),
-            Self::OpposedForces(fight) => fight.contains(actor),
-            Self::Waves(fight) => fight.contains(actor),
-            Self::Rebirth(fight) => fight.contains(actor),
             Self::Interactions(fight) => fight.contains(actor),
+            Self::OpposedForces(fight) => fight.contains(actor),
+            Self::Rebirth(fight) => fight.contains(actor),
+            Self::SecretLibrary(fight) => fight.contains(actor),
+            Self::Waves(fight) => fight.contains(actor),
         }
     }
 
@@ -87,11 +86,11 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
-            Self::SecretLibrary(fight) => fight.contains_terminal(actor),
-            Self::OpposedForces(fight) => fight.contains_terminal(actor),
-            Self::Waves(fight) => fight.contains_terminal(actor),
-            Self::Rebirth(fight) => fight.is_boss(actor),
             Self::Interactions(_) => false,
+            Self::OpposedForces(fight) => fight.contains_terminal(actor),
+            Self::Rebirth(fight) => fight.is_boss(actor),
+            Self::SecretLibrary(fight) => fight.contains_terminal(actor),
+            Self::Waves(fight) => fight.contains_terminal(actor),
         }
     }
 
@@ -105,7 +104,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
-            Self::SecretLibrary(fight) => fight.projected_death(runtime, actor),
+            Self::Interactions(fight) => fight.projected_death(runtime, actor, now_us),
             Self::OpposedForces(fight) => {
                 if !fight.is_current(runtime) {
                     return Err(CarrierError::ContentPinWorldMismatch);
@@ -113,9 +112,9 @@ impl Fight {
                 fight.projected_death(actor);
                 Ok(fight.won())
             }
-            Self::Waves(fight) => Ok(fight.projected_death(actor)),
             Self::Rebirth(fight) => Ok(fight.projected_death(actor)),
-            Self::Interactions(fight) => fight.projected_death(runtime, actor, now_us),
+            Self::SecretLibrary(fight) => fight.projected_death(runtime, actor),
+            Self::Waves(fight) => Ok(fight.projected_death(actor)),
         }
     }
 
@@ -128,16 +127,16 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
-            Self::SecretLibrary(fight) => fight.victors(runtime),
+            Self::Interactions(_) => Ok(None),
             Self::OpposedForces(fight) => {
                 if !fight.is_current(runtime) {
                     return Err(CarrierError::ContentPinWorldMismatch);
                 }
                 Ok(fight.victors(participants))
             }
-            Self::Waves(fight) => Ok(fight.victors()),
             Self::Rebirth(fight) => fight.victors(runtime),
-            Self::Interactions(_) => Ok(None),
+            Self::SecretLibrary(fight) => fight.victors(runtime),
+            Self::Waves(fight) => Ok(fight.victors()),
         }
     }
 }
@@ -197,7 +196,10 @@ impl Registry {
             }
             if matches!(
                 phase.fight,
-                Fight::CourtWarlock(_) | Fight::OpposedForces(_) | Fight::Rebirth(_) | Fight::SecretLibrary(_)
+                Fight::CourtWarlock(_)
+                    | Fight::OpposedForces(_)
+                    | Fight::Rebirth(_)
+                    | Fight::SecretLibrary(_)
             ) {
                 return true;
             }
@@ -1220,7 +1222,8 @@ fn tick_interaction_room(
     let (_, exit) = phase
         .room
         .phase
-        .as_ref().and_then(podzilla::room)
+        .as_ref()
+        .and_then(podzilla::room)
         .ok_or(CarrierError::PlanConflict)?;
     let players: Vec<_> = players
         .map(|(actor, session, at)| (actor, at, Some(session)))

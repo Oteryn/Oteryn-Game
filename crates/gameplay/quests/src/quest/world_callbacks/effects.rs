@@ -295,6 +295,8 @@ pub struct CallbackEffects {
     pub paired_transform: Option<PairedTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_latch: Option<SharedLatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_trial: Option<SharedTrial>,
     /// Base vocation checked by the fenced writer, including promoted characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_vocation: Option<String>,
@@ -359,8 +361,6 @@ impl ActorRelativeSpawn {
             floor: actor.floor,
         })
     }
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shared_trial: Option<SharedTrial>,
 }
 
 /// The original wire shapes retain distinct owners: a child quest or the current quest.
@@ -646,7 +646,6 @@ pub struct EncounterCreatureMorph {
     pub creature: String,
     pub tile: Position,
     pub appearance: u16,
-
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -661,7 +660,6 @@ pub struct RebirthPhase {
     pub attempt_ms: u32,
     pub vulnerable_forms: Vec<String>,
     pub dormant_forms: Vec<String>,
-
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

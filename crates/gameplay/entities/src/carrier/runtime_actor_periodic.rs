@@ -245,14 +245,15 @@ impl ChannelRuntimeV1 {
         else {
             return Err(CarrierError::NotCreature);
         };
-        let (soulpit, mut activity_boss_forms, mut encounter_rebirth) = match &self.carrier.slots[index] {
-            Slot::CreatureOccupied { spell_combat, .. } => (
-                spell_combat.soulpit,
-                spell_combat.activity_boss_forms.clone(),
-                spell_combat.encounter_rebirth.clone(),
-            ),
-            _ => return Err(CarrierError::NotCreature),
-        };
+        let (soulpit, mut activity_boss_forms, mut encounter_rebirth) =
+            match &self.carrier.slots[index] {
+                Slot::CreatureOccupied { spell_combat, .. } => (
+                    spell_combat.soulpit,
+                    spell_combat.activity_boss_forms.clone(),
+                    spell_combat.encounter_rebirth.clone(),
+                ),
+                _ => return Err(CarrierError::NotCreature),
+            };
         let ordinal = committed.next_ordinal;
         let mut contributors_after = damage_contributors.clone();
         contributors_after

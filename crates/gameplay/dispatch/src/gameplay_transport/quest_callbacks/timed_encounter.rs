@@ -81,12 +81,14 @@ impl TimedEncounter {
             reset_at: due,
             attempted_spawn: true,
             spawned,
+            latch: None,
             merchant_loot: None,
         }
     }
 
     pub(super) fn holds_source_key(&self, key: u64) -> bool {
-        (self.key == key && self.merchant_loot.is_none()
+        (self.key == key
+            && self.merchant_loot.is_none()
             && self.callback.effects.transient_spawn.is_none())
             || self
                 .latch
@@ -309,22 +311,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| UseDisposition::Rejected)?;
         if map.facts.house_tile(tile(source))
             || map.facts.house_tile(tile(position))
-            || map
-                .facts
-                .quest_callback_blocked(map.overlay.base(), tile(position), false)
-            || self.movement_cells.index().lookup(
-                self.movement_cells.scope(),
-                LogicalCell {
-                    x: at.x,
-                    y: at.y,
-                    z: i32::from(at.floor),
-                },
-            ) != Ok(CollisionClass::Walkable)
-            || runtime.positioned_melee_census().map_or(true, |census| {
-                census
-                    .iter()
-                    .any(|(_, position, _)| position.position() == at)
-            })
+            || !self.quest_spawn_cell_available(runtime, map, position)
         {
             return Err(UseDisposition::Occupied);
         }
@@ -372,6 +359,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             reset_at: now.saturating_add(u64::from(spawn.lifetime_ms) * 1_000),
             attempted_spawn: true,
             spawned,
+            latch: None,
             merchant_loot: None,
         });
         states.owner_wake.notify_one();
@@ -394,10 +382,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
-        let mut states = self.states.spell_states.lock().await;
-        if let Ok(mut states) = self.states.spell_states.try_lock() {
-            self.drain_shared_trials(&mut runtime, &mut states, map, self.owner_now().get());
-        }
+        self.drain_shared_trials(&mut runtime, &mut states, map, self.owner_now().get());
         let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
             return;
         };

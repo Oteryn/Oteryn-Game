@@ -5,8 +5,8 @@ use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
 use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterDefenders, StagedQuestEncounter,
 };
-use oteryn_gameplay_quests::quest::world_callbacks::ActorRelativeSpawn;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_quests::quest::world_callbacks::ActorRelativeSpawn;
 
 struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
@@ -72,23 +72,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let at = local(position);
-        if self.movement_cells.index().lookup(
-            self.movement_cells.scope(),
-            LogicalCell {
-                x: at.x,
-                y: at.y,
-                z: i32::from(at.floor),
-            },
-        ) != Ok(CollisionClass::Walkable)
-            || map
-                .facts
-                .quest_callback_blocked(map.overlay.base(), tile(position), false)
-            || runtime.positioned_melee_census().map_or(true, |census| {
-                census
-                    .iter()
-                    .any(|(_, position, _)| position.position() == at)
-            })
-        {
+        if !self.quest_spawn_cell_available(runtime, map, position) {
             return;
         }
         if let Ok(policy) = runtime.companion_policy(&spawn.creature) {
@@ -99,6 +83,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 at,
             )]);
         }
+    }
+
+    pub(super) fn quest_spawn_cell_available(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        map: &BundleMap,
+        position: Position,
+    ) -> bool {
+        let at = local(position);
+        self.movement_cells.index().lookup(
+            self.movement_cells.scope(),
+            LogicalCell {
+                x: at.x,
+                y: at.y,
+                z: i32::from(at.floor),
+            },
+        ) == Ok(CollisionClass::Walkable)
+            && !map
+                .facts
+                .quest_callback_blocked(map.overlay.base(), tile(position), false)
+            && runtime.positioned_melee_census().is_ok_and(|census| {
+                census
+                    .iter()
+                    .all(|(_, position, _)| position.position() != at)
+            })
     }
 
     pub(in crate::gameplay_transport) fn encounter_blocks_channel_switch(
@@ -535,7 +544,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if let Some((stage, _)) = encounter
                 .phase
-                .as_ref().and_then(oteryn_gameplay_quests::quest::podzilla::room)
+                .as_ref()
+                .and_then(oteryn_gameplay_quests::quest::podzilla::room)
                 && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
                     sessions
                         .get(&member_session)
