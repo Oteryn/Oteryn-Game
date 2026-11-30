@@ -1,0 +1,12 @@
+# Quest resolution for lane g2-q8
+
+Base `afb49efefe2978a828eb14ed4ba2a63ad195d62a` (main). The input rows are in the canonical quest ledger on `claude/happy-davinci-ijz3wy-raud-quests`, `docs/agents/audits/CONTENT_GAP_TOOLS_2026-11-30_quests.md:402–435`.
+
+Canary paths below are relative to `data-otservbr-global/` at `47dfd51f45280a59a1d3e50ba7edd573d7234446`. Crystal paths are relative to `data-global/` at `201189f871d23597b82caf88fd611454a2ddefb8`. Both are donor hypotheses. BR revisions are from the MediaWiki API and EN revisions from the retained English TibiaWiki archive. Existing gameplay tests are cited for their assertions. This lane did not execute PostgreSQL.
+
+The reward Use entry is `crates/gameplay/dispatch/src/gameplay_transport/composed_admission/objects.rs:520`. The binding and mint path is in `crates/gameplay/dispatch/src/gameplay_transport/bundle_chest.rs:128`. Existing claim qualification locators are indexed in `docs/repository/QUEST_CALLBACK_COVERAGE.json`.
+
+| Quest | Verdict | Evidence | Change |
+| --- | --- | --- | --- |
+| `time_ring_quest` | Implemented | Canary `startup/tables/chest.lua:649–669` and Crystal `startup/tables/chest.lua:948–968` agree on the three independent claims. BR Shadowthorn Quest rev 401569 and EN Time Ring Quest (2016-11-28) agree on the Crystal Ball, Time Ring and Elven Amulet. The native authoring retains 50 amulet charges in `tools/content-schema/reward-claim-authoring/container_native.py:70`. The definition is hidden from the journal and the donor catalogue has no mission entry. Existing tests cover Use, replay and refusal for all three, with the charged variant in `quest_catalogue_chests.rs:844` and the three source boxes in `qready1_reward_claims.rs:1017` under dispatch `postgres_tests/`. | Audit only. |
+| `wedding_ring_quest` | Implemented | Canary `startup/tables/chest.lua:604–617` and Crystal `startup/tables/chest.lua:903–916` agree on the two boxes. BR The Hero Cave Quest rev 401566 and EN Wedding Ring Quest (2025-02-11) place the Wedding Ring and Dragon Necklace in the Hero Cave. The native authoring retains 200 necklace charges in `tools/content-schema/reward-claim-authoring/container_native.py:72`. The definition is hidden from the journal and the donor catalogue has no mission entry. Existing dispatch tests cover Use, replay and refusal in `postgres_tests/quest_catalogue_chests_qchk9.rs:14` and the charged variant in `postgres_tests/quest_catalogue_chests.rs:844`. | Audit only. |
