@@ -11,7 +11,7 @@ use crate::qualification_wild_spawn as wild_spawn;
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
 
-const G35_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000023";
+const G35_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000029";
 
 pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
 pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
@@ -1126,6 +1126,19 @@ async fn prepare_build(
             | ("s08-knight", PVP_KNIGHT_ACCOUNT)
             | ("s08-sorcerer", PVP_SORCERER_ACCOUNT) => {}
             _ => return Err("preparation profile does not match dedicated account".into()),
+        }
+    }
+    if profile == "g35-knight" {
+        let record = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            qualification_build::authority_busy,
+            async || root.read_current_character(authority, character).await,
+        )
+        .await
+        .map_err(qualification_build::debug)?;
+        if uuid_text(record.account_id.as_bytes()) != G35_ACCOUNT {
+            return Err("G35 preparation profile requires its dedicated account".into());
         }
     }
     let interpretation = qualification_build::retry_holder(
