@@ -405,7 +405,7 @@ impl Widgets {
                 publish,
                 withdraw,
             ] = &self.manage.buttons;
-            let chosen = ready && panel.handle().is_some();
+            let chosen = ready && panel.decision_handle().is_some();
             let editable = leader.selected && !leader.pending;
             for (button, kind, caption, enabled) in [
                 (join, Kind::Browse(false), tr!("Join Team"), ready),

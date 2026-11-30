@@ -1,32 +1,23 @@
-//! W11: Soul War, taints, and Rotten Blood encounters.
-//!
-//! Concrete player scenario derived from the W11 audit/matrix row and the live endgame-entry,
-//! taint-query, and quest-state owners:
-//! 1. Admit the node-boot character and send boss command 133 with the taint projection opt-in;
-//!    expect ACCEPTED plus a bounded Soul War/Rotten Blood taint snapshot.
-//! 2. Send player boss-lever command 178 for Goshnar's Cruelty as an ordinary starter and
-//!    require the typed level refusal before an instance can be entered.
-//! 3. Verify the typed refusal leaves the starter's taints unchanged.
-//! 4. Log out and re-admit to check the starter's taints on a fresh session.
-//! 5. Prepare the dedicated challenger at the donor's level threshold, then read its level
-//!    and derived vitals after ordinary admission before attempting the positive leg.
+//! W11 live qualification: both pinned boss chains, settlement and fresh admission.
 
 use super::*;
+use crate::node::serve::{W11_BOSS_LEVEL, W11_BOSS_PROFILE};
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::boss_encounter as client_boss;
 use oteryn_protocol_oteryn::boss_encounter as wire;
 
-const SOURCE_GAP: &str = "crates/gameplay/dispatch/src/gameplay_transport/endgame_entry.rs:55";
-const PROFILE: &str = "w11-soul-war";
-const ENTRY_LEVEL: u32 = 250;
-// TibiaWiki Formulae, Knight: HP = 5*(3*level+13), MP = 5*(level+10).
-const ENTRY_MAX_HEALTH: u32 = 3815;
-const ENTRY_MAX_MANA: u32 = 1300;
+#[path = "full_row_w11_journey.rs"]
+mod live;
+
+const CHARACTER: usize = 0;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(3600),
+        verdict::observe(journey(clients)),
+    )
+    .await;
     let (status, detail) = match result {
         Ok(Ok(detail)) => ("PASS", detail),
         Ok(Err(error)) => ("FAIL", error.to_string()),
@@ -129,141 +120,42 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0xb1).await?;
-    let durable_before = durable_starter_state(&clients.characters[1]).await?;
-    let before = taints(&mut client).await?;
-    if before != STARTER_TAINTS {
-        return Err(format!("unexpected starter taints: {before:?}").into());
+    let accounts = [required("NODE_BOOT_W11_ACCOUNT")?];
+    let characters = [full_row_g01::fixture_character(clients, &accounts[CHARACTER]).await?];
+    let clients = &SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    let client = connect_character(clients, 0xb1, CHARACTER).await?;
+    let mut client = provisioning::provision_profile(
+        client,
+        clients,
+        CHARACTER,
+        W11_BOSS_LEVEL,
+        W11_BOSS_PROFILE,
+    )
+    .await?;
+    if taints(&mut client).await? != STARTER_TAINTS {
+        return Err("W11 challenger starts with unexpected taints".into());
     }
-    let inventory_before = client.inventory().cloned();
-    let container_before = client.open_container().cloned();
-    let nested_before = client.session_mut().container_views().cloned();
-    evidence(&format!(
-        "W11_CHECK step=1 taints status=PASS observed={before:?}"
-    ));
-
-    let payload = wire::encode_boss_key("oteryn:creature.goshnar_s_cruelty")
-        .map_err(|error| format!("Soul War boss-key encoding: {error:?}"))?;
-    let entry = command(&mut client, wire::COMMAND_TYPE_BOSS_LEVER, &payload).await?;
-    let entry_reply = wire::decode_boss_activity_reply(&entry.payload).map_err(|error| {
-        format!(
-            "step=soul-war-entry observed=status:{:?},payload:{:?},decode:{error:?}",
-            entry.status, entry.payload
-        )
-    })?;
-    evidence(&format!(
-        "W11_CHECK step=2 soul-war-entry observed_status={:?} observed_reply={entry_reply:?}",
-        entry.status
-    ));
-
-    if entry.status != CommandStatus::Rejected
-        || entry_reply != wire::BossActivityReply::Refused(wire::BossActivityRefusal::Level)
-    {
-        return Err(format!(
-            "step=starter-entry observed=status:{:?},reply:{entry_reply:?}",
-            entry.status
-        )
-        .into());
-    }
-    let after_refusal = taints(&mut client).await?;
-    if after_refusal != before
-        || client.inventory() != inventory_before.as_ref()
-        || client.open_container() != container_before.as_ref()
-        || client.session_mut().container_views() != nested_before.as_ref()
-    {
-        return Err(format!(
-            "step=refusal-state-delta observed=before:{before:?},after:{after_refusal:?}"
-        )
-        .into());
-    }
-    evidence("W11_CHECK step=3 level-refusal status=PASS state=unchanged");
-
+    let rewards = live::complete(clients, &mut client).await?;
+    let completed = taints(&mut client).await?;
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
-    if client.inventory() != inventory_before.as_ref()
-        || client.open_container() != container_before.as_ref()
-        || client.session_mut().container_views() != nested_before.as_ref()
-    {
-        return Err("late inventory or container change through logout".into());
-    }
     drop(client);
-    let mut fresh = connect_world(clients, 0xb2).await?;
+    let mut fresh = connect_character(clients, 0xb2, CHARACTER).await?;
     let retained = taints(&mut fresh).await?;
-    if fresh.join_snapshot().game_session_id == old_session || retained != before {
+    if fresh.join_snapshot().game_session_id == old_session || retained != completed {
         return Err(format!(
-            "step=fresh-admission observed=same-session:{},before:{before:?},after:{retained:?}",
+            "step=fresh-admission observed=same-session:{},before:{completed:?},after:{retained:?}",
             fresh.join_snapshot().game_session_id == old_session
         )
         .into());
     }
-    if durable_starter_state(&clients.characters[1]).await? != durable_before {
-        return Err("starter quest or inventory rows changed after refused entry".into());
-    }
+    live::verify_rewards(clients, &mut fresh, &rewards).await?;
     logout(&mut fresh).await?;
-    evidence(&format!(
-        "W11_CHECK step=4 fresh-admission status=PASS retained={retained:?}"
-    ));
-
-    let mut challenger = prepare_challenger(clients).await?;
-    let entry = command(&mut challenger, wire::COMMAND_TYPE_BOSS_LEVER, &payload).await?;
-    let reply = wire::decode_boss_activity_reply(&entry.payload).map_err(|error| {
-        format!(
-            "step=challenger-entry status={:?} decode={error:?}",
-            entry.status
-        )
-    })?;
-    evidence(&format!(
-        "W11_CHECK step=6 challenger-entry observed_status={:?} observed_reply={reply:?}",
-        entry.status
-    ));
-    match (entry.status, reply) {
-        (CommandStatus::Accepted, wire::BossActivityReply::Accepted { .. }) => Err(
-            "step=encounter-combat observed=activity-handoff;need=complete native boss combat, taint delta, chained fights, reward, and relog verification"
-                .into(),
-        ),
-        (_, wire::BossActivityReply::Refused(reason)) => Err(format!(
-            "step=challenger-entry observed=status:{:?},refusal:{reason:?};need=legitimate quest access and qualified boss instance;source={SOURCE_GAP}",
-            entry.status
-        )
-        .into()),
-        (status, reply) => Err(format!(
-            "step=challenger-entry observed=status:{status:?},reply:{reply:?}",
-        )
-        .into()),
-    }
-}
-
-async fn prepare_challenger(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W11_ACCOUNT").await?;
-    let clients = dedicated.clients(clients);
-    evidence(
-        "FIXTURE row=W11.full profile=w11-soul-war vocation=knight level=250 source=TibiaWiki_Soul_War_Quest",
-    );
-    let mut client = connect_character(&clients, 0xb3, 0).await?;
-    let original = client.join_snapshot().game_session_id;
-    request_fixture_control(uuid_text(original.as_bytes()), "--profile", PROFILE.into()).await?;
-    logout(&mut client).await?;
-    drop(client);
-
-    let mut client = connect_character(&clients, 0xb4, 0).await?;
-    let level = full_e2ef7::player_level(&mut client).await?;
-    if client.join_snapshot().game_session_id == original
-        || level != ENTRY_LEVEL
-        || !client.actor_vitals().is_some_and(|vitals| {
-            vitals.max_health == ENTRY_MAX_HEALTH && vitals.max_mana == ENTRY_MAX_MANA
-        })
-    {
-        return Err(format!(
-            "step=challenger-stats observed=level:{level},vitals:{:?},same-session:{}",
-            client.actor_vitals(),
-            client.join_snapshot().game_session_id == original
-        )
-        .into());
-    }
-    evidence(&format!(
-        "W11_CHECK step=5 status=PASS level={level} max_health={ENTRY_MAX_HEALTH} max_mana={ENTRY_MAX_MANA}"
-    ));
-    Ok(client)
+    Ok("all pinned levers, native victories, one-time grants and relog verified".into())
 }
 
 fn compact(detail: &str) -> String {

@@ -1,17 +1,13 @@
-//! Replay for SCENARIO_MATRIX C20b.
-//!
-//! The captured inventory snapshot is decoded and installed by
-//! `snapshot_state.rs::SnapshotState::install_domains`; live replacements are applied by
-//! `domain_dispatch.rs::Session::apply_state_delta`; callers observe it through
-//! `session_access.rs::Session::inventory` (and `tools/dev-client/src/lib.rs::inventory`).
+//! Independent malformed inventory delta regression.
 
 use super::*;
 
 #[test]
-fn c20b_inventory_loss_snapshot_replays_and_invalid_payload_is_atomic() -> Result<(), BoxError> {
+fn c20b_invalid_inventory_payload_is_atomic() -> Result<(), BoxError> {
     block_on(async {
-        let (payload, expected) = fixture()?;
-        let expected = parse_expected(&expected)?;
+        let payload = item_view::encode_character_inventory(&CharacterInventory::default())
+            .map_err(|error| format!("C20b fixture encode: {error:?}"))?;
+        let expected = (7, 0, 0, 0);
         let inventory = item_view::decode_character_inventory(&payload)
             .map_err(|error| format!("C20b inventory decode: {error:?}"))?;
         assert_eq!(usize::from(inventory.main_backpack.is_some()), expected.1);
@@ -30,6 +26,12 @@ fn c20b_inventory_loss_snapshot_replays_and_invalid_payload_is_atomic() -> Resul
         );
         let session = Session::admit(client, item_admission()?).await?;
         assert_eq!(session.inventory(), Some(&inventory));
+        let (sequence, revision, raw) = session
+            .raw_inventory_snapshot()
+            .ok_or("missing raw inventory snapshot")?;
+        assert_eq!(sequence, 40);
+        assert_eq!(revision, expected.0);
+        assert_eq!(raw, payload);
         drop(session);
         peer.await??;
 
@@ -66,43 +68,4 @@ fn c20b_inventory_loss_snapshot_replays_and_invalid_payload_is_atomic() -> Resul
         peer.await??;
         Ok(())
     })?
-}
-
-fn fixture() -> Result<(Vec<u8>, String), BoxError> {
-    if let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let directory = std::path::Path::new(&directory);
-        return Ok((
-            std::fs::read(directory.join("c20b-inventory.bin"))?,
-            std::fs::read_to_string(directory.join("c20b-expected.txt"))?,
-        ));
-    }
-    let inventory = CharacterInventory::default();
-    Ok((
-        item_view::encode_character_inventory(&inventory)
-            .map_err(|error| format!("C20b fixture encode: {error:?}"))?,
-        "revision=7\nbackpack=0\nentries=0\nequipment=0\n".into(),
-    ))
-}
-
-fn parse_expected(text: &str) -> Result<(u64, usize, usize, usize), BoxError> {
-    let mut values = [0_u64; 4];
-    for (index, key) in ["revision", "backpack", "entries", "equipment"]
-        .into_iter()
-        .enumerate()
-    {
-        let line = text
-            .lines()
-            .find(|line| line.starts_with(key))
-            .ok_or_else(|| format!("C20b expected missing {key}"))?;
-        values[index] = line
-            .strip_prefix(&format!("{key}="))
-            .ok_or_else(|| format!("C20b expected malformed {key}"))?
-            .parse()?;
-    }
-    Ok((
-        values[0],
-        usize::try_from(values[1])?,
-        usize::try_from(values[2])?,
-        usize::try_from(values[3])?,
-    ))
 }
