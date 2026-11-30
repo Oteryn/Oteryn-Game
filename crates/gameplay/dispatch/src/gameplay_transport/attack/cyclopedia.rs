@@ -3,6 +3,7 @@
 
 #[path = "cyclopedia_augments.rs"]
 mod augments;
+use super::momentum::{amplification_ppm, momentum_ppm};
 use super::*;
 use crate::durability::cyclopedia_character::combat::{CombatSnapshot, CombatSnapshotReceipt};
 use crate::gameplay_transport::equipment_move::equipment_effects_owner as equipment_owner;
@@ -519,11 +520,13 @@ impl Observation<'_> {
     }
 
     fn misc(&self, out: &mut CombatStats) -> Result<(), TabWireError> {
-        if let Some(wheel) = self.wheel {
-            // Crystal 201189f wheel_gems.cpp:325 adds supreme-gem momentum globally.
-            let momentum = wheel.gem_value_milli("momentum_chance", "").max(0) * 10;
-            out.set(Stat::Momentum, momentum)?;
-            out.set(Stat::MomentumWheel, momentum)?;
+        let (total, wheel) =
+            momentum_ppm(self.offence, self.state.wheel_effects_at(self.now_micros));
+        if total > 0 || self.wheel.is_some() {
+            out.set(Stat::Momentum, total)?;
+        }
+        if self.wheel.is_some() {
+            out.set(Stat::MomentumWheel, wheel)?;
         }
         Ok(())
     }
@@ -562,14 +565,6 @@ fn attack_totals(flat: i64, equipment: u32, skill: u32, mode: FightMode) -> (i64
 fn attack_skill(weapon_attack: u32, skill: u32) -> i64 {
     let attack = f64::from(weapon_attack);
     (attack * (f64::from(skill.saturating_add(4)) / 28.0) - attack) as i64
-}
-
-fn amplification_ppm(boots_tier: u8) -> i64 {
-    if boots_tier == 0 {
-        return 0;
-    }
-    let tier = i64::from(boots_tier.min(10));
-    (40 * tier * tier + 170 * tier + 40) * 100
 }
 
 /// Crystal `utils_definitions.hpp:36-50` (Cipbia element ids).
