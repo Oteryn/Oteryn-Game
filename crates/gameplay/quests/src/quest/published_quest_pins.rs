@@ -1076,6 +1076,11 @@ const SOURCE_ROUTE_PREDECESSORS: &[(&str, DefinitionHash)] = &[
         "oteryn:quest.spike_task",
         hash(b"faa7ff22960c832126327a8d5f696fc32298fe8352d67e0cc6969dd5b6c1cc56"),
     ),
+    // Main afb49efefe2978a8 before the skull journey added new transitions.
+    (
+        "oteryn:quest.unnatural_selection_quest",
+        hash(b"6143e0af775791216c91763ca6ad944051c5000aa610ebd1a30b9d2c0d99e7c1"),
+    ),
 ];
 
 const BIGFOOT: &str = "oteryn:quest.bigfoot_s_burden_quest";
