@@ -65,7 +65,7 @@ CALLBACK_FIELDS = {
     'teleport', 'storage', 'minimum_level', 'experience', 'monk_reward',
     'offerings', 'item_on_target', 'return_on_failure', 'failure_message',
     'success_message', 'native_rule', 'failure_teleport', 'remote_teleport',
-    'sources', 'facing', 'effects', 'requires_world_admission',
+    'sources', 'facing', 'effects', 'requires_world_admission', 'opening_only', 'world_requirements', 'track_initials',
 }
 CALLBACK_REQUIRED = {
     'key', 'quest', 'trigger', 'selector', 'reversible', 'passages',
@@ -242,8 +242,44 @@ def validate_effects(callback, context):
             require(integer(effect['effect'],1,65535), context + ': invalid effect')
         require(callback.get('native_rule') is None or not effects, context + ': native rule has unrelated effects')
         effects = {}
-    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport'}
+    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport', 'paired_transform', 'shared_latch', 'scene', 'base_vocation', 'teleport_effect', 'player_speech', 'return_home'}
     fields(effects, set(), allowed, context + ': effects')
+    if 'return_home' in effects:
+        require(effects['return_home'] is True
+                and callback['trigger'] == 'step_in'
+                and callback['selector'].get('native') is not None
+                and callback.get('teleport') is None and not callback['storage'],
+                context + ': invalid home return')
+    if 'paired_transform' in effects:
+        pair = effects['paired_transform']
+        fields(pair, {'position', 'appearances'}, {'position', 'appearances'}, context + ': paired transform')
+        position(pair['position'], context + ': paired transform')
+        appearances = pair['appearances']
+        require(isinstance(appearances, list) and len(appearances) == 2
+                and all(integer(value, 1, 65535) for value in appearances)
+                and appearances[0] != appearances[1], context + ': paired appearances')
+    if 'base_vocation' in effects:
+        require(effects['base_vocation'] in ('sorcerer', 'druid', 'paladin', 'knight', 'monk'),
+                context + ': invalid base vocation')
+    if 'shared_latch' in effects:
+        latch = effects['shared_latch']
+        layout = {'switches', 'stations', 'room_min', 'room_max', 'exit', 'monster',
+                  'warning_after_ms', 'reset_after_ms'}
+        fields(latch, layout, layout, context + ': shared latch')
+        for group in ('switches', 'stations'):
+            require(isinstance(latch[group], list) and 2 <= len(latch[group]) <= 8,
+                    context + ': invalid latch group')
+            for cell in latch[group]:
+                position(cell, context + ': latch cell')
+        for cell in ('room_min', 'room_max', 'exit'):
+            position(latch[cell], context + ': latch cell')
+        require(integer(latch['warning_after_ms'], 1, 3_599_999)
+                and integer(latch['reset_after_ms'], latch['warning_after_ms'] + 1, 3_600_000),
+                context + ': latch deadlines')
+        fields(latch['monster'], {'position', 'creature'}, {'position', 'creature'}, context + ': latch monster')
+        position(latch['monster']['position'], context + ': latch spawn')
+        require(valid_key(latch['monster']['creature']), context + ': latch monster key')
+        require(isinstance(effects.get('scene'), dict), context + ': missing barrier scene')
     if 'scripted_teleport' in effects:
         require(type(effects['scripted_teleport']) is bool, context + ': invalid scripted teleport')
         if effects['scripted_teleport']:
@@ -305,7 +341,20 @@ def validate_effects(callback, context):
             context + ': incompatible map effects')
     party = effects.get('party_transfer')
     if party is not None:
-        fields(party, {'activation_appearance', 'stations'}, {'activation_appearance', 'stations'}, context + ': party transfer')
+        fields(party, {'activation_appearance', 'stations'}, {'activation_appearance', 'stations', 'carried_admission'}, context + ': party transfer')
+        carried = party.get('carried_admission')
+        if carried is not None:
+            names = {'initiator', 'items', 'track', 'minimum', 'maximum', 'room_min', 'room_max'}
+            fields(carried, names, names, context + ': carried admission')
+            for cell in ('initiator', 'room_min', 'room_max'):
+                position(carried[cell], context + ': carried admission')
+            require(not callback['offerings'] and callback.get('opening_only') is True
+                    and isinstance(carried['items'], list) and len(carried['items']) == len(party['stations'])
+                    and all(valid_key(item) for item in carried['items'])
+                    and valid_key(carried['track'])
+                    and integer(carried['minimum'], -(2 ** 63), 2 ** 63 - 1)
+                    and integer(carried['maximum'], carried['minimum'], 2 ** 63 - 1),
+                    context + ': invalid carried admission')
         require(integer(party['activation_appearance'], 1, 65535)
                 and party['activation_appearance'] in callback['lever']
                 and callback.get('reversible') is True and callback['storage']
@@ -315,7 +364,7 @@ def validate_effects(callback, context):
                 and all(effects.get(field) is None for field in ('outfit_reward', 'transform', 'facing', 'magic')),
                 context + ': incompatible party transfer')
         require(isinstance(party['stations'], list) and 1 <= len(party['stations']) <= MAX_EFFECTS
-                and len(callback['offerings']) == len(party['stations']), context + ': party bounds')
+                and (carried is not None or len(callback['offerings']) == len(party['stations'])), context + ': party bounds')
         origins, destinations, altars = set(), set(), set()
         for station in party['stations']:
             names = {'from', 'to', 'vocation', 'offering'}
@@ -325,7 +374,7 @@ def validate_effects(callback, context):
             altar = position(station['offering'], context + ': party altar')
             require(origin not in origins and destination not in destinations and altar not in altars
                     and origin != destination and station['vocation'] in ('sorcerer','druid','paladin','knight','monk')
-                    and sum(o['position'] == station['offering'] and o['count'] == 1 for o in callback['offerings']) == 1,
+                    and (carried is not None or sum(o['position'] == station['offering'] and o['count'] == 1 for o in callback['offerings']) == 1),
                     context + ': invalid or duplicated party station')
             origins.add(origin)
             destinations.add(destination)
@@ -418,6 +467,7 @@ def validate_callback(callback, directory):
         position(native['position'], key + ': native selector')
         require(integer(native['ordinal'], 0, 255)
                 and integer(native['appearance'], 1, 65535), key + ': invalid native selector')
+    require(type(callback.get('opening_only', False)) is bool, key + ': invalid opening_only')
     for field in ('reversible', 'return_on_failure'):
         require(type(callback[field]) is bool, key + ': invalid ' + field)
     lever = callback.get('lever')
@@ -458,7 +508,11 @@ def validate_callback(callback, directory):
         require(type(storage.get('preserve', False)) is bool, key + ': invalid preserve')
         require(type(storage.get('increment', False)) is bool, key + ': invalid increment')
         if storage.get('increment', False):
-            require(storage['set'] > 0 and not storage.get('preserve', False)
+            paired_debit = (callback.get('opening_only') is True and callback.get('teleport') is not None
+                            and isinstance(callback.get('effects'), dict)
+                            and callback['effects'].get('paired_transform') is not None
+                            and storage['set'] < 0 <= storage['minimum'] + storage['set'])
+            require((storage['set'] > 0 or paired_debit) and not storage.get('preserve', False)
                     and not storage.get('read_only', False)
                     and callback.get('native_rule') is None
                     and storage['maximum'] <= 2 ** 63 - 1 - storage['set'], key + ': invalid increment')

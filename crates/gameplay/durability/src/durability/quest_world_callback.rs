@@ -224,7 +224,13 @@ fn read_only_pin_allows(
 /// can debit a physical input. Conditional recipes reserve the same release
 /// window until the exact branch of their receipt is known.
 pub fn may_debit(callback: &Callback) -> bool {
-    recipe(&callback.key).is_some()
+    (callback.effects.paired_transform.is_some() && callback.teleport.is_some())
+        || callback
+            .effects
+            .party_transfer
+            .as_ref()
+            .is_some_and(|party| party.carried_admission.is_some())
+        || recipe(&callback.key).is_some()
         || !callback.offerings.is_empty()
         || !callback.effects.carried_inputs.is_empty()
         || callback.item_on_target.as_ref().is_some_and(|input| {
@@ -567,6 +573,21 @@ pub(super) async fn consume(
         && !super::character_promotion::read_durable_promotion(tx, fence.character_id).await?
     {
         return Ok(false);
+    }
+    if let Some(base) = &callback.effects.base_vocation {
+        let vocation: Option<String> = sqlx::query_scalar(
+            "SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+        if vocation
+            .as_deref()
+            .and_then(oteryn_gameplay_progression::wheel::base_vocation)
+            != Some(base.as_str())
+        {
+            return Ok(false);
+        }
     }
     if let Some(minimum) = callback.minimum_level {
         let level: Option<i64> = sqlx::query_scalar(
@@ -1420,7 +1441,7 @@ pub(super) async fn party_is_current(
     }
     let mut characters = std::collections::BTreeSet::new();
     let mut sessions = std::collections::BTreeSet::new();
-    for (member, station) in context.party.iter().zip(&party.stations) {
+    for (index, (member, station)) in context.party.iter().zip(&party.stations).enumerate() {
         if !characters.insert(member.character)
             || !sessions.insert(member.session)
             || member.actor_placement == [0; 16]
@@ -1473,6 +1494,39 @@ pub(super) async fn party_is_current(
         };
         if base != station.vocation {
             return Ok(false);
+        }
+        if let Some(admission) = &party.carried_admission {
+            let Some(item) = admission.items.get(index) else {
+                return Ok(false);
+            };
+            let progress: Option<i64> = sqlx::query_scalar(
+                "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid
+                 AND quest_key=$2 AND track_key=$3 FOR SHARE",
+            )
+            .bind(member.character.as_slice())
+            .bind(&callback.quest)
+            .bind(&admission.track)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if !progress
+                .is_some_and(|value| (admission.minimum..=admission.maximum).contains(&value))
+            {
+                return Ok(false);
+            }
+            let present: Option<i64> = sqlx::query_scalar(
+                "SELECT i.quantity FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+                 JOIN game_item_instances i ON i.item_instance_id=c.item
+                 WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$3
+                 ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
+            )
+            .bind(member.character.as_slice())
+            .bind(initiator.runtime_scope.world_id().as_bytes().as_slice())
+            .bind(item)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if present.is_none_or(|count| count <= 0) {
+                return Ok(false);
+            }
         }
     }
     Ok(true)

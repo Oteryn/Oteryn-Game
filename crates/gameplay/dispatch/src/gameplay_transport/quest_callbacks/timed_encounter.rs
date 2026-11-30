@@ -14,7 +14,7 @@ pub(super) const MAX_TIMED_ENCOUNTERS: usize = 64;
 const CLEANUP_RETRY_US: u64 = 100_000;
 
 pub(super) struct TimedEncounter {
-    callback: Callback,
+    pub(super) callback: Callback,
     key: u64,
     revision: u64,
     content: [u8; 32],
@@ -22,12 +22,39 @@ pub(super) struct TimedEncounter {
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     participant: Option<(ExactActorRef, GameSessionId)>,
     spawn_at: u64,
-    reset_at: u64,
+    pub(super) reset_at: u64,
     attempted_spawn: bool,
-    spawned: Vec<ExactActorRef>,
+    pub(super) spawned: Vec<ExactActorRef>,
+    pub(super) latch: Option<super::shared_latch::LatchRun>,
     merchant_loot: Option<(u64, Vec<(TilePos, u64)>)>,
 }
 impl TimedEncounter {
+    pub(super) fn for_latch(
+        runtime: &ChannelRuntimeV1,
+        map: &BundleMap,
+        callback: &Callback,
+        source: (u64, u64),
+        spawned: Vec<ExactActorRef>,
+        reset_at: u64,
+        latch: super::shared_latch::LatchRun,
+    ) -> Self {
+        Self {
+            callback: callback.clone(),
+            key: source.0,
+            revision: source.1,
+            content: runtime.content_pin().server_artifact_digest(),
+            map: map.overlay.base().digest(),
+            scope: runtime.encounter_owner_scope(),
+            participant: None,
+            spawn_at: 0,
+            reset_at,
+            attempted_spawn: true,
+            spawned,
+            latch: Some(latch),
+            merchant_loot: None,
+        }
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "binds the committed room and its owner fences"
@@ -59,7 +86,11 @@ impl TimedEncounter {
     }
 
     pub(super) fn holds_source_key(&self, key: u64) -> bool {
-        self.key == key && self.merchant_loot.is_none()
+        (self.key == key && self.merchant_loot.is_none())
+            || self
+                .latch
+                .as_ref()
+                .is_some_and(|run| run.switches.iter().any(|(_, switch, _)| *switch == key))
     }
 
     pub(super) fn overlaps_merchant_wave(&self, callback: &Callback) -> bool {
@@ -126,7 +157,9 @@ impl TimedEncounter {
     }
 
     pub(super) fn next_due_us(&self) -> u64 {
-        if let Some((deadline, _)) = &self.merchant_loot {
+        if let Some(latch) = &self.latch {
+            latch.warning.unwrap_or(self.reset_at)
+        } else if let Some((deadline, _)) = &self.merchant_loot {
             *deadline
         } else if self.attempted_spawn {
             self.reset_at
@@ -242,6 +275,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             reset_at,
             attempted_spawn: false,
             spawned: Vec::new(),
+            latch: None,
             merchant_loot: None,
         });
         states.owner_wake.notify_one();
@@ -265,6 +299,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
+        let mut states = self.states.spell_states.lock().await;
         if let Ok(mut states) = self.states.spell_states.try_lock() {
             self.drain_shared_trials(&mut runtime, &mut states, map, self.owner_now().get());
         }
@@ -278,7 +313,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if memo.content != runtime.content_pin().server_artifact_digest()
                 || memo.map != map.overlay.base().digest()
                 || memo.scope != runtime.encounter_owner_scope()
-                || (!memo.callback.starts_merchant_wave()
+                || (memo.latch.is_none()
+                    && !memo.callback.starts_merchant_wave()
                     && map.facts.object_revision(memo.key) != memo.revision)
             {
                 pending.remove(index);
@@ -286,6 +322,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if now < memo.next_due_us() {
                 index += 1;
+                continue;
+            }
+            if memo.latch.is_some() {
+                if self.tick_shared_latch(&mut runtime, &mut states, map, memo, now) {
+                    pending.remove(index);
+                } else {
+                    index += 1;
+                }
                 continue;
             }
             let Some(encounter) = &memo.callback.effects.encounter else {

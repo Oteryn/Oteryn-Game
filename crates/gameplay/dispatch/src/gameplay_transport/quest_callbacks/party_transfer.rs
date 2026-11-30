@@ -50,6 +50,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let census = runtime
             .positioned_melee_census()
             .map_err(|_| UseDisposition::Rejected)?;
+        if let Some(admission) = &party.carried_admission
+            && (self
+                .states
+                .quest_callbacks
+                .timed
+                .lock()
+                .map_or(true, |timed| {
+                    timed.iter().any(|memo| {
+                        memo.callback
+                            .effects
+                            .shared_latch
+                            .as_ref()
+                            .is_some_and(|latch| {
+                                latch.room_min == admission.room_min
+                                    && latch.room_max == admission.room_max
+                            })
+                    })
+                })
+                || !census.iter().any(|(_, at, session)| {
+                    *session == Some(initiator) && at.position() == local(admission.initiator)
+                })
+                || census.iter().any(|(_, at, session)| {
+                    session.is_some()
+                        && native(at.position()).is_some_and(|at| {
+                            at.floor == admission.room_min.floor
+                                && (admission.room_min.x..=admission.room_max.x).contains(&at.x)
+                                && (admission.room_min.y..=admission.room_max.y).contains(&at.y)
+                        })
+                }))
+        {
+            return Err(UseDisposition::Rejected);
+        }
         let mut members = Vec::new();
         let mut proofs = Vec::new();
         for station in &party.stations {
@@ -62,13 +94,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let state = states
                 .get(runtime, actor, session)
                 .ok_or(UseDisposition::Rejected)?;
-            let base = match state.source_party_vocation() {
-                Vocation::Druid | Vocation::ElderDruid => "druid",
-                Vocation::Sorcerer | Vocation::MasterSorcerer => "sorcerer",
-                Vocation::Paladin | Vocation::RoyalPaladin => "paladin",
-                Vocation::Knight | Vocation::EliteKnight => "knight",
-                Vocation::Monk | Vocation::ExaltedMonk => "monk",
-                Vocation::None => return Err(UseDisposition::Rejected),
+            let Some(base) = base_vocation(state.source_party_vocation()) else {
+                return Err(UseDisposition::Rejected);
             };
             if occupants.next().is_some()
                 || base != station.vocation
@@ -219,4 +246,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             })
     }
+}
+
+pub(super) fn base_vocation(vocation: Vocation) -> Option<&'static str> {
+    Some(match vocation {
+        Vocation::Druid | Vocation::ElderDruid => "druid",
+        Vocation::Sorcerer | Vocation::MasterSorcerer => "sorcerer",
+        Vocation::Paladin | Vocation::RoyalPaladin => "paladin",
+        Vocation::Knight | Vocation::EliteKnight => "knight",
+        Vocation::Monk | Vocation::ExaltedMonk => "monk",
+        Vocation::None => return None,
+    })
 }

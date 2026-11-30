@@ -87,6 +87,81 @@ pub struct ItemDisguiseRequirement {
     pub condition: String,
 }
 
+/// The other fixed placement toggled with the selected lever.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PairedTransform {
+    pub position: Position,
+    pub appearances: [u16; 2],
+}
+
+/// Shared encounter configuration repeated by the switches in the group.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SharedLatch {
+    pub switches: Vec<Position>,
+    pub stations: Vec<Position>,
+    pub room_min: Position,
+    pub room_max: Position,
+    pub exit: Position,
+    pub monster: EncounterMonster,
+    pub warning_after_ms: u32,
+    pub reset_after_ms: u32,
+}
+
+impl SharedLatch {
+    pub fn contains(&self, position: Position) -> bool {
+        position.floor == self.room_min.floor
+            && (self.room_min.x..=self.room_max.x).contains(&position.x)
+            && (self.room_min.y..=self.room_max.y).contains(&position.y)
+    }
+
+    fn valid(&self, callback: &Callback) -> bool {
+        (2..=8).contains(&self.switches.len())
+            && self.switches.len() == self.stations.len()
+            && self.switches.iter().collect::<BTreeSet<_>>().len() == self.switches.len()
+            && self.stations.iter().collect::<BTreeSet<_>>().len() == self.stations.len()
+            && self
+                .switches
+                .iter()
+                .chain(&self.stations)
+                .all(|p| self.contains(*p))
+            && self.contains(self.monster.position)
+            && super::super::valid_quest_key(&self.monster.creature)
+            && (-15..=0).contains(&self.room_min.floor)
+            && self.room_min.floor == self.room_max.floor
+            && (-15..=0).contains(&self.exit.floor)
+            && !self.contains(self.exit)
+            && 0 < self.warning_after_ms
+            && self.warning_after_ms < self.reset_after_ms
+            && self.reset_after_ms <= 3_600_000
+            && callback
+                .selector
+                .position
+                .is_some_and(|p| self.switches.contains(&p))
+            && callback.lever.is_some()
+            && callback.reversible
+            && !callback.has_state()
+            && callback.effects.encounter.is_none()
+            && callback.effects.party_transfer.is_none()
+            && callback.effects.scene.as_ref().is_some_and(|scene| {
+                !scene.open.is_empty()
+                    && scene.open.len() == scene.close.len()
+                    && scene.open.iter().zip(&scene.close).all(|(add, remove)| {
+                        self.contains(add.position)
+                            && add.remove.is_none()
+                            && add.passable == Some(false)
+                            && remove.position == add.position
+                            && remove.remove == add.create
+                            && remove.create.is_none()
+                    })
+                    && scene.relocations.is_empty()
+                    && scene.evacuate_open.is_empty()
+                    && scene.evacuate_close.is_empty()
+            })
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
@@ -146,6 +221,16 @@ pub struct CallbackEffects {
     pub reset_after_ms: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_transform: Option<TargetTransform>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paired_transform: Option<PairedTransform>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_latch: Option<SharedLatch>,
+    /// Base vocation checked by the fenced writer, including promoted characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_vocation: Option<String>,
+    /// Resolve a value-free step landing through the current Character hometown owner.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub return_home: bool,
     /// Empty the exact selected vessel only when this liquid is present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pour_fluid: Option<u8>,
@@ -222,6 +307,19 @@ pub struct RewardDoor {
 }
 
 impl CallbackEffects {
+    fn has_conflicting_paired_projection(&self) -> bool {
+        self.target_transform.is_some()
+            || self.scene.is_some()
+            || self.reset_after_ms.is_some()
+            || self.passages_reset_after_ms.is_some()
+            || self.encounter.is_some()
+            || self.portals.is_some()
+            || self.item_presence.is_some()
+            || self.item_cycle.is_some()
+            || self.place_item.is_some()
+            || self.transform.is_some()
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self == &Self::default()
     }
@@ -418,6 +516,21 @@ pub struct PartyTransfer {
     /// Run the rite only after the lever changes to this source appearance.
     pub activation_appearance: u16,
     pub stations: Vec<PartyStation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried_admission: Option<PartyCarriedAdmission>,
+}
+
+/// Read-only member prerequisites for rites that retain the offered items.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PartyCarriedAdmission {
+    pub initiator: Position,
+    pub items: Vec<String>,
+    pub track: String,
+    pub minimum: i64,
+    pub maximum: i64,
+    pub room_min: Position,
+    pub room_max: Position,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -441,7 +554,40 @@ fn valid_party_transfer(callback: &Callback, party: &PartyTransfer) -> bool {
             .is_some_and(|pair| pair.contains(&party.activation_appearance))
         && callback.reversible
         && !callback.storage.is_empty()
-        && callback.offerings.len() == party.stations.len()
+        && party.carried_admission.as_ref().map_or_else(
+            || callback.offerings.len() == party.stations.len(),
+            |admission| {
+                callback.offerings.is_empty()
+                    && callback.requires_world_admission
+                    && callback.opening_only
+                    && party
+                        .stations
+                        .iter()
+                        .any(|station| station.from == admission.initiator)
+                    && admission.items.len() == party.stations.len()
+                    && admission
+                        .items
+                        .iter()
+                        .all(|key| super::super::valid_quest_key(key))
+                    && super::super::valid_quest_key(&admission.track)
+                    && admission.minimum <= admission.maximum
+                    && callback.storage.iter().any(|guard| {
+                        guard.track == admission.track
+                            && !guard.preserve
+                            && guard.minimum == admission.minimum
+                            && guard.maximum == admission.maximum
+                    })
+                    && admission.room_min.floor == admission.room_max.floor
+                    && admission.room_min.x <= admission.room_max.x
+                    && admission.room_min.y <= admission.room_max.y
+                    && pos(admission.room_min)
+                    && party.stations.iter().all(|station| {
+                        station.to.floor == admission.room_min.floor
+                            && (admission.room_min.x..=admission.room_max.x).contains(&station.to.x)
+                            && (admission.room_min.y..=admission.room_max.y).contains(&station.to.y)
+                    })
+            },
+        )
         && callback.item_on_target.is_none()
         && callback.minimum_level.is_none()
         && callback.experience.is_none()
@@ -466,12 +612,13 @@ fn valid_party_transfer(callback: &Callback, party: &PartyTransfer) -> bool {
                     station.vocation.as_str(),
                     "druid" | "sorcerer" | "paladin" | "knight" | "monk"
                 )
-                && callback
-                    .offerings
-                    .iter()
-                    .filter(|o| o.position == station.offering && o.count == 1)
-                    .count()
-                    == 1
+                && (party.carried_admission.is_some()
+                    || callback
+                        .offerings
+                        .iter()
+                        .filter(|o| o.position == station.offering && o.count == 1)
+                        .count()
+                        == 1)
         })
 }
 
@@ -505,6 +652,57 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if effects.paired_transform.is_some_and(|pair| {
+        callback.trigger != Trigger::Use
+            || callback.lever.is_none()
+            || callback.selector.position.is_none()
+            || callback.selector.position == Some(pair.position)
+            || !(-15..=0).contains(&pair.position.floor)
+            || pair.appearances.contains(&0)
+            || pair.appearances[0] == pair.appearances[1]
+            || effects.has_conflicting_paired_projection()
+            || !callback.passages.is_empty()
+            || callback.item_on_target.is_some()
+    }) {
+        return false;
+    }
+    if effects
+        .shared_latch
+        .as_ref()
+        .is_some_and(|latch| !latch.valid(callback))
+    {
+        return false;
+    }
+    if effects.base_vocation.as_deref().is_some_and(|vocation| {
+        !matches!(
+            vocation,
+            "druid" | "sorcerer" | "paladin" | "knight" | "monk"
+        ) || callback.trigger != Trigger::Use
+            || !callback.requires_world_admission
+            || !(effects.paired_transform.is_some()
+                || callback
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|input| input.selected_instance))
+    }) {
+        return false;
+    }
+    if effects.return_home
+        && (callback.actor_kind != ActorKind::Player
+            || callback.trigger != Trigger::StepIn
+            || callback.selector.native.is_none()
+            || callback.teleport.is_some()
+            || callback.remote_teleport.is_some()
+            || callback.has_state()
+            || !callback.passages.is_empty()
+            || !callback.offerings.is_empty()
+            || callback.item_on_target.is_some()
+            || effects.has_conflicting_paired_projection()
+            || effects.paired_transform.is_some()
+            || effects.party_transfer.is_some())
+    {
+        return false;
+    }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
         encounter.phase.is_some_and(|phase| {
@@ -1369,6 +1567,59 @@ mod phase_tests {
         }))?;
         let encoded = serde_json::to_value(encounter)?;
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn q115_elemental_machine_routes_and_latch_load() -> Result<(), String> {
+        let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = crate::quest::world_callbacks::load_for(loaded.catalogue())?;
+        let elemental: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.quest == crate::quest::elemental_spheres::QUEST)
+            .collect();
+        let transport: Vec<_> = elemental
+            .iter()
+            .filter(|row| row.effects.paired_transform.is_some() && row.teleport.is_some())
+            .collect();
+        assert_eq!(transport.len(), 8);
+        for route in transport {
+            let book = crate::quest::world_callbacks::primary_transition(route)?;
+            assert!(matches!(book.effects.as_slice(), [effect]
+                if matches!(effect.effect, crate::quest::QuestEffectKind::AddWithBinding { delta: -20, .. })));
+            assert!(elemental.iter().any(|fallback| {
+                fallback.selector == route.selector
+                    && fallback.teleport.is_none()
+                    && fallback.effects.paired_transform == route.effects.paired_transform
+                    && crate::quest::world_callbacks::phase::exclusive(route, fallback)
+            }));
+        }
+        let switches: Vec<_> = elemental
+            .iter()
+            .filter_map(|row| row.effects.shared_latch.as_ref().map(|latch| (row, latch)))
+            .collect();
+        assert_eq!(switches.len(), 4);
+        let (_, latch) = switches[0];
+        assert!(
+            switches
+                .iter()
+                .all(|(row, config)| *config == latch && latch.valid(row))
+        );
+        assert_eq!(
+            switches
+                .iter()
+                .flat_map(|(row, _)| row.effects.scene.iter().flat_map(|scene| &scene.open))
+                .map(|edit| edit.position)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            20
+        );
         Ok(())
     }
 }
