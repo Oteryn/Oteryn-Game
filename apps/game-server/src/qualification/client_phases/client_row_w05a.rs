@@ -27,8 +27,7 @@ pub(super) fn write_capture(
         );
     }
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory missing")?;
-    let directory = Path::new(&root).join("W05a.client");
-    std::fs::create_dir(&directory)?;
+    let directory = Path::new(&root);
     let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
     let expected = format!(
         "session={session:032x}\nnext_command_id={next_command}\nprior_server_sequence={sequence}\nserver_sequence={}\nsnapshot_sha256={}\nframe_sha256={}\n",
@@ -36,8 +35,13 @@ pub(super) fn write_capture(
         sha256_text(snapshot),
         sha256_text(frame),
     );
-    std::fs::write(directory.join("w05a-snapshot.bin"), snapshot)?;
-    std::fs::write(directory.join("w05a-countdown.bin"), frame)?;
-    std::fs::write(directory.join("w05a-expected.txt"), expected.as_bytes())?;
+    write_new(&directory.join("w05a-snapshot.bin"), snapshot)?;
+    write_new(&directory.join("w05a-countdown.bin"), frame)?;
+    write_new(&directory.join("w05a-expected.txt"), expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
+}
+
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::File::create_new(path)?.write_all(bytes)
 }

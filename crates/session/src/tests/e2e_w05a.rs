@@ -23,7 +23,7 @@ struct Captured {
 
 fn load() -> Result<Captured, BoxError> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("live capture directory required")?;
-    let root = std::path::Path::new(&root).join("W05a.client");
+    let root = std::path::Path::new(&root);
     Ok(Captured {
         expected: std::fs::read_to_string(root.join("w05a-expected.txt"))?,
         snapshot: std::fs::read(root.join("w05a-snapshot.bin"))?,
