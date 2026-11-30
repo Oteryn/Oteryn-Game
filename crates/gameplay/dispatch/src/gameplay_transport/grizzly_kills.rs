@@ -312,12 +312,10 @@ fn freeze_at(
                 });
             }
         }
-        if !cached_member {
-            continue;
-        }
         let mut actions: Vec<_> = snapshot
             .active_tasks
             .iter()
+            .filter(|_| cached_member)
             .filter_map(|id| {
                 let task = quest::task(*id)?;
                 task.creatures
@@ -331,7 +329,7 @@ fn freeze_at(
             })
             .collect();
         // The donor boss event counts even before the player has joined the task.
-        if let Some(boss) = boss {
+        if let Some(boss) = boss.filter(|_| cached_member) {
             actions.push(GrizzlyAction::BossKill {
                 boss_id: boss.id,
                 observed_revision: snapshot.observed_revision,

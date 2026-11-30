@@ -184,9 +184,10 @@ pub(super) async fn exercise(
     eprintln!("POSTGRES_DATABASE_READY l6_diprath_room version={version}");
     let expires = name.ends_with("-expiry");
     let interrupted = name.ends_with("-recovery");
+    let shared = name.ends_with("-shared");
     let (switches, signs, open) = if expires {
         (7, 0, false)
-    } else if interrupted || name.ends_with("-shared") {
+    } else if interrupted || shared {
         (7, 0, true)
     } else if name.ends_with("-personal") {
         (0, 8, true)
@@ -255,7 +256,7 @@ pub(super) async fn exercise(
         );
     }
     let ordinal = admitted.continuity.next_command_id;
-    if switches == 7 {
+    if shared {
         owner.states.quest_callbacks.interrupt_after_commit.store(true, std::sync::atomic::Ordering::Release);
     }
     let payload = encode_step_intent(StepDirection::East);
@@ -289,7 +290,7 @@ pub(super) async fn exercise(
         assert!(owner.reconcile_quest_callbacks(session).await);
         assert_eq!(snapshot(h).await?, committed);
     }
-    if switches == 7 {
+    if shared {
         assert!(owner.has_pending_quest_callback(admitted.game_session_id));
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;

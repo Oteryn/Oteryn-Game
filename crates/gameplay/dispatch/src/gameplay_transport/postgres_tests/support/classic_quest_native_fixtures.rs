@@ -431,7 +431,7 @@ async fn use_carried_key(
     .bind(i32::from(number))
     .fetch_one(&h.pool)
     .await?;
-    owner.clock_origin -= std::time::Duration::from_millis(500);
+    owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
     let outcome = owner
         .use_bundle_key(
             admitted.runtime_actor.ok_or("actor")?,

@@ -81,6 +81,10 @@ pub(super) async fn exercise(
         .to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     assert_eq!(progress(owner, admitted, authority, SKELETON).await?, 0);
+    owner
+        .states
+        .chat
+        .admit(admitted.game_session_id, "Dragon hunter", owner.owner_now());
     let mut session = *admitted;
     for (command_id, expected) in [
         (1, UseDisposition::Committed),
