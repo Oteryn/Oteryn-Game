@@ -515,9 +515,6 @@ for account in accounts:
     elif account == "01934f10-7c00-7000-8000-00000000002c":
         credentials["email"] = "q_i08@example.invalid"
     seed("account", {"accountId": account, **credentials})
-    if account.endswith(("000000000016", "00000000001c", "00000000001d")):
-        row_accounts[account] = credentials
-(work / "row-accounts.json").write_text(json.dumps(row_accounts))
 PY_MP_SEED
 }
 
