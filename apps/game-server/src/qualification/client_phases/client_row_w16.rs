@@ -86,11 +86,15 @@ fn position(cell: TilePos) -> ActorPosition {
     }
 }
 
+pub(super) fn require_town_admission(start: ActorPosition) -> TestResult {
+    expect_position("ordinary admission", start, position(TOWN))
+}
+
 fn approach_route(
     start: ActorPosition,
     next: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
 ) -> TestResult<Vec<StepDirection>> {
-    expect_position("ordinary admission", start, position(TOWN))?;
+    require_town_admission(start)?;
     let goal = tile(APPROACH)?;
     find_route(TOWN, |cell| cell == goal, next)
         .map_err(|visited| format!("W16 no route from town to Venore ({visited} visited)").into())
@@ -123,13 +127,33 @@ pub(super) fn occupied_cells(
     npcs.chain(spawns).chain(pyro_peter_wander).collect()
 }
 
-fn approach_landing(
+pub(super) fn approach_landing(
     world: &BundleWorld,
     occupied: &std::collections::BTreeSet<TilePos>,
     cell: TilePos,
     direction: StepDirection,
 ) -> Option<TilePos> {
     destination(world, cell, direction).filter(|landing| !occupied.contains(landing))
+}
+
+pub(super) fn check_route_frames<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut Session<S>,
+    outcome: &oteryn_dev_client::StepOutcome,
+    at: TilePos,
+    landing: TilePos,
+) -> TestResult {
+    for event in session.take_events() {
+        check_collateral(&event)?;
+        if let Some((sequence, observed)) = spatial_position(&event) {
+            let expected = if sequence <= outcome.result_server_sequence {
+                at
+            } else {
+                landing
+            };
+            expect_position("W16 route publication", observed, position(expected))?;
+        }
+    }
+    Ok(())
 }
 
 async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
@@ -163,17 +187,7 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
             .into());
         }
         harness_support::route_step(&outcome, position(landing))?;
-        for event in session.take_events() {
-            check_collateral(&event)?;
-            if let Some((sequence, observed)) = spatial_position(&event) {
-                let expected = if sequence <= outcome.result_server_sequence {
-                    at
-                } else {
-                    landing
-                };
-                expect_position("town-to-Venore publication", observed, position(expected))?;
-            }
-        }
+        check_route_frames(session, &outcome, at, landing)?;
         at = landing;
         if live {
             verdict::Harness::global().progress("W16 approach step");

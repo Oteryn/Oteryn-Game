@@ -2,9 +2,8 @@
 //!
 //! 1. Log in a provisioned node-boot character and issue an ordinary STEP; require an accepted
 //!    movement disposition and the corresponding spatial delta before testing remote content.
-//! 2. Issue native TARGET_WALK commands, in turn, for Mayor Pocaro and both Wayland Smythers
-//!    placements from the compiled production bundle.  Require each accepted reply and every
-//!    spatial delta until the character is within speech range of the authored placement.
+//! 2. Walk continuously from ordinary admission to Mayor Pocaro and both Wayland Smythers
+//!    placements. Assert each STEP landing and the final native TARGET_WALK at each placement.
 //! 3. At each reached Summer NPC, send NPC_TALK `hi`; require `Ok` plus a conversation delta
 //!    (Mayor/Wayland identity text).  Send `danger`, `name`, and `bye` to Wayland and require the
 //!    catalogue replies; this is the positive NPC reachability path named by the owner test.
@@ -17,6 +16,7 @@
 
 use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind};
+use std::collections::BTreeSet;
 
 const SUMMER_ACTORS: &[(&str, &str)] = &[
     ("radiant_acolyte", "Radiant Acolyte"),
@@ -51,9 +51,11 @@ const NPCS: [(&str, ActorPosition); 3] = [
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(7200),
+        verdict::observe(journey(clients)),
+    )
+    .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -105,7 +107,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_W16_FULL_ACCOUNT").await?;
+    let fixture =
+        character_prep::dedicated_character(clients, "NODE_BOOT_W16_FULL_ACCOUNT").await?;
     let fixture_clients = fixture.clients(clients);
     let clients = &fixture_clients;
     let mut client = connect_character(clients, 0xb6, 0).await?;
@@ -113,23 +116,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     // The first mechanic command is deliberately local and must produce the same real delta as
     // every other player walk.  It prevents a missing remote route from becoming a probe-only row.
     let before = client.world_spatial().actor_position;
+    super::client_row_w16::require_town_admission(before)?;
     let start = tile(before)?;
     let expected = destination(world, start, StepDirection::East)
         .ok_or("step=initial-step observed=no-compiled-east-landing")?;
-    population_step(&mut client, world, StepDirection::East).await?;
+    follow_population_path(&mut client, world, &[StepDirection::East]).await?;
     let after = tile(client.world_spatial().actor_position)?;
     if after != expected || after == start {
         return Err(format!("step=initial-step expected={expected:?} observed={after:?}").into());
     }
 
+    let occupied = super::client_row_w16::occupied_cells(&metadata.npcs, &metadata.spawns);
     let mut planned_landing = client.world_spatial().actor_position;
     super::client_row_w16::check_logout_tail(client.session_mut(), planned_landing)?;
     for (key, target) in NPCS {
-        super::client_row_w16::wait_combat_clear(client.session_mut(), planned_landing).await?;
-        harness_support::asserted_logout(&mut client, clients.url).await?;
-        super::client_row_w16::check_logout_tail(client.session_mut(), planned_landing)?;
-        drop(client);
-        (client, planned_landing) = approach(clients, world, 0xb6, key, target).await?;
+        planned_landing = approach(&mut client, world, &occupied, key, target).await?;
         talk(&mut client, key, target, planned_landing).await?;
     }
 
@@ -188,30 +189,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     for &(suffix, name) in SUMMER_ACTORS {
         let key = format!("oteryn:creature.{suffix}");
-        if let Some((spawn, start)) = population_fixture(suffix) {
-            if !world.enterable(tile(start)?)
-                || !metadata.spawns.sources.iter().any(|source| {
-                    source.floor == spawn.floor
-                        && source.points.iter().any(|point| {
-                            (point.x, point.y) == (spawn.x, spawn.y)
-                                && metadata
-                                    .spawns
-                                    .creatures
-                                    .get(point.creature as usize)
-                                    .is_some_and(|entry| entry.key == key)
-                        })
-                })
-            {
-                return Err(format!("W16 authored {name} fixture cells absent or blocked").into());
-            }
-            let position = fresh.world_spatial().actor_position;
-            super::client_row_w16::wait_combat_clear(fresh.session_mut(), position).await?;
-            harness_support::asserted_logout(&mut fresh, clients.url).await?;
-            super::client_row_w16::check_logout_tail(fresh.session_mut(), position)?;
-            drop(fresh);
-            fresh = stage_at(clients, 0xb8, suffix, start).await?;
-        }
-        observe_population(&mut fresh, world, &metadata.spawns, &key, name)
+        observe_population(&mut fresh, world, &metadata.spawns, &occupied, &key, name)
             .await
             .map_err(|error| format!("step=summer-population-route need={key} observed={error}"))?;
         if !fresh.world_entities().is_some_and(|entities| {
@@ -234,7 +212,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     super::client_row_w16::wait_combat_clear(fresh.session_mut(), position).await?;
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
     super::client_row_w16::check_logout_tail(fresh.session_mut(), position)?;
-    Err("step=summer-boss-encounters observed=no-authored-player-entry need=Maior-Domus,Mimar-Haffar,Phosphorus,Rakesh-Moonfang,The-Moonsnow-Magnolia".into())
+    Err("step=summer-boss-encounters BLOCKED-CONTENT missing-live-admission-and-completion=Maior-Domus,Mimar-Haffar,Phosphorus,Rakesh-Moonfang,The-Moonsnow-Magnolia; Phosphorus=PARITY_PENDING".into())
 }
 
 async fn population_step(
@@ -296,12 +274,8 @@ async fn follow_population_path(
             return Err(format!("W16 wrong landing from={from:?} expected={expected:?}").into());
         }
         verdict::Harness::global().progress("walk");
-        if outcome.step_wait_ms != 0 {
-            client
-                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-                .await?;
-        }
-        client.take_events();
+        super::client_row_w16::check_route_frames(client.session_mut(), &outcome, from, expected)?;
+        tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
     }
     Ok(())
 }
@@ -310,6 +284,7 @@ async fn observe_population(
     client: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
+    occupied: &BTreeSet<TilePos>,
     key: &str,
     name: &str,
 ) -> TestResult {
@@ -346,7 +321,7 @@ async fn observe_population(
     let path = find_route(
         from,
         |at| approaches.contains(&(at.x, at.y, at.floor)),
-        |at, direction| destination(world, at, direction),
+        |at, direction| super::client_row_w16::approach_landing(world, occupied, at, direction),
     )
     .map_err(|visited| {
         format!("BLOCKED-CONTENT no compiled route for {key} from={from:?} visited={visited}")
@@ -410,30 +385,6 @@ async fn observe_population(
     Err(format!("W16 creature {actor:?} approach exceeded 32 steps").into())
 }
 
-fn population_fixture(suffix: &str) -> Option<(TilePos, ActorPosition)> {
-    let (spawn_x, spawn_y, start_x, start_y, floor) = match suffix {
-        "radiant_acolyte" => (33946, 32645, 33945, 32645, 5),
-        "radiant_inquisitor" => (33945, 32646, 33944, 32646, 2),
-        "radiant_paragon" => (33946, 32648, 33946, 32647, 5),
-        "radiant_templar" => (33949, 32645, 33948, 32645, 2),
-        "radiant_warden" => (33946, 32646, 33945, 32646, 4),
-        "radiant_zealot" => (33946, 32652, 33947, 32652, 2),
-        _ => return None,
-    };
-    Some((
-        TilePos {
-            x: spawn_x,
-            y: spawn_y,
-            floor: -floor,
-        },
-        ActorPosition {
-            x: start_x,
-            y: start_y,
-            floor: i16::from(floor),
-        },
-    ))
-}
-
 fn require_alive(client: &DevClientSession) -> TestResult {
     if client
         .actor_vitals()
@@ -449,12 +400,12 @@ fn require_alive(client: &DevClientSession) -> TestResult {
 }
 
 async fn approach(
-    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
     world: &BundleWorld,
-    tag: u8,
+    occupied: &BTreeSet<TilePos>,
     key: &str,
     npc: ActorPosition,
-) -> TestResult<(DevClientSession, ActorPosition)> {
+) -> TestResult<ActorPosition> {
     let ((x, y), (landing_x, landing_y), direction) = match (key, npc.x, npc.y, npc.floor) {
         ("oteryn:npc.mayor_pocaro", 34073, 32504, 6) => {
             ((34075, 32502), (34074, 32502), StepDirection::West)
@@ -485,68 +436,29 @@ async fn approach(
         )
         .into());
     }
-    let mut client = stage_at(clients, tag, key, start).await?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route_to_approach(from, tile(start)?, |at, direction| {
+        super::client_row_w16::approach_landing(world, occupied, at, direction)
+    })?;
+    follow_population_path(client, world, &path).await?;
     super::client_row_w16::walk_exact(client.session_mut(), start, landing).await?;
     evidence(&format!(
         "W16_WALK npc={key} start={start:?} landing={landing:?}"
     ));
-    Ok((client, landing))
+    Ok(landing)
 }
 
-pub(super) async fn stage_at(
-    clients: &SeamClients<'_>,
-    tag: u8,
-    key: &str,
-    start: ActorPosition,
-) -> TestResult<DevClientSession> {
-    stage_with_capture(clients, tag, key, start, None).await
-}
-
-pub(super) async fn stage_with_capture(
-    clients: &SeamClients<'_>,
-    tag: u8,
-    key: &str,
-    start: ActorPosition,
-    capture: Option<oteryn_dev_client::WireCapture>,
-) -> TestResult<DevClientSession> {
-    wait_character_released(clients, 0).await?;
-    let staged_floor = tokio::time::timeout(Duration::from_secs(5), async {
-        let mut connection = sqlx::PgConnection::connect(clients.url).await?;
-        sqlx::query_scalar::<_, i16>(
-            "UPDATE game_character_last_positions p
-             SET tile_x=$4, tile_y=$5, tile_floor=CASE WHEN p.tile_floor < 0 THEN -$6::smallint ELSE $6::smallint END,
-                 write_sequence=p.write_sequence+1
-             WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
-             AND EXISTS (SELECT 1 FROM game_character_roots r
-                         WHERE r.character_id=p.character_id AND r.account_id=$3::uuid)
-             AND NOT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions s
-                             WHERE s.character_id=p.character_id AND s.world_id=p.world_id
-                             AND s.session_state<>3)
-             RETURNING p.tile_floor",
+fn route_to_approach(
+    from: TilePos,
+    approach: TilePos,
+    next: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+) -> TestResult<Vec<StepDirection>> {
+    find_route(from, |at| at == approach, next).map_err(|visited| {
+        format!(
+            "W16 no live approach route from {from:?} to {approach:?} ({visited} tiles visited)"
         )
-        .bind(clients.characters[0].as_slice())
-        .bind(clients.world.as_slice())
-        .bind(&clients.accounts[0])
-        .bind(start.x)
-        .bind(start.y)
-        .bind(start.floor)
-        .fetch_one(&mut connection)
-        .await
+        .into()
     })
-    .await??;
-    evidence(&format!(
-        "FIXTURE_PLACEMENT q_w16 source={key} start={start:?} saved_floor={staged_floor}"
-    ));
-    let client = connect_character_with_capture(clients, tag, 0, capture).await?;
-    if client.world_spatial().actor_position != start {
-        return Err(format!(
-            "W16 fixture admission expected={start:?} observed={:?}",
-            client.world_spatial().actor_position
-        )
-        .into());
-    }
-    require_alive(&client)?;
-    Ok(client)
 }
 
 async fn talk(
@@ -617,6 +529,17 @@ fn evidence_token(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn disconnected_approach_cannot_skip_to_the_final_walk() {
+        let from = super::TilePos {
+            x: 10,
+            y: 20,
+            floor: -7,
+        };
+        let approach = super::TilePos { x: 12, ..from };
+        assert!(super::route_to_approach(from, approach, |_, _| None).is_err());
+    }
+
     #[test]
     fn review_regression_population_plan_excludes_encounter_bosses() {
         assert_eq!(super::SUMMER_ACTORS.len(), 6);
