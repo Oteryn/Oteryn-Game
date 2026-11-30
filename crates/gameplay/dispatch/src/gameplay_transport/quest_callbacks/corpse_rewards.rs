@@ -157,6 +157,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             achievement: None,
             quest_transition: None,
             key_number: None,
+            cooldown_hours: None,
         };
         let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
         match self

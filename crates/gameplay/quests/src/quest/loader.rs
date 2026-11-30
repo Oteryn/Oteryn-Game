@@ -1099,6 +1099,9 @@ mod tests {
             // QMECH source cohorts retain their separate registration owners.
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
@@ -1119,6 +1122,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/m09-treasure.json"),
             include_str!("../../../../../content/quests/world-callbacks/m39-stories.json"),
             include_str!("../../../../../content/quests/world-callbacks/oramond-native-roots.json"),
+            include_str!("../../../../../content/quests/world-callbacks/oramond-survey.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/podzilla-room-actions.json"
             ),
@@ -1129,6 +1133,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
+            include_str!("../../../../../content/quests/world-callbacks/sea-serpent.json"),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(
@@ -1153,6 +1158,7 @@ mod tests {
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
+            include_str!("../../../../../content/quests/world-callbacks/tinder-box.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
         ];
@@ -1290,6 +1296,8 @@ mod tests {
             "rottin-wood/place-net",
             "srv7-reliable-ram",
             "uneasy-alliance-crystal",
+            "worldchg-m31/down_the_drain/egress",
+            "worldchg-m31/down_the_drain/entry",
             "worldchg-m31/fire_from_the_earth/volcano",
             "worldchg-m31/fury_gates/dungeon",
             "worldchg-m31/fury_gates/egress",
@@ -1306,7 +1314,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81);
+        assert_eq!(expected.len() - before_qmech_native, 83);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",

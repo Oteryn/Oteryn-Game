@@ -17,7 +17,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
 // The merged source cohorts and native callbacks share a separate boot bound.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1280;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1536;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS;
@@ -101,10 +101,11 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    AnnualWindow, CallbackEffectSet, CallbackEffects, CarriedTargetTransform, Encounter, EncounterMonster,
-    EncounterPhase, EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement,
-    ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair,
-    QuestCompletion, RewardDoor, StartupTransform, TargetDecay, TargetTransform,
+    AnnualWindow, CallbackEffectSet, CallbackEffects, CarriedTargetTransform, Encounter,
+    EncounterMonster, EncounterPhase, EncounterPlayer, EncounterTiming, Facing, ItemCycle,
+    ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer,
+    Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetDecay,
+    TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -1002,7 +1003,10 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     native_callbacks.extend(super::source_world_objects::lions_amphora());
     native_callbacks.extend(super::source_world_objects::lions_flowers());
     if callbacks.len() > MAX_RUNTIME_CALLBACKS.saturating_sub(native_callbacks.len()) {
-        return Err("callback bounds including native source callbacks".into());
+        return Err(format!(
+            "callback bounds including native source callbacks: {} > {MAX_RUNTIME_CALLBACKS}",
+            callbacks.len() + native_callbacks.len()
+        ));
     }
     callbacks.extend(native_callbacks);
     callbacks.extend(super::deepling_boss_access::callbacks(&callbacks)?);

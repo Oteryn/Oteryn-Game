@@ -38,7 +38,7 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         matches!(&first.missions[0].journal, super::super::QuestJournal::PerStage(entries) if entries.len() == 2)
     );
     let source: serde_json::Value = serde_json::from_str(QUESTS).expect("source");
-    // Source missions retain their order, except for the native Monk pilgrimage journal.
+    // Source missions retain their order. Native journals have explicit expectations.
     for quest in source["quests"].as_array().expect("quests") {
         let key = quest["identity"]["key"]
             .as_str()
@@ -77,6 +77,10 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 "Shrine of Serenity",
                 "Shrine of Eternity",
             ]
+        } else if key == super::super::super::sea_serpent::QUEST {
+            // These source missions move from Tibia Tales to their own journal.
+            assert!(admitted.shown_in_quest_log);
+            vec!["Fish for a Serpent", "The hunt for the Sea Serpent"]
         } else if key == "oteryn:quest.to_blind_the_enemy_quest" {
             // The donor has no journal mission for the independently bound Eroth route.
             assert!(admitted.shown_in_quest_log);
@@ -102,6 +106,15 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
                 .into_iter()
                 .flatten()
                 .filter(|mission| {
+                    if key == "oteryn:quest.tibia_tales"
+                        && mission["progress"].as_str().is_some_and(|track| {
+                            track.starts_with(
+                                "canary:quest-progress/quest/u8_2/the_hunt_for_the_sea_serpent/",
+                            )
+                        })
+                    {
+                        return false;
+                    }
                     !loaded.exclusions.iter().any(|entry| {
                         entry.quest == key && entry.mission.as_deref() == mission["key"].as_str()
                     })

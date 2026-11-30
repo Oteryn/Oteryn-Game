@@ -770,7 +770,7 @@ fn storage_owner_preserves_order_and_rejects_unowned_effects() -> Result<(), Npc
 
 // The accepted source cohorts from both parents retain these exact predecessors.
 // Draconia has no historical definition; Stag and schema2 have separate owners.
-const EXPECTED_LEGACY_QUESTS: [&str; 29] = [
+const EXPECTED_LEGACY_QUESTS: [&str; 30] = [
     "oteryn:quest.a_father_s_burden_quest",
     "oteryn:quest.a_pirates_tail",
     "oteryn:quest.bigfoot_s_burden_quest",
@@ -785,6 +785,7 @@ const EXPECTED_LEGACY_QUESTS: [&str; 29] = [
     "oteryn:quest.in_service_of_yalahar_quest",
     "oteryn:quest.kilmaresh_quest",
     "oteryn:quest.marlin_trophy_quest",
+    "oteryn:quest.oramond_quest",
     "oteryn:quest.outfit_and_addon_quests",
     "oteryn:quest.the_ape_city_quest",
     "oteryn:quest.the_beginning_quest",
@@ -919,6 +920,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.hot_cuisine_quest",
         "oteryn:quest.in_service_of_yalahar_quest",
         "oteryn:quest.marlin_trophy_quest",
+        "oteryn:quest.oramond_quest",
         "oteryn:quest.outfit_and_addon_quests",
         "oteryn:quest.kilmaresh_quest",
         "oteryn:quest.the_ape_city_quest",
@@ -960,9 +962,9 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .collect::<std::collections::BTreeSet<_>>(),
         std::collections::BTreeSet::from([None, Some(questpc2_gnomus_source::PROGRAM)])
     );
-    // The distinct quest set counts Gnomus once; its second source programme
-    // and the two separately checked authored programmes each add a runtime owner.
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 3);
+    // Gnomus and Kilmaresh each have two source programmes. There are also
+    // two separately checked schema 2 programmes.
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 4);
     assert_eq!(
         runtime
             .programs()
@@ -1056,7 +1058,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // M04 adds seven -1 defaults: three per Djinn faction and one monastery diary.
     // Paradox adds three source-backed Riddler tracks, also starting absent at -1.
     // Dream Courts, Tamoril, Gnomus, Julius and Citizen scopes remain registered.
-    assert_eq!(defaults, BTreeMap::from([(-1, 216), (0, 58)]));
+    assert_eq!(defaults, BTreeMap::from([(-1, 216), (0, 59)]));
     let postman = runtime
         .program("oteryn:quest.the_postman_missions_quest")
         .ok_or("Postman programme")?;
@@ -1447,7 +1449,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     {
         *defaults.entry(track.initial).or_insert(0usize) += 1;
     }
-    assert_eq!(defaults, BTreeMap::from([(-1, 216), (0, 58)]));
+    assert_eq!(defaults, BTreeMap::from([(-1, 216), (0, 59)]));
     for program in NpcRuleCatalog::embedded()
         .map_err(|e| e.to_string())?
         .programs()

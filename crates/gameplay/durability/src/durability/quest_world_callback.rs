@@ -173,11 +173,11 @@ impl super::DurabilityRoot {
                     .and_then(|requirements| requirements.equipped_head_any_of.as_deref())
                 {
                     if !character_requirements::equipped_head_matches(&mut tx, fence, appearances).await? {
-                        return Ok(Ok(false));
+                        return Ok(Ok(WorldCallbackGate::StateRefused));
                     }
                     if callback.storage.is_empty() {
                         commit_semantic_read(tx, deadline).await?;
-                        return Ok(Ok(true));
+                        return Ok(Ok(WorldCallbackGate::Allowed));
                     }
                 }
                 let pin = sqlx::query(

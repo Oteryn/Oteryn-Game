@@ -438,9 +438,10 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     (
         "oteryn:quest.oramond_quest",
         hash(b"2ce10b7b1e032998e034a19a1b352a487354a9d2f9a6c7fa4c546ac6fecfbb20"),
-        &[hash(
-            b"8ffb414209f642f1fe046e244768457c3d68225e289eb20720edb38c25c19ed6",
-        )],
+        &[
+            hash(b"8ffb414209f642f1fe046e244768457c3d68225e289eb20720edb38c25c19ed6"),
+            hash(b"1506999d34287a0f33f8dd7c56aff5c851a3cb0b0778e66d87f6f422b840dfba"),
+        ],
     ),
     CHAKOYA_ICEBERG_PREDECESSORS,
     // Captured by quest_definition_hashes on main 9295760b3 and the reviewed route definitions.
@@ -893,6 +894,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
     (
+        "oteryn:quest.oramond_quest",
+        hash(b"2ce10b7b1e032998e034a19a1b352a487354a9d2f9a6c7fa4c546ac6fecfbb20"),
+        hash(b"2a82d55a3b257281bddb21646f6edafef57a0db34bd367dbe872926b28ecdbc1"),
+    ),
+    (
         "oteryn:quest.outfit_and_addon_quests",
         hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
         hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831"),
@@ -1016,8 +1022,11 @@ fn before_hidden_threats(catalogue: &QuestStateCatalogue) -> Option<DefinitionHa
     )
     .ok()?
     .definition_hash(TIBIA_TALES)?;
-    matches!(previous, TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_ARITO_ENTRANCE)
-        .then_some(previous)
+    matches!(
+        previous,
+        TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_ARITO_ENTRANCE
+    )
+    .then_some(previous)
 }
 
 pub(super) fn retain_predecessors(catalogue: &mut QuestStateCatalogue) {

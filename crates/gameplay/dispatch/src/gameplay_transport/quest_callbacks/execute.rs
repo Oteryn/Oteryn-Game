@@ -355,22 +355,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Exhausted;
         }
         if !close && let Some(delay) = callback.effects.reset_after_ms {
-            let restore = if let Some(outcome) = &callback.effects.random_outcome {
-                let Some(restore) = map
-                    .facts
-                    .quest_callback_replacement(key, outcome.base_appearance)
-                else {
-                    return UseDisposition::Rejected;
-                };
-                restore
-            } else {
-                before
-            };
-            let Some(due) = lifecycle_now.checked_add(u64::from(delay) * 1_000) else {
-                return UseDisposition::Exhausted;
-            };
             let restore =
-                if callback.monk_reward.is_some() && before == after {
+                if let Some(outcome) = &callback.effects.random_outcome {
+                    let Some(restore) = map
+                        .facts
+                        .quest_callback_replacement(key, outcome.base_appearance)
+                    else {
+                        return UseDisposition::Rejected;
+                    };
+                    restore
+                } else if callback.monk_reward.is_some() && before == after {
                     // A second pilgrim can honour the same lit shrine. Refresh the
                     // timer without turning the lit form into its own decay target.
                     let Some(mut unlit) = callback.selector.appearance.and_then(|appearance| {
@@ -385,6 +379,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     before
                 };
+            let Some(due) = lifecycle_now.checked_add(u64::from(delay) * 1_000) else {
+                return UseDisposition::Exhausted;
+            };
             if let Some(crate::map::facts::QuestCallbackProjection::Scene {
                 source_reset, ..
             }) = projection.as_mut()

@@ -34,8 +34,10 @@ def variants(source):
 def render_layers(document):
     lines = ["{", '  "schema": ' + json.dumps(document["schema"]) + ",",
              '  "source_revision": ' + json.dumps(document["source_revision"]) + ",",
-             '  "spawn_gates": ' + json.dumps(document["spawn_gates"], separators=(",", ":")) + ",",
-             '  "layers": [']
+             ]
+    if "spawn_gates" in document:
+        lines.append('  "spawn_gates": ' + json.dumps(document["spawn_gates"], separators=(",", ":")) + ",")
+    lines.append('  "layers": [')
     for index, layer in enumerate(document["layers"]):
         lines.append("    {" + ", ".join(
             json.dumps(key) + ": " + json.dumps(layer[key])

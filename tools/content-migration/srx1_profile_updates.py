@@ -106,19 +106,25 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     # W18 source top-order facts enrich the final specialized rows only. Reapplying
     # generic furniture transforms here would overwrite the writing owner's policy.
     enriched = json.loads(overlay[profile_path])
-    house_decoration_actions.apply_top_order(
-        enriched["records"],
-        json.loads((root / house_decoration_actions.PROFILES).read_bytes()),
-    )
+    house_decoration_actions.apply_top_order(enriched["records"], house_overlay)
     original_document = json.loads(base)
+    exact_keys = exact_source_keys(
+        json.loads(generated[qengine_reward_item_profiles.PROOF])
+    )
+    # Carry source top-order facts on newly admitted exact rows in the base
+    # too, as in the full provider build. They need no supplemental replacement.
+    house_decoration_actions.apply_top_order(
+        [
+            row for row in original_document["records"]
+            if row["production_definition"]["production_key"] in exact_keys
+        ],
+        house_overlay,
+    )
     # Qualify both provider versions after the source owners' exact comparisons
     # so updated records cannot restore unknown eligibility.
     eligibility = equipment_eligibility.load_facts(root)
     equipment_eligibility.complete(original_document, eligibility)
     equipment_eligibility.complete(enriched, eligibility)
-    exact_keys = exact_source_keys(
-        json.loads(generated[qengine_reward_item_profiles.PROOF])
-    )
     # Omit redundant nulls after the exact source comparisons. Rust reads either
     # representation as Unknown and keeps the composed provider within 16 MiB.
     # The QENGINE, Lion Trial and floor assembly proofs compare complete source rows.
