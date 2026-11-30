@@ -242,7 +242,28 @@ async fn close<S: AsyncWrite + Unpin>(
     ServeEnd::Closed(error)
 }
 
-pub(super) async fn serve_admitted_actor<S, A>(
+// Construct the coroutine in a synchronous frame that drops before the live loop is polled.
+pub(super) fn start_admitted_actor<S, A>(
+    stream: &mut S,
+    admitted: AdmittedSession,
+    authority: &A,
+    policy: LivenessPolicy,
+    join_deadline: Option<tokio::time::Instant>,
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(serve_admitted_actor(
+        stream,
+        admitted,
+        authority,
+        policy,
+        join_deadline,
+    ))
+}
+
+async fn serve_admitted_actor<S, A>(
     stream: &mut S,
     mut admitted: AdmittedSession,
     authority: &A,
@@ -268,7 +289,12 @@ where
     loop {
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         let generation = admitted.continuity.connection_generation;
-        let Some(scope) = join_stage(join_deadline, authority.resolve_native_scope(admitted)).await
+        // Keep the deadline-scoped join work from enlarging the live connection future.
+        let Some(scope) = join_stage(
+            join_deadline,
+            Box::pin(authority.resolve_native_scope(admitted)),
+        )
+        .await
         else {
             return join_unavailable(stream, admitted, generation).await;
         };
@@ -304,7 +330,7 @@ where
         }
         let Some(callbacks_ready) = join_stage(
             join_deadline,
-            authority.prepare_quest_callback_resume(&mut admitted),
+            Box::pin(authority.prepare_quest_callback_resume(&mut admitted)),
         )
         .await
         else {
@@ -320,7 +346,14 @@ where
         let mut repaired_io = if admitted.first_entry == FirstEntryOutcome::AwaitingSpellRepair
             && admitted.runtime_actor.is_some()
         {
-            match spell_repair::wait(stream, &mut admitted, authority, policy, join_deadline).await
+            match Box::pin(spell_repair::wait(
+                stream,
+                &mut admitted,
+                authority,
+                policy,
+                join_deadline,
+            ))
+            .await
             {
                 Ok(io) => Some(io),
                 Err(end) => return end.finish(admitted),
@@ -367,7 +400,7 @@ where
             return if join_deadline.is_some() {
                 join_unavailable(stream, admitted, generation).await
             } else {
-                hold_refused(stream, admitted, policy).await
+                Box::pin(hold_refused(stream, admitted, policy)).await
             };
         };
         record_join_progress("baseline", admitted.first_entry);
@@ -379,7 +412,7 @@ where
             return if join_deadline.is_some() {
                 join_unavailable(stream, admitted, generation).await
             } else {
-                hold_refused(stream, admitted, policy).await
+                Box::pin(hold_refused(stream, admitted, policy)).await
             };
         };
         // Keep the join snapshot and its temporary session state out of the

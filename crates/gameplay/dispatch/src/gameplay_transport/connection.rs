@@ -60,7 +60,6 @@ use crate::combat_pickup::GroundPickupError;
 use routing::Dispatch;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step;
-use serve::serve_admitted_actor;
 #[path = "newhaven_travel_transport.rs"]
 mod newhaven_travel_transport;
 #[path = "server_save_countdown_transport.rs"]
@@ -851,10 +850,15 @@ where
     A: FreshAdmissionAuthority,
     I: ConnectionIdentifiers,
 {
-    crate::durability::with_holder_deadline(deadline, async {
-        admit_frame_inner(stream, frame, authority, identifiers, deadline).await
-    })
-    .await
+    // The listener nests this deadline scope inside connection tracing.
+    let admission = Box::pin(admit_frame_inner(
+        stream,
+        frame,
+        authority,
+        identifiers,
+        deadline,
+    ));
+    crate::durability::with_holder_deadline(deadline, admission).await
 }
 
 #[allow(
@@ -890,13 +894,13 @@ where
             };
             let resumed = join_stage(
                 Some(deadline),
-                authority.resume(ResumeAttempt {
+                Box::pin(authority.resume(ResumeAttempt {
                     game_session_id: resume.game_session_id,
                     recovery_material: resume.reconnect_material,
                     transport,
                     last_applied_server_sequence: resume.last_applied_server_sequence,
                     supported_capabilities: resume.supported_capabilities,
-                }),
+                })),
             )
             .await
             .unwrap_or(Err(AdmissionRefusal::Unavailable));
@@ -1044,7 +1048,7 @@ where
         transport,
         supported_capabilities: bootstrap.supported_capabilities,
     };
-    let outcome = join_stage(Some(deadline), authority.admit(attempt))
+    let outcome = join_stage(Some(deadline), Box::pin(authority.admit(attempt)))
         .await
         .unwrap_or(Err(AdmissionRefusal::Unavailable));
     let mut admitted = match outcome {
@@ -1378,10 +1382,7 @@ where
 {
     #[cfg(test)]
     super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
-    let end = Box::pin(serve_admitted_actor(
-        stream, admitted, authority, policy, deadline,
-    ))
-    .await;
+    let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
     if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
         && join_recovery::JOIN_RECOVERY
             .try_with(|join| !join.published())
@@ -1839,13 +1840,15 @@ async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation
 }
 
 /// `AdmittedThenDisconnected` after [`send_join_unavailable`].
-async fn join_unavailable<S: AsyncWrite + Unpin>(
+fn join_unavailable<S: AsyncWrite + Unpin>(
     stream: &mut S,
     admitted: AdmittedSession,
     generation: u64,
-) -> ConnectionEnd {
-    send_join_unavailable(stream, generation).await;
-    ConnectionEnd::AdmittedThenDisconnected(admitted)
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>> {
+    Box::pin(async move {
+        send_join_unavailable(stream, generation).await;
+        ConnectionEnd::AdmittedThenDisconnected(admitted)
+    })
 }
 
 async fn reject<S: AsyncWrite + Unpin>(

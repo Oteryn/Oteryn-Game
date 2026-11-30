@@ -1,4 +1,5 @@
 use super::*;
+use oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1;
 
 pub async fn serve_listener<
     A: FreshAdmissionAuthority,
@@ -320,90 +321,103 @@ where
     let admit_started = tokio::time::Instant::now();
     use connection::join_recovery::{JOIN_RECOVERY, JoinRecovery};
     let join_deadline = admit_started + crate::durability::ROOT_RECOVERY_WINDOW;
-    let (end, served, pending_join, published) = JOIN_RECOVERY.scope(JoinRecovery::by(join_deadline), async {
-    let admitted = match trace {
-        Some(trace) => {
-            connection::with_connection_trace(
-                trace,
+    // Keep the admission and serving state out of the listener's recovery scope.
+    let join = Box::pin(async {
+        let admitted = match trace {
+            Some(trace) => {
+                connection::with_connection_trace(
+                    trace,
+                    connection::admit_frame_by(
+                        &mut stream,
+                        &frame,
+                        authority,
+                        identifiers,
+                        join_deadline,
+                    ),
+                )
+                .await
+            }
+            None => {
                 connection::admit_frame_by(
                     &mut stream,
                     &frame,
                     authority,
                     identifiers,
                     join_deadline,
+                )
+                .await
+            }
+        };
+        drop(unit);
+        match &admitted {
+            Err(end) => operator_event_with_trace(
+                &format!(
+                    "event=connection_admit_failed end={} ms={}",
+                    connection_end_kind(end),
+                    admit_started.elapsed().as_millis(),
                 ),
+                trace,
+            ),
+            Ok(_) => operator_event_with_trace(
+                &format!(
+                    "event=connection_admitted ms={}",
+                    admit_started.elapsed().as_millis()
+                ),
+                trace,
+            ),
+        }
+        let (end, served) = match admitted {
+            // A durably admitted or resumed session whose acceptance could not be delivered
+            // still has a controller that is gone: it enters the loss lifecycle, never limbo.
+            Err(end @ ConnectionEnd::AdmittedThenDisconnected(_)) => (end, true),
+            Err(end) => (end, false),
+            Ok(admitted) => match first(
+                async {
+                    let serving = Box::pin(connection::serve_admitted_by(
+                        &mut stream,
+                        admitted,
+                        authority,
+                        IDLE_LIVENESS,
+                        Some(join_deadline),
+                    ));
+                    match trace {
+                        Some(trace)
+                            if admitted
+                                .continuity
+                                .selected_capabilities
+                                .contains(CAPABILITY_CONNECTION_TRACE_V1) =>
+                        {
+                            connection::with_selected_connection_trace(trace, serving).await
+                        }
+                        Some(_) | None => serving.await,
+                    }
+                },
+                async {
+                    match drain {
+                        Some(drain) => {
+                            let _ = first(shutdown.cancelled(), drain.requested()).await;
+                        }
+                        None => shutdown.cancelled().await,
+                    }
+                },
             )
             .await
-        }
-        None => {
-            connection::admit_frame_by(&mut stream, &frame, authority, identifiers, join_deadline)
-                .await
-        }
-    };
-    drop(unit);
-    match &admitted {
-        Err(end) => operator_event_with_trace(
-            &format!(
-                "event=connection_admit_failed end={} ms={}",
-                connection_end_kind(end),
-                admit_started.elapsed().as_millis(),
-            ),
-            trace,
-        ),
-        Ok(_) => operator_event_with_trace(
-            &format!(
-                "event=connection_admitted ms={}",
-                admit_started.elapsed().as_millis()
-            ),
-            trace,
-        ),
-    }
-    let (end, served) = match admitted {
-        // A durably admitted or resumed session whose acceptance could not be delivered
-        // still has a controller that is gone: it enters the loss lifecycle, never limbo.
-        Err(end @ ConnectionEnd::AdmittedThenDisconnected(_)) => (end, true),
-        Err(end) => (end, false),
-        Ok(admitted) => match first(
-            async {
-                match trace {
-                    Some(trace)
-                        if admitted.continuity.selected_capabilities.contains(
-                            oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1,
-                        ) => connection::with_selected_connection_trace(
-                            trace,
-                            connection::serve_admitted_by(&mut stream, admitted, authority, IDLE_LIVENESS, Some(join_deadline)),
-                        )
-                        .await,
-                    Some(_) | None => {
-                        connection::serve_admitted_by(&mut stream, admitted, authority, IDLE_LIVENESS, Some(join_deadline)).await
-                    }
-                }
-            },
-            async {
-                match drain {
-                    Some(drain) => {
-                        let _ = first(shutdown.cancelled(), drain.requested()).await;
-                    }
-                    None => shutdown.cancelled().await,
-                }
-            },
-        )
-        .await
-        {
-            Some(end) => (end, true),
-            // A shutdown drain is not evidence of lost playable control.
-            None => (
-                ConnectionEnd::AdmittedThenDisconnected(
-                    authority.current_activity_connection(admitted),
+            {
+                Some(end) => (end, true),
+                // A shutdown drain is not evidence of lost playable control.
+                None => (
+                    ConnectionEnd::AdmittedThenDisconnected(
+                        authority.current_activity_connection(admitted),
+                    ),
+                    drain.and_then(|d| d.reset()).is_some(),
                 ),
-                drain.and_then(|d| d.reset()).is_some(),
-            ),
-        },
-    };
-        JOIN_RECOVERY.with(|join| (
-            end, served, join.take_pending(), join.published(),
-        ))
-    }).await;
+            },
+        };
+        JOIN_RECOVERY.with(|join| (end, served, join.take_pending(), join.published()))
+    });
+    let (end, served, pending_join, published) = JOIN_RECOVERY
+        .scope(JoinRecovery::by(join_deadline), join)
+        .await;
     drop(stream);
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if let ConnectionEnd::AdmittedThenClosed(session, _)
@@ -483,23 +497,26 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
         let mut backoff = RECONCILE_BACKOFF;
         loop {
             let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
-            let settled = connection::join_stage(Some(deadline), async {
-                let session = match lost.pending_join.as_deref() {
-                    Some(pending) => {
-                        authority
-                            .settle_unpublished_join(pending, lost.session)
-                            .await?
+            let settled = connection::join_stage(
+                Some(deadline),
+                Box::pin(async {
+                    let session = match lost.pending_join.as_deref() {
+                        Some(pending) => {
+                            authority
+                                .settle_unpublished_join(pending, lost.session)
+                                .await?
+                        }
+                        None => lost.session,
+                    };
+                    if lost.pending_join.is_some() && session.runtime_actor.is_none() {
+                        return Ok(None);
                     }
-                    None => lost.session,
-                };
-                if lost.pending_join.is_some() && session.runtime_actor.is_none() {
-                    return Ok(None);
-                }
-                authority
-                    .settle_activity_connection(session)
-                    .await
-                    .map(Some)
-            })
+                    authority
+                        .settle_activity_connection(session)
+                        .await
+                        .map(Some)
+                }),
+            )
             .await
             .unwrap_or(Err(()));
             match settled {
