@@ -872,7 +872,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 if source_flame {
                     3
-                } else if callback.effects.place_item.is_some()
+                } else if callback
+                    .effects
+                    .scene
+                    .as_ref()
+                    .is_some_and(|scene| scene.portable_output)
+                    || callback.effects.place_item.is_some()
                     || callback.effects.loot_merchant
                     || matches!(
                         &projection,

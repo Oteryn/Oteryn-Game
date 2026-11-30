@@ -296,3 +296,26 @@ fn hunter_hymn_items_piano_and_crossbow_load_as_source_actions() -> Result<(), S
     assert_eq!(reward.count, 1);
     Ok(())
 }
+
+#[test]
+fn nightmare_document_levers_bind_distinct_claims_and_portable_documents() -> Result<(), String> {
+    let quests = crate::quest::loader::load_embedded_quest_state("nightmare-document-levers")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = load_for(quests.catalogue())?;
+    let mut claims = BTreeSet::new();
+    for (label, appearance) in [("follower", 768), ("officer", 769), ("leader", 770)] {
+        let key = format!("oteryn:quest-callback/nightmare-document-{label}");
+        let callback = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+        let scene = callback.effects.scene.as_ref().ok_or("scene")?;
+        assert!(scene.portable_output);
+        assert_eq!(callback.effects.reset_after_ms, Some(4_000));
+        assert_eq!(scene.open[0].create, Some(appearance));
+        assert_eq!(scene.open[0].position, callback.offerings[0].position);
+        assert!(claims.insert(&callback.storage[1].track));
+        assert!(quests.catalogue().transition(&callback.key).is_some());
+        let mut invalid = callback.clone();
+        invalid.offerings[0].count = 2;
+        assert!(!scene::valid_scene(&invalid, scene));
+    }
+    Ok(())
+}
