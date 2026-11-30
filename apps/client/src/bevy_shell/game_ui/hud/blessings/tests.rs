@@ -406,8 +406,17 @@ fn tutorial_vocation_server_capture_buttons_submit_and_close_in_bevy() -> TestRe
 
 #[test]
 fn blessings_store_button_browses_blessing_offers() -> TestResult {
+    check_blessings_store_button(false)
+}
+
+#[test]
+fn blessings_store_button_loads_category_tree_on_first_entry() -> TestResult {
+    check_blessings_store_button(true)
+}
+
+fn check_blessings_store_button(fresh: bool) -> TestResult {
     use oteryn_client_runtime::{
-        cui3::store::{self as wire, StoreCataloguePage, StoreOffer},
+        cui3::store::{self as wire, StoreCataloguePage, StoreOffer, browse},
         server_mechanic::{CommandStatus, ServerMechanicResponse},
     };
     use oteryn_client_ui::store::StorePage;
@@ -417,6 +426,49 @@ fn blessings_store_button_browses_blessing_offers() -> TestResult {
     outbox.bevy_store_initialize();
     outbox.bevy_cyclopedia_initialize(true, false, false);
     app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
+    let categories = [
+        ("featured", "", "Home"),
+        ("consumables", "", "Consumables"),
+        (CATEGORY, "consumables", "Blessings"),
+        ("cosmetics", "", "Cosmetics"),
+    ]
+    .map(|(key, parent, title)| browse::Category {
+        key: key.into(),
+        parent: parent.into(),
+        title: title.into(),
+    });
+    let mut page = browse::Page {
+        categories: categories.to_vec(),
+        products: Vec::new(),
+        next: String::new(),
+        total: 100,
+        transferable: 100,
+        transferable_known: true,
+    };
+    let reply = |payload| {
+        outbox.bevy_store_reply(&ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        });
+    };
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    assert!(link.store_panel().browser.page.is_none());
+    if !fresh {
+        link.store_set_open(true);
+        let crate::combat_input::PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
+            return Err("Store browse request".into());
+        };
+        assert_eq!(request.command_type, browse::COMMAND_TYPE);
+        reply(page.encode().map_err(|e| format!("{e:?}"))?);
+    }
     app.update();
     let button = app
         .world_mut()
@@ -446,14 +498,6 @@ fn blessings_store_button_browses_blessing_offers() -> TestResult {
             _ => None,
         })
         .ok_or("blessings Store request")?;
-    assert_eq!(
-        request.command_type,
-        wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE
-    );
-    let query = wire::decode_catalogue_request(&request.payload).map_err(|e| format!("{e:?}"))?;
-    assert_eq!(query.category, CATEGORY);
-    assert!(query.page_cursor.is_empty());
-
     let offers = [
         StoreOffer {
             offer_key: "store:blessing:the_spiritual_shielding".into(),
@@ -475,14 +519,35 @@ fn blessings_store_button_browses_blessing_offers() -> TestResult {
         total_coins: 100,
         transferable_coins: 100,
     };
-    outbox.bevy_store_reply(&ServerMechanicResponse {
-        command_id: 1,
-        server_sequence: 1,
-        status: CommandStatus::Accepted,
-        payload: wire::encode_catalogue_page(&catalogue).map_err(|e| format!("{e:?}"))?,
-    });
+    if fresh && request.command_type == browse::COMMAND_TYPE {
+        let query = browse::Query::decode(&request.payload).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(query.category, CATEGORY);
+        assert!(query.cursor.is_empty());
+        page.products = offers
+            .iter()
+            .map(|offer| browse::Product {
+                category: CATEGORY.into(),
+                revision: catalogue.catalog_revision.clone(),
+                offer: offer.clone(),
+                artwork: browse::Artwork::default(),
+            })
+            .collect();
+        reply(page.encode().map_err(|e| format!("{e:?}"))?);
+    } else {
+        assert_eq!(
+            request.command_type,
+            wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE
+        );
+        let query =
+            wire::decode_catalogue_request(&request.payload).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(query.category, CATEGORY);
+        assert!(query.page_cursor.is_empty());
+        reply(wire::encode_catalogue_page(&catalogue).map_err(|e| format!("{e:?}"))?);
+    }
     let store = link.store_panel();
+    assert_eq!(store.browser.category, CATEGORY);
     let page = store.browser.page.ok_or("blessings Store products")?;
+    assert_eq!(page.categories, categories);
     assert_eq!(
         page.products
             .iter()

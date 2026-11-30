@@ -5,6 +5,7 @@ use super::*;
 use crate::gameplay_transport::item_view::ItemViewSnapshotDomain as OwnedDomain;
 
 pub(super) struct InitialSnapshot {
+    pub(super) tracker_revision: u64,
     pub(super) cooldowns: Option<super::cooldowns::CooldownFeed>,
     pub(super) spell_catalog: Option<super::spell_catalog::SessionCatalog>,
     pub(super) overlay_served: bool,
@@ -150,26 +151,11 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
             payload,
         });
     }
-    // P22c: both stored trackers on every join, as Crystal refreshes them at login
-    // (player.cpp:11560-11563).
-    if admitted.continuity.selected_capabilities.domain_selected(
-        oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
-    ) {
-        let payload = authority
-            .cyclopedia_tracker_snapshot(*admitted)
-            .await
-            .ok_or(ServeEnd::Disconnected)?;
-        domains.push(OwnedDomain {
-            domain_id: oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
-            revision: 1,
-            snapshot_type:
-                oteryn_protocol_oteryn::cyclopedia_tracker::SNAPSHOT_TYPE_CYCLOPEDIA_TRACKER_V1,
-            payload,
-        });
-    }
+    let tracker_revision = cyclopedia_tracker::snapshot(authority, *admitted, domains).await?;
     let spell_catalog =
         super::spell_catalog::SessionCatalog::initial(authority, actor, admitted, domains).await?;
     Ok(InitialSnapshot {
+        tracker_revision,
         cooldowns,
         spell_catalog,
         overlay_served,
@@ -453,6 +439,16 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         .continuity
         .selected_capabilities
         .domain_selected(STATE_DOMAIN_CHAT);
+    let npc_active = admitted
+        .continuity
+        .selected_capabilities
+        .domain_selected(STATE_DOMAIN_NPC_CONVERSATION);
+    if chat_active || npc_active {
+        authority
+            .prepare_chat(admitted.game_session_id)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+    }
     if chat_active {
         let rooms = authority.chat_admit(actor, admitted.game_session_id).await;
         let Some(revision) = admitted.continuity.chat_revision.checked_add(1) else {
@@ -477,11 +473,7 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
     authority.player_typing_admit(*admitted).await;
     // NPC-CMD-1a: with capability 3, domain 7 (no conversation: a fresh snapshot ends it) and
     // domain 8 (a closed window), each above its last revision.
-    let npc_snapshots: Option<(Vec<u8>, Vec<u8>)> = if admitted
-        .continuity
-        .selected_capabilities
-        .domain_selected(STATE_DOMAIN_NPC_CONVERSATION)
-    {
+    let npc_snapshots: Option<(Vec<u8>, Vec<u8>)> = if npc_active {
         authority.npc_session_open(admitted.game_session_id).await;
         let (Some(conversation_revision), Some(window_revision)) = (
             admitted.continuity.npc.conversation_revision.checked_add(1),
