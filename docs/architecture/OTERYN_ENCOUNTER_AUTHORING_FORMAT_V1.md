@@ -251,6 +251,48 @@ domain is decided: boss cooldowns, lever admission into an instance per group, t
 and anti-hopping eligibility. Raids are encounters with `channel_shared` scope plus a schedule,
 announcements and waves (§4.1 there).
 
+### 10.1 Quest boss-room entry
+
+Use the existing native encounter owners for both triage mechanisms. A
+`BOSS_ENTRY` lever that opens a private instance uses the boss activity owner
+for party level, cooldown and deadline. A quest lever or step-in portal that
+uses a shared map room goes through the quest encounter callback
+(`effects.encounter`). Its authored player stations and arrivals, creature
+placements, minimum level and room bounds go through the same owner turn.
+`spectator_bounds` can specify a distinct rectangle for the player occupancy
+check. Use an existing durable admission gate for a personal cooldown. The
+existing `return_after_ms` field applies to personal step-in encounters and
+uses the approach tile as the return destination.
+
+Both pinned donors check players across the room for `doCheckBossRoom` and
+parameterize the spectator query for `roomIsOccupied`. The mini-boss portal
+scripts check occupancy, level where configured, and personal cooldown before
+spawning a fresh boss. A later census drives the timeout ejection. These are
+donor hypotheses for the shared control flow.
+[Crystal functions 254–282 and 826–857](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/libs/functions/functions.lua#L826)
+[Canary functions 276–304 and 846–877](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/libs/functions/functions.lua#L846)
+[Crystal Feaster portal 60–107](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua#L60)
+[Canary Feaster portal 60–107](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua#L60)
+
+The walkthroughs qualify rules per route. Feaster of Souls documents solo
+mini-boss portals and a 20-hour repeat. The English walkthrough's five-minute
+Brain Head window and ten-minute Thaian window apply to different encounters.
+For Grimvale's An Ancient Feud, the BR walkthrough gives a 20-hour repeat
+after completing the mission. Both donors specify ten hours in their portal
+tables. Hold this cooldown pending route-specific corroboration.
+[BR MediaWiki revisions 421868 and 440767](https://www.tibiawiki.com.br/api.php?action=query&prop=revisions&revids=421868%7C440767&rvprop=ids%7Ccontent&rvslots=main&format=json)
+[English Feaster revision 1153851](https://tibia.fandom.com/wiki/Special:PermanentLink/1153851)
+[English Grimvale revision 1103828](https://tibia.fandom.com/wiki/Special:PermanentLink/1103828)
+[Crystal Ancient Feud 1–56](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua#L1)
+[Canary Ancient Feud 1–56](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua#L1)
+
+The Annihilator already has a native entry callback in
+`content/quests/shared-access-callbacks.json`. Its English walkthrough describes
+a ten-minute transfer to the reward room, so a portal return to the approach
+tile is insufficient to express that timeout.
+[BR MediaWiki revision 401062](https://www.tibiawiki.com.br/api.php?action=query&prop=revisions&revids=401062&rvprop=ids%7Ccontent&rvslots=main&format=json)
+[English Annihilator revision 1090718](https://tibia.fandom.com/wiki/Special:PermanentLink/1090718)
+
 ## 11. First transcription
 
 `samples/soul_war_taint_zones/` transcribes `FourthTaintBossesPrepareDeath`: 15 participants read
