@@ -434,6 +434,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
     let Some((pos, ordinal)) = crate::map::view::placement_of(key) else {
         return false;
     };
+    if callback.opens_quest_door() && map.facts.doors().opening_requirement(key).is_none() {
+        return false;
+    }
     // Crystal actions_trap.lua bounds the encounter and its cleanup to this clearing.
     if callback.effects.place_item == Some(12187)
         && (ordinal != 0
@@ -1604,6 +1607,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let allowed = self.root.check_character_world_callback(
                     self.character, self.holder, fence, &callback.key,
                     std::sync::Arc::clone(catalogue), &permit, context,
+                    self.active_generation.and_then(|generation| generation.native_gameplay()),
                 ).await;
                 if !matches!(allowed, Ok(true)) {
                     if let Some(message) = &callback.failure_message {
@@ -1916,6 +1920,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     std::sync::Arc::clone(catalogue),
                                     permit,
                                     context,
+                                    self.active_generation
+                                        .and_then(|generation| generation.native_gameplay()),
                                 )
                                 .await,
                             Ok(true)

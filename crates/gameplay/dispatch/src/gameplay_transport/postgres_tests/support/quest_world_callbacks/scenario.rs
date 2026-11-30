@@ -54,6 +54,8 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    use super::super::calassa_comb_door_fixtures as calassa_comb_door;
+    let calassa = name.starts_with(calassa_comb_door::PREFIX);
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
@@ -215,7 +217,9 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if vampire_coffin {
+    let start = if calassa {
+        Position { y: trigger.y - 1, ..trigger }
+    } else if vampire_coffin {
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
         let reverse = if name.ends_with("-climb") {
@@ -490,7 +494,9 @@ fn scenario_case(
     let sewer = name.starts_with("devil-helmet-sewer");
     let failure_landing = name.starts_with("conditional-failure-");
     let draconia_escape = name.starts_with("draconia-escape-");
-    let mut callback = if name == "authored-voodoo-south-first" {
+    let mut callback = if calassa {
+        callback("calassa-comb-door")?
+    } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
     } else if alawars_vault {
         callback("alawars-vault-entrance")?
@@ -1206,7 +1212,9 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if hot_cuisine_books {
+        let world = if calassa {
+            calassa_comb_door::world(generation.native_gameplay().ok_or("Calassa native policies")?, &callback, start)?
+        } else if hot_cuisine_books {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::world(
                 TilePos { x: 33064, y: 32529, floor: -5 },
@@ -3172,6 +3180,8 @@ fn scenario_case(
                 &mut owner, &mut admitted, &h, access,
             ))
             .await?;
+        } else if calassa {
+            Box::pin(calassa_comb_door::exercise(&mut owner, &mut admitted, &h, &callback, start, name)).await?;
         } else if qengine_reward || shared_rewards {
             Box::pin(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,

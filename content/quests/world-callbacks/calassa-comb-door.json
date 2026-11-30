@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/calassa-comb-door",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32084,
+          "y": 32776,
+          "floor": -11
+        },
+        "ordinal": 1,
+        "action": 40814,
+        "appearance": 5745
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32084,
+        "y": 32776,
+        "floor": -11
+      },
+      "effects": {
+        "transform": 5746
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/oriental_outfits/first_oriental_addon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "character_requirements": {
+        "outfit_addon": {
+          "outfit": "oteryn:outfit.oriental",
+          "addon": 1,
+          "owned": false
+        }
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "The door seems to be sealed against unwanted intruders.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_calassa_comb_door.lua:2-18",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/others/actions_calassa_comb_door.lua:2-18",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/startup/tables/door_quest.lua:856"
+      ]
+    }
+  ]
+}

@@ -16,11 +16,42 @@ pub struct CharacterRequirements {
     pub promoted: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blessings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outfit_addon: Option<OutfitAddonRequirement>,
+}
+
+/// Check ownership for the character's durable sex using the active outfit catalogue.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OutfitAddonRequirement {
+    pub outfit: String,
+    pub addon: u8,
+    pub owned: bool,
+}
+
+impl OutfitAddonRequirement {
+    fn valid(&self) -> bool {
+        (1..=2).contains(&self.addon)
+            && self.outfit.len() <= 128
+            && self
+                .outfit
+                .strip_prefix("oteryn:outfit.")
+                .is_some_and(|stem| {
+                    !stem.is_empty()
+                        && stem.bytes().all(|byte| {
+                            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
+                        })
+                })
+    }
 }
 
 impl CharacterRequirements {
     pub(super) fn valid(&self) -> bool {
-        (self.premium || self.promoted || !self.blessings.is_empty())
+        (self.premium || self.promoted || !self.blessings.is_empty() || self.outfit_addon.is_some())
+            && self
+                .outfit_addon
+                .as_ref()
+                .is_none_or(OutfitAddonRequirement::valid)
             && self.blessings.len() <= 8
             && self.blessings.iter().all(|key| {
                 key.len() <= 128
@@ -159,4 +190,53 @@ pub(super) fn entry_admitted(callback: &super::Callback) -> bool {
 /// Chosen first-entry counters start at zero; legacy donor storage keeps -1.
 pub(super) fn entry_initial(callback: &super::Callback, storage: &super::Storage) -> Option<i64> {
     (entry_admitted(callback) && callback.storage.first() == Some(storage)).then_some(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{load_for, validate_callbacks};
+    use crate::quest::loader::load_embedded_quest_state;
+
+    #[test]
+    fn calassa_outfit_gate_is_read_only_and_source_bound() -> Result<(), String> {
+        let state = load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = state.catalogue();
+        let callback = load_for(catalogue)?
+            .into_iter()
+            .find(|callback| callback.key == "oteryn:quest-callback/calassa-comb-door")
+            .ok_or("Calassa gate missing from the live registry")?;
+        assert!(callback.opens_quest_door());
+        assert_eq!(callback.teleport, callback.selector.position);
+        let [gate] = callback.storage.as_slice() else {
+            return Err("expected one stage guard".into());
+        };
+        let track = catalogue.track(&gate.track).ok_or("missing stage track")?;
+        assert_eq!(track.quest, callback.quest);
+        assert!(track.initial < gate.minimum && track.max > gate.maximum);
+        let requirement = callback
+            .character_requirements
+            .as_ref()
+            .and_then(|requirements| requirements.outfit_addon.as_ref())
+            .ok_or("missing addon guard")?;
+        assert!(!requirement.owned);
+        for (addon, read_only, action) in [
+            (0, true, callback.selector.action),
+            (3, true, callback.selector.action),
+            (1, false, callback.selector.action),
+            (1, true, None),
+        ] {
+            let mut invalid = callback.clone();
+            invalid.storage[0].read_only = read_only;
+            invalid.selector.action = action;
+            if let Some(requirement) = invalid
+                .character_requirements
+                .as_mut()
+                .and_then(|requirements| requirements.outfit_addon.as_mut())
+            {
+                requirement.addon = addon;
+            }
+            assert!(validate_callbacks(&[invalid]).is_err());
+        }
+        Ok(())
+    }
 }

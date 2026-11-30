@@ -293,6 +293,76 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return UseDisposition::Rejected;
         }
+        if callback.opens_quest_door() {
+            let Ok(expected) = runtime.read_actor_position(actor) else {
+                return UseDisposition::Rejected;
+            };
+            if !read_only_gate.is_some_and(|gate| {
+                gate.actor == actor
+                    && gate.session == session
+                    && gate.callback == callback.key
+                    && expected == gate.expected
+            }) || !matches(map, callback, key)
+                || !callback
+                    .effects
+                    .transform
+                    .is_some_and(|appearance| map.facts.doors().opens_as(key, appearance))
+                || !matches!(
+                    map.facts.doors().opening_requirement(key),
+                    Some(crate::map::door::DoorEntryRequirement::Storage(_))
+                )
+                || after.appearance_id != callback.selector.appearance.unwrap_or_default()
+            {
+                return UseDisposition::Rejected;
+            }
+            let Some(origin) = native(expected.position()) else {
+                return UseDisposition::Rejected;
+            };
+            let mut placement = map.overlay.base().digest().to_vec();
+            placement.extend_from_slice(&key.to_be_bytes());
+            let used = super::super::map_door::use_owned_door(
+                map,
+                self.movement_cells(),
+                runtime,
+                actor,
+                session,
+                expected,
+                origin,
+                states,
+                true,
+                self.owner_now(),
+                &WorldObjectTarget {
+                    placement,
+                    expected_revision,
+                },
+                || true,
+            );
+            if used.disposition == UseDisposition::Committed {
+                let Ok(snapshot) = runtime.read_actor_position(actor) else {
+                    return used.disposition;
+                };
+                states.stage_special_movement_step(
+                    runtime,
+                    map,
+                    actor,
+                    session,
+                    self.owner_now().get(),
+                    Some(expected.position()),
+                    snapshot.position(),
+                    optional_pvp,
+                );
+                states.stage_underwater_step(
+                    runtime,
+                    actor,
+                    session,
+                    self.owner_now().get(),
+                    underwater(map, expected.position()),
+                    underwater(map, snapshot.position()),
+                );
+                self.states.chat.close_out_of_range(runtime, session);
+            }
+            return used.disposition;
+        }
         if close && callback.lever.is_some() && !callback.reversible {
             return UseDisposition::NothingToUse;
         }
