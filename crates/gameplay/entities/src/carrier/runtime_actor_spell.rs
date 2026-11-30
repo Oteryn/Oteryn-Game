@@ -150,6 +150,7 @@ pub struct ActorCombatState {
     pub maximum_health: i64,
     pub echo: Option<oteryn_gameplay_domain::domain::echo_warden::EchoVariant>,
     pub soulpit: Option<super::soulpit::SoulpitCreatureTag>,
+    pub(super) encounter_rebirth: Option<super::encounter_access::RebirthGuard>,
     /// Minimum HP this exact creature can reach through native damage.
     pub(super) encounter_damage_floor: Option<i64>,
     pub(super) encounter_reflection_percent: u32,
@@ -190,6 +191,7 @@ impl ActorCombatState {
     pub(super) fn reset_for_scope_handoff(&mut self) {
         self.reentry = None;
         self.arbaziloth_shields = None;
+        self.encounter_rebirth = None;
         self.pending_owner = None;
         self.pending_source = None;
         self.party = super::runtime_actor_party::PartyActorState::default();

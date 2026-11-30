@@ -281,6 +281,63 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((pos, mut after)) = callback_source_entry(map, callback, key) else {
             return UseDisposition::Rejected;
         };
+        let Ok(shared_objectives) = oteryn_gameplay_quests::quest::death_objectives::shared()
+        else {
+            return UseDisposition::Rejected;
+        };
+        for (index, definition) in shared_objectives.iter().enumerate() {
+            let ledger = &states.encounter_phases.shared_deaths;
+            let now = self.owner_now().get();
+            if let Some(side) = definition
+                .mechanisms
+                .iter()
+                .position(|id| id == &callback.key)
+            {
+                let Some([off, on]) = callback.lever else {
+                    return UseDisposition::Rejected;
+                };
+                let open = after.appearance_id == off;
+                if !open && after.appearance_id != on {
+                    return UseDisposition::Rejected;
+                }
+                let Some(replacement) = map
+                    .facts
+                    .quest_callback_replacement(key, if open { on } else { off })
+                else {
+                    return UseDisposition::Rejected;
+                };
+                return if ledger.activate(
+                    index,
+                    side,
+                    definition,
+                    self.movement_cells(),
+                    now,
+                    open,
+                    || {
+                        map.facts.apply_quest_callback(
+                            key,
+                            expected_revision,
+                            replacement,
+                            &[],
+                            &[],
+                            false,
+                            None,
+                        )
+                    },
+                ) {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
+                };
+            }
+            if definition.entry == callback.key
+                && !runtime
+                    .bound_attacker_lease(actor, session)
+                    .is_ok_and(|lease| ledger.admits(index, definition, lease.character_id(), now))
+            {
+                return UseDisposition::Rejected;
+            }
+        }
         let binding = runtime.binding();
         let activation = runtime.content_pin().activation_sequence();
         let accepted_revision = map.facts.object_revision(key);

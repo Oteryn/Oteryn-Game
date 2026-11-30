@@ -106,8 +106,8 @@ pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterCreatureMorph, EncounterMonster,
     EncounterPhase, EncounterPlayer, EncounterTiming, EncounterWave, EncounterWaveSequence, Facing,
     ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PairedTransform,
-    PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, SharedLatch,
-    StepInTransition, TargetTransform,
+    PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion, RebirthPhase, RewardDoor,
+    SharedLatch, StepInTransition, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
