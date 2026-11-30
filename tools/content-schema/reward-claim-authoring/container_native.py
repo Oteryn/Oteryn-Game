@@ -99,8 +99,8 @@ def native_charge_item(item, profile):
             or item.get('stack_class') != 'NonStackable'
             or fact(item, 'charges', 'count') != charges
             or fact({'semantics': semantics}, 'charges', 'count') != charges
-            or semantics['container'] != {'state': 'NOT_APPLICABLE'}
-            or semantics['temporal'] != {'state': 'NOT_APPLICABLE'}):
+            or semantics.get('container') != {'state': 'NOT_APPLICABLE'}
+            or semantics.get('temporal') != {'state': 'NOT_APPLICABLE'}):
         return held
 
     def agrees(accepted, observed):
@@ -109,7 +109,8 @@ def native_charge_item(item, profile):
                 field in observed and agrees(value, observed[field]) for field, value in accepted.items())
         return accepted == observed
 
-    if (not all(agrees(item['semantics'][field], semantics[field]) for field in
+    # External native Item rows omit top-level UNKNOWN facts when compacted.
+    if (not all(agrees(item['semantics'][field], semantics.get(field, {'state': 'UNKNOWN'})) for field in
                 ('physical', 'stack', 'container', 'charges', 'fluid', 'temporal', 'weapon'))
             or any(fact({'semantics': semantics}, 'physical', field) is not True
                    for field in ('movable', 'pickupable'))
@@ -342,6 +343,7 @@ def derive(definition, items, stack_problem):
             # Existing chest source authoring deliberately strips outer LF:
             # quest-authoring/ots_chests.py:278-279. Keep its accepted hash.
             body = text['text'].strip('\n')
+            body = global_corrections.source_text(ids[0], body)
             if (not 1 <= len(body.encode()) <= 7996 or len(body) > 4000 or '\0' in body
                     or item_id(written.get('item', {})) != text['item_id']
                     or written.get('text_ref') != {'length': len(body), 'placeholders': [],

@@ -93,21 +93,6 @@ async fn settle(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let session = client.join_snapshot().game_session_id;
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        evidence(&format!(
-            "S04B_LOGOUT session={} status={:?} result={:?}",
-            uuid_text(session.as_bytes()),
-            reply.status,
-            reply.result
-        ));
-        return Err(format!("logout:status={:?}:result={:?}", reply.status, reply.result).into());
-    }
-    Ok(())
-}
-
 async fn accepted(client: &mut DevClientSession, intent: ChatIntent, step: &str) -> TestResult {
     expect_disposition(client, intent, ChatDisposition::Ok, step).await
 }
@@ -187,10 +172,10 @@ async fn prepare_sender(
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
-        "s04b-level".into(),
+        Some("s04b-level".to_owned()),
     )
     .await?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
     let mut client = connect_character(clients, tag, 0).await?;
@@ -423,7 +408,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         {
             return Err("relog-transient:no-open-channel-before-logout".into());
         }
-        logout(&mut a).await?;
+        harness_support::asserted_logout(&mut a, clients.url).await?;
         a = connect_character(&owner_clients, 0xe3, 0).await?;
         if channel_list(&mut a, "relog-transient-list")
             .await?
@@ -450,7 +435,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         Ok(b_name)
     }
     .await;
-    let b_logout = logout(&mut b).await;
+    let b_logout = harness_support::asserted_logout(&mut b, clients.url).await;
     let result = async {
         let recipient_name = result?;
         b_logout?;
@@ -468,5 +453,5 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         Ok(())
     }
     .await;
-    result.and(logout(&mut a).await)
+    result.and(harness_support::asserted_logout(&mut a, clients.url).await.map(|_| ()))
 }

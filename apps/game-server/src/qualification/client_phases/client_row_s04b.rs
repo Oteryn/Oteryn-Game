@@ -10,9 +10,7 @@ use wire::{ChatChannelList, PrivateChannelIntent};
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write as _;
-    let root = std::env::var_os("S04B_CAPTURE_DIR")
-        .or_else(|| std::env::var_os("E2E_ALL_CAPTURE_DIR"))
-        .ok_or("capture directory required")?;
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory required")?;
     std::fs::File::create_new(Path::new(&root).join(name))?.write_all(bytes)?;
     Ok(())
 }
@@ -211,10 +209,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("closed private channel still listed for owner".into());
     }
     for client in [&mut a, &mut b] {
-        let reply = client.session_mut().logout().await?;
-        if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("logout refused: {:?}", reply.result).into());
-        }
+        harness_support::asserted_logout(client, clients.url).await?;
     }
     Ok(expected.replace('\n', ";"))
 }

@@ -1,0 +1,7 @@
+{
+  "mechanic": "0605-actor-live-state",
+  "kind": "panels",
+  "id": "0605-actor-live-state-panel",
+  "status": "supported",
+  "entry": "view.rs::follow_caption"
+}

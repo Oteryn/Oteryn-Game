@@ -7,12 +7,31 @@ pub enum BossRewardsCommand {
     Browse(boss_rewards::BrowseRequest),
     Take(boss_rewards::TakeRequest),
     CollectAll(boss_rewards::CollectAllRequest),
+    /// Collect across all groups, then refresh this group if rewards remain.
+    CollectAllAndRefresh([u8; 16]),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BossRewardsReply {
     Browse(boss_rewards::BrowseReply),
     Collect(boss_rewards::CollectReply),
+    CollectWithPage {
+        collection: boss_rewards::CollectReply,
+        page: boss_rewards::BrowseReply,
+    },
+}
+
+impl BossRewardsReply {
+    #[must_use]
+    pub fn collection(&self) -> Option<&boss_rewards::CollectReply> {
+        match self {
+            Self::Collect(value)
+            | Self::CollectWithPage {
+                collection: value, ..
+            } => Some(value),
+            Self::Browse(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,40 +44,89 @@ pub async fn send<S: SessionStream>(
     session: &mut Session<S>,
     command: &BossRewardsCommand,
 ) -> Result<BossRewardsResponse, SessionError> {
-    let (kind, payload) = match command {
+    let (kind, payload, refresh_death) = match command {
         BossRewardsCommand::Browse(value) => (
             boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE,
             boss_rewards::encode_browse_request(value),
+            None,
         ),
         BossRewardsCommand::Take(value) => (
             boss_rewards::COMMAND_TYPE_BOSS_REWARD_TAKE,
             boss_rewards::encode_take_request(value),
+            None,
         ),
         BossRewardsCommand::CollectAll(value) => (
             boss_rewards::COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL,
             boss_rewards::encode_collect_all_request(value),
+            value.death,
+        ),
+        BossRewardsCommand::CollectAllAndRefresh(death) => (
+            boss_rewards::COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL,
+            boss_rewards::encode_collect_all_request(&boss_rewards::CollectAllRequest {
+                death: None,
+            }),
+            Some(*death),
         ),
     };
     let payload = payload.map_err(|_| SessionError::SessionUnusable)?;
     let result = session
         .gated_command(boss_rewards::CAPABILITY_BOSS_REWARDS_V1, kind, &payload)
         .await?;
-    let reply = matches!(
+    let reply = if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    )
-    .then(|| match command {
-        BossRewardsCommand::Browse(_) => {
-            boss_rewards::decode_browse_reply(&result.payload).map(BossRewardsReply::Browse)
-        }
-        BossRewardsCommand::Take(_) | BossRewardsCommand::CollectAll(_) => {
-            boss_rewards::decode_collect_reply(&result.payload).map(BossRewardsReply::Collect)
-        }
-    })
-    .transpose()
-    .map_err(|_| SessionError::SessionUnusable)?;
+    ) {
+        None
+    } else if kind == boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE {
+        let page = boss_rewards::decode_browse_reply(&result.payload)
+            .map_err(|_| SessionError::SessionUnusable)?;
+        Some(BossRewardsReply::Browse(page))
+    } else {
+        let collection = boss_rewards::decode_collect_reply(&result.payload)
+            .map_err(|_| SessionError::SessionUnusable)?;
+        let reply = if collection.status == boss_rewards::BossRewardStatus::Ok
+            && collection.moved > 0
+            && collection.remaining > 0
+            && let Some(death) = refresh_death
+            && let Some(page) = refresh_page(session, death).await
+        {
+            BossRewardsReply::CollectWithPage { collection, page }
+        } else {
+            BossRewardsReply::Collect(collection)
+        };
+        Some(reply)
+    };
     Ok(BossRewardsResponse {
         status: result.status,
         reply,
     })
+}
+
+async fn refresh_page<S: SessionStream>(
+    session: &mut Session<S>,
+    death: [u8; 16],
+) -> Option<boss_rewards::BrowseReply> {
+    // The receipt counts entitlements but cannot identify which rows are still live.
+    // Preserve the committed receipt even if this follow-up read fails.
+    let payload = boss_rewards::encode_browse_request(&boss_rewards::BrowseRequest {
+        death,
+        after_ordinal: 0,
+    })
+    .ok()?;
+    let result = session
+        .gated_command(
+            boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
+            boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE,
+            &payload,
+        )
+        .await
+        .ok()?;
+    if !matches!(
+        result.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) {
+        return None;
+    }
+    let page = boss_rewards::decode_browse_reply(&result.payload).ok()?;
+    (page.death == death && page.status == boss_rewards::BossRewardStatus::Ok).then_some(page)
 }

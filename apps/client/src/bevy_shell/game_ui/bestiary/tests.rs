@@ -16,7 +16,7 @@ fn command(
     };
     Ok(command)
 }
-fn click(app: &mut App, kind: Kind) -> Result {
+pub(super) fn click(app: &mut App, kind: Kind) -> Result {
     let entity = app
         .world_mut()
         .query::<(Entity, &Control)>()
@@ -27,7 +27,7 @@ fn click(app: &mut App, kind: Kind) -> Result {
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
-fn labels(app: &mut App) -> String {
+pub(super) fn labels(app: &mut App) -> String {
     app.world_mut()
         .query::<&Text>()
         .iter(app.world())
@@ -35,7 +35,10 @@ fn labels(app: &mut App) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-fn enabled(app: &mut App, kind: Kind) -> std::result::Result<bool, Box<dyn std::error::Error>> {
+pub(super) fn enabled(
+    app: &mut App,
+    kind: Kind,
+) -> std::result::Result<bool, Box<dyn std::error::Error>> {
     app.world_mut()
         .query::<(&Control, Has<bevy::ui::InteractionDisabled>)>()
         .iter(app.world())
@@ -324,7 +327,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     );
     Ok(())
 }
-fn charm_reply(
+pub(super) fn charm_reply(
     outcome: progression::CharmProgressionOutcome,
     fee_gold: u64,
     first: (u8, Option<u32>, u32),
@@ -860,4 +863,11 @@ fn refused_capture_query_after_a_credited_kill_retries_without_losing_the_baseli
         );
     }
     Ok(())
+}
+
+#[test]
+fn cgap_0001_bestiary_charms() -> Result {
+    bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0001-bestiary-charms", "retired", &[4, 5])
 }

@@ -1,5 +1,5 @@
 //! MARKET-1: installed migration and real depot-admitted command route.
-use super::market_fixtures::{scenario, snapshot};
+use super::market_fixtures::{scenario, scenario_with_personal_expiry, snapshot};
 
 use super::fixture::{Harness, debug, id, run};
 use super::{TestResult, prepare_current_session};
@@ -102,6 +102,30 @@ fn market_postgres_expiry_recovery_returns_buy_escrow_once() -> TestResult {
 #[test]
 fn market_postgres_expiry_clears_pending_match() -> TestResult {
     expiry_recovery(true)
+}
+
+#[test]
+fn market_offer_expires_after_thirty_days() -> TestResult {
+    personal_expiry(false, false)
+}
+
+#[test]
+fn market_offer_expiry_replays_once() -> TestResult {
+    personal_expiry(true, false)
+}
+
+#[test]
+fn market_history_materializes_all_three_due_offers_on_first_read() -> TestResult {
+    personal_expiry(true, true)
+}
+
+fn personal_expiry(replay: bool, three_offers: bool) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || scenario_with_personal_expiry(replay, three_offers).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "personal market expiry scenario panicked")??;
+    Ok(())
 }
 
 fn expiry_recovery(pending_match: bool) -> TestResult {

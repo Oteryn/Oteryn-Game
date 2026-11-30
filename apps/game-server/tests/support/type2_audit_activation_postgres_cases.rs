@@ -1,8 +1,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 // GOLD-FEE-ACT-1 cases (migration 0079, decision GOLD-FEE-ACT-PACKET-1 §2.1): the activation
 // table, the shared fence of every type-2 transaction, the outbox backstop with its exact
-// grandfather exception, and the reservation marker. The activation row is inserted by the
-// migration owner, as GOLD-FEE-ACT-2 will. Ordinary workspace runs report
+// grandfather exception, and the reservation marker. Fixtures start before the switch.
+// The activation SQL comes from migration 3836. Ordinary workspace runs report
 // PRE-ROUTING/NONCANONICAL when the routed database is absent.
 
 use crate::character_recovery_fence::CharacterRecoveryStore;
@@ -36,6 +36,7 @@ const WORLD: u8 = 42;
 const CHANNEL: u8 = 43;
 /// The last migration before 0079, for the backfill case.
 const BEFORE_ACTIVATION_SCHEMA: i64 = 78;
+const ACTIVATION_SQL: &str = include_str!("../../migrations/3836_type2_audit_activate_v2.sql");
 const ACTIVATE: &str = "INSERT INTO game_type2_audit_activation VALUES (1, now())";
 
 fn id(seed: u8) -> [u8; 16] {
@@ -141,7 +142,12 @@ impl Database {
         let migrator = &oteryn_gameplay_durability::GAME_MIGRATOR;
         match upto {
             Some(version) => migrator.run_to(version, &mut connection).await?,
-            None => migrator.run(&mut connection).await?,
+            None => {
+                oteryn_gameplay_durability::migrate_before_type2_activation_for_test(
+                    &mut connection,
+                )
+                .await?;
+            }
         }
         connection.close().await?;
         Ok(())
@@ -363,7 +369,9 @@ impl Harness {
     }
 
     async fn activate(&self) -> TestResult {
-        sqlx::query(ACTIVATE).execute(&self.pool).await?;
+        let mut tx = self.pool.begin().await?;
+        sqlx::raw_sql(ACTIVATION_SQL).execute(&mut *tx).await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -629,6 +637,16 @@ fn the_activation_row_selects_the_tuple_and_admits_only_exact_frozen_v1() -> Tes
         );
 
         harness.activate().await?;
+        let activation_row =
+            "SELECT activated_at::text FROM game_type2_audit_activation WHERE id = 1";
+        let first: String = sqlx::query_scalar(activation_row)
+            .fetch_one(&harness.pool)
+            .await?;
+        harness.activate().await?;
+        let replayed: String = sqlx::query_scalar(activation_row)
+            .fetch_one(&harness.pool)
+            .await?;
+        assert_eq!(first, replayed);
         assert_eq!(
             open_tuple(harness.runtime.clone()).await?,
             Type2EventTuple::V2
