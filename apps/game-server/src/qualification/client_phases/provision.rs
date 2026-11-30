@@ -26,7 +26,6 @@ pub(in crate::qualification) async fn provision_profile(
     expected_level: u32,
     profile: &str,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
     let vocation = match profile {
         "explorer" => "knight",
         "c16c-sorcerer" => "sorcerer",
@@ -40,27 +39,7 @@ pub(in crate::qualification) async fn provision_profile(
         oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
     )
     .ok_or("qualification profile has no source vitals")?;
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tools/qualification/node_boot/provision.py");
-    let profile = profile.to_owned();
-    let status = tokio::task::spawn_blocking(move || {
-        crate::qualification::provision_python()
-            .arg(script)
-            .args([
-                "--socket",
-                &socket,
-                "--session",
-                &session,
-                "--profile",
-                &profile,
-            ])
-            .status()
-    })
-    .await??;
-    if !status.success() {
-        return Err("node-boot fenced build provisioning failed".into());
-    }
+    request_profile(&client, profile).await?;
     let (result, logout, attempts, busy_timed_out) =
         client_world::logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -123,6 +102,35 @@ pub(in crate::qualification) async fn provision_profile(
         "provisioning build=fenced level={expected_level} items=axe,rope,shovel reload=fresh_admission"
     ));
     Ok(client)
+}
+
+pub(super) async fn request_profile(
+    client: &oteryn_dev_client::DevClientSession,
+    profile: &str,
+) -> TestResult {
+    let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/qualification/node_boot/provision.py");
+    let profile = profile.to_owned();
+    let status = tokio::task::spawn_blocking(move || {
+        crate::qualification::provision_python()
+            .arg(script)
+            .args([
+                "--socket",
+                &socket,
+                "--session",
+                &session,
+                "--profile",
+                &profile,
+            ])
+            .status()
+    })
+    .await??;
+    if !status.success() {
+        return Err("node-boot fenced build provisioning failed".into());
+    }
+    Ok(())
 }
 
 pub(super) fn item_index() -> TestResult<crate::content::item_ref::ItemDefinitionIndex> {

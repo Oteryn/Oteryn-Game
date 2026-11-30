@@ -11,6 +11,7 @@ use crate::qualification_wild_spawn as wild_spawn;
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
 
+pub(crate) const W19A_SHOPPER_PROFILE: &str = "w19a-shopper";
 pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
 pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
     soul_war::MINIMUM_LEVEL
@@ -22,7 +23,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
     let session = parse_operation_id(session.as_bytes())?;
-    if !matches!(profile, "i12" | "premium") {
+    if !matches!(profile, "i12" | "premium" | W19A_SHOPPER_PROFILE) {
         spell_build(profile)?;
     }
     Some((session, profile))
@@ -818,6 +819,29 @@ async fn prepare_build(
         *current.current_character_lease().character_id().as_bytes(),
     )
     .map_err(|error| format!("qualification character: {error:?}"))?;
+    if profile == W19A_SHOPPER_PROFILE {
+        let record = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            qualification_build::authority_busy,
+            async || root.read_current_character(authority, character).await,
+        )
+        .await
+        .map_err(qualification_build::debug)?;
+        if uuid_text(record.account_id.as_bytes()) != "01934f10-7c00-7000-8000-000000000023" {
+            return Err("qualification Christmas funds require the W19a account".into());
+        }
+        return prepare_items(
+            root,
+            authority,
+            proof,
+            &current,
+            native,
+            deadline,
+            &[(3035, 2)],
+        )
+        .await;
+    }
     if profile == "premium" {
         #[cfg(feature = "qualification-spawn")]
         {

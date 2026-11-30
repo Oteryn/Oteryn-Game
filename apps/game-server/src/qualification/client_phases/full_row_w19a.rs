@@ -3,8 +3,7 @@
 //!
 //! Player scenario:
 //! 1. Walk to the compiled Messenger of Santa, TALK "hi" and "trade", and read the
-//!    live offer price. If needed, walk to a real rat spawn, ATTACK and loot until
-//!    the character can afford two bags. Return on foot and open the shop again.
+//!    live offer price. The dedicated shopper starts with currency for two bags.
 //! 2. BUY each red Christmas bundle separately; expect two accepted purchases
 //!    and verify the exact inventory and gold change after each.
 //! 3. Send USE-WITH-POSITION for one bundle; expect Accepted/NothingToUse and no
@@ -49,30 +48,6 @@ fn gold_and_goods(
 ) -> (u64, BTreeMap<u32, u64>) {
     let gold = coins.iter().map(|(key, value)| items.remove(key).unwrap_or(0) * value).sum();
     (gold, items)
-}
-
-async fn earn_price(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    spawns: &oteryn_world_bundle::spawn::Table,
-    cost: u64,
-) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let coins = coin_values()?;
-    while gold_and_goods(quantities(client)?, &coins).0 < cost {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "step 1: rat ATTACK/loot deadline with carried_gold={}",
-                gold_and_goods(quantities(client)?, &coins).0
-            )
-            .into());
-        }
-        super::full_row_w22a::travel_to_named_spawn(client, world, spawns, "oteryn:creature.rat", "Rat").await?;
-        let entries = super::full_row_w22a::kill_and_open(client, "Rat").await?;
-        super::full_row_w22a::move_loot(client, &entries).await?;
-    }
-    Ok(())
 }
 
 async fn wait_quantities(
@@ -338,17 +313,43 @@ pub(super) async fn acquire_bundles(client: &mut DevClientSession, clients: &Sea
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let (mut intent, mut count) = quote(client, world, &metadata.npcs).await?;
+    let (intent, count) = quote(client, world, &metadata.npcs).await?;
     let cost = u64::from(intent.expected_unit_price) * u64::from(BUNDLES_TO_BUY);
-    if gold_and_goods(quantities(client)?, &coin_values()?).0 < cost {
-        earn_price(client, world, &metadata.spawns, cost).await?;
-        (intent, count) = quote(client, world, &metadata.npcs).await?;
+    let gold = gold_and_goods(quantities(client)?, &coin_values()?).0;
+    if gold < cost {
+        return Err(format!("W19a shopper has {gold} gold and needs {cost}").into());
     }
     acquire(client, &intent, count).await
 }
 
+pub(super) async fn connect_buyer(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    let mut client = connect_character(clients, tag, 0).await?;
+    provisioning::request_profile(&client, crate::node::serve::W19A_SHOPPER_PROFILE).await?;
+    let (result, reply, _, _) = logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("W19a fixture logout refused: {reply}").into());
+    }
+    drop(client);
+    connect_character(clients, tag, 0).await
+}
+
+pub(super) async fn shopper_account(clients: &SeamClients<'_>) -> TestResult<(String, [u8; 16])> {
+    let account = required("NODE_BOOT_W19A_ACCOUNT_ID")?;
+    let character = super::full_row_g01::fixture_character(clients, &account).await?;
+    Ok((account, character))
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xa9).await?;
+    let (account, character) = shopper_account(clients).await?;
+    let clients = &SeamClients {
+        accounts: &[account],
+        characters: &[character],
+        ..*clients
+    };
+    let mut client = connect_buyer(clients, 0xa9).await?;
     let purchase_sequence = acquire_bundles(&mut client, clients).await?;
     let before_refusal = quantities(&client)?;
     let position = client.world_spatial().actor_position;
@@ -424,7 +425,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step 5: LOGOUT refused".into());
     }
     drop(client);
-    let mut client = connect_world(clients, 0xaa).await?;
+    let mut client = connect_character(clients, 0xaa, 0).await?;
     if client.join_snapshot().game_session_id == old_session || quantities(&client)? != saved {
         return Err(format!(
             "step 5: fresh admission lost durable outcome; observed={:?}",

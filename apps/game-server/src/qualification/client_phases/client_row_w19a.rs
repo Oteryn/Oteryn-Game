@@ -52,7 +52,13 @@ async fn wait_inventory(client: &mut DevClientSession) -> TestResult<oteryn_dev_
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_character(clients, 0x8f, 1).await?;
+    let (account, character) = super::full_row_w19a::shopper_account(clients).await?;
+    let clients = &SeamClients {
+        accounts: &[account],
+        characters: &[character],
+        ..*clients
+    };
+    let mut client = super::full_row_w19a::connect_buyer(clients, 0x8f).await?;
     let index = provisioning::item_index()?;
     let bag_ref = provisioning::item_reference(&index, BAG_ID)?;
     let rules = oteryn_gameplay_items::reward_bag::event_containers::event_container_rules()
