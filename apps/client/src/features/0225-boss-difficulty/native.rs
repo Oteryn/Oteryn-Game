@@ -5,11 +5,16 @@ use oteryn_client_ui::boss_difficulty::{BossDifficultyPanel, Intent, request};
 pub(in crate::play) fn difficulty_levels(
     reply: Option<&oteryn_client_runtime::boss_difficulty::Reply>,
 ) -> std::ops::RangeInclusive<u16> {
-    0..=match reply {
+    match reply {
+        Some(oteryn_client_runtime::boss_difficulty::Reply::Window {
+            unlocked_max,
+            maximum_difficulty,
+            ..
+        }) if *unlocked_max > 0 => 1..=(*unlocked_max).min(*maximum_difficulty),
         Some(oteryn_client_runtime::boss_difficulty::Reply::Window {
             maximum_difficulty, ..
-        }) => *maximum_difficulty,
-        _ => 0,
+        }) => 0..=*maximum_difficulty,
+        _ => 0..=0,
     }
 }
 
@@ -55,6 +60,9 @@ pub(in crate::play) fn submit(
                 panel.feedback = Some(tr!("Enter a difficulty from 0 to 28"));
                 return None;
             };
+            if panel.reply.is_some() && !difficulty_levels(panel.reply.as_ref()).contains(&value) {
+                return None;
+            }
             panel.difficulty = value;
         }
         panel.context = Some(id);

@@ -162,7 +162,7 @@ fn boss_difficulty_native_actions_use_admitted_commands() {
 mod context;
 
 #[test]
-fn difficulty_dropdown_uses_the_server_confirmed_maximum() {
+fn difficulty_dropdown_uses_the_server_confirmed_unlock_limit() {
     for maximum in [25, 28] {
         let reply = Reply::Window {
             context: [1; 16],
@@ -170,13 +170,13 @@ fn difficulty_dropdown_uses_the_server_confirmed_maximum() {
             boss_creature_key: "oteryn:phosphorus".into(),
             content_revision: "r1".into(),
             selected_difficulty: maximum,
-            personal_highest: maximum - 1,
-            unlocked_max: maximum,
+            personal_highest: 2,
+            unlocked_max: 3,
             maximum_difficulty: maximum,
         };
         assert_eq!(
             native::difficulty_levels(Some(&reply)).collect::<Vec<_>>(),
-            (0..=maximum).collect::<Vec<_>>()
+            vec![1, 2, 3]
         );
     }
     assert_eq!(native::difficulty_levels(None).collect::<Vec<_>>(), vec![0]);
@@ -196,10 +196,11 @@ fn w21_live_boss_difficulty_replay() -> Result<(), Box<dyn std::error::Error>> {
     let capture = std::fs::read_to_string(path.join("commands.txt"))?;
     let steps = [
         ("open", 0, "1"),
-        ("preview", 1, "2"),
-        ("cancel", 3, "2"),
+        ("preview", 1, "1"),
+        ("cancel", 3, "1"),
         ("open-locked", 0, "1"),
         ("start-locked", 2, "2"),
+        ("preview-retained", 1, "1"),
         ("relog-open", 0, "1"),
         ("start-unlocked", 2, "1"),
     ];
@@ -251,8 +252,10 @@ fn w21_live_boss_difficulty_replay() -> Result<(), Box<dyn std::error::Error>> {
         previous = (result.command_id, result.server_sequence);
 
         let form = form(&link);
-        (form.set_open)(&mut lock(&link.mailbox), true);
         if action == 0 {
+            if matches!(step, "open" | "relog-open") {
+                assert!(!(form.snapshot)(&lock(&link.mailbox)).0);
+            }
             use oteryn_client_ui::boss_encounter::Intent as BossIntent;
             use oteryn_protocol_oteryn::boss_encounter as wire;
             outbox.boss_encounter_initialize(true);
@@ -277,15 +280,43 @@ fn w21_live_boss_difficulty_replay() -> Result<(), Box<dyn std::error::Error>> {
             assert!(!pending);
             values[2] = choice.to_owned();
             (form.submit)(&mut mailbox, &link.commands, action, values);
-            assert!((form.snapshot)(&mailbox).1);
+            if step == "start-locked" {
+                assert!(!(form.snapshot)(&mailbox).1);
+                assert!(mailbox.boss_difficulty.feedback.is_none());
+                assert!(commands.try_recv().is_err());
+            } else {
+                assert!((form.snapshot)(&mailbox).1);
+            }
             drop(mailbox);
 
-            let PlayCommand::Feature(command) = commands.try_recv()? else {
-                return Err("W21 form emitted a non-feature command".into());
-            };
-            assert_eq!((command.capability, command.kind), (225, 431));
-            assert_eq!(command.payload, w21_decode_hex(request)?);
-            assert!(commands.try_recv().is_err());
+            if step == "start-locked" {
+                // The live row probes the wire rule separately from the blocked control.
+                use oteryn_client_runtime::boss_difficulty::{Request, decode_request};
+                assert_eq!(
+                    decode_request(&w21_decode_hex(request)?),
+                    Ok(Request::Start {
+                        context: refused_context.ok_or("missing locked draft")?,
+                        difficulty: 2
+                    })
+                );
+                let (reply, _) =
+                    oteryn_client_ui::boss_difficulty_pity::decode(pity, &result.payload)
+                        .ok_or("missing locked refusal")?;
+                assert_eq!(
+                    reply,
+                    Reply::Refused {
+                        context: refused_context,
+                        reason: oteryn_client_runtime::boss_difficulty::Refusal::DifficultyLocked,
+                    }
+                );
+            } else {
+                let PlayCommand::Feature(command) = commands.try_recv()? else {
+                    return Err("W21 form emitted a non-feature command".into());
+                };
+                assert_eq!((command.capability, command.kind), (225, 431));
+                assert_eq!(command.payload, w21_decode_hex(request)?);
+                assert!(commands.try_recv().is_err());
+            }
             outbox.boss_difficulty_result(&result);
         }
 
@@ -309,19 +340,6 @@ fn w21_live_boss_difficulty_replay() -> Result<(), Box<dyn std::error::Error>> {
                         .any(|line| line == "Difficulty window closed by server")
                 );
             }
-            ("start-locked", Some(Reply::Refused { context, reason })) => {
-                assert_eq!(context, refused_context);
-                assert_eq!(
-                    reason,
-                    oteryn_client_runtime::boss_difficulty::Refusal::DifficultyLocked
-                );
-                assert!(fields[1].is_empty());
-                assert!(
-                    rendered
-                        .lines()
-                        .any(|line| line == "Server refusal: DifficultyLocked")
-                );
-            }
             (
                 _,
                 Some(Reply::Window {
@@ -334,21 +352,42 @@ fn w21_live_boss_difficulty_replay() -> Result<(), Box<dyn std::error::Error>> {
                     maximum_difficulty: 25,
                     ..
                 }),
-            ) if matches!(step, "open" | "preview" | "open-locked" | "relog-open") => {
+            ) if matches!(
+                step,
+                "open"
+                    | "preview"
+                    | "open-locked"
+                    | "relog-open"
+                    | "start-locked"
+                    | "preview-retained"
+            ) =>
+            {
                 assert_eq!(boss_key, BOSS);
                 assert_eq!(boss_creature_key, "oteryn:creature.mimar_haffar");
-                assert_eq!(selected_difficulty.to_string(), choice);
-                assert_eq!(fields[2], choice);
+                assert_eq!(selected_difficulty, 1);
+                assert_eq!(fields[2], "1");
+                assert_eq!(rendered.lines().next(), Some("Difficulty 1-1"));
+                if step == "start-locked" {
+                    assert!(
+                        rendered
+                            .lines()
+                            .any(|line| line == "The server refused the difficulty choice")
+                    );
+                }
                 assert_eq!(
                     rendered
                         .lines()
                         .filter(|line| line.starts_with("Selected difficulty:"))
                         .collect::<Vec<_>>(),
-                    [format!("Selected difficulty: {choice}")]
+                    ["Selected difficulty: 1"]
                 );
                 match step {
                     "open" => closed_context = Some(context),
                     "preview" => assert_eq!(Some(context), closed_context),
+                    "start-locked" | "preview-retained" => {
+                        assert_eq!(Some(context), refused_context);
+                        assert_eq!(panel.context, refused_context);
+                    }
                     "open-locked" => {
                         assert_ne!(Some(context), closed_context);
                         refused_context = Some(context);

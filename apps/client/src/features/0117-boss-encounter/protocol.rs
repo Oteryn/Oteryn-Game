@@ -19,12 +19,17 @@ impl Outbox {
             }
             mailbox.boss_difficulty.pity_selected
         };
-        if let Some((oteryn_client_runtime::boss_difficulty::Reply::Window { .. }, _)) =
+        if matches!(
+            response.status,
+            oteryn_client_runtime::CommandStatus::Accepted
+                | oteryn_client_runtime::CommandStatus::DuplicateReplay
+        ) && let Some((oteryn_client_runtime::boss_difficulty::Reply::Window { .. }, _)) =
             oteryn_client_ui::boss_difficulty_pity::decode(pity_selected, &response.payload)
         {
             self.boss_difficulty_result(response);
             let mut mailbox = lock(&self.0);
             mailbox.boss_encounter.pending = false;
+            mailbox.boss_difficulty.open = true;
             return;
         }
         let mut mailbox = lock(&self.0);
@@ -65,6 +70,10 @@ pub(in crate::play) fn activity_scope_receipt(
 
 #[cfg(all(test, bevy_shell))]
 impl Outbox {
-    pub(crate) fn bevy_bosstiary_initialize(&self) { self.boss_encounter_initialize(true); }
-    pub(crate) fn bevy_bosstiary_result(&self, result: &GatedCommandResult) { self.boss_encounter_result(result); }
+    pub(crate) fn bevy_bosstiary_initialize(&self) {
+        self.boss_encounter_initialize(true);
+    }
+    pub(crate) fn bevy_bosstiary_result(&self, result: &GatedCommandResult) {
+        self.boss_encounter_result(result);
+    }
 }

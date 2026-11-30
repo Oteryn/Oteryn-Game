@@ -68,6 +68,22 @@ pub fn apply_result(panel: &mut BossDifficultyPanel, result: &GatedCommandResult
         panel.feedback = Some(tr!("The server returned an invalid difficulty reply"));
         return false;
     };
+    if let Reply::Refused {
+        context: Some(context),
+        reason: boss_difficulty::Refusal::DifficultyLocked,
+    } = &reply
+        && panel.context == Some(*context)
+        && let Some(Reply::Window {
+            context: draft,
+            selected_difficulty,
+            ..
+        }) = &panel.reply
+        && draft == context
+    {
+        panel.difficulty = *selected_difficulty;
+        panel.feedback = Some(tr!("The server refused the difficulty choice"));
+        return true;
+    }
     panel.context = match &reply {
         Reply::Window {
             context,

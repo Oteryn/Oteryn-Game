@@ -195,6 +195,17 @@ pub(in crate::play) fn enqueue_difficulty(
     {
         return;
     }
+    if matches!(
+        intent,
+        oteryn_client_ui::boss_difficulty::Intent::Preview
+            | oteryn_client_ui::boss_difficulty::Intent::Start
+    ) && !crate::play::feature_0225_boss_difficulty::view::native::difficulty_levels(
+        mailbox.boss_difficulty.reply.as_ref(),
+    )
+    .contains(&difficulty)
+    {
+        return;
+    }
     mailbox.boss_difficulty.difficulty = difficulty;
     if let Some(command) =
         oteryn_client_ui::boss_difficulty::request(&mut mailbox.boss_difficulty, intent)

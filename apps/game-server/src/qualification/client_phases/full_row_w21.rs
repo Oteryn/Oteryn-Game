@@ -17,7 +17,8 @@ const BOSS: &str = "oteryn:boss.mimar_haffar";
 const CREATURE: &str = "oteryn:creature.mimar_haffar";
 const MAXIMUM: u16 = 25;
 const OPENING: u16 = 1;
-const PREVIEW: u16 = 2;
+const PREVIEW: u16 = 1;
+const LOCKED: u16 = 2;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -101,10 +102,11 @@ async fn act(
         hex(&payload),
         hex(&result.payload),
     )?;
-    let reply = panel
-        .reply
-        .clone()
-        .ok_or_else(|| format!("step={step} observed=no-reply"))?;
+    let (reply, _) = oteryn_dev_client::client_ui::boss_difficulty_pity::decode(
+        panel.pity_selected,
+        &result.payload,
+    )
+    .ok_or_else(|| format!("step={step} observed=no-reply"))?;
     if let Reply::Refused { reason, .. } = &reply {
         evidence(&format!(
             "W21 refusal={reason:?} step={step} command_id={} server_sequence={}",
@@ -203,7 +205,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if locked_context == context {
         return Err("step=open-locked observed=reused-context".into());
     }
-    panel.difficulty = PREVIEW;
+    // Probe the server rule directly. The native client must block this choice.
+    panel.difficulty = LOCKED;
     match act(
         &mut client,
         &mut panel,
@@ -221,6 +224,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     if context_row(clients, locked_context).await? != Some((Some(i32::from(OPENING)), false)) {
         return Err("step=start-locked observed=refusal-mutated-context".into());
+    }
+    if panel.context != Some(locked_context) || panel.difficulty != OPENING {
+        return Err("step=start-locked observed=client-lost-draft".into());
+    }
+    let retained = expect_window(
+        act(
+            &mut client,
+            &mut panel,
+            Intent::Preview,
+            "preview-retained",
+            &mut capture,
+        )
+        .await?,
+        OPENING,
+    )?;
+    if retained != locked_context {
+        return Err("step=preview-retained observed=replaced-context".into());
     }
     let logout = client.session_mut().logout().await?;
     if logout.status != oteryn_protocol_oteryn::CommandStatus::Accepted
