@@ -59,7 +59,7 @@ impl PlayLink {
             return Self::submit_use_with(
                 &mut mailbox,
                 commands,
-                origin,
+                action,
                 Target::Item(source),
                 None,
             );
@@ -72,14 +72,14 @@ impl PlayLink {
     pub(in crate::play) fn submit_use_with(
         mailbox: &mut Mailbox,
         commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
-        source: oteryn_session::ItemHandle,
+        action: Action,
         target: Target,
         selection: Option<Selection>,
     ) -> bool {
-        mailbox.world_context.targeting = None;
+        mailbox.world_context.clear_targeting();
         let command = Command {
             target,
-            action: Action::UseOn(source),
+            action,
             selection,
         };
         if commands
@@ -175,7 +175,7 @@ impl PlayView {
         PlayLink::submit_use_with(
             &mut mailbox,
             &link.commands,
-            source,
+            action,
             target,
             Some(Selection { position, binding }),
         );

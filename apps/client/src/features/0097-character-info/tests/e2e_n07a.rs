@@ -383,9 +383,10 @@ fn e2e_n07a_replays_title_ownership_selection_and_refusal() -> Result<(), LiveEr
                     oteryn_session::property_services::character_info::decode_ineligible_title(payload),
                     Some(wire::CharacterTitle::AdeptArmorer),
                 );
-                eprintln!("N07A_LIVE_REPLAY session={session} relog={relog} sha256={digest}");
                 Ok(())
             })
         })?
-        .join().map_err(|_| "native title replay panicked")?
+        .join().map_err(|_| "native title replay panicked")??;
+    eprintln!("N07A_LIVE_REPLAY session={session} relog={relog} sha256={digest}");
+    Ok(())
 }

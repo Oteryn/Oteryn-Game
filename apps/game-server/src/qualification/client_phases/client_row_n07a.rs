@@ -229,7 +229,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     request_fixture_control(
         uuid_text(prep.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "n07a-titles".into(),
+        "n07a-titles".to_owned(),
     )
     .await?;
     harness_support::asserted_logout(&mut prep, scope.url).await?;
