@@ -236,7 +236,6 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
-    npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
