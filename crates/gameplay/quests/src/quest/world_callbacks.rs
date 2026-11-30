@@ -38,6 +38,7 @@ pub enum Trigger {
     Use,
     StepIn,
     StepOut,
+    RemoveItem,
 }
 
 #[cfg(test)]
@@ -78,6 +79,8 @@ mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
 mod questpc7_compat;
+mod remove_item;
+pub use remove_item::remove_item_transform;
 #[cfg(test)]
 mod scripted_teleport_tests;
 #[cfg(test)]
@@ -1088,7 +1091,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         let unique_storage: BTreeSet<_> = callback.storage.iter().map(|s| &s.track).collect();
         let operation_tracks: BTreeSet<_> = callback.operations().map(|s| &s.track).collect();
         let alias_positions: BTreeSet<_> = selector.position_aliases.iter().copied().collect();
-        if !completed_quests::valid(callback)
+        if (callback.trigger == Trigger::RemoveItem && (authored || !remove_item::admitted(callback)))
+            || !completed_quests::valid(callback)
             || (callback.key == super::dreamer_fire_bug::IGNITE
                 && !super::dreamer_fire_bug::callbacks().contains(callback))
             || (matches!(
@@ -1133,7 +1137,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.action.is_none()
                 && selector.native.is_none()
                 && callback.effects.place_item.is_none()
-                && !callback.effects.loot_merchant)
+                && !callback.effects.loot_merchant
+                && callback.trigger != Trigger::RemoveItem)
             || selector.position.is_some_and(|p| !valid_pos(p))
             || selector
                 .native

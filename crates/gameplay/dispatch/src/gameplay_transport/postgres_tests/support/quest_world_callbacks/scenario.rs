@@ -3760,8 +3760,7 @@ fn scenario_case(
                 &h,
                 &authority,
                 &world,
-                name.ends_with("full-backpack"),
-                name.ends_with("capacity"),
+                name,
             ))
             .await?;
         } else if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {

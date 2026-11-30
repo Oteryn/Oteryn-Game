@@ -1,8 +1,8 @@
 """Compile the owned batch-3 callback shards into the existing bounded registry.
 
-The generated index records only this batch's keys. Rebuilding never removes or
-reauthors a callback belonging to another batch, including the ten qualified
-mainland Monk shrines. Held source branches are deliberately outside world/.
+The generated index records only this batch's keys. This compiler also applies
+the authored appearance lifecycle to the ten mainland Monk shrines. Held source
+branches are outside world/.
 """
 from __future__ import annotations
 
@@ -102,7 +102,18 @@ def outputs(root):
         if len(callbacks) != expected:
             raise ValueError(f'QUESTPC callback source changed: {name}')
         shards[name] = {'schema': 1, 'callbacks': callbacks}
-    world, index = compile_callbacks(read(root / WORLD), index, shards)
+    existing = read(root / WORLD)
+    reset, = shards['content/quests/world-callbacks/batch3-a-monk-shrine-reset.json']['callbacks']
+    # Crystal actions_mainland_shrines.lua lights a successful shrine. Crystal
+    # data/items/items.xml gives 50244 a 30-second decay back to the unlit form.
+    for row in existing['callbacks']:
+        if row['quest'] == reset['quest'] and row.get('monk_reward'):
+            if row['selector']['appearance'] != reset['effects']['transform']:
+                raise ValueError(f'Monk shrine reset does not restore {row["key"]}')
+            effects = row.setdefault('effects', {})
+            effects['transform'] = reset['selector']['appearance']
+            effects['reset_after_ms'] = 30_000
+    world, index = compile_callbacks(existing, index, shards)
     encode = lambda value: json.dumps(value, ensure_ascii=False, indent=2) + '\n'
     return {WORLD: encode(world), INDEX: encode(index)}
 
