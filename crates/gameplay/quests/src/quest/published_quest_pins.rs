@@ -670,6 +670,7 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         &[
             hash(b"286f3e0a4fdaff0ae2a14494889fe2d3492c5bbd4d8668a4f9b2cdaa48e37e7e"),
             hash(b"6121b5603a681798d7e21ba2d8fddfb3a3479f7133f5672c824f6ea72cce87fe"),
+            hash(b"5054575cd55c76480522bdc31bab711873fc7dd859b3832d4bcacbeeede0259e"),
             hash(b"9f3e5b1cb514d0aa4c8b475fd041fc61910791a53da2ce3ebd1cc80c9d31d2ab"),
             hash(b"43161afcc986695e8999938e3395de140ec57134c00b1e89bcbe0e640775b5a0"),
             hash(b"4fe40f437a6acad51a574510d5d0bcef6dd7476ff7b1bed9438cc6b88c222ffe"),
@@ -810,6 +811,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             hash(b"26da6d39754ac853af2a65436856b5b6f8b860dbdd5a5db4553b16fe2009ce4e"),
         ],
     ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        hash(b"faab6766a35836e4f9ee56374c2d111e262375ea8fbe03da6c6f531ac98e1bfa"),
+        &[hash(
+            b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f",
+        )],
+    ),
 ];
 
 // Published by the production loader on main at 95e63dc1c, before Dread Lord.
@@ -871,6 +879,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
     ),
     (
+        "oteryn:quest.grave_danger_quest",
+        hash(b"9f8957002452ecfe907a4be7430a5910db697ac88b74efe8dfaeab0dce568531"),
+        hash(b"1c45adf9b31fceb05beebd7ece7bf2ff4d8dabfa8a761c1f025d6354b44e578e"),
+    ),
+    (
         "oteryn:quest.grimvale_quest",
         GRIMVALE_INVESTIGATION_UNIT,
         GRIMVALE_SHAMAN_TREASURE_PIN,
@@ -904,6 +917,46 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         "oteryn:quest.the_new_frontier_quest",
         hash(b"6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233"),
         NEW_FRONTIER_AUTHORED_PIN,
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
+        hash(b"64adbc090f3a6fb5d23717f20df5a460637154420ef736f9c01d710d5f4a0867"),
+    ),
+    (
+        "oteryn:quest.nightmare_outfits_quest",
+        hash(b"dc94a505cae469502aacecb2886cf794f483a0a5082583c9c9fdf505f592bca2"),
+        hash(b"03cb9086b70431c8864b610ad9cc5576067edd75052d0ec223ca76490dd9b283"),
+    ),
+    (
+        "oteryn:quest.outfit_and_addon_quests",
+        hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
+        hash(b"8cda89e00ef93db039243d2a73e122442a6d1f38a33e5519b49a1e2eccc328bc"),
+    ),
+    (
+        "oteryn:quest.the_beginning_quest",
+        hash(b"e7262552558e41f8213c5f4a8dd38f9b976f772606b06df3ba258b3fd545e0ec"),
+        hash(b"b192b6a7b8470fcff0dd3385f370d569032e8a112d422493b316e83fd575af29"),
+    ),
+    (
+        "oteryn:quest.the_new_frontier_quest",
+        hash(b"61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f"),
+        hash(b"3972a5350c7004e83ad325f3e690326746498fff5d92426d03d6760c028f641d"),
+    ),
+    (
+        "oteryn:quest.the_new_frontier_quest",
+        hash(b"6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233"),
+        hash(b"3972a5350c7004e83ad325f3e690326746498fff5d92426d03d6760c028f641d"),
+    ),
+    (
+        "oteryn:quest.the_new_frontier_quest",
+        NEW_FRONTIER_AUTHORED_PIN,
+        hash(b"3972a5350c7004e83ad325f3e690326746498fff5d92426d03d6760c028f641d"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+        hash(b"faab6766a35836e4f9ee56374c2d111e262375ea8fbe03da6c6f531ac98e1bfa"),
     ),
 ];
 
@@ -977,16 +1030,29 @@ fn retain<'a>(
         let active = catalogue.definition_hash(quest);
         if is_successor(quest, current, active) {
             let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
+            let grave_defaults = previous.contains(&GRAVE_DANGER_PRE_ZELOS).then(|| {
+                catalogue
+                    .declared_tracks()
+                    .filter(|track| track.quest == quest)
+                    .map(|track| (track.key.clone(), track.initial))
+                    .collect::<std::collections::BTreeMap<_, _>>()
+            });
             let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
             for hash in previous.iter().copied().chain(unit_pin) {
-                if !predecessors
-                    .iter()
-                    .any(|predecessor| predecessor.hash == hash)
+                let defaults = if hash == GRAVE_DANGER_PRE_ZELOS {
+                    grave_defaults.clone().unwrap_or_default()
+                } else {
+                    Default::default()
+                };
+                if let Some(predecessor) = predecessors
+                    .iter_mut()
+                    .find(|predecessor| predecessor.hash == hash)
                 {
-                    predecessors.push(NpcDefinitionPredecessor {
-                        hash,
-                        defaults: Default::default(),
-                    });
+                    if hash == GRAVE_DANGER_PRE_ZELOS {
+                        predecessor.defaults = defaults;
+                    }
+                } else {
+                    predecessors.push(NpcDefinitionPredecessor { hash, defaults });
                 }
             }
         }
@@ -1151,14 +1217,7 @@ mod tests {
             .chain(AUTHORED_GAMEPLAY_PREDECESSORS)
         {
             let active = catalogue.definition_hash(quest);
-            if AUTHORED_GAMEPLAY_PREDECESSORS
-                .iter()
-                .any(|&(owner, pin, _)| owner == quest && pin == current)
-            {
-                assert_eq!(active, Some(current), "{quest}");
-            } else {
-                assert!(is_successor(quest, current, active), "{quest}: {active:?}");
-            }
+            assert!(is_successor(quest, current, active), "{quest}: {active:?}");
             let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
             for pin in previous.iter().copied().chain(unit_pin) {
                 let actual = npc_rules::legacy_defaults(catalogue, quest, &pin);

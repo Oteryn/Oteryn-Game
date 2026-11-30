@@ -1097,8 +1097,12 @@ mod tests {
         let registries = [
             crate::quest::world_callbacks::EMBEDDED,
             // QMECH source cohorts retain their separate registration owners.
+            include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!(
                 "../../../../../content/quests/world-callbacks/dream-courts-encounters.json"
             ),
@@ -1122,6 +1126,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/m07-too-hot-columns.json"),
             include_str!("../../../../../content/quests/world-callbacks/m09-treasure.json"),
             include_str!("../../../../../content/quests/world-callbacks/m39-stories.json"),
+            include_str!("../../../../../content/quests/world-callbacks/nrwicked-minibosses.json"),
             include_str!("../../../../../content/quests/world-callbacks/oramond-native-roots.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/podzilla-room-actions.json"
@@ -1155,6 +1160,9 @@ mod tests {
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/targuna-arrival.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/the-new-frontier-arena.json"
+            ),
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
@@ -1352,6 +1360,11 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        for route in ["egress", "entry"] {
+            assert!(expected.insert(format!(
+                "oteryn:quest-callback/worldchg-m31/down_the_drain/{route}"
+            )));
+        }
         for callback in crate::quest::world_callbacks::parse(include_str!(
             "../../../../../content/quests/world-callbacks/rathleton-civic.json"
         ))? {
@@ -1527,7 +1540,8 @@ mod tests {
                 .evaluate(transition, &BTreeMap::new(), 0)
                 .err()
         };
-        assert_eq!(evaluate(&embedded()), Some(QuestRefusal::NotSupported));
+        let source = reparse(&document).expect("inexact source guard loads");
+        assert_eq!(evaluate(&source), Some(QuestRefusal::NotSupported));
 
         // The same transition with its guard marked exact is executable again.
         let mut exact = document.clone();

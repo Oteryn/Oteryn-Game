@@ -770,7 +770,7 @@ fn storage_owner_preserves_order_and_rejects_unowned_effects() -> Result<(), Npc
 
 // The accepted source cohorts from both parents retain these exact predecessors.
 // Draconia has no historical definition; Stag and schema2 have separate owners.
-const EXPECTED_LEGACY_QUESTS: [&str; 29] = [
+const EXPECTED_LEGACY_QUESTS: [&str; 30] = [
     "oteryn:quest.a_father_s_burden_quest",
     "oteryn:quest.a_pirates_tail",
     "oteryn:quest.bigfoot_s_burden_quest",
@@ -786,6 +786,7 @@ const EXPECTED_LEGACY_QUESTS: [&str; 29] = [
     "oteryn:quest.kilmaresh_quest",
     "oteryn:quest.marlin_trophy_quest",
     "oteryn:quest.outfit_and_addon_quests",
+    "oteryn:quest.sea_of_light_quest",
     "oteryn:quest.the_ape_city_quest",
     "oteryn:quest.the_beginning_quest",
     "oteryn:quest.the_djinn_war_efreet_faction",
@@ -960,9 +961,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .collect::<std::collections::BTreeSet<_>>(),
         std::collections::BTreeSet::from([None, Some(questpc2_gnomus_source::PROGRAM)])
     );
-    // The distinct quest set counts Gnomus once; its second source programme
-    // and the two separately checked authored programmes each add a runtime owner.
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 3);
+    // Two classic owners have an additional programme and two authored owners use schema 2.
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 4);
     assert_eq!(
         runtime
             .programs()
@@ -1375,7 +1375,6 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             "oteryn:quest.draconia_quest",
             Some("oteryn:quest-npc-program.draconia"),
         ),
-        ("oteryn:quest.sea_of_light_quest", None),
         ("oteryn:quest.the_order_of_the_stag_quest", None),
         (
             questpc2_gnomus_source::QUEST,

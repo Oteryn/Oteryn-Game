@@ -620,6 +620,9 @@ struct Document {
     callbacks: Vec<RewardCallback>,
 }
 
+const RATHLETON_CIVIC: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json");
+
 const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/shared-reward-callbacks.json"),
     include_str!("../../../../../content/quests/chosen-reward-callbacks.json"),
@@ -655,7 +658,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/q115-rookie-guard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json"),
+    RATHLETON_CIVIC,
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
@@ -1150,6 +1153,23 @@ fn external_track_owners() -> Result<&'static [(String, String)], String> {
                     if !storage.read_only {
                         owners.push((callback.quest.clone(), storage.track));
                     }
+                }
+            }
+            // The generated shared shard declares the vote balance, while the
+            // civic shard contains the exact writer for that balance.
+            let civic: Document =
+                serde_json::from_str(RATHLETON_CIVIC).map_err(|error| error.to_string())?;
+            for ballot in civic
+                .callbacks
+                .iter()
+                .filter(|callback| civic_ballot_is_valid(callback))
+            {
+                for participant in &ballot.participants {
+                    owners.extend(
+                        participant
+                            .tracks()
+                            .map(|track| (participant.quest.clone(), track.into())),
+                    );
                 }
             }
             for objective in super::death_objectives::load()? {
@@ -1923,6 +1943,10 @@ const OUTFIT_PKQ3_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins
 const OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins::hash(
     b"f1267841995a84edbc1ffc43fbbd9707214f32ec2a423e9e81dd6f0675908f9e",
 );
+const OUTFIT_SUB_ENC2_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins::hash(
+    b"7bb8ca7448edc726b43bb1fad5e89ae978c569b0c12a2ad3155f2c2597a4ff7a",
+);
+
 const OUTFIT_SOURCE_ACTION_TRACKS: &[&str] = &[
     "oteryn:quest-progress/quest/u7_8/druid_outfits/wolf_tooth_chain",
     "oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow",
@@ -2523,7 +2547,10 @@ pub(super) fn retain_outfit_reward_predecessor(
     // including its own absent-track defaults. No stored rows or pins are changed.
     let needs_capture = retained.is_none();
     let predecessors = active.predecessors.entry(QUEST.into()).or_default();
-    if complete.0 == OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN {
+    if matches!(
+        complete.0,
+        OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN | OUTFIT_SUB_ENC2_REWARDS_BEFORE_CITIZEN
+    ) {
         // The earlier reward projections predate the six donor source actions.
         // The pkq3 completion branches use the same full set of absent values.
         let historical_defaults = |defaults: &BTreeMap<String, i64>| {
@@ -2535,6 +2562,12 @@ pub(super) fn retain_outfit_reward_predecessor(
         };
         let tracks = historical_defaults(&before.1);
         let rewards: BTreeMap<_, _> = historical_defaults(&complete.1);
+        if complete.0 == OUTFIT_SUB_ENC2_REWARDS_BEFORE_CITIZEN {
+            predecessors.push(super::NpcDefinitionPredecessor {
+                hash: OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN,
+                defaults: complete.1.clone(),
+            });
+        }
         predecessors.extend([
             super::NpcDefinitionPredecessor {
                 hash: OUTFIT_TRACKS_BEFORE_CITIZEN,
@@ -3073,11 +3106,17 @@ mod tests {
         let source = include_str!("../../../../../content/quests/shared-reward-callbacks.json");
         let original: serde_json::Value =
             serde_json::from_str(source).map_err(|e| e.to_string())?;
+        let writable = original["tracks"].as_array().ok_or("tracks")?;
         let index = original["callbacks"]
             .as_array()
             .ok_or("callbacks")?
             .iter()
-            .position(|c| c.get("state_ops").is_some())
+            .position(|callback| {
+                let track = &callback["state_ops"][0]["track"];
+                writable.iter().any(|declaration| {
+                    declaration["writable"] == true && declaration["key"] == *track
+                })
+            })
             .ok_or("operations")?;
         for case in 0..4 {
             let mut document = original.clone();
@@ -3090,11 +3129,12 @@ mod tests {
                 }
                 2 => callback["state_ops"][0]["effect"] = serde_json::json!({"kind":"execute_sql"}),
                 _ => {
+                    let target = callback["state_ops"][0]["track"].clone();
                     let declaration = document["tracks"]
                         .as_array_mut()
                         .ok_or("tracks")?
                         .iter_mut()
-                        .find(|t| t["writable"] == true)
+                        .find(|t| t["key"] == target)
                         .ok_or("writable")?;
                     declaration["writable"] = false.into();
                 }
@@ -3495,7 +3535,7 @@ mod tests {
             .npc_legacy
             .get(outfit)
             .ok_or("published Citizen predecessor")?;
-        assert_eq!(*pre_citizen_pin, OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN);
+        assert_eq!(*pre_citizen_pin, OUTFIT_SUB_ENC2_REWARDS_BEFORE_CITIZEN);
         for (pin, tracks) in [
             (OUTFIT_TRACKS_BEFORE_CITIZEN, 51),
             (OUTFIT_REWARDS_BEFORE_CITIZEN, 52),
