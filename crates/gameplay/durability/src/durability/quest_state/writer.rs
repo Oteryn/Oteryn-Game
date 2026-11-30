@@ -958,6 +958,10 @@ impl DurabilityRoot {
                     if matches!(input.as_ref(), super::soul_war_source::SoulWarSourceAction::Step(_))
             ) && !soul_step
             || matches!(request.cause, QuestCause::SourceStep(_)) != soul_step
+            || matches!(request.cause, QuestCause::MonsterStep(_))
+            || oteryn_gameplay_quests::quest::world_callbacks::escort::rules()
+                .map_err(|_| CharacterProgressionError::InvalidInput)?
+                .iter().any(|rule| rule.transition == request.transition_key)
             || matches!(request.cause, QuestCause::SourceThink(_)) && !area_input
             || source_action.is_some()
                 && ((context.is_some() && !soul_step)

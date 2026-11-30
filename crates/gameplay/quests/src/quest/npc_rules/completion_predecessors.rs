@@ -63,6 +63,15 @@ pub(super) fn register(
     // Absent tracks retain their source defaults. Entries without an explicit
     // revision were measured on the complete deployed catalogue at 871c1dec7.
     for (quest, hash) in [
+        // Staging 9b1743d95 before adding the Ordnance step and turn-in.
+        (
+            "oteryn:quest.dangerous_depths_quest",
+            [
+                0xb1, 0x9e, 0x1d, 0x3f, 0x99, 0xec, 0xda, 0xf1, 0x23, 0x50, 0x1f, 0x7b, 0xa3, 0xa5,
+                0x4c, 0xa1, 0x84, 0xbe, 0x81, 0x1b, 0x7e, 0x4e, 0x6a, 0x9f, 0x8c, 0x6f, 0x33, 0x07,
+                0xf3, 0x2a, 0x0a, 0xcb,
+            ],
+        ),
         // Staging 9b1743d95, before Santiago's scripted health lesson.
         (
             "oteryn:quest.the_beginning_quest",

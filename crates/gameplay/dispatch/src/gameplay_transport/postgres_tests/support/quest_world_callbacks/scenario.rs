@@ -3776,8 +3776,13 @@ fn scenario_case(
             )
             .await?;
         } else if name == "questpc2-gnomus-ordnance" {
-            super::super::questpc2_gnomus_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
+            let npc = super::super::questpc2_gnomus_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
                 .await?;
+            if matches!(variant, "escort" | "bonus") {
+                super::super::questpc2_gnomus_fixtures::escort_turn_in(
+                    &mut owner, &mut admitted, &h, &authority, npc, variant == "bonus",
+                ).await?;
+            }
         } else if name == "questpc2-gerimor-assignments" {
             super::super::questpc2_gerimor_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
                 .await?;

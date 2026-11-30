@@ -52,6 +52,16 @@
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomus.lua:119-176"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/points",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2147483647,
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomus.lua:147-161"
+      ]
     }
   ],
   "rules": [
@@ -71,10 +81,9 @@
           "value": 3
         },
         {
-          "kind": "storage",
+          "kind": "storage_time",
           "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/time_task_ordnance",
-          "op": "gt",
-          "value": 0
+          "op": "gt"
         }
       ],
       "reply": [
@@ -115,10 +124,9 @@
           "value": 3
         },
         {
-          "kind": "storage",
+          "kind": "storage_time",
           "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/time_task_ordnance",
-          "op": "le",
-          "value": 0
+          "op": "le"
         }
       ],
       "reply": [
@@ -260,6 +268,147 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomus.lua:143-145"
+      ],
+      "exclude_keywords": [
+        "measurements",
+        "charting",
+        "suspicious device",
+        "status",
+        "gnomes",
+        "dwarves",
+        "scouts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/dangerous_depths/gnomus/report-1",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "npc": "oteryn:npc.gnomus",
+      "trigger": "say",
+      "keywords": [
+        "ordnance"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/gnomes_count",
+          "op": "ge",
+          "value": 5
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/crawlers_count",
+          "op": "lt",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "The other are already telling stories about you. Please return to me later if you want to help out some more!"
+      ],
+      "effects": [
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/time_task_ordnance",
+          "value": 72000
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i27654",
+          "count": 1
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/points",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomus.lua:156-161"
+      ],
+      "exclude_keywords": [
+        "measurements",
+        "charting",
+        "suspicious device",
+        "status",
+        "gnomes",
+        "dwarves",
+        "scouts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/dangerous_depths/gnomus/report-2",
+      "quest": "oteryn:quest.dangerous_depths_quest",
+      "npc": "oteryn:npc.gnomus",
+      "trigger": "say",
+      "keywords": [
+        "ordnance"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/gnomes_count",
+          "op": "ge",
+          "value": 5
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/crawlers_count",
+          "op": "ge",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "AMAZING! Not only did you salve all our friends - you also rescued the animals! Here is your reward and bonus! ...",
+        "The other are already telling stories about you. Please return to me later if you want to help out some more!"
+      ],
+      "effects": [
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/time_task_ordnance",
+          "value": 72000
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i27654",
+          "count": 2
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/points",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/ordnance",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomus.lua:147-155"
       ],
       "exclude_keywords": [
         "measurements",

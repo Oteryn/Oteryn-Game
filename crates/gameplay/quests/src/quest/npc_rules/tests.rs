@@ -1999,6 +1999,58 @@ fn beginning_carlos_outfit_branch_completes_the_tutorial() -> Result<(), NpcRule
 }
 
 #[test]
+fn dangerous_depths_escort_turn_in_points_bonus_and_repeat_boundary() -> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let prefix = "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/";
+    let mut facts = Facts::empty();
+    let mission = format!("{prefix}ordnance");
+    let cooldown = format!("{prefix}time_task_ordnance");
+    facts.tracks.insert(mission.clone(), 2);
+    facts.tracks.insert(format!("{prefix}gnomes_count"), 5);
+    for (crawlers, count) in [(2, 1), (3, 2)] {
+        facts
+            .tracks
+            .insert(format!("{prefix}crawlers_count"), crawlers);
+        let input = facts.input("oteryn:npc.gnomus", "ordnance", 1);
+        let plan = catalogue
+            .plan(&input)?
+            .ok_or_else(|| NpcRuleError::Invalid("escort report".into()))?;
+        assert!(
+            plan.track_changes
+                .iter()
+                .any(|change| change.key == mission && change.after == 3)
+        );
+        assert!(plan.track_changes.iter().any(
+            |change| change.key == cooldown && change.after == input.now_epoch_seconds + 72_000
+        ));
+        assert!(
+            plan.track_changes
+                .iter()
+                .any(|change| change.key == format!("{prefix}points")
+                    && change.after - change.before == i64::from(count))
+        );
+        assert!(plan.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::GiveItem { item, count: grants, .. } if item == "oteryn:item.tibia.i27654" && *grants == count)));
+    }
+    facts.tracks.insert(mission, 3);
+    let now = facts
+        .input("oteryn:npc.gnomus", "ordnance", 1)
+        .now_epoch_seconds;
+    facts.tracks.insert(cooldown.clone(), now + 1);
+    let input = facts.input("oteryn:npc.gnomus", "ordnance", 1);
+    let blocked = catalogue
+        .plan(&input)?
+        .ok_or_else(|| NpcRuleError::Invalid("escort cooldown".into()))?;
+    assert_eq!(blocked.next_topic, 1);
+    facts.tracks.insert(cooldown, now);
+    let input = facts.input("oteryn:npc.gnomus", "ordnance", 1);
+    let repeat = catalogue
+        .plan(&input)?
+        .ok_or_else(|| NpcRuleError::Invalid("repeat offer".into()))?;
+    assert_eq!(repeat.next_topic, 22);
+    Ok(())
+}
+
+#[test]
 fn measuring_tibia_reports_require_distinct_named_completed_areas() -> Result<(), NpcRuleError> {
     use std::collections::BTreeSet;
     const QUEST: &str = "oteryn:quest.authored.measuring_tibia_quest";

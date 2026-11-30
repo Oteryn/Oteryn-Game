@@ -1,4 +1,4 @@
-"""Pinned Gnomus ordnance admission; no escort completion or reward lowering."""
+"""Pinned Gnomus ordnance admission and repeatable escort rewards."""
 import hashlib
 import json
 from pathlib import Path
@@ -39,11 +39,14 @@ def outputs(root):
 
     mission = 'gnomes/ordnance'
     cooldown = 'gnomes/time_task_ordnance'
+    def time_guard(op):
+        return dict(kind='storage_time', track=PREFIX + cooldown, op=op)
+
     rules = [
         rule('cooldown', 'ordnance', [121], [topic(1)],
-             [guard(mission, 'eq', 3), guard(cooldown, 'gt', 0)], '119-123'),
+             [guard(mission, 'eq', 3), time_guard('gt')], '119-123'),
         rule('repeat-offer', 'ordnance', list(range(126, 131)), [topic(22)],
-             [guard(mission, 'eq', 3), guard(cooldown, 'le', 0)], '124-133'),
+             [guard(mission, 'eq', 3), time_guard('le')], '124-133'),
         rule('initial-offer', 'ordnance', list(range(136, 141)), [topic(22)],
              [guard(mission, 'lt', 1)], '134-142'),
         rule('pending-first', 'ordnance', [144], [topic(1)],
@@ -51,6 +54,15 @@ def outputs(root):
         rule('pending-escort', 'ordnance', [144], [topic(1)],
              [guard(mission, 'eq', 2), guard('gnomes/gnomes_count', 'lt', 5)], '143-145'),
     ]
+    for count, op, reply, span in ((1, 'lt', [157], '156-161'),
+                                    (2, 'ge', [149, 150], '147-155')):
+        rules.append(rule(f'report-{count}', 'ordnance', reply, [
+            dict(kind='set_now_plus', track=PREFIX + cooldown, value=72000),
+            dict(kind='give_item', item='oteryn:item.tibia.i27654', count=count),
+            dict(kind='add', track=PREFIX + 'gnomes/points', value=count),
+            write(mission, 3), topic(1),
+        ], [guard(mission, 'eq', 2), guard('gnomes/gnomes_count', 'ge', 5),
+            guard('gnomes/crawlers_count', op, 3)], span))
     for first, op in ((True, 'lt'), (False, 'ge')):
         effects = ([write('questline', 1)] if first else []) + [
             write(mission, 1), write('gnomes/gnomes_count', 0),
@@ -74,6 +86,10 @@ def outputs(root):
               for t in q['tracks'] if t['key'] in wanted]
     if len(tracks) != len(wanted):
         raise ValueError('GNOMUS_TRACK_SET')
+    # The runtime measurements programme already declares the shared points ledger.
+    measurements = json.loads((root / 'content/dialogues/quest-rules/quest-batch3-qn3-dangerous_depths.json').read_bytes())
+    points = next(track for track in measurements['tracks'] if track['key'] == PREFIX + 'gnomes/points')
+    tracks.append({**points, 'sources': [cite('147-161')]})
     document = dict(schema=1, program_key=PROGRAM, quest=QUEST, tracks=tracks, rules=rules,
                     source_files=[dict(path=SOURCE, sha256=SHA, revision=REV)])
     return {OUTPUT: json.dumps(document, ensure_ascii=False, indent=2) + '\n'}
