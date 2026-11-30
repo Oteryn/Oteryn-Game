@@ -21,6 +21,53 @@ async fn budget(h: &Harness, item: u8) -> TestResult<Option<i64>> {
         .bind(id(item).as_slice()).fetch_optional(&h.pool).await?)
 }
 
+async fn capacity_read_releases_clock(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<InventoryCapacity> {
+    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let mut lock = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_item_imbuements IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *lock)
+        .await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock)
+        .await?;
+    let probe = async {
+        let available = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                     WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(blocker)
+                .fetch_one(&h.pool)
+                .await?;
+                if waiting {
+                    return Ok::<_, sqlx::Error>(
+                        owner.states.timed_items.imbuements.try_lock().is_ok(),
+                    );
+                }
+            }
+        })
+        .await??;
+        Ok::<_, Box<dyn std::error::Error>>(available)
+    };
+    let (capacity, clock_available) =
+        tokio::join!(owner.observe_inventory_capacity(admitted), async {
+            let available = probe.await;
+            lock.rollback().await?;
+            available
+        });
+    drop(permit);
+    assert!(
+        clock_available?,
+        "an item move holding the spell lane must be able to snapshot imbuements during capacity SQL"
+    );
+    capacity.ok_or_else(|| "base capacity".into())
+}
+
 async fn equip(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -89,10 +136,7 @@ pub(super) async fn exercise(
         reply.and_then(|r| r.window).ok_or("window")?.applied[0].remaining_ms,
         1000
     );
-    let base = owner
-        .observe_inventory_capacity(admitted)
-        .await
-        .ok_or("base capacity")?;
+    let base = capacity_read_releases_clock(h, owner, admitted).await?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)

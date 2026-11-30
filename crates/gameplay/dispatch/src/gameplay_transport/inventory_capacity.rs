@@ -49,14 +49,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let house_origin = self.resident_origin(admitted).await;
-        // Keep the pending checkpoint stable across the fenced observation.
-        let clocks = self.states.timed_items.imbuements.lock().await;
-        let pending = clocks
-            .get(&fence.game_session_id)
-            .and_then(|clock| clock.pending.as_ref());
-        let weights = NativeItemWeights(native)
-            .with_wheel(self.premium_coordinator)
-            .with_pending_imbuements(pending);
+        // The advisory read uses an owned snapshot so pickups can take the clock lock
+        // under the spell lane even while this connection waits for SQL.
+        let weights = {
+            let clocks = self.states.timed_items.imbuements.lock().await;
+            let pending = clocks
+                .get(&fence.game_session_id)
+                .and_then(|clock| clock.pending.as_ref());
+            NativeItemWeights(native)
+                .with_wheel(self.premium_coordinator)
+                .with_pending_imbuements(pending)
+        };
         let (capacity, carried) = self
             .root
             .read_inventory_capacity(self.character, self.holder, fence, house_origin, &weights)
