@@ -55,6 +55,7 @@ mod counter_initials;
 mod counter_initials_tests;
 mod counterparts;
 pub mod court_warlock;
+pub mod cradle;
 mod craft_epoch;
 mod dense_ground;
 mod dense_step_teleport;
@@ -756,6 +757,7 @@ pub(super) fn embedded_callbacks() -> Result<&'static [Callback], String> {
 
 fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     let mut callbacks = parse(EMBEDDED)?;
+    callbacks.extend(parse(cradle::SOURCE)?);
     callbacks.extend(parse(
         &serde_json::json!({"schema":1,"callbacks":[court_warlock::callback()?]}).to_string(),
     )?);

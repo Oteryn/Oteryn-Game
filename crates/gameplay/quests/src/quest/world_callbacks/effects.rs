@@ -327,6 +327,8 @@ pub struct Encounter {
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
+    #[serde(rename = "cradle_of_monsters")]
+    Cradle,
     #[serde(rename = "arbaziloth")]
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
@@ -428,7 +430,10 @@ impl Callback {
 pub(super) fn valid(callback: &Callback) -> bool {
     let effects = &callback.effects;
     let exact_arbaziloth = super::arbaziloth::exact(callback);
-    if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {
+    let exact_cradle = super::cradle::exact(callback);
+    if (callback.key == super::arbaziloth::KEY && !exact_arbaziloth)
+        || (callback.key == super::cradle::KEY && !exact_cradle)
+    {
         return false;
     }
     let inputs = &effects.carried_inputs;
@@ -930,6 +935,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::personal_trial::admitted(callback)
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
+                && !exact_cradle
                 && !callback.starts_merchant_wave()
                 && (!lever
                     || (effects.scene.is_none()
@@ -993,6 +999,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let source_party = encounter.phase.is_some();
         let delayed = encounter.phase == Some(EncounterPhase::CourtWarlock);
         if (delayed && !super::court_warlock::exact(callback))
+            || (encounter.phase == Some(EncounterPhase::Cradle) && !exact_cradle)
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {

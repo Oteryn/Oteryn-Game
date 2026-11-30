@@ -154,6 +154,7 @@ pub(super) async fn active_cooldowns(
         SourceBossLever::CourtWarlock => {
             oteryn_gameplay_quests::quest::world_callbacks::court_warlock::BOSS
         }
+        SourceBossLever::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
         SourceBossLever::Arbaziloth => "oteryn:boss.arbaziloth",
     };
     Ok(sqlx::query_as(

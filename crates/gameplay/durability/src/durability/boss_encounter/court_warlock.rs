@@ -14,6 +14,7 @@ use sqlx::{Postgres, Transaction};
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
+    Cradle,
     Arbaziloth,
 }
 
@@ -34,13 +35,14 @@ impl SourceBossLever {
     fn boss(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
+            Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
         }
     }
 
     fn cooldown_seconds(self) -> u64 {
         match self {
-            Self::CourtWarlock => 72_000,
+            Self::CourtWarlock | Self::Cradle => 72_000,
             // Crystal 201189f8 arbaziloth_lever.lua, timeToFightAgain.
             Self::Arbaziloth => 20 * 60 * 60,
         }

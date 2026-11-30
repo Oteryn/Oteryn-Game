@@ -338,6 +338,21 @@ fn source_icons(
             });
             project_player_source_icons(keys, hazard, torment)
         }
+        world_spatial::VisibleKind::Creature
+            if runtime.matches_live_creature_identity(actor, b"oteryn:creature.the_monster") =>
+        {
+            use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
+            match runtime.encounter_damage_rule(actor) {
+                Some(EncounterDamageRule::Reduction { percent }) if percent >= 5 => {
+                    vec![NativeCreatureIcon {
+                        category: 0,
+                        id: 9,
+                        count: u16::from(percent / 5),
+                    }]
+                }
+                _ => Vec::new(),
+            }
+        }
         world_spatial::VisibleKind::Creature => runtime
             .soulpit_variant(actor)
             .and_then(|tag| SoulpitCreatureIcon::from_stack(tag.stack as u8).ok())

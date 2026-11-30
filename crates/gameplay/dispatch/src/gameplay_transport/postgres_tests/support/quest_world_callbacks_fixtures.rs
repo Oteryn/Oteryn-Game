@@ -1142,9 +1142,9 @@ pub(super) fn world_cells(
                 reference: native
                     .item_index()?
                     .definition_ref("Item", key, "definition-r1")?,
-                solid: Some(false),
+                solid: Some(key == "oteryn:item.tibia.i2184"),
                 blocks_projectile: false,
-                pickupable: true,
+                pickupable: !matches!(key, "oteryn:item.tibia.i2184" | "oteryn:item.tibia.i42075" | "oteryn:item.tibia.i39949"),
                 door: false,
             })
         },

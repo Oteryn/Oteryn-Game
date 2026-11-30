@@ -12,6 +12,8 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use std::sync::Mutex;
 
+mod cradle;
+
 const MAX_ENCOUNTERS: usize = 64;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
@@ -34,6 +36,7 @@ pub(super) struct ActivePhase {
 enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
+    Cradle(Box<cradle::MonsterFight>),
     Cults(Box<CultsEncounter>),
 }
 
@@ -42,6 +45,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
+            Self::Cradle(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
         }
     }
@@ -50,6 +54,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
+            Self::Cradle(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
         }
     }
@@ -58,6 +63,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
+            Self::Cradle(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
         }
     }
@@ -70,6 +76,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
+            Self::Cradle(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
         }
     }
@@ -81,6 +88,7 @@ impl Fight {
         match self {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
+            Self::Cradle(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
         }
     }
@@ -136,9 +144,9 @@ impl Registry {
                 Ok(false) => {}
             }
             if !phase.fight.is_current(runtime) {
-                return !phase.clear_fire();
+                return !phase.clear_terrain();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_)) {
+            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::Cradle(_)) {
                 return true;
             }
             match phase.fight.victors(runtime) {
@@ -186,6 +194,57 @@ impl Registry {
         // Keep terminal admission credit until the same lethal turn captures it.
         // The next reservation releases a completed lever key independently of
         // corpse lifetime, after this synchronous death publication finishes.
+    }
+
+    pub(super) fn creature_step(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &crate::map::facts::BundleFacts,
+        actor: ExactActorRef,
+        at: MovementLocalPosition,
+        now: u64,
+    ) {
+        let Ok(mut active) = self.active.lock() else {
+            return;
+        };
+        for phase in active.iter_mut() {
+            if let Fight::Cradle(fight) = &mut phase.fight {
+                fight.step(runtime, map, phase.key, actor, at, now);
+            }
+        }
+    }
+
+    pub(super) fn cradle_reward_participant(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        actor: &super::kill_reward::FrozenBossParticipant,
+    ) -> bool {
+        let Ok(active) = self.active.lock() else {
+            return false;
+        };
+        let Some(phase) = active
+            .iter()
+            .find(|p| matches!(&p.fight, Fight::Cradle(fight) if fight.contains_terminal(target)))
+        else {
+            return runtime.encounter_damage_rule(target).is_none();
+        };
+        phase
+            .fight
+            .victors(runtime)
+            .ok()
+            .flatten()
+            .is_some_and(|roster| {
+                roster.iter().any(|&(member, session)| {
+                    session == actor.session
+                        && runtime
+                            .bound_attacker_lease(member, session)
+                            .is_ok_and(|lease| {
+                                lease.character_id() == actor.character
+                                    && lease.generation() == actor.lease_generation
+                            })
+                })
+            })
     }
 
     pub(super) fn has_terminal(&self, runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> bool {
@@ -254,6 +313,21 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if encounter.phase == Some(EncounterPhase::Cradle) {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::Cradle(Box::new(cradle::MonsterFight::bind(
+                runtime, players, actors, &cells, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
     if encounter.phase == Some(EncounterPhase::Arbaziloth) {
         let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             cells.index()
@@ -528,6 +602,15 @@ impl ActivePhase {
         Ok(true)
     }
 
+    fn clear_terrain(&mut self) -> bool {
+        if let Fight::Cradle(fight) = &mut self.fight {
+            return cradle::facts(&self.cells)
+                .and_then(|map| fight.clear_terrain(map, self.key))
+                .is_ok();
+        }
+        self.clear_fire()
+    }
+
     fn clear_fire(&mut self) -> bool {
         let Some(fire) = self.fire else { return true };
         let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
@@ -681,7 +764,7 @@ fn tick_phases(
             Ok(false) => {}
         }
         if !phase.fight.is_current(runtime) {
-            return !phase.clear_fire();
+            return !phase.clear_terrain();
         }
         let now_ms = now_us / 1_000;
         if let Err(error) = phase.tick_fire(runtime, now_ms) {
@@ -694,13 +777,21 @@ fn tick_phases(
             return true;
         }
         let ActivePhase {
-            key, fight, cells, ..
+            key,
+            fight,
+            cells,
+            room,
+            ..
         } = phase;
         let advance = match fight {
             Fight::Arbaziloth(fight) => fight
                 .advance(runtime, now_ms, |runtime, at| placement(cells, runtime, at))
                 .map(|_| ()),
             Fight::CourtWarlock(fight) => match tick_court_warlock(runtime, fight, cells, now_us) {
+                Ok(keep) => return keep,
+                Err(error) => Err(error),
+            },
+            Fight::Cradle(fight) => match fight.tick(runtime, cells, room, *key, now_us) {
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
@@ -736,13 +827,35 @@ fn tick_court_warlock(
         return Ok(true);
     }
 
+    eject(
+        runtime,
+        cells,
+        players,
+        oteryn_gameplay_quests::quest::world_callbacks::court_warlock::EXIT,
+    )?;
+    fight.retire(runtime)?;
+    Ok(false)
+}
+
+fn eject(
+    runtime: &mut ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    players: Vec<(
+        ExactActorRef,
+        crate::foundation::MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )>,
+    exit: oteryn_gameplay_quests::quest::world_callbacks::Position,
+) -> Result<(), CarrierError> {
+    if players.is_empty() {
+        return Ok(());
+    }
     let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
         cells.index()
     else {
         return Err(CarrierError::PlanConflict);
     };
     let closed = crate::map::floor::BundleDoors(&index.map().facts);
-    let exit = oteryn_gameplay_quests::quest::world_callbacks::court_warlock::EXIT;
     let destination = MovementLocalPosition {
         x: i32::from(exit.x),
         y: i32::from(exit.y),
@@ -765,6 +878,5 @@ fn tick_court_warlock(
         );
     }
     runtime.commit_quest_relocation(proofs, || true)?;
-    fight.retire(runtime)?;
-    Ok(false)
+    Ok(())
 }
