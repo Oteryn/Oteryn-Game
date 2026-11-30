@@ -68,7 +68,15 @@ fn parse_amount(text: &str) -> Option<u64> {
 /// In particular, an account command must cancel an unfinished exchange instead of being
 /// mistaken for the exchange amount (or its confirmation response).
 fn bank_command_precedes_exchange(has_pending_exchange: bool, text: &str) -> bool {
-    has_pending_exchange && super::super::bank_npc::parse(text).is_ok()
+    use super::super::bank_npc::{self, BankNpcError};
+    has_pending_exchange
+        && match bank_npc::parse(text) {
+            Ok(_) => true,
+            Err(BankNpcError::AmountOutOfRange) => {
+                super::bank_dialogue::inline_coin_amount_kind(text).is_some()
+            }
+            Err(_) => false,
+        }
 }
 fn quote(exchange: CoinExchange, amount: u64) -> String {
     // Preserve the two reversed-quantity confirmation strings in pinned Canary. The actual

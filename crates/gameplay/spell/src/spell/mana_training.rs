@@ -289,7 +289,7 @@ mod tests {
         use super::super::cast::{CharacterCastFacts, PlayerSpellState};
         use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
 
-        const START: i64 = 1_788_508_800;
+        const START: i64 = 1_788_494_400; // September 4, 04:00 UTC.
         let formula = formula();
         let mut before = PlayerSpellState::new(
             CharacterCastFacts {
