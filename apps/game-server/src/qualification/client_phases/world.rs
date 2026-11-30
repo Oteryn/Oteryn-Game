@@ -3521,13 +3521,12 @@ async fn connect_character_with_capabilities(
     Ok(client)
 }
 
-async fn travel_to_spawn(
-    client: &mut oteryn_dev_client::DevClientSession,
+fn route_to_spawn(
     world: &BundleWorld,
+    from: TilePos,
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
-) -> TestResult {
-    let from = tile(client.world_spatial().actor_position)?;
+) -> Option<Vec<StepDirection>> {
     let points: Vec<_> = spawns
         .sources
         .iter()
@@ -3539,7 +3538,7 @@ async fn travel_to_spawn(
                 .is_some_and(|entry| entry.key == creature)
         })
         .collect();
-    let path = route(world, from, |at| {
+    route(world, from, |at| {
         !world
             .base()
             .tile(at.x, at.y, at.floor)
@@ -3548,7 +3547,17 @@ async fn travel_to_spawn(
                 at.floor == *floor && at.x.abs_diff(point.x) <= 1 && at.y.abs_diff(point.y) <= 1
             })
     })
-    .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
+}
+
+async fn travel_to_spawn(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    creature: &str,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route_to_spawn(world, from, spawns, creature)
+        .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
     walk(client, world, &path).await?;
     for _ in 0..32 {
         let here = client.world_spatial().actor_position;
