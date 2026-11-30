@@ -27,6 +27,7 @@ pub(super) fn prepare_catalogue()
 }
 
 pub mod changes;
+pub mod creature_cycle;
 
 async fn seasonal_for_epoch(
     tx: &mut Transaction<'_, Postgres>,
@@ -479,6 +480,9 @@ pub(super) async fn change_active(
     key: &str,
 ) -> Result<bool, DurabilityError> {
     lock_admission_relations(tx).await?;
+    if key == creature_cycle::HORSE_STATION.key || key == creature_cycle::HORSE_STATION_STABLED {
+        return creature_cycle::station_active(tx, world, key).await;
+    }
     let row: Option<(String,bool)> = sqlx::query_as("SELECT s.reset_epoch::text,s.active FROM game_world_change_states s JOIN game_world_reset_active a USING(world_id,reset_epoch) WHERE s.world_id=encode($1,'hex')::uuid AND s.change_key=$2 FOR SHARE OF s")
         .bind(world.as_bytes().as_slice()).bind(key).fetch_optional(&mut **tx).await?;
     if let Some((epoch, active)) = row {

@@ -411,6 +411,17 @@ pub(crate) async fn apply(
     {
         return Ok(false);
     }
+    use oteryn_gameplay_quests::quest::authored_bindings::{HORSE_RENTAL_CALLBACKS, HORSE_RENTAL_MOUNTS};
+    if HORSE_RENTAL_CALLBACKS.contains(&callback.key.as_str()) {
+        let Some(cosmetics) = admission.native.cosmetics() else { return Ok(false); };
+        if !HORSE_RENTAL_MOUNTS.iter().all(|key| cosmetics.mount_metadata(key).is_some())
+            || !crate::durability::world_event::creature_cycle::rent_station_horse(
+                tx, fence.runtime_scope.world_id(),
+            ).await?
+        {
+            return Ok(false);
+        }
+    }
     if let Some(fee) = &callback.fee {
         use crate::durability::item_fee_burn::{
             FeeBurnCause, FeeBurnError, FeeBurnRequest, burn_quest_reward_fee_in_transaction,

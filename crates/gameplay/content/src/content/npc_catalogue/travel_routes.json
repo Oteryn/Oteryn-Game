@@ -49,6 +49,23 @@
     "carpet": false
   },
   {
+    "key": "oteryn:service.travel.appaloosa/thais",
+    "keyword": "transport",
+    "aliases": [
+      "thais"
+    ],
+    "price": 125,
+    "premium": false,
+    "x": 32449,
+    "y": 32226,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "world_change": "horse_station/stabled"
+  },
+  {
     "key": "oteryn:service.travel.brodrosch/cormaya",
     "keyword": "cormaya",
     "price": 160,
@@ -2372,6 +2389,23 @@
     "postman": false,
     "held": false,
     "carpet": false
+  },
+  {
+    "key": "oteryn:service.travel.palomino/venore",
+    "keyword": "transport",
+    "aliases": [
+      "venore"
+    ],
+    "price": 125,
+    "premium": false,
+    "x": 32850,
+    "y": 32124,
+    "floor": 7,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "world_change": "horse_station/stabled"
   },
   {
     "key": "oteryn:service.travel.pemaret/edron",

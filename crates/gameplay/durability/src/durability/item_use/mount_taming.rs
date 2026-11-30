@@ -19,6 +19,7 @@ pub struct MountTamingRequest {
     pub target_identity: [u8; 16],
     pub target_generation: u64,
     pub creature_key: String,
+    pub station_escape_generation: Option<i64>,
     pub cosmetics: NativeCosmeticsView,
     pub draw: u64,
     pub achievements: Vec<AchievementGrantRequest>,
@@ -151,6 +152,13 @@ async fn attempt(
         .map_err(|_| ItemUseError::AuthorityRejected)?;
     if root.content_revision != item.content_revision
         || root.ruleset_revision != item.ruleset_revision
+    {
+        return Err(ItemUseError::StaleState);
+    }
+    if let Some(generation) = request.station_escape_generation
+        && !crate::durability::world_event::creature_cycle::escape_generation_active(
+            tx, fence.runtime_scope.world_id(), generation,
+        ).await?
     {
         return Err(ItemUseError::StaleState);
     }

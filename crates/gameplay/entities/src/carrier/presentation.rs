@@ -8,6 +8,20 @@ pub(super) struct ActorPresentation {
     house_walk: Option<(GameSessionId, u64, u32)>,
     mount: u32,
     speed_bonus: u16,
+    riding_expires: Option<std::time::Instant>,
+}
+
+impl ActorPresentation {
+    fn riding(&self) -> (u32, u16) {
+        if self
+            .riding_expires
+            .is_some_and(|until| std::time::Instant::now() >= until)
+        {
+            (0, 0)
+        } else {
+            (self.mount, self.speed_bonus)
+        }
+    }
 }
 
 impl ChannelRuntimeV1 {
@@ -44,6 +58,7 @@ impl ChannelRuntimeV1 {
                 house_walk: None,
                 mount: 0,
                 speed_bonus: 0,
+                riding_expires: None,
             });
         if entry.actor != actor {
             *entry = ActorPresentation {
@@ -52,6 +67,7 @@ impl ChannelRuntimeV1 {
                 house_walk: None,
                 mount: 0,
                 speed_bonus: 0,
+                riding_expires: None,
             };
         }
         entry
@@ -75,6 +91,20 @@ impl ChannelRuntimeV1 {
             return Err(CarrierError::PositionSnapshotMismatch);
         }
         self.record_riding(actor, mount, speed_bonus);
+        Ok(())
+    }
+
+    /// An admitted temporary entitlement supplies its remaining lifetime.
+    pub fn set_riding_until(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        mount: u32,
+        speed_bonus: u16,
+        expires: std::time::Instant,
+    ) -> Result<(), CarrierError> {
+        self.set_riding(actor, session, mount, speed_bonus)?;
+        self.presentation_entry(actor).riding_expires = Some(expires);
         Ok(())
     }
 
@@ -107,14 +137,15 @@ impl ChannelRuntimeV1 {
             .presentations
             .get(&actor.actor_local_id())
             .filter(|p| p.actor == actor);
+        let (mount, speed_bonus) = entry.map_or((0, 0), ActorPresentation::riding);
         Some((
             movement.revision(),
             entry
                 .and_then(|p| p.house_walk)
                 .filter(|(owner, at, _)| *owner == session && *at == movement.revision())
                 .map_or(0, |(_, _, ms)| ms),
-            entry.map_or(0, |p| p.mount),
-            entry.map_or(0, |p| p.speed_bonus),
+            mount,
+            speed_bonus,
         ))
     }
 
@@ -137,6 +168,7 @@ impl ChannelRuntimeV1 {
     fn record_riding(&mut self, actor: ExactActorRef, mount: u32, speed_bonus: u16) {
         let entry = self.presentation_entry(actor);
         entry.mount = mount;
+        entry.riding_expires = None;
         entry.speed_bonus = if mount == 0 { 0 } else { speed_bonus };
     }
 
@@ -150,14 +182,15 @@ impl ChannelRuntimeV1 {
             .get(&actor.actor_local_id())
             .filter(|p| p.actor == actor);
         let revision = snapshot.last_translation_revision();
+        let (mount, speed_bonus) = entry.map_or((0, 0), ActorPresentation::riding);
         Some((
             revision,
             entry
                 .and_then(|p| p.walk)
                 .filter(|(at, _)| *at == revision)
                 .map_or(0, |(_, ms)| ms),
-            entry.map_or(0, |p| p.mount),
-            entry.map_or(0, |p| p.speed_bonus),
+            mount,
+            speed_bonus,
         ))
     }
 }
