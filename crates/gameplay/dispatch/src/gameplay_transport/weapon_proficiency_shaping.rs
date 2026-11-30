@@ -232,7 +232,7 @@ mod tests {
                 "../../../../../apps/game-server/migrations/0915_proficiency_shaping_r2.sql"
             ),
             include_str!(
-                "../../../../../apps/game-server/migrations/3438_ink_sword_proficiency_shaping.sql"
+                "../../../../../apps/game-server/migrations/3991_ink_sword_proficiency_shaping.sql"
             ),
         ];
         let shaping = import_committed_proficiency_shaping().expect("shaping");
