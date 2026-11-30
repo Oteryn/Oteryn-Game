@@ -96,6 +96,8 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31927"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928"
+                            | "oteryn:quest-callback/sea-of-light/mine"
+                            | "oteryn:quest-callback/sea-of-light/well"
                             | "oteryn:quest-callback/tibia-tales/fill-ale-bottle"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31822"
