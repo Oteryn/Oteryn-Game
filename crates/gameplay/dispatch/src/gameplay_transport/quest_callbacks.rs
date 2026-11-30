@@ -118,6 +118,7 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
+    source_boss_party: std::sync::Mutex<Vec<GameSessionId>>,
     timed: std::sync::Mutex<Vec<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<Vec<encounter::EncounterVisit>>,
     records: std::sync::Mutex<std::collections::HashMap<GameSessionId, Pending>>,
@@ -931,19 +932,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// A debit receipt belongs to the original World occurrence. Keep the
     /// actor and its reservation available until that occurrence is projected.
     pub(super) fn has_pending_paid_quest_callback(&self, session: GameSessionId) -> bool {
-        self.states
-            .quest_callbacks
-            .records
-            .lock()
-            .map_or(true, |records| {
-                records.values().any(|pending| {
-                    (pending.session == session || pending.participants.contains(&session))
-                        && self
-                            .callback_content()
-                            .iter()
-                            .any(|callback| callback.key == pending.callback && may_debit(callback))
+        self.source_boss_publishing(session)
+            || self
+                .states
+                .quest_callbacks
+                .records
+                .lock()
+                .map_or(true, |records| {
+                    records.values().any(|pending| {
+                        (pending.session == session || pending.participants.contains(&session))
+                            && self.callback_content().iter().any(|callback| {
+                                callback.key == pending.callback && may_debit(callback)
+                            })
+                    })
                 })
-            })
     }
 
     pub(super) async fn settle_paid_quest_callbacks(&self, session: GameSessionId) -> bool {

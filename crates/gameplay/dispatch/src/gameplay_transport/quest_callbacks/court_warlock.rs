@@ -28,6 +28,23 @@ struct SourceBossRoster {
     epoch: u64,
 }
 
+struct SourceBossPublication<'a> {
+    _party: PublishingParty<'a>,
+    lever: SourceBossLeverProjection,
+    _permit: SpellLanePermit,
+}
+
+struct PublishingParty<'a>(&'a std::sync::Mutex<Vec<GameSessionId>>);
+
+impl Drop for PublishingParty<'_> {
+    fn drop(&mut self) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+}
+
 fn source_boss_members(
     runtime: &ChannelRuntimeV1,
     encounter: &Encounter,
@@ -68,6 +85,17 @@ tokio::task_local! {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) fn source_boss_publishing(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        self.states
+            .quest_callbacks
+            .source_boss_party
+            .lock()
+            .map_or(true, |party| party.contains(&session))
+    }
+
     pub(super) async fn execute_source_boss_lever(
         &self,
         actor: ExactActorRef,
@@ -201,7 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let retry = super::super::AdmissionRetryBudget::for_command(self.root);
         let paid = retry
-            .retry_durability("source_boss_admission", || {
+            .retry_preflight("source_boss_admission", || {
                 charge(SourceBossAdmission::Commit)
             })
             .await;
@@ -215,7 +243,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Receipt recovery starts after the original COMMIT wait. Only
             // the SQL proof needs a retry budget; publication waits for the owner.
             super::super::AdmissionRetryBudget::for_root(&session, self.root)
-                .retry_durability("source_boss_admission_reconcile", || {
+                .retry_preflight("source_boss_admission_reconcile", || {
                     charge(SourceBossAdmission::Reconcile)
                 })
                 .await
@@ -233,7 +261,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             }
         }
-        let Some(lever) = projection.into_inner() else {
+        let Some(publication) = projection.into_inner() else {
             return UseDisposition::Rejected;
         };
         #[cfg(test)]
@@ -248,9 +276,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
         // Build against the current carrier. The pre-COMMIT stage was only a
         // validation and must never replace unrelated changes made during SQL.
-        let Some(_permit) = self.spell_lane_permit().await else {
-            return UseDisposition::Rejected;
-        };
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if !self.source_boss_roster_current(&runtime, actor, &source_use, &roster, &party) {
@@ -261,7 +286,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(staged) => staged,
                 Err(disposition) => return disposition,
             };
-        self.publish_source_boss(staged, &mut states, source_use.map, lever);
+        self.publish_source_boss(staged, &mut states, source_use.map, publication.lever);
         UseDisposition::Committed
     }
 
@@ -271,15 +296,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: &SourceBossUse<'_>,
         roster: &SourceBossRoster,
         party: &[CurrentCharacterItemFence],
-    ) -> Result<Result<SourceBossLeverProjection, UseDisposition>, DurabilityError> {
-        // SQL is uncommitted. Drop its transaction before retrying a busy
-        // owner so a competing turn cannot be pinned by SQL locks.
+    ) -> Result<Result<SourceBossPublication<'_>, UseDisposition>, DurabilityError> {
+        // Reserve the owner lane before validating. Ordinary movement must
+        // stay behind admission through COMMIT, receipt recovery and install.
+        // Never wait for the lane with an uncommitted SQL transaction.
+        let Some(permit) = self.spell_lane.try_acquire_unparked() else {
+            return Err(DurabilityError::RootUnavailable);
+        };
         let (Ok(mut runtime), Ok(mut states)) =
             (self.runtime.try_lock(), self.states.spell_states.try_lock())
         else {
             return Err(DurabilityError::RootUnavailable);
         };
-        if !self.source_boss_roster_current(&runtime, actor, source, roster, party) {
+        if !self.source_boss_roster_current(&runtime, actor, source, roster, party)
+            || roster
+                .members
+                .iter()
+                .any(|&(_, _, session, _)| self.states.quest_callbacks.closing(session))
+        {
             return Ok(Err(UseDisposition::Rejected));
         }
         let Some(lever) =
@@ -300,7 +334,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id(),
             source,
         ) {
-            Ok(_) => Ok(Ok(lever)),
+            Ok(_) => {
+                let publishing = &self.states.quest_callbacks.source_boss_party;
+                publishing
+                    .lock()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?
+                    .extend(roster.members.iter().map(|&(_, _, session, _)| session));
+                Ok(Ok(SourceBossPublication {
+                    _party: PublishingParty(publishing),
+                    lever,
+                    _permit: permit,
+                }))
+            }
             Err(disposition) => Ok(Err(disposition)),
         }
     }

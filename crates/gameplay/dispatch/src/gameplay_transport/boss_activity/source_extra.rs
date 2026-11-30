@@ -46,18 +46,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             principal.source.game_session_id,
             CommandId::new(request.command_id).map_err(|_| ())?,
         );
+        #[cfg(test)]
+        if let Ok(barrier) = super::PRE_BOSS_PAD_QUALIFICATION.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let owner = ActivityHandoffOwner::new(self.root.clone());
-        let prefix = owner
-            .read_source_pad_prefix(
-                self.character,
-                self.holder,
-                definition,
-                &ordered,
-                command,
-                wire,
-            )
-            .await
-            .map_err(|_| ())?;
+        let prefix = super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_preflight("boss_pad_qualification", || {
+                owner.read_source_pad_prefix(
+                    self.character,
+                    self.holder,
+                    definition,
+                    &ordered,
+                    command,
+                    wire,
+                )
+            })
+            .await;
+        let prefix = match prefix {
+            Ok(prefix) => prefix,
+            Err(crate::durability::DurabilityError::RootUnavailable) => {
+                return Ok(Err(ActivityRefusal::AuthorityRejected));
+            }
+            Err(_) => return Err(()),
+        };
         let Some(prefix) = prefix else {
             return Ok(Err(ActivityRefusal::AuthorityRejected));
         };

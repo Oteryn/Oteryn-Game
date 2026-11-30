@@ -99,6 +99,16 @@ impl SpellLane {
         }
     }
 
+    /// A caller already holding a SQL transaction must roll it back if the
+    /// current lane owner or a parked write prevents immediate acquisition.
+    pub fn try_acquire_unparked(&self) -> Option<SpellLanePermit> {
+        let permit = SpellLanePermit {
+            scope: self.scope,
+            guard: Arc::clone(&self.state).try_lock_owned().ok()?,
+        };
+        (!permit.has_unresolved()).then_some(permit)
+    }
+
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {

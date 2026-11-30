@@ -524,3 +524,8 @@ fn refusal(reason: ActivityRefusal) -> BossActivityResult {
 
 #[path = "boss_activity/source_extra.rs"]
 mod source_extra;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PRE_BOSS_PAD_QUALIFICATION: super::logout::RetryBarrier;
+}

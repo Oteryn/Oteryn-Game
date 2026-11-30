@@ -48,6 +48,38 @@ pub(super) async fn wait_for_blocked_query(
     }
 }
 
+pub(super) struct SqlContention {
+    stage: &'static str,
+    barrier: crate::gameplay_transport::logout::RetryBarrier,
+}
+
+impl SqlContention {
+    pub(super) fn new(stage: &'static str) -> Self {
+        Self { stage, barrier: Default::default() }
+    }
+
+    pub(super) async fn observe<F: std::future::Future>(&self, operation: F) -> F::Output {
+        crate::gameplay_transport::logout::DURABILITY_RETRY_BARRIER
+            .scope((self.stage, std::cell::Cell::new(Some(self.barrier.clone()))), operation)
+            .await
+    }
+
+    pub(super) async fn wait(&self, pool: &sqlx::PgPool, blocker: i32) -> Result<(), sqlx::Error> {
+        tokio::select! {
+            result = wait_for_blocked_query(pool, blocker) => result,
+            () = self.barrier.0.notified() => Ok(()),
+        }
+    }
+
+    pub(super) async fn retry(&self) {
+        self.barrier.0.notified().await;
+    }
+
+    pub(super) fn resume(&self) {
+        self.barrier.1.notify_one();
+    }
+}
+
 pub(super) async fn seed_contention_move(h: &Harness) -> TestResult {
     super::item_look_fixtures::seed_main_backpack(
         h,

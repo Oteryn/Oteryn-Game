@@ -1,6 +1,8 @@
 //! Read-only source pad eligibility. Native effects still require the current
 //! physical owner, exact source policy and original command for every pad.
-use crate::durability::db::{commit_semantic_read, try_lock_admission_relations};
+use crate::durability::db::{
+    bound_periodic_lock_wait, commit_semantic_read, try_lock_admission_relations,
+};
 use super::*;
 use crate::foundation::CommandRef;
 use oteryn_gameplay_encounter_rules::boss_room::source_prefix::plan_on_use_extra_prefix;
@@ -112,15 +114,15 @@ impl ActivityHandoffOwner {
         let root = self.root.clone();
         self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
+            bound_periodic_lock_wait(&mut tx).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            // The qualification read can wait on a cooldown writer. Keep
-            // unrelated item writers out of that wait and avoid inversion
-            // with a writer already holding the admission locks.
+            // A cooldown writer may hold a party row. A refused lock
+            // releases the holder before qualification retries.
             let mut characters: Vec<_> = participants.iter().map(|p| p.source.character_id).collect();
             characters.sort_unstable_by_key(|id| *id.as_bytes());
             for character in characters {
                 sqlx::query("SELECT 1 FROM game_character_boss_cooldowns
-                    WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 FOR SHARE")
+                    WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 FOR SHARE NOWAIT")
                     .bind(character.as_bytes().as_slice()).bind(&expected.boss_key)
                     .fetch_optional(&mut *tx).await?;
             }

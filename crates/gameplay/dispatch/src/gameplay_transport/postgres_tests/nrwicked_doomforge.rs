@@ -638,6 +638,17 @@ async fn two_player_encounter(
             result = observe => result?,
         };
         assert!(observed, "entity observation must complete while COMMIT is blocked");
+        let turn = crate::gameplay_transport::connection::FreshAdmissionAuthority::turn_actor(
+            owner, other, other_session, crate::gameplay_transport::StepDirection::East,
+        );
+        tokio::pin!(turn);
+        let mut turned = std::future::poll_fn(|cx| {
+            use std::{future::Future, task::Poll};
+            Poll::Ready(match turn.as_mut().poll(cx) {
+                Poll::Ready(result) => Some(result),
+                Poll::Pending => None,
+            })
+        }).await;
         // Keep an ordinary owner turn open while the acknowledgement is lost
         // and through the command's original one-second retry window.
         let runtime = owner.runtime.lock().await;
@@ -649,34 +660,33 @@ async fn two_player_encounter(
             () = tokio::time::sleep(crate::gameplay_transport::COMMAND_HOLDER_WINDOW) => {}
         }
         drop(runtime);
-        use_lever.await
+        let outcome = use_lever.await;
+        if turned.is_none() {
+            turned = Some(turn.await);
+        }
+        assert_eq!(turned, Some(true), "the peer can turn during or after admission");
+        outcome
     } else if matches!(case, Scenario::Abandonment) {
         super::boss_activity_fixtures::seed_contention_move(h).await?;
-        let move_root = h.independent_root()?;
-        assert!(move_root.maintain_ready_once().await?);
-        let move_seal = h.recovery.seal_current().map_err(debug)?;
-        let move_authority = move_root.open_character_authority(&move_seal).await.map_err(debug)?;
-        let mut move_owner = deps.owner_from(&move_root, &h.node, &move_authority);
-        move_owner.active_generation = owner.active_generation;
-        move_owner.states = owner.states.clone();
-        move_owner.spell_lane = owner.spell_lane.clone();
         let mut blocker = h.pool.begin().await?;
         let pid: i32 = sqlx::query_scalar(
             "SELECT pg_backend_pid() FROM game_world_reset_active
              WHERE world_id=encode($1,'hex')::uuid FOR UPDATE",
         ).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_one(&mut *blocker).await?;
+        let contention = super::boss_activity_fixtures::SqlContention::new("source_boss_admission");
+        let use_lever = contention.observe(use_lever);
         tokio::pin!(use_lever);
         let free = tokio::select! {
             outcome = &mut use_lever => return Err(format!(
                 "lever ended before its reset lock wait: {:?}", outcome.disposition,
             ).into()),
-            waiting = super::boss_activity_fixtures::wait_for_blocked_query(&h.pool, pid) => {
+            waiting = contention.wait(&h.pool, pid) => {
                 waiting?;
                 owner.runtime.try_lock().is_ok()
             }
         };
         let move_item = super::boss_activity_fixtures::move_contention_item(
-            &move_owner, first, fence.item_fence(),
+            owner, first, fence.item_fence(),
         );
         tokio::select! {
             outcome = &mut use_lever => return Err(format!(
@@ -685,6 +695,7 @@ async fn two_player_encounter(
             result = move_item => result?,
         }
         blocker.rollback().await?;
+        contention.resume();
         assert!(free, "Arbaziloth cooldown admission must leave the Channel runtime available");
         use_lever.await
     } else {

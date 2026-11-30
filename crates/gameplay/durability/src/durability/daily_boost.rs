@@ -32,10 +32,11 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
+            super::db::bound_periodic_lock_wait(&mut tx).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             // Serialize the draw against activation before taking the global
-            // admission locks. Those locks must remain available to item
-            // moves while another Channel holds the reset pointer.
+            // admission locks. A busy reset pointer must also yield the
+            // node's shared holder to unrelated writes.
             let active = sqlx::query("SELECT a.reset_epoch::text,e.target_digest FROM game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch) WHERE a.world_id=encode($1,'hex')::uuid FOR UPDATE OF a")
                 .bind(binding.scope.world_id().as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
             if !active.as_ref().is_some_and(|row| numeric_u64(row,"reset_epoch").ok() == Some(binding.epoch)

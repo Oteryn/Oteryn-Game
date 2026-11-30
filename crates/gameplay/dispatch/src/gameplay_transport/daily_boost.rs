@@ -125,19 +125,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .check_scope(binding.runtime_scope())
             .map_err(|_| DurabilityError::Unavailable)?;
         drop(permit);
-        let selection = self
-            .root
-            .prepare_daily_boost(
-                self.character,
-                self.holder,
-                DailyBoostBinding {
-                    scope: binding.runtime_scope(),
-                    generation: binding.scope_generation().get(),
-                    bundle: map.overlay.base().digest(),
-                    epoch,
-                },
-                pools,
-            )
+        let selection = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_preflight("daily_boost", || {
+                self.root.prepare_daily_boost(
+                    self.character,
+                    self.holder,
+                    DailyBoostBinding {
+                        scope: binding.runtime_scope(),
+                        generation: binding.scope_generation().get(),
+                        bundle: map.overlay.base().digest(),
+                        epoch,
+                    },
+                    pools.clone(),
+                )
+            })
             .await?;
         let mut runtime = self.runtime.lock().await;
         let pin = runtime.content_pin();

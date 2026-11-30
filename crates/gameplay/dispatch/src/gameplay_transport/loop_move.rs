@@ -1360,38 +1360,58 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 )
                 .await
         }
-        // Capability 510: the placed entry takes the requested slot in the same transaction.
-        Ok(None) => match request.slot {
-            Some(slot) => {
-                admission
-                    .root
-                    .commit_item_loop_move_to_slot(
-                        &permit,
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-                        loop_request,
-                        slot,
-                    )
-                    .await
+        Ok(None) => {
+            // Failure to check out the holder is a definite pre-write miss.
+            // A boss preflight and this move share the node's holder.
+            let budget = super::AdmissionRetryBudget::for_command(admission.root);
+            let result = budget
+                .retry_durability("item_loop_move", || {
+                    let loop_request = loop_request.clone();
+                    async {
+                        let content =
+                            NativeItemWeights(native).with_wheel(admission.premium_coordinator);
+                        // Capability 510: the placed entry takes the requested slot in the same transaction.
+                        match request.slot {
+                            Some(slot) => {
+                                admission
+                                    .root
+                                    .commit_item_loop_move_to_slot(
+                                        &permit,
+                                        admission.character,
+                                        admission.holder,
+                                        &fence,
+                                        command_ref,
+                                        &content,
+                                        loop_request,
+                                        slot,
+                                    )
+                                    .await
+                            }
+                            None => {
+                                admission
+                                    .root
+                                    .commit_item_loop_move(
+                                        &permit,
+                                        admission.character,
+                                        admission.holder,
+                                        &fence,
+                                        command_ref,
+                                        &content,
+                                        loop_request,
+                                    )
+                                    .await
+                            }
+                        }
+                    }
+                })
+                .await;
+            match result {
+                Err(crate::durability::DurabilityError::RootUnavailable) => {
+                    Ok(Err(LoopMoveRefusal::Rejected))
+                }
+                result => result,
             }
-            None => {
-                admission
-                    .root
-                    .commit_item_loop_move(
-                        &permit,
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-                        loop_request,
-                    )
-                    .await
-            }
-        },
+        }
         Err(error) => Err(error),
     };
     #[cfg(test)]

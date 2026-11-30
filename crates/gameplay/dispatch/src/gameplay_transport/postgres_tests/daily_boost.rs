@@ -123,7 +123,6 @@ async fn pre_admission_case(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     world: crate::foundation::WorldId,
     pool: &sqlx::PgPool,
-    item_owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
 ) -> TestResult {
@@ -138,13 +137,14 @@ async fn pre_admission_case(
     .bind(world.as_bytes().as_slice())
     .fetch_one(&mut *blocker)
     .await?;
-    let initialize = owner.initialize_daily_boost();
+    let contention = super::boss_activity_fixtures::SqlContention::new("daily_boost");
+    let initialize = contention.observe(owner.initialize_daily_boost());
     tokio::pin!(initialize);
     let (runtime_available, lane_available) = tokio::select! {
         result = &mut initialize => return Err(format!("boost init finished before the reset lock wait: {result:?}").into()),
         available = async {
-            super::boss_activity_fixtures::wait_for_blocked_query(pool, blocker_pid).await?;
-            super::boss_activity_fixtures::move_contention_item(item_owner, actor, fence).await?;
+            contention.wait(pool, blocker_pid).await?;
+            super::boss_activity_fixtures::move_contention_item(owner, actor, fence).await?;
             TestResult::Ok((
                 owner.runtime.try_lock().is_ok(),
                 tokio::time::timeout(std::time::Duration::from_millis(50), owner.spell_lane.acquire())
@@ -153,6 +153,7 @@ async fn pre_admission_case(
         } => available?,
     };
     blocker.rollback().await?;
+    contention.resume();
     initialize.await.map_err(|()| "boost init")?;
     assert!(
         runtime_available,
@@ -260,13 +261,6 @@ fn scenario(preadmission: bool) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let move_root = h.independent_root()?;
-        let move_authority = if preadmission {
-            assert!(move_root.maintain_ready_once().await?);
-            Some(move_root.open_character_authority(&seal).await.map_err(debug)?)
-        } else {
-            None
-        };
         let mut deps = Dependencies::new()?;
         let (controller, activation_pin) =
             super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -329,7 +323,7 @@ fn scenario(preadmission: bool) -> TestResult {
         deps.initialize(&owner).await;
         if preadmission {
             // The login fixture already placed the coin stack in backpack 70.
-            // Add the target bag alongside it for the independent item move.
+            // Add the target bag alongside it for the same-root item move.
             let mut seed = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
             sqlx::raw_sql(sqlx::AssertSqlSafe(
@@ -344,15 +338,10 @@ fn scenario(preadmission: bool) -> TestResult {
             seed.commit().await?;
             let fence = owner.current_quest_fence(deps.admitted.game_session_id).await
                 .map_err(|()| "item move fence")?.ok_or("item move session")?.item_fence();
-            let mut move_owner = owner.clone();
-            move_owner.root = &move_root;
-            move_owner.character = move_authority.as_ref().ok_or("item move authority")?;
             let result = pre_admission_case(
-                &owner, deps.admitted.world_id, &h.pool, &move_owner, deps.actor, fence,
+                &owner, deps.admitted.world_id, &h.pool, deps.actor, fence,
             ).await;
-            drop(move_owner);
             drop(owner);
-            drop(move_authority);
             drop(authority);
             drop(seal);
             h.cleanup().await?;

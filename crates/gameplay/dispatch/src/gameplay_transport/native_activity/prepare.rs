@@ -181,9 +181,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         // lane. The owner turn below rechecks the actors and their content.
         let boss_pad_prefix =
             if let (Some(wire), Some(definition)) = (boss_pad_wire, boss_definition.as_ref()) {
-                source_view.qualify_source_pad_prefix(definition, &request, wire).await
+                match source_view.qualify_source_pad_prefix(definition, &request, wire).await? {
+                    Ok(prefix) => prefix,
+                    Err(reason) => return refuse(reason),
+                }
             } else {
-                Ok(Ok(None))
+                None
             };
         // Shared-XP settlement acquires its lane before recipient revisions.
         // Both scope lanes must precede every participant slot here as well.
@@ -386,7 +389,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             sources.push(admitted);
             debug_assert_eq!(sources.len(), ordinal + 1);
         }
-        if !matches!(boss_pad_prefix, Ok(Ok(None)))
+        if boss_pad_prefix.is_some()
             && to
                 .positioned_actor_census()
                 .map_err(|_| ())?
@@ -395,10 +398,6 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         {
             return refuse(ActivityRefusal::NoCapacity);
         }
-        let boss_pad_prefix = match boss_pad_prefix? {
-            Ok(prefix) => prefix,
-            Err(reason) => return refuse(reason),
-        };
         if boss_pad_prefix.as_ref().and_then(|prefix| prefix.reset_epoch()).is_some_and(|epoch| {
             epoch != source_view.reset_epoch
                 || from.daily_boost().is_some_and(|choice| choice.reset_epoch > epoch)
