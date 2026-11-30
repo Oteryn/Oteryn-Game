@@ -84,6 +84,28 @@ fn callback<'a>(
 pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
     let mut cells = std::collections::BTreeMap::new();
     for c in callbacks()? {
+        if let Some(encounter) = &c.effects.encounter {
+            for member in &encounter.players {
+                for p in [member.from, member.to] {
+                    cells.entry((p.x, p.y, p.floor)).or_insert(100);
+                }
+            }
+            for monster in &encounter.monsters {
+                let p = monster.position;
+                for x in p.x - 4..=p.x + 4 {
+                    for y in p.y - 4..=p.y + 4 {
+                        cells.entry((x, y, p.floor)).or_insert(100);
+                    }
+                }
+            }
+            use oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::{EXIT, GATE};
+            for p in [EXIT, GATE] {
+                let (x, y, floor) = (u16::try_from(p.x)?, u16::try_from(p.y)?, -i8::try_from(p.floor)?);
+                for y in y - 1..=y + 1 {
+                    cells.entry((x, y, floor)).or_insert(100);
+                }
+            }
+        }
         for p in c.selector.position.into_iter().chain(c.teleport) {
             for x in p.x - 2..=p.x + 2 {
                 for y in p.y - 2..=p.y + 2 {
@@ -105,13 +127,174 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
         .iter()
         .filter(|o| o.quest == QUEST)
     {
-        let p = o.guardian.as_ref().ok_or("guardian")?.position;
-        cells.entry((p.x, p.y, p.floor)).or_insert(100);
+        if let Some(guardian) = &o.guardian {
+            let p = guardian.position;
+            cells.entry((p.x, p.y, p.floor)).or_insert(100);
+        }
     }
     Ok(cells
         .into_iter()
         .map(|((x, y, floor), appearance)| (Position { x, y, floor }, appearance))
         .collect())
+}
+
+async fn drive_ritual(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    rows: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
+    variant: Option<&str>,
+) -> TestResult<Option<crate::foundation::ExactActorRef>> {
+    use crate::gameplay_transport::encounter_phases;
+    use oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::{ARRIVAL, ATTEMPT_US, EXIT, GATE};
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    use oteryn_protocol_oteryn::world_spatial::StepDirection;
+
+    let lever = callback(rows, "zelos-lever")?;
+    let encounter = lever.effects.encounter.as_ref().ok_or("encounter")?;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let ready = lever.selector.position.ok_or("lever")?;
+    let appearance = lever.selector.appearance.ok_or("appearance")?;
+    assert_eq!(use_at(owner, a, ready, appearance).await?, UseDisposition::Committed);
+    let started = owner.owner_now().get();
+    let king = ritual_actor(owner, "king_zelos").await?;
+    let mut outside = GATE;
+    outside.y -= 1;
+    move_ritual_player(owner, a, outside).await?;
+    step(owner, a, StepDirection::South).await?;
+    assert_eq!(owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(), outside);
+    if variant == Some("ritual-timeout") {
+        let mut runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        encounter_phases::tick(&mut runtime, &states, started + ATTEMPT_US);
+        assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), EXIT);
+        assert!(!runtime.contains_live_creature(king));
+        assert!(states.encounter_phases.active.lock().map_err(|_| "registry")?.is_empty());
+        return Ok(None);
+    }
+
+    let nargol = ritual_actor(owner, "nargol_the_impaler").await?;
+    ritual_damage(owner, nargol, "nargol_the_impaler", i64::MAX, started).await?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        encounter_phases::tick(&mut runtime, &states, started);
+        encounter_phases::tick(&mut runtime, &states, started + 30_000_000);
+    }
+    let revived = ritual_actor(owner, "nargol_the_impaler").await?;
+    assert_ne!(nargol, revived);
+    ritual_damage(owner, revived, "nargol_the_impaler", i64::MAX, started + 30_000_000).await?;
+
+    let magnor = ritual_actor(owner, "magnor_mournbringer").await?;
+    ritual_damage(owner, magnor, "magnor_mournbringer", i64::MAX, started).await?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        encounter_phases::tick(&mut runtime, &states, started + 30_000_000);
+    }
+    let shard = ritual_actor(owner, "shard_of_magnor").await?;
+    let shard_health = owner.runtime.lock().await.live_creature_health(shard).ok_or("shard health")?;
+    ritual_damage(owner, shard, "shard_of_magnor", 1, started + 30_000_000).await?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let shards = runtime.positioned_melee_census().map_err(debug)?.into_iter()
+            .filter(|(a, _, _)| runtime.matches_live_creature_identity(*a, b"oteryn:creature.shard_of_magnor"))
+            .collect::<Vec<_>>();
+        assert_eq!(shards.len(), 4);
+        assert!(shards.iter().all(|(a, _, _)| runtime.live_creature_health(*a) == Some(shard_health - 1)));
+    }
+    ritual_damage(owner, shard, "shard_of_magnor", i64::MAX, started + 30_000_001).await?;
+    let mass = ritual_actor(owner, "regenerating_mass").await?;
+    ritual_damage(owner, mass, "regenerating_mass", i64::MAX, started + 30_001_000).await?;
+
+    let rewar = ritual_actor(owner, "rewar_the_bloody").await?;
+    ritual_damage(owner, rewar, "rewar_the_bloody", i64::MAX, started + 30_001_000).await?;
+    let red = ritual_actor(owner, "the_red_knight").await?;
+    for round in 1..=64 {
+        let now = started + 31_000_000 + round * 10_000_000;
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            encounter_phases::tick(&mut runtime, &states, now);
+            if !runtime.contains_live_creature(red) {
+                break;
+            }
+        }
+        let blood = ritual_actor(owner, "vampiric_blood").await?;
+        ritual_damage(owner, blood, "vampiric_blood", i64::MAX, now).await?;
+    }
+    assert!(!owner.runtime.lock().await.contains_live_creature(red), "only blood death defeats the knight");
+    step(owner, a, StepDirection::South).await?;
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        ARRIVAL,
+        "the production north gate opens after the four exact knight phases"
+    );
+    let king_position = encounter.monsters.iter().find(|m| m.creature.ends_with(".king_zelos")).ok_or("king")?.position;
+    let mut near_king = super::quest_world_callbacks_fixtures::local(king_position);
+    near_king.y += 3;
+    move_ritual_player(owner, a, near_king).await?;
+    Ok(Some(king))
+}
+
+async fn ritual_actor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    creature: &str,
+) -> TestResult<crate::foundation::ExactActorRef> {
+    let runtime = owner.runtime.lock().await;
+    let key = format!("oteryn:creature.{creature}");
+    runtime.positioned_melee_census().map_err(debug)?.into_iter()
+        .map(|(actor, _, _)| actor)
+        .find(|actor| runtime.matches_live_creature_identity(*actor, key.as_bytes()))
+        .ok_or_else(|| format!("missing ritual creature {creature}").into())
+}
+
+async fn ritual_damage(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    creature: &str,
+    damage: i64,
+    now: u64,
+) -> TestResult {
+    let mut runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let occurrence = format!("zelos-fixture-{now}-{creature}-{damage}");
+    let binding = format!("{occurrence}\0native");
+    let key = format!("oteryn:creature.{creature}");
+    let health = i64::try_from(runtime.live_creature_health(actor).ok_or("creature health")?)?;
+    let hit = runtime.borrow_exact_actor_commit_at_us(now).commit_damage(
+        actor,
+        crate::foundation::OwnerDamageCommand {
+            target: key.as_bytes(),
+            occurrence: occurrence.as_bytes(),
+            binding: binding.as_bytes(),
+            damage: damage.min(health),
+        },
+    ).map_err(debug)?;
+    if hit.health_after == 0 {
+        let mut deaths = runtime.borrow_combat_death();
+        let receipt = deaths.committed_lethal_receipt(actor).map_err(debug)?;
+        deaths.project_committed_lethal(receipt).map_err(debug)?;
+        states.encounter_phases.note_projected_death(&mut runtime, actor, now / 1000, now);
+    }
+    Ok(())
+}
+
+async fn move_ritual_player(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    to: crate::foundation::MovementLocalPosition,
+) -> TestResult {
+    let mut runtime = owner.runtime.lock().await;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let expected = runtime.read_actor_position(actor).map_err(debug)?;
+    let map = owner.bundle_map().ok_or("map")?;
+    let closed = crate::map::floor::BundleDoors(&map.facts);
+    let proof = crate::map::floor::prepare_quest_callback_teleport(
+        &runtime, owner.movement_cells(), actor, a.game_session_id, expected, to, false,
+        &closed,
+    ).map_err(debug)?;
+    runtime.commit_quest_relocation(vec![proof], || true).map_err(debug)?;
+    Ok(())
 }
 
 async fn assert_at(
@@ -322,8 +505,17 @@ pub(super) async fn exercise(
             .iter()
             .find(|o| o.key == format!("oteryn:quest-death/questpc7-grave-{name}"))
             .ok_or("native objective")?;
-        let at = objective.guardian.as_ref().ok_or("guardian")?.position;
-        let target = guardian(owner, at).await?.ok_or("earned native boss")?;
+        let target = if *name == "king_zelos" {
+            let target = drive_ritual(owner, a, &rows, report_case).await?;
+            if let Some(target) = target {
+                target
+            } else {
+                return Ok(());
+            }
+        } else {
+            let at = objective.guardian.as_ref().ok_or("guardian")?.position;
+            guardian(owner, at).await?.ok_or("earned native boss")?
+        };
         if past_scarlett_objective && *name == "scarlett_etzel" {
             let mut tx = h.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role = replica").execute(&mut *tx).await?;

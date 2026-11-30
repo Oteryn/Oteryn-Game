@@ -2180,11 +2180,13 @@ fn record_quest_encounter_kill(
         && let Some(peer) = states.encounter_phases.note_projected_death(
             runtime,
             target,
+            now_ms,
             observed_at.map_or_else(|| now_ms.saturating_mul(1_000), |at| at.get()),
         )
     {
         record_quest_encounter_kill(runtime, sink, peer, lethal, now_ms, observed_at, true);
     }
+    super::grizzly_kills::note_guardian_death(sink.queue, runtime, target);
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");
         return;
@@ -3080,7 +3082,7 @@ fn accept_encounter_kill(
             lethal_unix_micros,
             room_source.as_deref(),
         );
-        super::quest_kill_objectives::capture(runtime, queue, &mut entry);
+        super::quest_kill_objectives::capture(runtime, queue, states, &mut entry);
     }
     super::quest_death_loot::capture(&mut entry);
     if entry.creature == "oteryn:creature.the_corruptor" {
@@ -3094,7 +3096,17 @@ fn accept_encounter_kill(
 
     let target = entry.target;
     let creature = entry.creature.clone();
+    let sequence_death = entry
+        .grizzly
+        .as_ref()
+        .filter(|frozen| frozen.sequence_terminal)
+        .map(|_| entry.facts.death);
     let outcome = queue.append(entry);
+    if let (AppendOutcome::Full, Some(states), Some(death)) = (&outcome, states, sequence_death) {
+        states
+            .encounter_phases
+            .finish_sequence_death(target, death, false);
+    }
     match &outcome {
         AppendOutcome::Queued | AppendOutcome::Parked(_) => {
             // The pins become those of the held entries, at most KILLRW-RL-01, so this one

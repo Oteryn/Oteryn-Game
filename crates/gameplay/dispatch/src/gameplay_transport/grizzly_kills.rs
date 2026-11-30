@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 mod encounters;
 pub(super) use encounters::PreparedEncounter;
 mod guardians;
+pub(super) use guardians::note_projected_death as note_guardian_death;
 pub(super) mod native_goals;
 
 use oteryn_gameplay_quests::quest::{
@@ -100,6 +101,7 @@ pub(super) struct FrozenGrizzlyDeath {
     source: Option<PartySnapshot>,
     recipients: Vec<Recipient>,
     pub(super) native: Vec<super::quest_kills::Recipient>,
+    pub(super) sequence_terminal: bool,
     pub(super) source_party_at_death: Option<crate::durability::world_party::SourceDeathParty>,
     pub(super) source_party: OnceLock<Vec<[u8; 16]>>,
     native_goals: Option<native_goals::Recipient>,
@@ -193,6 +195,7 @@ fn freeze_at(
     corpse: Option<crate::foundation::MovementLocalPosition>,
     raid: Option<oteryn_gameplay_entities::RaidSpawnIdentity>,
     snapshots: &[TaskSnapshot],
+    guardian_terminal: Option<&str>,
 ) -> FrozenGrizzlyDeath {
     let death_position =
         corpse.map(|position| [position.x, position.y, i32::from(position.floor).abs()]);
@@ -291,6 +294,8 @@ fn freeze_at(
                 .flatten()
                 .filter(|objective| {
                     !death_objectives::is_grave_boss(&objective.key)
+                        && (objective.guardian_phase().is_none()
+                            || guardian_terminal == Some(objective.key.as_str()))
                         && snapshot.objective_keys.contains(&objective.key)
                         && corpse.is_some_and(|position| {
                             objective.matches(creature, position.x, position.y, position.floor)
@@ -316,6 +321,7 @@ fn freeze_at(
         source: Some(source),
         recipients,
         native,
+        sequence_terminal: false,
         source_party_at_death: None,
         source_party: OnceLock::new(),
         native_goals: None,
@@ -330,7 +336,9 @@ fn freeze(
     creature: &str,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
-    freeze_at(source, principal, present, creature, None, None, snapshots)
+    freeze_at(
+        source, principal, present, creature, None, None, snapshots, None,
+    )
 }
 
 /// Membership in the pinned Grizzly catalogue permits capture only, never a reward
@@ -419,6 +427,11 @@ pub(super) fn capture(
         .flatten()
         .filter(|source| source.world == *runtime.binding().world_id().as_bytes())
         .cloned();
+    let guardian_terminal = cache
+        .guardians
+        .iter()
+        .find_map(|slot| slot.terminal_credit(runtime, entry.target))
+        .map(str::to_owned);
     entry.grizzly = Some(
         cache.remember(entry.target, entry.facts.occurrence, |cache| {
             let live: Vec<_> = cache.sessions
@@ -441,6 +454,7 @@ pub(super) fn capture(
                 Some(entry.facts.corpse),
                 runtime.raid_identity_for_actor_including_dead(entry.target).ok().flatten(),
                 &live,
+                guardian_terminal.as_deref(),
             );
             let corpse = entry.facts.corpse;
             let position = [corpse.x, corpse.y, i32::from(corpse.floor).abs()];
@@ -829,9 +843,29 @@ pub(super) async fn settle(
     entry: &PendingKillSettlement,
     ordinary: impl std::future::Future<Output = SettleReport>,
 ) -> SettleReport {
-    if !super::quest_kills::settle(admission, entry).await
-        || !admission.credit_grizzly_death(entry).await
+    if !super::quest_kills::settle(admission, entry).await {
+        return SettleReport {
+            verdict: SettleVerdict::Retry,
+            no_progression: false,
+        };
+    }
+    if entry
+        .grizzly
+        .as_ref()
+        .is_some_and(|frozen| frozen.sequence_terminal)
     {
+        let Ok(states) = admission.states.spell_states.try_lock() else {
+            return SettleReport {
+                verdict: SettleVerdict::Retry,
+                no_progression: false,
+            };
+        };
+        states
+            .encounter_phases
+            .finish_sequence_death(entry.target, entry.facts.death, true);
+        states.owner_wake.notify_one();
+    }
+    if !admission.credit_grizzly_death(entry).await {
         return SettleReport {
             verdict: SettleVerdict::Retry,
             no_progression: false,
@@ -848,7 +882,7 @@ mod tests;
 /// entry publishes. Social-party membership does not choose encounter recipients.
 #[derive(Debug, Clone)]
 pub(super) struct EncounterCredit {
-    actor: ExactActorRef,
+    pub(super) actor: ExactActorRef,
     session: GameSessionId,
     character: [u8; 16],
     lease_generation: u64,
@@ -1010,6 +1044,19 @@ pub(super) fn freeze_encounter_credit(
         }
     }
     recipients
+}
+
+pub(super) fn capture_sequence_native_credit(
+    entry: &mut PendingKillSettlement,
+    recipients: Vec<super::quest_kills::Recipient>,
+) {
+    let frozen = Arc::make_mut(
+        entry
+            .grizzly
+            .get_or_insert_with(|| Arc::new(FrozenGrizzlyDeath::default())),
+    );
+    frozen.sequence_terminal = true;
+    frozen.native.extend(recipients);
 }
 
 pub(super) fn replace_encounter_native_credit(

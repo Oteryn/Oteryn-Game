@@ -131,21 +131,21 @@ PREPROD_MANIFEST = "deploy/synology-game/preprod-topology.toml"
 SPELLS_MANIFEST = "content/spells.manifest.json"
 
 AUTHORING_TOOLS = (
-    "tools/content-schema/world-authoring/questl2_chest_bindings.py",
-    "tools/content-migration/qengine_equipment_audit.py",
-    "tools/content-migration/raid_catalogue.py",
-    "tools/content-schema/craft-authoring/craft_authoring.py",
-    "tools/content-schema/quest-authoring/questpc3_collectors.py",
-    "tools/content-schema/quest-authoring/questpc3_native_entries.py",
-    "tools/content-schema/imbuement-authoring/imbuement_content.py",
-    "tools/content-schema/charm-authoring/charm_authoring.py",
-    "tools/content-schema/proficiency-authoring/proficiency_authoring.py",
-    "tools/content-schema/reward-claim-authoring/reward_claim_authoring.py",
-    "tools/content-schema/encounters/kilmaresh_activity.py",
-    "tools/content-schema/quest-authoring/kilmaresh_investigation.py",
-    "tools/content-schema/quest-authoring/first_dragon_activity.py",
-    "tools/content-schema/starter-kit-authoring/starter_kit_authoring.py",
-    "tools/content-migration/qengine_equipment_audit.py",
+    ("tools/content-schema/world-authoring/questl2_chest_bindings.py", "content"),
+    ("tools/content-migration/qengine_equipment_audit.py", "content"),
+    ("tools/content-migration/raid_catalogue.py", "content"),
+    ("tools/content-schema/craft-authoring/craft_authoring.py", "content"),
+    ("tools/content-schema/quest-authoring/questpc3_collectors.py", "content"),
+    ("tools/content-schema/quest-authoring/questpc3_native_entries.py", "content"),
+    ("tools/content-schema/imbuement-authoring/imbuement_content.py", "content"),
+    ("tools/content-schema/charm-authoring/charm_authoring.py", "content"),
+    ("tools/content-schema/proficiency-authoring/proficiency_authoring.py", "content"),
+    ("tools/content-schema/reward-claim-authoring/reward_claim_authoring.py", "content"),
+    ("tools/content-schema/encounters/kilmaresh_activity.py",),
+    ("tools/content-schema/quest-authoring/kilmaresh_investigation.py",),
+    ("tools/content-schema/quest-authoring/first_dragon_activity.py", "content"),
+    ("tools/content-schema/starter-kit-authoring/starter_kit_authoring.py", "content"),
+    ("tools/content-migration/qengine_equipment_audit.py", "content"),
 )
 
 CHECKS = (
@@ -177,10 +177,12 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/targuna_arrival.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/too_hot_finale.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_access.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/cartography_101.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/qengine_rewards.py", "--check"],
     [
         "python3",
@@ -232,7 +234,7 @@ CHECKS = (
     ["python3", "tools/content-schema/test_materialized_authored_props.py"],
     ["python3", "tools/content-census/item_key_references.py"],
     ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
-    *(["python3", tool, "content", "--check"] for tool in AUTHORING_TOOLS),
+    *(["python3", *command, "--check"] for command in AUTHORING_TOOLS),
     ["python3", "tools/content-schema/item-authoring/test_engine_items.py"],
     [
         "python3",
@@ -1059,6 +1061,7 @@ def main() -> int:
             ]
         )
         run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
+        run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
         run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
         refresh_quest_callback_proof()
         run(["python3", "tools/content-migration/register_spell_families.py"])
@@ -1109,6 +1112,7 @@ def main() -> int:
     bootstrap_item_index()
     refresh_starter_attack_profiles()
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
+    run(["python3", "tools/content-schema/quest-authoring/cartography_101.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-authoring/quest_access_bindings.py"])
     run(
@@ -1118,6 +1122,7 @@ def main() -> int:
             "--apply",
         ]
     )
+    run(["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py"])
     run(["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py"])
     run(["python3", "tools/content-schema/quest-authoring/targuna_arrival.py"])
     run(
@@ -1190,7 +1195,8 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-authoring/last_creep_arena.py"])
     run(["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py"])
     run(["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py"])
-    for tool in AUTHORING_TOOLS:
+    for command in AUTHORING_TOOLS:
+        tool = command[0]
         if tool.endswith("/reward_claim_authoring.py"):
             run(
                 [
@@ -1199,7 +1205,7 @@ def main() -> int:
                 ]
             )
         if (ROOT / tool).is_file():
-            run(["python3", tool, "content"])
+            run(["python3", *command])
     # Lower the final Quest tree before its kill bindings and container closure
     # are consumed by native qualification. Completion evidence must see the
     # branch-owned chest transitions in the resulting Claim bodies.

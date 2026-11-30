@@ -367,6 +367,8 @@ pub(super) fn lower_embedded_quest_state(
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_unnatural_selection_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_oramond_civic_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_warrior_reward_predecessor(&mut lowered.catalogue)
@@ -411,6 +413,8 @@ pub(super) fn lower_embedded_quest_state(
     retain_wrath_payback_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     super::world_callbacks::retain_pits_predecessor(&mut lowered.catalogue);
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
+    super::source_deaths::retain_computed_predecessors(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
@@ -1143,15 +1147,23 @@ mod tests {
         let registries = [
             crate::quest::world_callbacks::EMBEDDED,
             // QMECH source cohorts retain their separate registration owners.
+            include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cradle-encounter.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
             ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dream-courts-encounters.json"
+            ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
+            include_str!("../../../../../content/quests/world-callbacks/ice-islands-ritual.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
             include_str!("../../../../../content/quests/world-callbacks/insectoid-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/isle-of-evil.json"),
@@ -1169,6 +1181,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/m07-too-hot-columns.json"),
             include_str!("../../../../../content/quests/world-callbacks/m09-treasure.json"),
             include_str!("../../../../../content/quests/world-callbacks/m39-stories.json"),
+            include_str!("../../../../../content/quests/world-callbacks/nrwicked-minibosses.json"),
             include_str!("../../../../../content/quests/world-callbacks/oramond-native-roots.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/podzilla-room-actions.json"
@@ -1177,9 +1190,11 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/qc-chests.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-lizard-sanctuary.json"),
             include_str!("../../../../../content/quests/world-callbacks/qm48-mammoth.json"),
+            include_str!("../../../../../content/quests/world-callbacks/q115-rookie-guard.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
+            include_str!("../../../../../content/quests/world-callbacks/sea-of-light.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/royal-bounacean-advisor.json"
             ),
@@ -1205,11 +1220,17 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/q115-feaster.json"),
             include_str!("../../../../../content/quests/world-callbacks/targuna-arrival.json"),
             include_str!(
+                "../../../../../content/quests/world-callbacks/the-new-frontier-arena.json"
+            ),
+            include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-finale.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/wrath-payback.json"),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
         ];
@@ -1402,6 +1423,11 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        for route in ["egress", "entry"] {
+            assert!(expected.insert(format!(
+                "oteryn:quest-callback/worldchg-m31/down_the_drain/{route}"
+            )));
+        }
         for callback in crate::quest::world_callbacks::parse(include_str!(
             "../../../../../content/quests/world-callbacks/rathleton-civic.json"
         ))? {
@@ -1578,7 +1604,8 @@ mod tests {
                 .evaluate(transition, &BTreeMap::new(), 0)
                 .err()
         };
-        assert_eq!(evaluate(&embedded()), Some(QuestRefusal::NotSupported));
+        let source = reparse(&document).expect("inexact source guard loads");
+        assert_eq!(evaluate(&source), Some(QuestRefusal::NotSupported));
 
         // The same transition with its guard marked exact is executable again.
         let mut exact = document.clone();

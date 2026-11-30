@@ -4,6 +4,7 @@
 //! MagmaBubbleDeath: creaturescripts_magma_bubble_death.lua:12-23 (damage map);
 //! GoblinLeaderDeath: creaturescripts_goblin_leader_kill.lua:3-8 (damaging players).
 //! Herald: Crystal 9f5a72c creaturescripts_herald_of_fire.lua:43-45, local top-damage recipient.
+use super::reward_callbacks::OutfitReward;
 use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
@@ -25,6 +26,8 @@ pub struct Comparison {
     kind: String,
     #[serde(default)]
     value: i64,
+    #[serde(default)]
+    maximum: i64,
 }
 impl Comparison {
     fn comparison(&self) -> Result<QuestComparison, String> {
@@ -33,7 +36,11 @@ impl Comparison {
             "eq" => Ok(QuestComparison::Eq(self.value)),
             "ne" => Ok(QuestComparison::Ne(self.value)),
             "lt" => Ok(QuestComparison::Lt(self.value)),
+            "le" => Ok(QuestComparison::Le(self.value)),
             "ge" => Ok(QuestComparison::Ge(self.value)),
+            "between" if self.value <= self.maximum => {
+                Ok(QuestComparison::Between(self.value, self.maximum))
+            }
             _ => Err("unknown source death comparison".into()),
         }
     }
@@ -43,7 +50,9 @@ impl Comparison {
             "eq" => value == self.value,
             "ne" => value != self.value,
             "lt" => value < self.value,
+            "le" => value <= self.value,
             "ge" => value >= self.value,
+            "between" => (self.value..=self.maximum).contains(&value),
             _ => false,
         }
     }
@@ -55,6 +64,9 @@ pub struct Rule {
     creature_aliases: Vec<String>,
     pub transition: String,
     pub effects: Vec<Effect>,
+    /// Account appearance granted in the same transaction as the death transition.
+    #[serde(default)]
+    pub outfit_reward: Option<OutfitReward>,
     pub room: Option<[i32; 5]>,
     /// Credit only an exact terminal from this admitted encounter callback.
     #[serde(default)]
@@ -75,6 +87,10 @@ pub struct Rule {
     #[serde(default)]
     pub protected_victory: Option<bool>,
     define_transition: bool,
+    #[serde(default)]
+    pub encounter_only: bool,
+    #[serde(default)]
+    refine_computed: bool,
     /// Only mission-start guards are revision predecessors for cumulative counters.
     /// Counter increments from earlier queued deaths must not invalidate later ones.
     pub epoch_tracks: Option<Vec<String>>,
@@ -132,6 +148,13 @@ impl Rule {
             None => dealt_damage,
         }
     }
+    fn computed_predecessor(mut transition: QuestTransition) -> QuestTransition {
+        for effect in &mut transition.effects {
+            effect.effect = QuestEffectKind::Computed;
+        }
+        transition
+    }
+
     pub(super) fn transition(&self) -> Result<QuestTransition, String> {
         Ok(QuestTransition {
             key: self.transition.clone(),
@@ -186,6 +209,9 @@ const DOCUMENTS: &[&[u8]] = &[
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-heart_of_destruction.json"
     ),
     include_bytes!(
+        "../../../../../content/quests/native-death-bindings/quest-batch3-c-rascoohan_outfits_quest.json"
+    ),
+    include_bytes!(
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-the_order_of_the_stag.json"
     ),
     include_bytes!(
@@ -199,6 +225,9 @@ const DOCUMENTS: &[&[u8]] = &[
     ),
     include_bytes!("../../../../../content/quests/native-death-bindings/q115-feaster.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
+    include_bytes!(
+        "../../../../../content/quests/native-death-bindings/the-new-frontier-arena.json"
+    ),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/too-hot-finale.json"),
 ];
@@ -240,10 +269,12 @@ fn documents() -> Result<Vec<Document>, String> {
                     from: Comparison {
                         kind: "lt".into(),
                         value: 1,
+                        maximum: 0,
                     },
                     set: Some(1),
                     add: None,
                 }],
+                outfit_reward: None,
                 room: None,
                 encounter_source: None,
                 base_outfit: None,
@@ -253,6 +284,8 @@ fn documents() -> Result<Vec<Document>, String> {
                 top_damage_party: false,
                 protected_victory: None,
                 define_transition: true,
+                encounter_only: false,
+                refine_computed: false,
                 epoch_tracks: None,
                 quest: String::new(),
             })
@@ -298,6 +331,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         from: Comparison {
             kind: kind.into(),
             value,
+            maximum: 0,
         },
         set: Some(set),
         add: None,
@@ -307,6 +341,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         creature_aliases: Vec::new(),
         transition: String::from(name),
         effects,
+        outfit_reward: None,
         room: None,
         encounter_source: None,
         base_outfit: None,
@@ -316,6 +351,8 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         top_damage_party: false,
         protected_victory: None,
         define_transition: true,
+        encounter_only: false,
+        refine_computed: false,
         epoch_tracks: None,
         quest: ARBAZILOTH_QUEST.into(),
     };
@@ -352,6 +389,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         from: Comparison {
             kind: kind.into(),
             value,
+            maximum: 0,
         },
         set,
         add,
@@ -361,6 +399,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         creature_aliases: Vec::new(),
         transition: format!("oteryn:quest-transition/native/no_rest_for_the_wicked/{suffix}"),
         effects,
+        outfit_reward: None,
         room: None,
         encounter_source: None,
         base_outfit: None,
@@ -370,6 +409,8 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         top_damage_party: false,
         protected_victory: None,
         define_transition: true,
+        encounter_only: false,
+        refine_computed: false,
         epoch_tracks: Some(vec![DOOR.into()]),
         quest: ARBAZILOTH_QUEST.into(),
     };
@@ -457,10 +498,13 @@ pub fn rules() -> Result<&'static [Rule], &'static str> {
                         return Err("invalid source death mission guards".into());
                     }
                     if rule.effects.is_empty()
+                        || (rule.define_transition && rule.refine_computed)
                         || rule.encounter_source.as_ref().is_some_and(|source| {
                             rule.room.is_none() || !source.starts_with("oteryn:quest-callback/")
                         })
-                        || ((rule.base_outfit.is_some() || rule.achievement.is_some())
+                        || ((rule.base_outfit.is_some()
+                            || (rule.achievement.is_some()
+                                && (!rule.encounter_only || rule.encounter_source.is_some())))
                             && (rule.encounter_source.is_none() || rule.room_reward().is_none()))
                         || (rule.top_damage_party && (rule.top_damage_only || rule.room.is_some()))
                         || rule.effects.iter().any(|e| e.from.comparison().is_err())
@@ -480,7 +524,11 @@ pub fn rule(key: &str) -> Option<&'static Rule> {
     rules().ok()?.iter().find(|rule| rule.transition == key)
 }
 pub fn tracks_creature(creature: &str) -> bool {
-    rules().is_ok_and(|rules| rules.iter().any(|rule| rule.matches_creature(creature)))
+    rules().is_ok_and(|rules| {
+        rules
+            .iter()
+            .any(|rule| !rule.encounter_only && rule.matches_creature(creature))
+    })
 }
 
 #[cfg(test)]
@@ -506,13 +554,46 @@ fn black_knight_loads_the_avin_damage_objective() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+#[test]
+fn ratmiral_source_death_binds_the_existing_damage_credit_transition() -> Result<(), String> {
+    let catalogue = super::loader::load_embedded_quest_state("q115-test")
+        .map_err(|error| format!("{error:?}"))?;
+    let rule = rules()?
+        .iter()
+        .find(|rule| rule.matches_creature("oteryn:creature.ratmiral_blackwhiskers"))
+        .ok_or("Ratmiral source death rule")?;
+    assert_eq!(
+        catalogue.catalogue().transition(&rule.transition),
+        Some(&rule.transition()?)
+    );
+    let mut previous = catalogue.catalogue().transitions.clone();
+    previous.insert(
+        rule.transition.clone(),
+        Rule::computed_predecessor(rule.transition()?),
+    );
+    let hash = super::definition_hash(&rule.quest, &catalogue.catalogue().tracks, &previous);
+    assert!(super::npc_rules::legacy_defaults(catalogue.catalogue(), &rule.quest, &hash).is_some());
+    let reward = rule.outfit_reward.as_ref().ok_or("Rascoohan base reward")?;
+    assert_eq!(reward.grant_key(0), "oteryn:outfit.rascoohan/quest-grant/0");
+    assert_eq!(reward.addons, 0);
+    assert_eq!(reward.sex, None);
+    assert!(rule.recipient([0, 0, -7], true));
+    assert!(!rule.recipient([0, 0, -7], false));
+    assert!(rule.active(&BTreeMap::new()));
+    assert!(rule.active(&BTreeMap::from([(rule.effects[0].track.clone(), 1)])));
+    Ok(())
+}
+
 pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
     rules().map_or_else(
         |_| Vec::new(),
         |rules| {
             rules
                 .iter()
-                .filter(|r| r.creature != ARBAZILOTH_ENRAGED && r.active(tracks))
+                .filter(|r| {
+                    !r.encounter_only && r.creature != ARBAZILOTH_ENRAGED && r.active(tracks)
+                })
                 .map(|r| r.transition.as_str())
                 .collect()
         },
@@ -550,7 +631,18 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
         }
     }
     for rule in rules().map_err(str::to_owned)? {
-        if rule.define_transition {
+        if rule.refine_computed {
+            let candidate = rule.transition()?;
+            if transitions.get(&rule.transition)
+                != Some(&Rule::computed_predecessor(candidate.clone()))
+            {
+                return Err(format!(
+                    "source death computed predecessor missing: {}",
+                    rule.transition
+                ));
+            }
+            transitions.insert(rule.transition.clone(), candidate);
+        } else if rule.define_transition {
             let candidate = rule.transition()?;
             if let Some(existing) = transitions.insert(rule.transition.clone(), candidate.clone())
                 && existing != candidate
@@ -573,6 +665,42 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
         transitions.into_values().collect(),
     )
     .map_err(|error| format!("{error:?}"))
+}
+
+/// Keep the exact prior definition for saves pinned before source qualification.
+pub(super) fn retain_computed_predecessors(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let mut previous = BTreeMap::new();
+    for rule in rules()?.iter().filter(|rule| rule.refine_computed) {
+        let Some(current) = catalogue.transition(&rule.transition) else {
+            continue;
+        };
+        let transitions = previous.entry(&rule.quest).or_insert_with(|| {
+            catalogue
+                .transitions
+                .iter()
+                .filter(|(_, transition)| transition.quest == rule.quest)
+                .map(|(key, transition)| (key.clone(), transition.clone()))
+                .collect::<BTreeMap<_, _>>()
+        });
+        transitions.insert(
+            rule.transition.clone(),
+            Rule::computed_predecessor(current.clone()),
+        );
+    }
+    for (quest, transitions) in previous {
+        let hash = super::definition_hash(quest, &catalogue.tracks, &transitions);
+        catalogue
+            .predecessors
+            .entry(quest.clone())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash,
+                defaults: Default::default(),
+            });
+    }
+    Ok(())
 }
 
 /// Closed donor callback owned atomically by the native death settlement.

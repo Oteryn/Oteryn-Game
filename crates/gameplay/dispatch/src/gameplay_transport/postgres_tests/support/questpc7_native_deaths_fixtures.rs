@@ -122,6 +122,17 @@ pub(super) async fn lethal_creature(
     command: u64,
     creature: &str,
 ) -> TestResult {
+    assert!(publish_creature_death(owner, admitted, target, command, creature).await?);
+    Ok(())
+}
+
+pub(super) async fn publish_creature_death(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+) -> TestResult<bool> {
     let actor = admitted.runtime_actor.ok_or("hunter")?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
@@ -162,12 +173,17 @@ pub(super) async fn lethal_creature(
                 },
             )
             .map_err(debug)?;
+        let phase_states = if creature == "oteryn:creature.king_zelos" {
+            Some(owner.states.spell_states.lock().await)
+        } else {
+            None
+        };
         // Duplicate lethal notification must retain just one quest credit.
         for _ in 0..2 {
             crate::gameplay_transport::kill_reward::record_creature_kill(
                 &mut runtime,
                 KillSink {
-                    prey: None,
+                    prey: phase_states.as_deref(),
                     activity: &[],
                     queue: &queue,
                     rewards: native.reward_table(),
@@ -185,7 +201,7 @@ pub(super) async fn lethal_creature(
             );
         }
     }
-    assert!(queue.has_session(admitted.game_session_id));
+    let queued = queue.has_session(admitted.game_session_id);
     assert_eq!(
         owner.drain_kill_rewards(admitted.game_session_id).await,
         DrainOutcome::Drained
@@ -194,7 +210,7 @@ pub(super) async fn lethal_creature(
         owner.drain_kill_rewards(admitted.game_session_id).await,
         DrainOutcome::Drained
     );
-    Ok(())
+    Ok(queued)
 }
 
 pub(super) async fn reward(owner:&mut ComposedFreshAdmission<'_, '_, '_>,a:&mut AdmittedSession,h:&Harness)->TestResult {

@@ -224,7 +224,8 @@ fn read_only_pin_allows(
 /// can debit a physical input. Conditional recipes reserve the same release
 /// window until the exact branch of their receipt is known.
 pub fn may_debit(callback: &Callback) -> bool {
-    recipe(&callback.key).is_some()
+    callback.effects.shared_ritual.is_some()
+        || recipe(&callback.key).is_some()
         || !callback.offerings.is_empty()
         || !callback.effects.carried_inputs.is_empty()
         || callback.item_on_target.as_ref().is_some_and(|input| {
@@ -364,7 +365,7 @@ pub(super) async fn consume_reward_inputs(
     keys.extend(callback.inventory.iter().map(|rule| rule.item.as_str()));
     keys.sort_unstable();
     keys.dedup();
-    let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[])
+    let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) AS fluid_subtype FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[])
         AND (i.definition_production_key<>'oteryn:item.tibia.i4837'
              OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p
                 WHERE p.item_instance_id=i.item_instance_id
@@ -411,7 +412,9 @@ pub(super) async fn consume_reward_inputs(
         for input in &callback.take {
             let mut total = 0_i64;
             for row in &rows {
-                if row.try_get::<&str, _>("definition_production_key")? == input.item {
+                if row.try_get::<&str, _>("definition_production_key")? == input.item
+                    && reward_input_subtype_matches(row, input.fluid_subtype)?
+                {
                     total = total
                         .checked_add(row.try_get::<i64, _>("quantity")?)
                         .ok_or(DurabilityError::InvalidStoredState)?;
@@ -439,7 +442,7 @@ pub(super) async fn consume_reward_inputs(
     let mut remaining: std::collections::BTreeMap<_, _> = callback
         .take
         .iter()
-        .map(|i| (i.item.as_str(), i64::from(i.count)))
+        .map(|i| (i.item.as_str(), (i64::from(i.count), i.fluid_subtype)))
         .collect();
     let mut inputs = Vec::new();
     for row in rows {
@@ -461,10 +464,13 @@ pub(super) async fn consume_reward_inputs(
                 }
             }
         }
-        let Some(required) = remaining.get_mut(key.as_str()) else {
+        let Some((required, subtype)) = remaining.get_mut(key.as_str()) else {
             continue;
         };
         let quantity: i64 = row.try_get("quantity")?;
+        if !reward_input_subtype_matches(&row, *subtype)? {
+            continue;
+        }
         let count = (*required).min(quantity);
         if count == 0 {
             continue;
@@ -481,10 +487,23 @@ pub(super) async fn consume_reward_inputs(
         *required -= count;
         inputs.push(input);
     }
-    if remaining.values().any(|n| *n != 0) {
+    if remaining.values().any(|(count, _)| *count != 0) {
         return Ok(false);
     }
     reward_inputs::apply(tx, fence, request, callback, carried_use, &inputs).await
+}
+
+// An untyped hand-in retains the existing definition-only matching semantics.
+fn reward_input_subtype_matches(
+    row: &sqlx::postgres::PgRow,
+    required: Option<u8>,
+) -> Result<bool, sqlx::Error> {
+    match required {
+        None => Ok(true),
+        Some(subtype) => {
+            Ok(row.try_get::<Option<i16>, _>("fluid_subtype")? == Some(i16::from(subtype)))
+        }
+    }
 }
 
 #[allow(
@@ -526,7 +545,14 @@ pub(super) async fn consume(
         .item_on_target
         .as_ref()
         .is_some_and(|item| item.selected_instance);
-    if exact != context.selected_tool.is_some() {
+    if exact != context.selected_tool.is_some()
+        || context.selected_tool.as_ref().is_some_and(|tool| {
+            callback
+                .item_on_target
+                .as_ref()
+                .is_none_or(|item| item.use_at_actor != tool.targetless)
+        })
+    {
         return Ok(false);
     }
     if !context_is_current(tx, permit, fence, context).await? {
@@ -943,7 +969,18 @@ async fn consume_inputs(
                 ice_islands_seals::consumes_paint(seal, changes)
                     .map_err(|_| DurabilityError::InvalidStoredState)?
             }
-            _ => spends_source(required),
+            _ => callback.effects.shared_ritual.as_ref().map_or_else(
+                || spends_source(required),
+                |ritual| {
+                    ritual.consumes(
+                        &oteryn_gameplay_quests::quest::world_callbacks::SharedRitual::seed(
+                            context.actor_placement,
+                            command.game_session_id().as_bytes(),
+                            command.command_id().get(),
+                        ),
+                    )
+                },
+            ),
         };
         if consume {
             inputs.push(input);

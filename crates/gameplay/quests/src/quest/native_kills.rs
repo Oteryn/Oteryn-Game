@@ -189,6 +189,17 @@ pub const COUNTERS: &[Counter] = &[
         maximum: 1,
         world_change: None,
     },
+    // Crystal mission03_rational_request.lua:1-16 counts five rat deaths.
+    Counter {
+        transition: "oteryn:quest-transition/native-kills/rookie-guard-rats",
+        creature: "oteryn:creature.rat",
+        quest: "oteryn:quest.the_rookie_guard_quest",
+        track: "oteryn:quest-progress/quest/u9_1/the_rookie_guard/rat_kills",
+        gate: "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03",
+        maximum: 5,
+        authored_stage: false,
+        world_change: None,
+    },
 ];
 
 #[must_use]
@@ -311,6 +322,8 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
             transitions.push(exact);
         }
     }
+    let dream_courts = phase_settlements::DREAM_COURTS;
+    let prior_dream_courts = catalogue.definition_hash(dream_courts);
     let mut extended = QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
         .map_err(|error| format!("{error:?}"))?;
     for (quest, hash) in &catalogue.hashes {
@@ -330,6 +343,20 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
     }
     extended.npc_legacy = catalogue.npc_legacy;
     extended.predecessors = catalogue.predecessors;
+    // The two encounter-only transitions use existing tracks and defaults.
+    // Stricken Soul and previously written donor progress can resume on the additive catalogue.
+    if let Some(hash) = prior_dream_courts
+        && extended.definition_hash(dream_courts) != Some(hash)
+    {
+        extended
+            .predecessors
+            .entry(dream_courts.into())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash,
+                defaults: BTreeMap::new(),
+            });
+    }
     extended.authored_bindings = catalogue.authored_bindings;
     extended.native_recipe_evidence = catalogue.native_recipe_evidence;
     extended.completion_sets = catalogue.completion_sets;
@@ -352,7 +379,8 @@ mod tests {
         tracks.insert(counter.track.into(), 0);
         tracks.insert(counter.gate.into(), 2);
         assert!(active(&tracks).is_empty());
-        assert!(!tracks_creature("oteryn:creature.rat"));
+        assert!(tracks_creature("oteryn:creature.rat"));
+        assert!(!tracks_creature("oteryn:creature.butterfly"));
     }
     #[test]
     fn m18_first_dragon_death_requires_both_trials_and_completes_selected_access_once()

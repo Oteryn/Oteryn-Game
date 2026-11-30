@@ -201,7 +201,12 @@ class QuestPc7QuestRewards(unittest.TestCase):
             ]
             if r["quest"] == programme.QUEST
         ]
-        self.assertEqual(len(rows), 22)
+        ritual_routes = [r for r in rows if "-zelos-tunnel-" in r["key"] or "-zelos-corner-" in r["key"]]
+        self.assertEqual(len(ritual_routes), 2 * len(programme.ZELOS_TUNNELS) + 4)
+        self.assertEqual(len(rows), 23 + len(ritual_routes))
+        lever = next(r for r in rows if r["key"].endswith("-zelos-lever"))
+        self.assertEqual(lever["effects"]["encounter"]["phase"], "king_zelos")
+        self.assertEqual(lever["selector"]["position"], programme.pos(programme.ZELOS_LEVER))
         self.assertTrue(all(len(r["storage"]) <= 8 for r in rows))
         pair = next(r for r in rows if r["key"].endswith("knight-passage-4"))
         required = {r["track"] for r in pair["storage"] if r.get("preserve") and r["minimum"] == 1}

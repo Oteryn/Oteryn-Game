@@ -226,6 +226,7 @@
     {"key": "oteryn:item.tibia.i21170", "pattern_id": 1, "slot": "AMULET", "item_line": 42060, "vocations": []},
     {"key": "oteryn:item.tibia.i21219", "pattern_id": 1, "slot": "WEAPON", "item_line": 42360, "vocations": []},
     {"key": "oteryn:item.tibia.i21411", "pattern_id": 1, "slot": "CONTAINER", "item_line": 42643, "level": 0, "vocations": []},
+    {"key": "oteryn:item.tibia.i21439", "pattern_id": 1, "slot": "AMULET", "item_line": 42733, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i21892", "pattern_id": 1, "slot": "HEAD", "item_line": 43409, "vocations": []},
     {"key": "oteryn:item.tibia.i22171", "pattern_id": 1, "slot": "WEAPON", "item_line": 44481, "vocations": []},
     {"key": "oteryn:item.tibia.i22172", "pattern_id": 1, "slot": "WEAPON", "item_line": 44494, "vocations": []},

@@ -17,6 +17,8 @@ pub enum SourceBossLever {
     CourtWarlock,
     Cradle,
     Arbaziloth,
+    FacelessBane,
+    NightmareBeast,
     DreadMaiden,
     FearFeaster,
     PaleWorm,
@@ -37,11 +39,13 @@ pub enum SourceBossAdmission {
 }
 
 impl SourceBossLever {
-    pub fn boss(self) -> &'static str {
+    pub fn boss_key(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
             Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
+            Self::FacelessBane => "oteryn:boss.faceless_bane",
+            Self::NightmareBeast => "oteryn:boss.the_nightmare_beast",
             Self::DreadMaiden => "oteryn:boss.the_dread_maiden",
             Self::FearFeaster => "oteryn:boss.the_fear_feaster",
             Self::PaleWorm => "oteryn:boss.the_pale_worm",
@@ -49,14 +53,16 @@ impl SourceBossLever {
         }
     }
 
-    // The qualified source levers use Crystal's 20-hour default or the
-    // explicit 20-hour cooldown in the encounter definition.
-    fn max_party(self) -> usize {
-        if matches!(self, Self::PaleWorm) {
-            10
-        } else {
-            5
+    fn maximum_party(self) -> usize {
+        match self {
+            Self::NightmareBeast | Self::PaleWorm => 10,
+            _ => 5,
         }
+    }
+
+    // The source levers use Crystal's 20-hour default or an explicit 20-hour cooldown.
+    fn cooldown_seconds(self) -> u64 {
+        72_000
     }
 
     fn party_receipt(self, keys: &[BossRewardKey]) -> Vec<u8> {
@@ -96,7 +102,7 @@ impl DurabilityRoot {
             lever,
             mut party,
         } = reservation;
-        if !(1..=lever.max_party()).contains(&party.len())
+        if !(1..=lever.maximum_party()).contains(&party.len())
             || !cooldown_storage::reward_uuid(&admission)
         {
             return Ok(false);
@@ -130,7 +136,7 @@ impl DurabilityRoot {
                 }
             }
             let keys = party.iter().map(|fence| {
-                BossRewardKey::new(fence.character_id, lever.boss())
+                BossRewardKey::new(fence.character_id, lever.boss_key())
                     .map_err(|_| DurabilityError::InvalidStoredState)
             }).collect::<Result<Vec<_>, _>>()?;
             let party_bytes = lever.party_receipt(&keys);
@@ -140,7 +146,7 @@ impl DurabilityRoot {
                    FROM game_source_boss_admissions WHERE admission=encode($1,'hex')::uuid",
             )
             .bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
-            .bind(lever.boss()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
+            .bind(lever.boss_key()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
             if operation == SourceBossAdmission::Reconcile {
                 return if exact == Some(true) {
                     exact_cooldowns(&mut tx, &keys, &admission).await
@@ -176,7 +182,7 @@ impl DurabilityRoot {
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(&mut *tx).await?;
             let change = cooldown_storage::set_boss_cooldowns_data(&mut tx, &keys, &BossCooldownAdmissionData {
-                admission, now, reset_epoch, cooldown_s: 72_000, boosted: false,
+                admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted: false,
             }).await.map_err(|_| DurabilityError::InvalidStoredState)?;
             // A pre-migration decision has no new publication authority.
             if change != BossCooldownChange::Applied {
@@ -187,7 +193,7 @@ impl DurabilityRoot {
                  VALUES(encode($1,'hex')::uuid,$2,$3::text::numeric,$4,$5)
                  ON CONFLICT (admission) DO NOTHING",
             ).bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
-                .bind(lever.boss()).bind(party_bytes).execute(&mut *tx).await?;
+                .bind(lever.boss_key()).bind(party_bytes).execute(&mut *tx).await?;
             if inserted.rows_affected() != 1 {
                 return Ok(false);
             }
@@ -230,12 +236,12 @@ fn q115_feaster_pale_worm_receipt_binds_the_whole_ten_player_roster()
                 .map_err(|error| format!("{error:?}"))?;
             Ok::<_, Box<dyn std::error::Error>>(BossRewardKey::new(
                 player,
-                SourceBossLever::PaleWorm.boss(),
+                SourceBossLever::PaleWorm.boss_key(),
             )?)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let source = SourceBossLever::PaleWorm;
-    assert_eq!(source.max_party(), keys.len());
+    assert_eq!(source.maximum_party(), keys.len());
     assert_eq!(source.party_receipt(&keys).len(), 32);
     assert_ne!(
         source.party_receipt(&keys),

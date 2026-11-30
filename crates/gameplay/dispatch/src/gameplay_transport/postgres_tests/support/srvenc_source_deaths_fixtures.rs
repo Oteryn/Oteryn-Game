@@ -75,6 +75,13 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
             .collect();
         crate::content::native_gameplay::test_support::try_activate_input(deps.admitted.world_id, &input)
             .map_err(debug)?
+    } else if mode == "rascoohan_unavailable_outfit" {
+        super::death_ml_loss_composed_fixtures::production_generation_with_cosmetics(
+            deps.admitted.world_id,
+            "content-1",
+            None,
+            br#"{"schema":"OTERYN_NATIVE_COSMETICS/v1","availability":"unavailable"}"#.to_vec(),
+        )?
     } else {
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(
             deps.admitted.world_id,
@@ -365,7 +372,7 @@ protected_victory: None,
     let disabled_after_death = mode == "nomad_shared_xp_disabled_after_death";
     let leader_changed_party = kicked_by_leader || shared_xp_disabled;
     let mut death_peers = Vec::new();
-    let peer_source = if fire_fighter || nomad || rule.creature.ends_with("_overlord") {
+    let peer_source = if fire_fighter || nomad || rule.creature.ends_with("_overlord") || mode == "rascoohan_journey" {
         Some(super::house_transfer_fixtures::RecoverySource::start(h).await?)
     } else {
         None
@@ -1098,6 +1105,38 @@ protected_victory: None,
         owner.drain_kill_rewards(drain_session).await,
         DrainOutcome::Drained
     );
+    if let Some(reward) = &rule.outfit_reward {
+        let grants: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT uuid_send(granting_character_id) FROM game_account_appearance_unlock_receipts
+             WHERE unlock_key=$1 AND source_kind='quest' ORDER BY granting_character_id",
+        )
+        .bind(reward.grant_key(0))
+        .fetch_all(&h.pool)
+        .await?;
+        let unlocks: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1",
+        )
+        .bind(reward.grant_key(0))
+        .fetch_one(&h.pool)
+        .await?;
+        if mode == "rascoohan_unavailable_outfit" {
+            assert!(grants.is_empty());
+            assert_eq!(unlocks, 0);
+            let progress: (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_character_quest_tracks WHERE track_key=$1),
+                        (SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$2)",
+            )
+            .bind(&rule.effects[0].track)
+            .bind(&rule.transition)
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(progress, (0, 0), "missing appearance mapping rolls back death credit");
+            return Ok(());
+        }
+        assert_eq!(grants, [id(41).to_vec(), death_peers[0].2.to_vec()]);
+        assert_eq!(unlocks, 2, "one base entitlement per damaging account");
+        redeem_rascoohan_addons(h, &owner, actor, session).await?;
+    }
     if fire_fighter {
         let mut expected = vec![id(41).to_vec(), death_peers[0].2.to_vec()];
         expected.sort_unstable();
@@ -1321,5 +1360,61 @@ async fn seed_conflicting_overlord_receipt(
     .bind(&rule.quest).bind(&rule.effects[0].track).execute(&mut *tx).await?;
     assert_eq!(inserted.rows_affected(), 1);
     tx.commit().await?;
+    Ok(())
+}
+
+async fn redeem_rascoohan_addons(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::gameplay_transport::{
+        connection::{FreshAdmissionAuthority, UseCommand},
+        item_view::ItemKey,
+    };
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
+    use std::num::NonZeroU64;
+
+    let vouchers = [
+        ("oteryn:item.tibia.i35595", "oteryn:item-grant.outfit.1371-1372.addon1"),
+        ("oteryn:item.tibia.i35695", "oteryn:item-grant.outfit.1371-1372.addon2"),
+    ];
+    super::item_look_fixtures::seed_main_backpack(h, &vouchers.map(|(item, _)| (item, 1))).await?;
+    for (offset, (_, grant)) in vouchers.into_iter().enumerate() {
+        let fence = super::death_ml_loss_composed_fixtures::current_fence(owner, session).await?;
+        let ordinal = u64::try_from(offset)?;
+        let result = owner
+            .use_event_item(
+                actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id: 100 + ordinal,
+                    item_fence: Some(fence.item_fence()),
+                },
+                UseIntent {
+                    target: UseTarget::Item(NonZeroU64::new(2 + ordinal).ok_or("item handle")?),
+                    use_with: None,
+                    use_with_map_item: None,
+                    use_with_position: None,
+                },
+                Some(ItemKey::Instance(id(71 + u8::try_from(offset)?))),
+                false,
+            )
+            .await
+            .map_err(debug)?
+            .ok_or("voucher use result")?;
+        assert_eq!(result.disposition, UseDisposition::Committed);
+        let unlocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_account_appearance_unlocks u
+              JOIN game_character_roots c USING (account_id)
+              WHERE c.character_id=encode($1,'hex')::uuid AND u.unlock_key=$2)",
+        )
+        .bind(id(41).as_slice())
+        .bind(grant)
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(unlocked, "voucher grants its account addon");
+    }
     Ok(())
 }

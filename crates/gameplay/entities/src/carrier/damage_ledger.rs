@@ -683,12 +683,29 @@ impl ChannelActorCarrier {
         source: Option<&super::soul_war_health::HealthSourceContext>,
         enqueue_us: Option<u64>,
     ) -> Result<OwnerDamageResult, CarrierError> {
-        if self
-            .encounter_hooks
-            .as_ref()
-            .is_some_and(|hooks| hooks.contains(ExactActorRef(actor_ref)))
-        {
-            return Err(CarrierError::PositionContextMismatch);
+        if let Some(hooks) = self.encounter_hooks.take() {
+            let actor = ExactActorRef(actor_ref);
+            let result = if hooks.supports_local_damage(actor) {
+                hooks.damage(
+                    self,
+                    continuity,
+                    actor_ref,
+                    command,
+                    attacker,
+                    fail_before_write,
+                    None,
+                    max_sub_ordinal,
+                    now_ms,
+                )
+            } else {
+                hooks
+                    .contains(actor)
+                    .then_some(Err(CarrierError::PositionContextMismatch))
+            };
+            self.encounter_hooks = Some(hooks);
+            if let Some(result) = result {
+                return result;
+            }
         }
         let (index, staged, result) = self.prepare_creature_damage_inner_bounded_source(
             continuity,
@@ -830,7 +847,7 @@ impl ChannelActorCarrier {
         if spell_combat
             .encounter_vulnerability_ms
             .as_ref()
-            .is_some_and(|interval| !now_ms.is_some_and(|now| interval.contains(&now)))
+            .is_some_and(|(interval, _)| !now_ms.is_some_and(|now| interval.contains(&now)))
         {
             return Err(CarrierError::PlanConflict);
         }
@@ -895,6 +912,15 @@ impl ChannelActorCarrier {
                 (damage, shields, phase)
             }
             _ => return Err(CarrierError::NotCreature),
+        };
+        let minimum_health = spell_combat
+            .encounter_vulnerability_ms
+            .as_ref()
+            .map_or(0, |(_, minimum_health)| *minimum_health);
+        let effective_damage = if minimum_health > 0 {
+            effective_damage.min(health.saturating_sub(minimum_health).max(0))
+        } else {
+            effective_damage
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;

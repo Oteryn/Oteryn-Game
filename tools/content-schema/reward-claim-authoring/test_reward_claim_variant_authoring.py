@@ -104,9 +104,16 @@ class CanonicalVariantTests(unittest.TestCase):
 
     def test_covered_fields_text_key_random_container_cooldown_retained(self):
         seen = set()
+        botany_replacement = 0
         for row in self.records:
             d = row['definition']; original = d['source_variant']['source_claim']
-            self.assertEqual(d['claim'], original['claim'])
+            expected_claim = original['claim']
+            if d['identity']['key'] == 'oteryn:reward-claim.quest.u8_6.an_interest_in_botany.botany_almanach':
+                self.assertEqual(original['claim'], {'per': 'character', 'repeat': {'kind': 'once'}})
+                self.assertIn('native_contents', d)
+                expected_claim = {'per': 'character', 'repeat': {'kind': 'cooldown', 'hours': 168}}
+                botany_replacement += 1
+            self.assertEqual(d['claim'], expected_claim)
             for p, old in zip(d['placements'], original['placements']):
                 self.assertEqual(p['reward'].keys(), old['reward'].keys())
                 for field in ('key_binding', 'written_text'):
@@ -116,6 +123,7 @@ class CanonicalVariantTests(unittest.TestCase):
                         else: self.assertEqual(p['reward'][field]['text_ref'], old['reward'][field]['text_ref'])
                 seen.update(p['reward'].keys())
         self.assertTrue({'key_binding', 'written_text', 'random_one_of', 'container'} <= seen)
+        self.assertEqual(botany_replacement, 1)
         self.assertTrue(any(r['definition']['claim']['repeat']['kind'] == 'cooldown' for r in self.records))
 
     def test_achievement_request_is_typed_exact_existing_grant(self):

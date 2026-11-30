@@ -817,8 +817,14 @@ const SOURCE_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.weeping_soul", "oteryn:item.tibia.i33876"),
 ];
 
+// These reward bosses mint a verified plain Ground body. Their loot is separate.
+pub(super) const PRIVATE_REWARD_PLAIN_CORPSES: &[(&str, &str)] = &[
+    ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589"),
+    ("oteryn:creature.the_collector", "oteryn:item.tibia.i9695"),
+];
+
 // Crystal keeps rewardBoss enabled, with a plain physical corpse and no private loot table.
-const ISLE_PLAIN_CORPSES: &[(&str, &str)] = &[
+pub(super) const ISLE_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.boogey", "oteryn:item.tibia.i9407"),
     ("oteryn:creature.dirtbeard", "oteryn:item.tibia.i9403"),
     ("oteryn:creature.doctor_perhaps", "oteryn:item.tibia.i9402"),
@@ -831,8 +837,7 @@ fn source_plain_corpse_pair(creature: &str, corpse: &SectionRef, private_reward:
     corpse.family == "Item"
         && corpse.revision == "definition-r1"
         && if private_reward {
-            (creature, corpse.key.as_str())
-                == ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589")
+            PRIVATE_REWARD_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
                 || ISLE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
         } else {
             SOURCE_PLAIN_CORPSES.contains(&(creature, corpse.key.as_str()))
@@ -870,8 +875,8 @@ fn verified_source_corpses(
             && matches!(&record.semantics.physical, F::Known(value)
                 if value.weight == F::Known(0) && value.movable == F::Known(false) && value.pickupable == F::Known(false))
             && matches!(&record.semantics.container, F::Known(value) if value.capacity == F::Known(48));
-        let source_plain = (SOURCE_PLAIN_CORPSES.iter().chain(ISLE_PLAIN_CORPSES).any(|(_, key)| *key == definition.production_key)
-            || definition.production_key == "oteryn:item.tibia.i11589")
+        let source_plain = SOURCE_PLAIN_CORPSES.iter().chain(PRIVATE_REWARD_PLAIN_CORPSES).chain(ISLE_PLAIN_CORPSES)
+            .any(|(_, key)| *key == definition.production_key)
             && matches!(&record.semantics.classification, F::Known(value) if value.item_type == F::NotApplicable)
             && record.semantics.container == F::NotApplicable;
         let questpc7_capacity = match definition.production_key.as_str() {
@@ -1656,7 +1661,25 @@ mod protected_loot_tests {
         );
         let mut refused = Vec::new();
         let mut settled = 0;
+        let mut isle_corpses = 0;
         for creature in selected {
+            if let Some((_, expected_corpse)) =
+                ISLE_PLAIN_CORPSES.iter().find(|(key, _)| *key == creature)
+            {
+                assert!(bindings[creature].is_none(), "{creature}: unexpected loot");
+                let row = rewards.row(creature).map_err(NoSettlementReason::as_str)?;
+                assert_eq!(
+                    row.corpse_item
+                        .as_ref()
+                        .map(|corpse| corpse.production_key.as_str()),
+                    Some(*expected_corpse),
+                    "{creature}"
+                );
+                assert!(row.loot_table.entries.is_empty(), "{creature}");
+                assert!(rewards.reward_boss_corpse(creature).is_some(), "{creature}");
+                isle_corpses += 1;
+                continue;
+            }
             let reference =
                 bindings[creature].ok_or_else(|| format!("{creature}: missing loot"))?;
             let entries = &tables[reference].entries;
@@ -1704,6 +1727,7 @@ mod protected_loot_tests {
                 Err(reason) => refused.push((creature, reason)),
             }
         }
+        assert_eq!(isle_corpses, 4);
         assert!(refused.is_empty(), "unavailable loot: {refused:?}");
         assert!(settled > 0, "expected pre-existing corpse admission");
         let reference = bindings["oteryn:creature.general_murius"]
@@ -1882,6 +1906,43 @@ mod protected_loot_tests {
             count += 1;
         }
         assert_eq!(count, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn sea_of_light_collector_mints_the_exact_ground_body() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (creatures, _) = documents()?;
+        let loot = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let items = serde_json::from_str(include_str!(
+            "../../../../../content/items/definitions/spell-native-profiles.json"
+        ))?;
+        let table = CreatureRewardTable::from_pin_with_native_corpses(
+            &creatures,
+            Some(&loot),
+            Some(&items),
+        );
+        for reward in [
+            table
+                .row("oteryn:creature.the_collector")
+                .map_err(NoSettlementReason::as_str)?,
+            table
+                .reward_boss_corpse("oteryn:creature.the_collector")
+                .ok_or("Collector fallback corpse")?,
+        ] {
+            assert_eq!(
+                reward
+                    .corpse_item
+                    .as_ref()
+                    .ok_or("Collector corpse")?
+                    .production_key,
+                "oteryn:item.tibia.i9695"
+            );
+            assert!(reward.loot_table.entries.is_empty());
+        }
         Ok(())
     }
 

@@ -54,6 +54,7 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    let yakchal = name == super::super::ice_islands_ritual_fixtures::NAME;
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
@@ -231,9 +232,14 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
+    let cartography = name == super::super::cartography_101_fixtures::NAME;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
-    let start = if erayo {
+    let start = if cartography {
+        trigger
+    } else if erayo {
         Position { x: trigger.x + 1, ..trigger }
+    } else if yakchal {
+        Position { y: trigger.y - 1, ..trigger }
     } else if vampire_coffin {
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
@@ -426,6 +432,7 @@ fn scenario_case(
             ..trigger
         }
     };
+    let firewater = name == super::super::q115_firewater_fixtures::SCENARIO;
     let reward_fluids = name == "l6-reward-fluids";
     let ancient_instruments = name == "l6-ancient-instruments";
     let floor_profiles = name.starts_with("l6-treasure-reward-")
@@ -473,6 +480,7 @@ fn scenario_case(
                 | "catalogue-npc-end"
                 | "catalogue-npc-calendar"
                 | "catalogue-npc-xp"
+                | "sea-of-light"
                 | "nx6-wayfarer"
                 | "npc-item-exchanges"
                 | "m42-hot-typed"
@@ -624,7 +632,7 @@ fn scenario_case(
             "triangle-tower-lever"
         } else if ancient_instruments {
             "ancient-tombs-diprath-sign-1"
-        } else if classic_npc || small_ruby || reward_fluids || sewer {
+        } else if classic_npc || small_ruby || firewater || reward_fluids || sewer {
             "behemoth"
         } else if failure_landing {
             "liquid-black-shortcut"
@@ -843,6 +851,16 @@ fn scenario_case(
     }
     let world = if blood_brothers {
         super::super::blood_brothers::world(&callback, trigger)?
+    } else if cartography {
+        super::super::cartography_101_fixtures::world()?
+    } else if yakchal {
+        let source = callback.selector.native.as_ref().ok_or("sarcophagus")?;
+        let ritual = callback.effects.shared_ritual.as_ref().ok_or("ritual")?;
+        let area: Vec<_> = (ritual.area_min.x..=ritual.area_max.x)
+            .flat_map(|x| (ritual.area_min.y..=ritual.area_max.y)
+                .map(move |y| Position { x, y, floor: trigger.floor }))
+            .collect();
+        world_cells(&callback, trigger, source.appearance, source.ordinal, &[], &[], None, &area)?
     } else if ghost_cliff {
         let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
         world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
@@ -1155,6 +1173,7 @@ fn scenario_case(
             || super::super::qc_chests_fixtures::matches(name)
             || super::super::qc_lizard_sanctuary_fixtures::matches_world(name)
             || name.starts_with("engoutfit-")
+            || yakchal
             || name == "engitem-targuna-selected-tool"
             || name == "engitem-native-seal-paint"
             || name == super::super::engitem_seal_paint_lost_ack_fixtures::NAME
@@ -1958,6 +1977,8 @@ fn scenario_case(
                 5
             } else if monk {
                 4
+            } else if let Some(ritual) = &callback.effects.shared_ritual {
+                2 + ritual.waves.iter().map(|wave| usize::from(wave.attempts)).sum::<usize>()
             } else if callback.effects.encounter.is_some() {
                 16
             } else {
@@ -1977,7 +1998,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if koshei || name.starts_with("authored-")
+        let premium = if cartography || koshei || name.starts_with("authored-")
             || name.starts_with("qengine-rewards-q115-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
@@ -2615,6 +2636,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if firewater {
+            Box::pin(super::super::q115_firewater_fixtures::exercise(
+                &owner, &admitted, &h, &authority,
+            )).await?;
         } else if reward_fluids {
             Box::pin(super::super::l6_reward_fluids_fixtures::exercise(
                 &owner, admitted, &h, &authority,
@@ -3067,6 +3092,10 @@ fn scenario_case(
                 &authority,
             ))
             .await?;
+        } else if name == "sea-of-light" {
+            Box::pin(super::super::sea_of_light_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &authority,
+            )).await?;
         } else if name == "catalogue-npc-xp" {
             Box::pin(super::super::npc_program_fixtures::exercise_xp(
                 &mut owner,
@@ -3121,6 +3150,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if yakchal {
+            Box::pin(super::super::ice_islands_ritual_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &callback,
+            )).await?;
         } else if name == "engitem-targuna-selected-tool" {
             Box::pin(super::super::srv7_reliable_ram_fixtures::exercise_selected(
                 &mut owner,
@@ -3305,6 +3338,10 @@ fn scenario_case(
                 &mut owner, &mut admitted, &h, access,
             ))
             .await?;
+        } else if cartography {
+            Box::pin(super::super::cartography_101_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if qengine_reward || shared_rewards {
             Box::pin(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,

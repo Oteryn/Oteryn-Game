@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator, ValidationError
 # These runtime journeys have their own stages in addition to the chosen
 # recipe steps. Only overlapping non-terminal TALK steps belong to this plan.
 NATIVE_JOURNEY_OWNERS = {
+    "podzilla.json": "oteryn:quest.authored.podzilla_quest",
     "the-ape-city.json": "oteryn:quest.the_ape_city_quest",
     "the-explorer-society.json": "oteryn:quest.the_explorer_society_quest",
     "the-new-frontier.json": "oteryn:quest.the_new_frontier_quest",

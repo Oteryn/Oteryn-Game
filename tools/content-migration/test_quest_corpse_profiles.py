@@ -145,7 +145,7 @@ class CorpseQualification(unittest.TestCase):
         for number in self.plan.roots:
             key = f"oteryn:item.tibia.i{number}"
             policy = self.plan.records[key]["semantics"]["container"]
-            if number in (4991, 4992, 4993):
+            if number in (4991, 4992, 4993, 9695):
                 self.assertEqual(policy, corpse.grizzly.source.NA, key)
                 expected = None
             else:
@@ -186,6 +186,7 @@ class CorpseQualification(unittest.TestCase):
             7763,
             8109,
             8909,
+            9695,
             11675,
             17445,
             17446,
@@ -229,6 +230,12 @@ class CorpseQualification(unittest.TestCase):
             self.plan.records.keys(),
             {f"oteryn:item.tibia.i{number}" for number in expected_stages},
         )
+        collector = self.plan.records["oteryn:item.tibia.i9695"]
+        self.assertEqual(collector["admission"]["legal_destinations"], ["Ground"])
+        self.assertEqual(collector["semantics"]["container"], corpse.grizzly.source.NA)
+        temporal = collector["semantics"]["temporal"]["value"]
+        self.assertEqual(temporal["duration"], corpse.grizzly.source.K(60000))
+        self.assertEqual(temporal["decay_target"], corpse.grizzly.source.NA)
         for number in (4991, 4992, 4993):
             row = self.plan.records[f"oteryn:item.tibia.i{number}"]
             self.assertEqual(row["admission"]["legal_destinations"], ["Ground"])
@@ -812,6 +819,10 @@ class SelectionBounds(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "content/quests").mkdir(parents=True)
+            for path in corpse.CARRIED_CORPSE_PROGRAMMES:
+                programme = root / path
+                programme.parent.mkdir(parents=True, exist_ok=True)
+                programme.write_text(json.dumps({"schema": 1, "callbacks": []}))
             (root / corpse.REQUIREMENTS).parent.mkdir(parents=True)
             (root / corpse.REQUIREMENTS).write_text(
                 json.dumps({"schema": 1, "objectives": [], "sources": []})

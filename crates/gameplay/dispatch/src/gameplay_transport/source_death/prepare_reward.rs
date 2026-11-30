@@ -125,6 +125,7 @@ impl PrepareReward {
                     &death,
                     Arc::clone(catalogue),
                     &owner.premium_coordinator,
+                    None,
                 )
                 .await;
             drop(slot);

@@ -56,6 +56,7 @@ pub(crate) fn callbacks() -> [Callback; 1] {
         target_replacement: None,
         reusable: true,
         selected_instance: false,
+        use_at_actor: false,
         target_remove: false,
         ingredients: Vec::new(),
     });

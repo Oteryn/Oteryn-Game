@@ -619,7 +619,7 @@ impl DurabilityRoot {
         grizzly_policy: Option<&FiniteProgressionPolicy<String, N>>,
         payment: Option<super::rotten_blood_access::RottenBloodAccessPayment>,
         reward_admission: Option<QuestRewardAdmission<'_>>,
-        native: Option<super::native_observation::NativeQuestObservation>,
+        native: Option<super::native_observation::NativeQuestObservation<'_>>,
         benevola: Option<(
             &super::super::spell_owner_commit::SpellLanePermit,
             super::super::world_event::changes::counters::benevola::BenevolaHandover,
@@ -684,7 +684,7 @@ impl DurabilityRoot {
         grizzly_policy: Option<&FiniteProgressionPolicy<String, N>>,
         payment: Option<super::rotten_blood_access::RottenBloodAccessPayment>,
         reward_admission: Option<QuestRewardAdmission<'_>>,
-        native: Option<super::native_observation::NativeQuestObservation>,
+        native: Option<super::native_observation::NativeQuestObservation<'_>>,
         benevola: Option<(
             &super::super::spell_owner_commit::SpellLanePermit,
             super::super::world_event::changes::counters::benevola::BenevolaHandover,
@@ -697,7 +697,7 @@ impl DurabilityRoot {
     ) -> Result<QuestTransitionOutcome> {
         use super::native_observation::NativeQuestObservation::Death;
         use oteryn_gameplay_quests::quest::source_deaths::{HARD_INCREMENT, HARD_UNLOCK};
-        let arbaziloth_counter = matches!(&native, Some(Death(death))
+        let arbaziloth_counter = matches!(&native, Some(Death(death, _))
             if matches!(&death.source, super::native_kills::NativeDeathSource::ArbazilothHard { .. })
                 && matches!(request.transition_key.as_str(), HARD_INCREMENT | HARD_UNLOCK));
         let required_mint = oteryn_gameplay_quests::quest::completion_sets::required_mint_claim(
@@ -903,9 +903,30 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        let shared_ritual = context.is_some()
+            && matches!(request.cause, QuestCause::Use(_))
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key
+                    && callback.effects.shared_ritual.is_some()
+                    && catalogue.transition(&request.transition_key).is_some_and(|transition| {
+                        oteryn_gameplay_quests::quest::world_callbacks::primary_transition(callback)
+                            .is_ok_and(|expected| expected == *transition)
+                    })
+            });
+        let shared_offering = context.is_some()
+            && matches!(request.cause, QuestCause::Use(_))
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key
+                    && oteryn_gameplay_quests::quest::world_callbacks::shared_offerings::registered_callback(callback)
+            })
+            && catalogue.transition(&request.transition_key).is_some_and(
+                oteryn_gameplay_quests::quest::world_callbacks::shared_offerings::registered_transition,
+            );
         if reward_callback.is_none()
             && benevola.is_none()
             && !shared_entrance
+            && !shared_ritual
+            && !shared_offering
             && catalogue
                 .transition(&request.transition_key)
                 .is_some_and(|t| t.effects.is_empty() && !t.completes)
@@ -1309,7 +1330,7 @@ impl DurabilityRoot {
                         for candidate in &candidates {
                             if let Some(row) = load_receipt(&mut tx, character, candidate).await? {
                                 let mut expected = request_binding(character, candidate);
-                                let Some(Death(death)) = &native else {
+                                let Some(Death(death, _)) = &native else {
                                     return Err(DurabilityError::InvalidStoredState);
                                 };
                                 if let Err(error) = death.bind(&mut expected) {
@@ -1358,7 +1379,7 @@ impl DurabilityRoot {
                         return Ok(Err(CharacterProgressionError::InvalidInput));
                     };
                     if unavailable_personal_event(transition, request.cause, context.is_some(), callback.as_ref(),
-                        matches!(native.as_ref(), Some(super::native_observation::NativeQuestObservation::Death(_)))) {
+                        matches!(native.as_ref(), Some(super::native_observation::NativeQuestObservation::Death(..)))) {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::NotSupported)));
                     }
                     let arena = if transition.quest == oteryn_gameplay_quests::quest::arena_completion::QUEST && transition.completes {
@@ -1390,7 +1411,7 @@ impl DurabilityRoot {
                         let Some(key) = super::native_kills::current_arbaziloth_counter(&mut tx, character, &catalogue).await? else {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         };
-                        let Some(Death(death)) = &mut native else {
+                        let Some(Death(death, _)) = &mut native else {
                             return Err(DurabilityError::InvalidStoredState);
                         };
                         request.transition_key = key.into();
@@ -1516,7 +1537,7 @@ impl DurabilityRoot {
                             }
                         }
                     }
-                    if !matches!(&native, Some(Death(death)) if death.proves_authored_checkpoint(&catalogue))
+                    if !matches!(&native, Some(Death(death, _)) if death.proves_authored_checkpoint(&catalogue))
                         && !super::authored_admission::prerequisites_hold(&mut tx, id, &catalogue, &transition.quest).await? {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
@@ -1898,7 +1919,7 @@ impl DurabilityRoot {
                         Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
                     } else { None };
                     let prepare_reward = if refusal.is_none()
-                        && let Some(Death(death)) = &native
+                        && let Some(Death(death, _)) = &native
                         && let Some(rule) = death.prepare_reward()
                         && let QuestCause::CreatureDeath(occurrence) = request.cause
                     { Some((rule, occurrence)) } else { None };
@@ -1976,7 +1997,7 @@ impl DurabilityRoot {
                         }
                     };
 
-                    if let Some(Death(death)) = &native
+                    if let Some(Death(death, _)) = &native
                         && !death.apply_outfit(&mut tx, fence, &request, &catalogue).await? {
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
@@ -2108,7 +2129,24 @@ impl DurabilityRoot {
                             &mut tx, character, rule, occurrence.as_bytes(),
                         ).await?;
                     }
-                    if matches!(&native, Some(super::native_events::NativeQuestEvent::Death(death))
+                    if let Some(Death(death, content)) = &native
+                        && let Some(reward) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+                            .and_then(|rule| rule.outfit_reward.as_ref())
+                    {
+                        let Some(content) = content.filter(|content|
+                            super::super::reward_claim_mint::quest::outfit_compatible(content, reward))
+                        else {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        };
+                        let QuestCause::CreatureDeath(occurrence) = request.cause else {
+                            return Err(DurabilityError::InvalidStoredState);
+                        };
+                        super::super::character_appearance::grant_content_outfit(
+                            &mut tx, fence.character_id, occurrence.as_bytes(), reward, content,
+                        ).await?;
+                    }
+                    if matches!(&native, Some(Death(death, _))
                         if oteryn_gameplay_quests::quest::source_deaths::is_arbaziloth_first_clear(&death.transition))
                     {
                         use super::super::character_appearance::{QuestOutfitGrant, grant_quest_outfit};
@@ -2119,7 +2157,7 @@ impl DurabilityRoot {
                             &mut tx, fence.character_id, occurrence.as_bytes(), QuestOutfitGrant::FiendSlayer,
                         ).await?;
                     }
-                    if let Some(Death(death)) = &native
+                    if let Some(Death(death, _)) = &native
                         && matches!(&death.source, super::native_kills::NativeDeathSource::EncounterRoom { .. })
                         && let QuestCause::CreatureDeath(occurrence) = request.cause
                         && let Some(reward) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
@@ -2211,6 +2249,18 @@ impl DurabilityRoot {
                         if !matches!(credited,super::super::world_event::changes::counters::CreditOutcome::Applied{..}) {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
+                    }
+                    if let Some(super::native_events::NativeQuestEvent::Death(death, _)) = &native
+                        && let Some(achievement) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+                            .filter(|rule| rule.room_reward().is_none())
+                            .and_then(|rule| rule.achievement.as_deref())
+                    {
+                        let QuestCause::CreatureDeath(occurrence) = request.cause else {
+                            return Err(DurabilityError::InvalidStoredState);
+                        };
+                        super::super::account_achievement::grant_missing(
+                            &mut tx, fence.character_id, &[achievement], "oteryn:quest-encounter-death", occurrence.as_bytes(),
+                        ).await?;
                     }
                     if let Some(world) = &callback && !world.achievements.is_empty() {
                         let (cause, ordinal) = request.cause.key();

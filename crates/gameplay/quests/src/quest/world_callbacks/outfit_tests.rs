@@ -39,14 +39,16 @@ fn world_requirements_reject_unbounded_and_read_only_authority() -> Result<(), S
     let phase_callbacks = parse(include_str!(
         "../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"
     ))?;
-    assert_eq!((callbacks.len(), phase_callbacks.len()), (194, 2));
+    let authored_count = document["callbacks"].as_array().ok_or("callbacks")?.len();
+    assert_eq!(callbacks.len(), authored_count);
+    assert_eq!(phase_callbacks.len(), 2);
     let keys: BTreeSet<_> = callbacks.iter().map(|callback| &callback.key).collect();
     let phase_keys: BTreeSet<_> = phase_callbacks
         .iter()
         .map(|callback| &callback.key)
         .collect();
     assert!(keys.is_disjoint(&phase_keys));
-    assert_eq!(keys.len() + phase_keys.len(), 196);
+    assert_eq!(keys.len() + phase_keys.len(), authored_count + 2);
     for case in 0..4 {
         let mut row = document["callbacks"][0].clone();
         match case {

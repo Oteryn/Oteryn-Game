@@ -670,8 +670,8 @@ mod main_native_contract {
         assert_eq!(baseline.counts(), explicit.counts());
         let before = baseline.catalogue();
         let after = explicit.catalogue();
-        // Count the composed legacy catalogue before native admission adds its tracks.
-        assert_eq!(before.tracks.len(), 2_413);
+        // Count the composed catalogue before native admission adds its tracks.
+        assert_eq!(before.tracks.len(), 2_449);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
