@@ -147,6 +147,10 @@ impl State {
         let npc_active = enabled && selected.domain_selected(STATE_DOMAIN_NPC_CONVERSATION);
         if npc_active {
             // NPC-CMD-1a: reconnect and transfer close the old conversation/window.
+            authority
+                .prepare_chat(admitted.game_session_id)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
             authority.npc_session_open(admitted.game_session_id).await;
             let conversation_revision = admitted
                 .continuity
