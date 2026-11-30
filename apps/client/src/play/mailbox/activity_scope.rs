@@ -143,6 +143,9 @@ impl Mailbox {
         self.properties.cyclopedia_map.invalidate_atlas();
         self.properties.guild_war.pending = Default::default();
         self.properties.party_skull.pending = Default::default();
+        if let Some(reports) = &mut self.capture_pvp_reports {
+            *reports = Default::default();
+        }
         self.properties.guildhall.pending = Default::default();
         self.properties.house.invalidate();
         self.properties.house_move_out.pending = Default::default();

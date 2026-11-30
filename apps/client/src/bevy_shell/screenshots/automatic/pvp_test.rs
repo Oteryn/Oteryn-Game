@@ -215,7 +215,9 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
                     .ok_or("incoming hit receipt")?;
             }
             app.update();
-            complete_automatic_capture(&mut app)?;
+            if !placed {
+                complete_automatic_capture(&mut app)?;
+            }
             assert_eq!(
                 std::fs::read_dir(fixture.path())?.count(),
                 usize::from(!placed)
@@ -276,8 +278,10 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
             usize::from(captures != 0),
             "screenshot requests after PvP status {ids:?}"
         );
-        for _ in 0..captures {
+        let before = std::fs::read_dir(fixture.path())?.count();
+        for saved in 1..=captures {
             complete_automatic_capture(&mut app)?;
+            assert_eq!(std::fs::read_dir(fixture.path())?.count(), before + saved);
             app.update();
         }
     }
@@ -307,10 +311,10 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
         let ambiguous = matches!(delivery, Delivery::LegacyAmbiguousStatusFirst);
         assert_eq!(
             requested,
-            usize::from(placed || ambiguous),
+            usize::from(ambiguous),
             "the hit arrived after the status readback"
         );
-        if placed || ambiguous {
+        if ambiguous {
             complete_automatic_capture(&mut app)?;
         }
     }
