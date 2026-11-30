@@ -65,6 +65,10 @@ impl Run {
             _ => &self.durable,
         }
     }
+
+    fn more_ticks_due(&self, now: u64, ticks_left: u32) -> bool {
+        ticks_left > 0 && self.next_tick <= now
+    }
 }
 fn remaining_charges(durable: u32, pending: u32) -> u32 {
     durable.saturating_sub(pending)
@@ -174,7 +178,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let running = self
                 .advance_exercise_batch(run, stop, now, unix_now, &mut ticks_left)
                 .await?;
-            if !running || !run.rate_boundary {
+            if !running || !(run.rate_boundary || stop && run.more_ticks_due(now, ticks_left)) {
                 return Some(running);
             }
             if run.pending.is_some() {
@@ -219,7 +223,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_ok_and(|base| base == run.base_gain)
             });
         if matches!(run.pending, Some(Checkpoint::Committed { .. })) {
-            let stop = stop && !run.rate_boundary;
+            let stop = stop && !run.more_ticks_due(now, *ticks_left);
             return self.finish_exercise_checkpoint(run, stop, qualified).await;
         }
         let current = self.training_fence_durable(run.fence).await.ok()?;
@@ -375,7 +379,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let stop = stop && !run.rate_boundary;
+        // A level checkpoint can end this batch before the loop sees a rate
+        // change. Stop still owes the due ticks in the remaining cadence budget.
+        let stop = stop && !run.more_ticks_due(now, *ticks_left);
         let finished = self.finish_exercise_checkpoint(run, stop, qualified).await;
         drop(permit);
         finished
@@ -396,18 +402,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return None;
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if runtime.owner_fence().is_err()
-            || runtime
-                .player_control_facts(run.actor, run.fence.game_session_id)
-                .is_err()
-            || runtime.binding().runtime_scope() != run.fence.runtime_scope
-            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
-        {
-            return Some(false);
-        }
-        let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;
         let Some(current) = self.training_fence_durable(run.fence).await.ok()? else {
             return Some(false);
         };
@@ -446,6 +440,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(false);
         }
+        let (runtime, mut states) = loop {
+            let runtime = self.runtime.lock().await;
+            if let Ok(states) = self.states.spell_states.try_lock() {
+                break (runtime, states);
+            }
+            // Keep the owner lock order without making the Channel wait on the
+            // spell state mutex.
+            drop(runtime);
+            drop(self.states.spell_states.lock().await);
+        };
+        if runtime.owner_fence().is_err()
+            || runtime
+                .player_control_facts(run.actor, run.fence.game_session_id)
+                .is_err()
+            || runtime.binding().runtime_scope() != run.fence.runtime_scope
+            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
+        {
+            return Some(false);
+        }
+        if !states.current_cooldown_transport(
+            run.actor,
+            run.fence.game_session_id,
+            run.fence.connection_generation.get(),
+        ) {
+            return Some(false);
+        }
+        let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;
         state.rebase_after_death(&result.build);
         run.durable = result.weapon.clone();
         run.spent = 0;
