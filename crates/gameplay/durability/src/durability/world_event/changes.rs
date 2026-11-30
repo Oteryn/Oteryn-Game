@@ -5,7 +5,7 @@ use super::*;
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_world_change::{
     daily::{DailyCandidates, DailyWorldChanges},
-    owner::{CATALOGUE_JSON, ContributionKind, add_contribution, contribution_rule},
+    owner::{CATALOGUE_JSON, ContributionKind, add_contribution, contribution_policy, contribution_rule},
 };
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -69,6 +69,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some(key) if contribution_policy(key).is_some() => continue,
             Some(oteryn_gameplay_world_change::escort::NOODLES_CHANGE)
                 if noodles.is_none() && entry["trigger"]["kind"] == "at_reset" =>
             {
@@ -113,7 +114,6 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
-            Some(key) if contribution_rule(key).is_some() => continue,
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {

@@ -43,6 +43,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
     let all = DailyWorldChanges::roll(7, 6, 13, |_| 0);
     let mut ready = 0;
     let mut qualified = 0;
+    let mut contribution_services = 0;
     for entry in entries {
         let key = entry["key"].as_str().ok_or("key")?;
         assert!(keys.insert(key));
@@ -54,6 +55,15 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
         } else if entry["status"] == "QUALIFIED" {
             qualified += 1;
             assert!(entry["binding"].is_object(), "{key}");
+            if entry["trigger"]["kind"] == "shared_item_contribution" {
+                assert!(
+                    matches!(oteryn_gameplay_world_change::owner::contribution_policy(key),
+                        Some(oteryn_gameplay_world_change::owner::ContributionPolicy::Service(_)))
+                );
+                assert!(!is_active(&all, key));
+                contribution_services += 1;
+                continue;
+            }
             let mut active = all;
             if let Some(kind) = oteryn_gameplay_world_change::counter::CounterKind::from_key(key) {
                 use oteryn_gameplay_world_change::counter::CounterKind as K;
@@ -80,7 +90,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified), (1, 17));
+    assert_eq!((ready, qualified, contribution_services), (1, 19, 1));
     assert_eq!(entries.len(), 45);
     for key in [
         "river_runs_deep",
