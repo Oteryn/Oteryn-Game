@@ -26,7 +26,7 @@ def project(directory):
     xml = load_source(directory, "items.xml")
     ids = {fields(record)[1][0] for record in fields(appearances)[1]}
     flags = bytearray(max(ids) + 1)
-    for item in policies(appearances, xml, ids):
+    for item in policies(appearances, xml, ids, crystal_blocking=True):
         value = 1  # Source id is present, even if all flags are false.
         for bit, flag in enumerate(("block_solid", "block_projectile", "block_pathfind"), 1):
             value |= int(item[flag]) << bit

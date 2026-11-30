@@ -258,12 +258,11 @@ impl<S: SessionStream> Session<S> {
         })
     }
 
-    /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
-    pub(super) async fn send_and_read_result(
+    pub(super) async fn write_next_command(
         &mut self,
         command_type: u32,
         payload: &[u8],
-    ) -> Result<ReceivedResult, SessionError> {
+    ) -> Result<u64, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
         // reused.
@@ -281,10 +280,38 @@ impl<S: SessionStream> Session<S> {
             write_frame(&mut self.stream, &frame),
         )
         .await?;
+        crate::framing::trace_client_frame(
+            &frame,
+            self.connection_generation,
+            &self.selected_capabilities,
+        );
+
+        self.record_replay_exchange(true, &frame)?;
+        Ok(command_id)
+    }
+
+    /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
+    pub(super) async fn send_and_read_result(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<ReceivedResult, SessionError> {
+        self.send_and_read_result_observed(command_type, payload, None)
+            .await
+    }
+
+    pub(super) async fn send_and_read_result_observed(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+        mut result_frame: Option<&mut Vec<u8>>,
+    ) -> Result<ReceivedResult, SessionError> {
+        let command_id = self.write_next_command(command_type, payload).await?;
 
         loop {
-            let (message_type, server_sequence, result_payload) =
-                self.read_sequenced_push("CommandResult").await?;
+            let (message_type, server_sequence, result_payload) = self
+                .read_sequenced_push("CommandResult", result_frame.as_deref_mut())
+                .await?;
             if message_type == MessageType::StateDelta {
                 // Pushed before the result (the session never predicts the next frame's domain).
                 let event = self
@@ -434,6 +461,7 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
+            self.record_replay_exchange(false, &frame)?;
             if let Some(error) = self.terminal_protocol_error(&envelope)? {
                 return Err(error);
             }

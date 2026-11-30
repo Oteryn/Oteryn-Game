@@ -12,10 +12,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Option<()> {
         let actor = admitted.runtime_actor?;
-        let name = self.chat_speaker_name(admitted.game_session_id).await?.0;
+        let command_id = admitted.continuity.next_command_id;
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(self.root)
+            .inspect_err(|error| {
+                super::super::operator_event(&format!(
+                    "event=join_prepare_failed phase=trade_holder error={error:?} command_id={command_id}",
+                ));
+            })
+            .ok()?;
+        let name = Box::pin(self.chat_speaker_name_with_budget(admitted.game_session_id, &budget))
+            .await
+            .inspect_err(|error| {
+                super::super::operator_event(&format!(
+                    "event=join_prepare_failed phase=trade_character error={error:?} command_id={command_id}",
+                ));
+            })
+            .ok()?
+            .0;
         let runtime = self.runtime.lock().await;
         runtime
             .player_control_facts(actor, admitted.game_session_id)
+            .inspect_err(|error| {
+                super::super::operator_event(&format!(
+                    "event=join_prepare_failed phase=trade_actor error={error:?} command_id={command_id}",
+                ));
+            })
             .ok()?;
         let mut book = self.states.player_trades.0.lock().ok()?;
         if let Some(old) = book.live.get(&admitted.game_session_id)

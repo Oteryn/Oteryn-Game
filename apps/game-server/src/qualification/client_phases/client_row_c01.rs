@@ -220,25 +220,7 @@ async fn capture_wire(
     let directory = fresh_capture_directory(&parent)?;
     let path = directory.join("c01-server-stream.bin");
     evidence(&format!("C01_CAPTURE directory={}", directory.display()));
-    let token = if requires_platform_grant(&clients.accounts[index]) {
-        platform_row_grant(clients, index).await?
-    } else {
-        let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
-        let (nonce, attempt) = fresh_grant_material(0xc1)?;
-        let grant = Grant {
-            signing: clients.signing,
-            key_id: clients.key_id,
-            account_id: &clients.accounts[index],
-            character_id: clients.characters[index],
-            world_id: clients.world,
-            channel_id: clients.channel,
-            security_generation: generation,
-            scope_generation: clients.scope_generation,
-            nonce,
-            attempt,
-        };
-        sign_grant(&grant, now_seconds()?)
-    };
+    let token = character_grant(clients, 0xc1, index).await?;
     let tcp = tokio::net::TcpStream::connect(clients.address).await?;
     let tls = connector(clients.certificate, &EXACT)?
         .connect(ServerName::try_from("localhost")?, tcp)

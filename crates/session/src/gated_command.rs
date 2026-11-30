@@ -16,6 +16,31 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<GatedCommandResult, SessionError> {
+        self.gated_command_observed(capability, command_type, payload, None)
+            .await
+    }
+
+    /// Sends one gated command and returns its validated result and original server frame body.
+    pub async fn gated_command_with_frame(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<(GatedCommandResult, Vec<u8>), SessionError> {
+        let mut frame = Vec::new();
+        let result = self
+            .gated_command_observed(capability, command_type, payload, Some(&mut frame))
+            .await?;
+        Ok((result, frame))
+    }
+
+    async fn gated_command_observed(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+        result_frame: Option<&mut Vec<u8>>,
+    ) -> Result<GatedCommandResult, SessionError> {
         self.ensure_usable()?;
         let parameter_cast = capability == actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
             && command_type == actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2;
@@ -25,7 +50,9 @@ impl<S: SessionStream> Session<S> {
         if !owned || !self.is_selected(capability) {
             return Err(SessionError::CapabilityNotSelected { capability });
         }
-        let outcome = self.send_and_read_result(command_type, payload).await;
+        let outcome = self
+            .send_and_read_result_observed(command_type, payload, result_frame)
+            .await;
         let result = self.poison_on_error(outcome)?;
         let result = GatedCommandResult {
             command_id: result.command_id,

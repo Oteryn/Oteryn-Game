@@ -13,14 +13,16 @@ use oteryn_protocol_oteryn::npc_service::{
     STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
 };
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
-use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::world_spatial::{
+    STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, StepDirection, StepDisposition,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::{
     DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, EntityKind, EntityRef,
     WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
 };
 use oteryn_protocol_oteryn::{
-    COMMAND_BUSY_REFUSAL, CommandStatus, Direction, MessageType, StateDeltaView,
-    decode_command_result, decode_state_delta, decode_wire_envelope,
+    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result,
+    decode_state_delta, decode_wire_envelope,
 };
 use std::time::Duration;
 use tokio::io::AsyncRead;
@@ -39,7 +41,17 @@ pub(super) async fn asserted_logout(
     client: &mut DevClientSession,
     url: &str,
 ) -> TestResult<MechanicLogoutReport> {
-    mechanic_logout_once(async || asserted_session_logout(client.session_mut(), url).await).await
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(url).await?;
+    asserted_logout_on(client, &mut database).await
+}
+
+pub(super) async fn asserted_logout_on(
+    client: &mut DevClientSession,
+    database: &mut sqlx::PgConnection,
+) -> TestResult<MechanicLogoutReport> {
+    mechanic_logout_once(async || asserted_session_logout_on(client.session_mut(), database).await)
+        .await
 }
 
 /// Assert durable release for any live Session transport, including recording streams.
@@ -51,6 +63,15 @@ pub(super) async fn asserted_session_logout(
 ) -> TestResult<LogoutOutcome> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
+    asserted_session_logout_on(client, &mut database).await
+}
+
+async fn asserted_session_logout_on(
+    client: &mut oteryn_dev_client::native_session::Session<
+        impl oteryn_dev_client::native_session::SessionStream,
+    >,
+    database: &mut sqlx::PgConnection,
+) -> TestResult<LogoutOutcome> {
     let session = client.join_snapshot().game_session_id;
     let outcome = client.logout().await?;
     let duplicates = client.take_duplicate_outcomes();
@@ -66,7 +87,7 @@ pub(super) async fn asserted_session_logout(
            AND current_transport_ref IS NULL)",
     )
     .bind(session.as_bytes().as_slice())
-    .fetch_one(&mut database)
+    .fetch_one(database)
     .await?;
     if !released {
         return Err(
@@ -188,7 +209,7 @@ async fn retry_busy_observed(
         }
         let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
             && result.status == CommandStatus::Rejected
-            && result.payload == COMMAND_BUSY_REFUSAL
+            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
             && attempt.state_unchanged;
         attempts.push(attempt);
         if !retry || attempts.len() == MAX_ATTEMPTS {
@@ -212,47 +233,6 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
-}
-
-/// Send one movement request and require the planned landing.
-pub(super) async fn route_step(
-    client: &mut DevClientSession,
-    direction: super::StepDirection,
-    expected: super::TilePos,
-) -> TestResult {
-    let before = client.world_spatial().actor_position;
-    let result = client.session_mut().step(direction).await?;
-    let after = client.world_spatial().actor_position;
-    if result.status == CommandStatus::Accepted
-        && result.disposition == super::StepDisposition::Moved
-        && result.world_spatial_delta.is_some()
-        && super::tile(after)? == expected
-    {
-        if result.step_wait_ms > 0 {
-            tokio::time::sleep(Duration::from_millis(u64::from(result.step_wait_ms))).await;
-        }
-        return Ok(());
-    }
-    super::evidence(&format!(
-        "ROUTE_REFUSAL command_id={} server_sequence={} direction={direction:?} status={:?} disposition={:?} expected={expected:?} actual={after:?}",
-        result.command_id, result.result_server_sequence, result.status, result.disposition
-    ));
-    if result.disposition == super::StepDisposition::Blocked {
-        let visible = client
-            .world_entities()
-            .ok_or("Blocked route missing world entities")?;
-        let occupants = visible.iter().filter(|actor| {
-            &actor.entity.identity != visible.own_identity()
-                && matches!(
-                    actor.kind,
-                    EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-                )
-                && super::tile(actor.position).is_ok_and(|at| at == expected)
-        });
-        let occupant = route_occupant(before == after, occupants.map(|actor| actor.entity))?;
-        return Err(format!("planned route blocked by {occupant:?} at {expected:?}").into());
-    }
-    Err(format!("planned route did not land at {expected:?}: {result:?}").into())
 }
 
 /// A publication the row explicitly permits once in the logout tail.
@@ -376,6 +356,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -554,7 +543,6 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
-#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
@@ -562,7 +550,7 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::qualification) struct DamageKey {
     pub target: EntityRef,
-    pub command_id: u64,
+    pub command_id: Option<std::num::NonZeroU64>,
     pub server_sequence: u64,
 }
 
@@ -590,8 +578,8 @@ pub(in crate::qualification) fn server_damage_oracle(
     asserted: DamageValue,
     evidence: &[ServerDamageEvidence],
 ) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    if key.server_sequence == 0 {
+        return Err("damage evidence requires a nonzero server sequence".into());
     }
     let mut matching = evidence.iter().filter(|record| record.key == key);
     let record = matching
@@ -650,4 +638,86 @@ pub(in crate::qualification) async fn replay_production_path<R>(
         return Err("production replay client commands differ from the capture".into());
     }
     Ok(rendered)
+}
+
+/// Send one route step and require its accepted spatial publication at the planned tile.
+pub(super) async fn route_step_expected(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<()> {
+    let from = super::tile(client.world_spatial().actor_position)?;
+    let wait = route_step_to(client, direction, from, expected).await?;
+    super::verdict::Harness::global().progress("asserted route step");
+    if wait != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(wait)))
+            .await?;
+    }
+    Ok(())
+}
+
+/// Observe the first reply for a planned route step. The exact route cannot detour.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    direction: StepDirection,
+) -> TestResult<u32> {
+    let from = super::tile(client.world_spatial().actor_position)?;
+    let expected =
+        super::destination(world, from, direction).ok_or("planned step has no landing")?;
+    route_step_to(client, direction, from, expected).await
+}
+
+async fn route_step_to(
+    client: &mut DevClientSession,
+    direction: StepDirection,
+    from: super::TilePos,
+    expected: super::TilePos,
+) -> TestResult<u32> {
+    let outcome = client.step(direction).await?;
+    let observed = super::tile(client.world_spatial().actor_position)?;
+    if outcome.status == CommandStatus::Accepted
+        && outcome.disposition == StepDisposition::Moved
+        && outcome.world_spatial_delta.is_some()
+        && observed == expected
+    {
+        return Ok(outcome.step_wait_ms);
+    }
+    super::evidence(&format!(
+        "ROUTE_STEP from={from:?} expected={expected:?} observed={observed:?} reply={outcome:?}"
+    ));
+    super::evidence(&format!(
+        "ROUTE_REFUSAL command_id={} server_sequence={} direction={direction:?} status={:?} disposition={:?} expected={expected:?} actual={observed:?}",
+        outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.disposition
+    ));
+    if outcome.disposition == StepDisposition::Blocked {
+        let entities = client
+            .world_entities()
+            .ok_or("blocked step has no entity view")?;
+        let occupants = entities.iter().filter(|entity| {
+            &entity.entity.identity != entities.own_identity()
+                && matches!(
+                    entity.kind,
+                    EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                )
+                && super::tile(entity.position).ok() == Some(expected)
+        });
+        let occupant = route_occupant(observed == from, occupants.map(|entity| entity.entity))?;
+        return Err(format!("planned step blocked by {occupant:?} at {expected:?}").into());
+    }
+    Err(format!(
+        "first planned step {direction:?} from={from:?} did not land at {expected:?}: {outcome:?}"
+    )
+    .into())
+}
+
+pub(in crate::qualification) async fn drain_through_logout_with_capacity(
+    stream: &mut (impl AsyncRead + Unpin),
+    logout_command_id: u64,
+    allow: &[AllowedDelta<'_>],
+    capacity: &mut CapacityAssertions,
+    change: Option<CapacityChange>,
+) -> TestResult<Vec<Vec<u8>>> {
+    drain_through_logout(stream, logout_command_id, allow, capacity, change).await
 }

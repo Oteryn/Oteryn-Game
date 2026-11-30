@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 with patch.object(sys, "path", [str(ROOT / "tools/qualification/node_boot"), *sys.path]):
+    from client_replay import selected_rows as replay_rows
     from row_selection import selected_rows
 
 
@@ -37,6 +38,7 @@ class C01Tests(unittest.TestCase):
                 "NODE_BOOT_E2E_ONLY": "rows", "OTERYN_E2E_ROW_BATCH": batch,
             }):
                 self.assertEqual(selected_rows(), expected)
+                self.assertEqual(replay_rows(batch)[0], set(expected))
 
     def test_c01_named_replay_uses_only_this_runs_capture_and_admission(self):
         with tempfile.TemporaryDirectory() as tmp:

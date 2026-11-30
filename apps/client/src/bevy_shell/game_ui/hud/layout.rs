@@ -87,7 +87,9 @@ pub(super) fn setup(
         commands.entity(regions.vitals).add_child(line);
     }
     let monk = row(&mut commands);
-    commands.entity(monk).insert(MonkRow);
+    commands
+        .entity(monk)
+        .insert((MonkRow, crate::bevy_shell::hints::LensHudTarget::Monk));
     commands
         .entity(monk)
         .entry::<Node>()

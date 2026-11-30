@@ -1051,12 +1051,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // ATTACK-0 §4: a creature attack on a player runs the incoming Charm hooks, and a
                     // landed attack starts the player's in-fight deadline. A replayed think returns its
                     // recorded dispatch without resolving a target again, so nothing runs twice.
+                    // A prior bite may have killed the target in this batch. Refusals
+                    // finish without writing to stderr while the owner locks are held.
                     let (Some((player, session)), Ok(dispatch)) = (attacked.get(), dispatch) else {
                         continue;
                     };
                     let received_damage = match dispatch {
                         Dispatch::Bite(Ok(applied)) => {
-                            if applied.damage.applied > 0 {
+                            if let Some(damage) = std::num::NonZeroU32::new(applied.damage.applied)
+                            {
+                                if let Some(map) = self.bundle_map()
+                                    && let Ok(stamp) = runtime.issue_owner_work()
+                                    && let Some(cue) =
+                                        crate::map::facts::CreatureVisualCue::melee_damage(
+                                            &runtime, stamp, *actor, player, damage,
+                                        )
+                                {
+                                    map.facts.emit_creature_visual(&runtime, cue);
+                                }
                                 attack.kills().boss_damage_received(
                                     &runtime,
                                     *actor,
@@ -1959,6 +1971,23 @@ mod tests {
             .expect("actual lethal vitals write");
         assert_eq!(hit.damage.health_after, 0);
         assert!(hit.death.is_some());
+        assert_eq!(
+            states
+                .hit_vitals_after(dead, dead_session, 0)
+                .into_iter()
+                .map(|(revision, vitals)| (revision, vitals.health))
+                .collect::<Vec<_>>(),
+            [
+                (hit.vitals_revision - 1, player::FACTS.max_health),
+                (hit.vitals_revision, 0),
+            ],
+        );
+        assert!(states.hit_vitals_after(dead, living_session, 0).is_empty());
+        assert!(
+            states
+                .hit_vitals_after(dead, dead_session, hit.vitals_revision)
+                .is_empty()
+        );
         assert!(
             states.get(&runtime, dead, dead_session).is_some(),
             "death remains observable"

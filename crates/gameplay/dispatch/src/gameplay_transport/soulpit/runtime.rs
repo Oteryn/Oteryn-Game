@@ -37,6 +37,20 @@ pub enum SoulpitRuntimeError {
     MissingContent,
     InvalidState,
     AdapterUnavailable,
+    RegistryPoisoned,
+    FenceNotVisible,
+    OwnerMismatch { actual_generation: u64 },
+    At(&'static str, Box<SoulpitRuntimeError>),
+}
+
+impl SoulpitRuntimeError {
+    pub(super) fn at(self, step: &'static str) -> Self {
+        if matches!(self, Self::At(..)) {
+            self
+        } else {
+            Self::At(step, Box::new(self))
+        }
+    }
 }
 impl From<CarrierError> for SoulpitRuntimeError {
     fn from(value: CarrierError) -> Self {

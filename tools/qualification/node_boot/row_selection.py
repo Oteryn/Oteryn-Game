@@ -37,7 +37,7 @@ def selected_rows():
         r'(?:verdict::indexed\("([^"]+)"|client_row_(\w+)::run_client_packet)',
         dispatch,
     ):
-        if any(start <= int(index) < start + length for index in re.findall(r'\d+', condition)):
+        if any(start <= int(index) < start + length for index in re.findall(r'e2e_row_selected\((\d+)\)', condition)):
             scenario = scenario or (direct_client[0].upper() + direct_client[1:] + ".client")
             selected[scenario] = bool(premium)
     return selected

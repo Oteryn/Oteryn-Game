@@ -103,7 +103,7 @@ fn silent_admitted_client_loses_control_after_the_missed_limit() -> Result<(), B
 
 fn refused() -> Result<AdmittedSession, Box<dyn Error>> {
     Ok(AdmittedSession {
-        first_entry: FirstEntryOutcome::RefusedUnavailable,
+        first_entry: FirstEntryOutcome::RefusedByChannel,
         ..positioned()?
     })
 }

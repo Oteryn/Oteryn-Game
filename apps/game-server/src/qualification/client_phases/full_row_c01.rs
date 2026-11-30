@@ -133,7 +133,7 @@ async fn walk_exact(
     let mut at = tile(client.world_spatial().actor_position)?;
     for &direction in path {
         at = destination(world, at, direction).ok_or("C01 route crosses an invalid landing")?;
-        harness_support::route_step(client, direction, at).await?;
+        harness_support::route_step_expected(client, direction, at).await?;
     }
     Ok(())
 }

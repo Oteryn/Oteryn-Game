@@ -18,12 +18,12 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "b0ce954aeda32ceba44e650e7b5b0b1beb8fd8e3a7e059faf6bd78c242e68184",
+        "70927a3f785c49dc2eafb113f70c22c61ea5fb3eede78a6a0707a1e6a46b4c4e",
     ),
     (
         "definitions/declarations.json",
         28_202_546,
-        "b45b4b82f605539ee0a7a9a235bd7db1335bf6b22daed72308093f8162e29757",
+        "94a5283f1e68fe0bed126fbd874125861e17ac36844e61b9e150868ab32b35e6",
     ),
     (
         "definitions/reference.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "485002f06aa0bfc0c5a28637c10d5aba66659dc06071ca1d6c41f4ec7317ed4e",
+        "edf0a8fdf3b368f322693865c18ba6b8ab464aa59072b0611cb526fec891cc74",
     ),
     (
         "presentations/bindings.json",
@@ -48,7 +48,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "7a86cb17b632e0d1d035d070e15998529d6ec170b7567160ebee44913ec884b6",
+        "aa3cfd983621c55331bb2a6c43bce4c42cfbb71b36ad2388c9a9613c60c2774d",
     ),
     (
         "provenance/imports.json",
@@ -86,14 +86,15 @@ const SUCCESSOR_TREE_MARKERS: [&str; 10] = [
 /// `worlds/`. Legacy lookups of `worlds/world.json` scan that directory, so this exception is
 /// bounded to exactly one shard and is counted in the scan budget of `filesystem_limits`.
 const SHARED_DIRECTORY_SUCCESSOR_SHARDS: [&str; 1] = ["worlds/worlds-00000-00000.json"];
+const CRYSTAL_ITEM_COLLISION: &str = "terrain/crystal-item-collision.bin";
 /// Successor family shards (written by `tools/content-schema/world-authoring`) are likewise
 /// never WorldProject locators. They sit only in a successor directory that holds no legacy
 /// locator, so legacy locator lookups scan no additional directory entries, except for the
 /// single explicit `SHARED_DIRECTORY_SUCCESSOR_SHARDS` entry.
 fn is_successor_shard(locator: &str) -> bool {
-    // Native Activity definitions belong to the compiled successor World, never
-    // to the manifest-listed legacy editable package.
+    // Native Activity definitions and Crystal collision are inputs to the compiled World.
     locator == "source-static-definitions.json"
+        || locator == CRYSTAL_ITEM_COLLISION
         || SHARED_DIRECTORY_SUCCESSOR_SHARDS.contains(&locator)
         || is_unshared_successor_shard(locator)
         || is_spawn_family_file(locator)
@@ -144,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "6b33d6436db0d7ddd8ef32a2160beb088f19b7639b676bda043fece3f0d3d59a";
+const TREE_SHA256: &str = "442b3c25eefccbdc0f8f64b97793a3ede7d937481c05d40c07eeb8987261a33a";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -320,22 +321,13 @@ fn tracked_package_has_exact_inventory_digests_and_no_runtime_identity_layer() {
     collect_files(&root, &root, &mut files);
     // The reviewed World pins (`pins/`, WORLD-BUNDLE-CI-1) are CI inputs, not package documents.
     files.retain(|locator| !locator.starts_with("pins/"));
-    // The collision table is a pinned compiler input outside the WorldProject documents.
-    let collision_table = "terrain/crystal-item-collision.bin";
-    assert!(files.iter().any(|locator| locator == collision_table));
-    let collision_bytes =
-        fs::read(root.join(collision_table)).expect("read Crystal collision table");
-    assert_eq!(
-        world_project_sha256(&collision_bytes),
-        "eb1df914bdb45a89332448c6bb969d8a3b06bfc419d930599b09bb4754d6fff7"
-    );
-    files.retain(|locator| locator != collision_table);
     let files_seen = files.clone();
     assert!(
         files_seen
             .iter()
             .any(|path| path == "source-static-definitions.json")
     );
+    assert!(files_seen.iter().any(|path| path == CRYSTAL_ITEM_COLLISION));
     let (successors, mut actual): (Vec<_>, Vec<_>) = files.into_iter().partition(|locator| {
         SUCCESSOR_TREE_MARKERS.contains(&locator.as_str()) || is_successor_shard(locator)
     });

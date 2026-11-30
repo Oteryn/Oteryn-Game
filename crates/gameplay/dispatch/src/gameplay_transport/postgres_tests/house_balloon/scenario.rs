@@ -10,6 +10,13 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
                 if after == 0 { before } else { after }
             ),
         ),
+        Case::Lantern { source, .. } => (
+            format!("oteryn:item.tibia.i{source}"),
+            format!(
+                "oteryn:item.tibia.i{}",
+                if source == 23734 { 23738 } else { 23734 }
+            ),
+        ),
         Case::ResidentTick
         | Case::ResidentExpiryTick
         | Case::ResidentLetter
@@ -65,6 +72,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let placed = matches!(
         case,
         Case::Placed
+            | Case::Lantern { placed: true, .. }
             | Case::Decoration(_, _)
             | Case::NativeNoop(_)
             | Case::StaticWindow
@@ -340,6 +348,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::BedKit(_) => &[4, 6, 11, 15, 18, 49, 86],
         Case::Placed
         | Case::Decoration(_, _)
+        | Case::Lantern { placed: true, .. }
         | Case::StaticWindow
         | Case::CarpetTile { .. }
         | Case::CarpetWire { .. } => &[4, 6, 11, 15, 18, 49, 86],
@@ -353,7 +362,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::ResidentEquip | Case::ResidentTimedEquip(_) => &[4, 6, 12, 15, 86],
         Case::ResidentMount | Case::ResidentAppearanceRevoked => &[6, 13, 25, 49, 86, 502],
         Case::ResidentQuest => &[6, 49, 86, 500],
-        Case::Carried | Case::Foreign => &[4, 6, 15, 49, 86],
+        Case::Carried | Case::Foreign | Case::Lantern { .. } => &[4, 6, 15, 49, 86],
     };
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
         owner.offered_capabilities(),
@@ -411,6 +420,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ResidentAppearanceRevoked
             | Case::ResidentQuest
             | Case::Decoration(_, _)
+            | Case::Lantern { .. }
             | Case::NativeNoop(_)
             | Case::Container
             | Case::ContainerMove
@@ -535,13 +545,18 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         sqlx::query("INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
             .bind(id(42).as_slice()).bind(HOUSE).bind(position).execute(&mut *tx).await?;
     }
-    if placed || case == Case::Nested {
+    let equipped = matches!(case, Case::Lantern { equipped: true, .. });
+    if equipped || placed || case == Case::Nested {
         sqlx::query(
             "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
         )
         .bind(id(71).as_slice())
         .execute(&mut *tx)
         .await?;
+    }
+    if equipped {
+        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,10,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
+            .bind(id(41).as_slice()).bind(id(71).as_slice()).bind(id(42).as_slice()).bind(id(74).as_slice()).execute(&mut *tx).await?;
     }
     if placed {
         let position: Vec<u8> = POSITION.iter().flat_map(|v| v.to_be_bytes()).collect();
@@ -582,6 +597,133 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             .bind(id(72).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(id(101).as_slice()).bind(id(75).as_slice()).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    if let Case::Lantern { definition, .. } = case {
+        if placed {
+            use oteryn_protocol_oteryn::house_rotation as wire;
+
+            let mut rotating = admitted;
+            let mut selected = admitted.continuity.selected_capabilities.as_slice().to_vec();
+            selected.push(wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1);
+            rotating.continuity.selected_capabilities =
+                SelectedCapabilities::select(&offered, &selected).ok_or("House rotation offers")?;
+            let before = item(h).await?;
+            let target = wire::Target::Item {
+                item: id(71),
+                expected_revision: before["state_revision"].as_u64().ok_or("lantern revision")?,
+            };
+            assert_eq!(
+                owner.house_rotation(rotating, 2, wire::Request::Rotate(target)).await,
+                Some(wire::Reply::Applied(UseDisposition::NothingToUse))
+            );
+            assert_eq!(item(h).await?, before);
+            assert_eq!(receipts(h).await?, 0);
+        }
+        let actor = admitted.runtime_actor.ok_or("House actor")?;
+        owner
+            .states
+            .chat
+            .admit(admitted.game_session_id, "House guest", owner.owner_now());
+        let use_lantern = || {
+            owner.use_event_item(
+                actor,
+                crate::gameplay_transport::connection::UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: 1,
+                    item_fence: admitted.item_fence,
+                },
+                UseIntent {
+                    target: if definition {
+                        UseTarget::ItemByDefinition(before_ref)
+                    } else {
+                        UseTarget::Item(std::num::NonZeroU64::MIN)
+                    },
+                    use_with: None,
+                    use_with_map_item: None,
+                    use_with_position: None,
+                },
+                (!definition).then_some(crate::gameplay_transport::item_view::ItemKey::Instance(
+                    id(71),
+                )),
+                false,
+            )
+        };
+        let lights = before_key == "oteryn:item.tibia.i23734";
+        if lights {
+            use crate::gameplay_transport::house_item_use::LANTERN_COMMITTED;
+            LANTERN_COMMITTED.scope(std::sync::Arc::new(tokio::sync::Notify::new()), async {
+                let committed = LANTERN_COMMITTED.with(|signal| signal.clone().notified_owned());
+                tokio::select! {
+                    _ = committed => {},
+                    result = use_lantern() => panic!("USE ended before its commit signal: {result:?}"),
+                }
+            }).await;
+            assert_eq!(item(h).await?["definition_production_key"], after_key);
+            assert!(owner.states.chat.drain(admitted.game_session_id).is_empty());
+        }
+        let mut cue_revision = {
+            let runtime = owner.runtime.lock().await;
+            owner
+                .states
+                .spell_states
+                .lock()
+                .await
+                .sounds
+                .observe(&runtime, actor, admitted.game_session_id, 0, true)
+                .ok_or("House presentation")?
+                .0
+        };
+        for attempt in 0..2 {
+            let result = use_lantern().await.map_err(|error| format!("House lantern USE: {error:?}"))?;
+            assert_eq!(
+                result.map(|result| result.disposition),
+                Some(UseDisposition::Committed),
+                "{case:?}"
+            );
+            let lines = owner.states.chat.drain(admitted.game_session_id);
+            let (revision, cues) = {
+                let runtime = owner.runtime.lock().await;
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .sounds
+                    .observe(
+                        &runtime,
+                        actor,
+                        admitted.game_session_id,
+                        cue_revision,
+                        true,
+                    )
+                    .ok_or("House presentation")?
+            };
+            cue_revision = revision;
+            if lights && attempt == 0 {
+                assert!(
+                    matches!(lines.as_slice(), [oteryn_protocol_oteryn::chat::ChatLine::Private { speaker_name, text }] if speaker_name == "Game" && text.starts_with("The lantern"))
+                );
+                assert_eq!(cues.len(), 1);
+                assert!(matches!(
+                    cues[0].kind,
+                    oteryn_protocol_oteryn::presentation::PresentationEventKind::MagicEffect {
+                        effect_id: 38,
+                        ..
+                    }
+                ));
+            } else {
+                assert!(lines.is_empty());
+                assert!(cues.is_empty());
+            }
+        }
+        assert_eq!(item(h).await?["definition_production_key"], after_key);
+        if equipped {
+            let slot: i16 = sqlx::query_scalar("SELECT slot FROM game_character_equipment_slots WHERE item_instance_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid")
+                .bind(id(71).as_slice()).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(slot, 10);
+        }
+        assert_eq!(receipts(h).await?, 1);
+        return Ok(());
+    }
     if case == Case::Foreign {
         // Observe the real current handle, then move its historical fixture to a
         // distinct Character before sending USE. A visible handle is no custody grant.

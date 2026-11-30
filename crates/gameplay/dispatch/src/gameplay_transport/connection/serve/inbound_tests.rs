@@ -122,6 +122,9 @@ fn frame_error_classifies_serve_termination() -> TestResult {
         .map_err(|_| "frame error test thread panicked")?
 }
 
+#[path = "inbound/portal_connection_tests.rs"]
+mod portal_connection_tests;
+
 const FIELD: WorldTilePosition = WorldTilePosition {
     x: 300,
     y: 300,
@@ -153,9 +156,34 @@ struct SlowOwner {
     last_step: Cell<Option<StepDirection>>,
     pending_successor: Cell<Option<AdmittedSession>>,
     switch_checks: Cell<usize>,
+    event_use: Cell<Option<EventUseError>>,
+    event_use_calls: Cell<usize>,
+    move_once: Cell<bool>,
+    map_failure: Cell<Option<MapViewError>>,
+    probe_pass: Option<tokio::sync::Notify>,
+    probe_pass_active: Cell<bool>,
 }
 
 impl FreshAdmissionAuthority for SlowOwner {
+    async fn use_event_world_object(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> Result<Option<UseOutcome>, EventUseError> {
+        self.event_use_calls.set(self.event_use_calls.get() + 1);
+        self.event_use.take().map_or(Ok(None), Err)
+    }
+
+    async fn account_closure_check(&self, _: AdmittedSession) -> bool {
+        if let Some(release) = &self.probe_pass {
+            self.probe_pass_active.set(true);
+            release.notified().await;
+            self.probe_pass_active.set(false);
+        }
+        false
+    }
+
     async fn observe_current_actor_movement_effects(
         &self,
         actor: ExactActorRef,
@@ -191,6 +219,14 @@ impl FreshAdmissionAuthority for SlowOwner {
     async fn step(&self, _actor: ExactActorRef, direction: StepDirection) -> StepOutcome {
         self.step_calls.set(self.step_calls.get() + 1);
         self.last_step.set(Some(direction));
+        if self.move_once.replace(false) {
+            let mut moved = observation();
+            moved.actor_position.x += 1;
+            return StepOutcome {
+                disposition: StepDisposition::Moved,
+                moved_to: Some(moved),
+            };
+        }
         StepOutcome::rejected()
     }
 
@@ -277,6 +313,7 @@ impl FreshAdmissionAuthority for SlowOwner {
         &self,
         _actor: ExactActorRef,
         _session: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> Option<(u64, crate::gameplay_transport::actor_spell::ActorVitals)> {
         let delay = self.vitals_delay.get();
         if !delay.is_zero() {
@@ -364,6 +401,9 @@ impl FreshAdmissionAuthority for SlowOwner {
         _items: &mut SessionItemView,
     ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
         if view.revision() != 0 {
+            if let Some(error) = self.map_failure.take() {
+                return Some(Err(error));
+            }
             return Some(Ok(None));
         }
         // This fixed map owner serves a valid empty snapshot, then no changes. The test
@@ -1201,7 +1241,10 @@ fn command_disconnect_logs_one_source_per_failure() -> TestResult {
                             &mut session,
                             input,
                         )),
-                        Err(ServeEnd::Disconnected)
+                        Err(ServeEnd::Failure {
+                            command_id: Some(1),
+                            ..
+                        })
                     ));
                 });
                 let disconnects = lines

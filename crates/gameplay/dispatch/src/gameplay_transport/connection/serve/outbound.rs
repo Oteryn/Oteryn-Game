@@ -81,7 +81,7 @@ where
         })
         .is_none()
     {
-        return Err(command::disconnected("outbound.finish.terminalize", "none"));
+        return Err(CommandFailure::new("command_terminalize", "CommandLedgerUnavailable").into());
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     if matches!(dispatch, Dispatch::Depot(_))
@@ -121,7 +121,9 @@ where
         }
         return Err(ServeEnd::LoggedOut);
     }
-    cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
+    cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
+        .await
+        .map_err(|end| end.for_command(command.command_id))?;
     // Native movement can commit an activity return and retire this actor.
     // Send its command result first; the serve loop then crosses the existing
     // scope barrier before observing any destination-owned state.
@@ -157,7 +159,8 @@ where
         outcome.npc_relocation,
         outcome.training_logged_out,
     )
-    .await?;
+    .await
+    .map_err(|end| end.for_command(command.command_id))?;
     super::analyser::emit(stream, authority, session).await
 }
 
@@ -500,10 +503,14 @@ where
         // CHAT-WIRE-1: the lines reach the hearers' domain 12 on their own ticks. CHAT-2B: an
         // opened or closed room follows the result as one domain 12 delta type 2.
         Dispatch::Chat(_, spell) => {
+            use oteryn_protocol_oteryn::chat::{
+                ChatIntent, decode_chat_intent, private_channel::PrivateChannelIntent,
+            };
             if let Some(outcome) = spell {
                 effects::spell(stream, authority, session, outcome).await?;
             }
-            if let Some(rooms) = authority.chat_rooms_changed_bound(session.admitted).await {
+            let rooms = authority.chat_rooms_changed_bound(session.admitted).await;
+            if let Some(rooms) = rooms {
                 let Some((delta_sequence, frame, chat_revision)) = chat_delta(
                     session.generation,
                     session.sequence,
@@ -526,15 +533,33 @@ where
                     ));
                 }
             }
-            refresh::channel_list(stream, authority, session).await?;
+            // Speech has no private-channel list result. A list read can wait on
+            // other participants' World lock, so leave it to the refresh cadence.
+            if rooms.is_some()
+                || matches!(
+                    decode_chat_intent(command.payload),
+                    Ok(ChatIntent::PrivateChannel(intent))
+                        if !matches!(intent, PrivateChannelIntent::Say { .. })
+                )
+            {
+                refresh::channel_list(stream, authority, session).await?;
+            }
         }
         // NPC-CMD-1a: the whole domain 7 payload, then the domain 8 window (NPC-CMD-1b-read),
         // follow the result, to the speaker alone.
         Dispatch::NpcTrade(_, update, deltas) | Dispatch::NpcShop(_, _, update, deltas) => {
-            effects::npc_trade(authority, stream, session, update, deltas).await?;
+            effects::npc_trade(
+                authority,
+                stream,
+                session,
+                command.command_id,
+                update,
+                deltas,
+            )
+            .await?;
         }
         Dispatch::Npc(_, update, _) => {
-            effects::npc(authority, stream, session, update).await?;
+            effects::npc(authority, stream, session, command.command_id, update).await?;
         }
         Dispatch::Attack(_) => {
             pvp_expert::refresh(stream, authority, session).await?;
