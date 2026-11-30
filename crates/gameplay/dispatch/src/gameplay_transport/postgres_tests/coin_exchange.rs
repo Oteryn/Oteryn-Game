@@ -174,7 +174,10 @@ fn scenario() -> TestResult {
         // reach the existing durable Bank owner, rather than produce an insufficient-coin line.
         for (text, expected) in [
             ("change gold", "How many platinum coins would you like to get?"),
-            ("balance", "Your account balance is 100000 gold."),
+            (
+                "balance",
+                "That is a tidy sum. Your account balance is 100000 gold.",
+            ),
         ] {
             tokio::time::sleep(std::time::Duration::from_millis(260)).await;
             let outcome = owner

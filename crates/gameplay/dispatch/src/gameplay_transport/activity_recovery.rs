@@ -3,6 +3,7 @@
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::activity_handoff::ActivityHandoffOwner;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::{DurabilityError, SqlxFailureClass};
 use crate::foundation::{GameSessionState, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::activity_scope::{
     ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
@@ -41,13 +42,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Re-prove the same transport/fences on every idempotent attempt, retaining
         // the distinction between a transient holder failure and a lost fence.
-        let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
+        let budget =
+            super::AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)?;
+        let handoffs = ActivityHandoffOwner::new(self.root.clone());
+        let mut attempted = false;
         budget
-            .retry_command_guard(async || {
-                ActivityHandoffOwner::new(self.root.clone())
-                    .note_transfer_input(self.holder, fence, controller.transport)
-                    .await
-            })
+            .retry_borrowing_holder(
+                async || {
+                    if attempted {
+                        super::transport_diagnostic(
+                            "activity_transfer_input Retry substep=durable_guard reason=holder_busy",
+                        );
+                    }
+                    attempted = true;
+                    handoffs.note_transfer_input(self.holder, fence, controller.transport).await
+                },
+                |error| super::root_holder_busy(error)
+                    || matches!(error, DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+                        | DurabilityError::CommitOutcomeUnknown),
+            )
             .await
     }
 

@@ -2,10 +2,8 @@
 //! `reviews/OTERYN_GAME_NPC0_NPC_RUNTIME_SERVICE_DECISION_2026-09-30.md`; boundary gate
 //! `NPC_SINGLE_TRADE_COMMIT_V1`).
 //!
-//! One trade is one item-only transaction of one physical PostgreSQL transaction, without a
-//! CharacterRevision advance (§5.2): it reads nothing of the Character root but its lock in the
-//! complete Character item fence, and writes its cause record, its lines, the item changes and one
-//! audit event.
+//! One trade writes its cause record, lines, item changes and audit event in one PostgreSQL
+//! transaction. Carlos's first tutorial sale also writes its fenced quest successor.
 //! - BUY (§5.3): the price `unit_price x quantity` is paid by the deterministic coin fee plan of
 //!   GOLD-FEE-1a over the direct entries of the equipped main backpack (the BURN lines realize
 //!   `FeeBurnCause::NpcTrade` under the trade's own record). The existing V2 owner may pay
@@ -29,6 +27,7 @@
 //! and exact full native charge defaults. Subtype joins the immutable binding and audit;
 //! every sale selects matching state. Nondefault timed items and contents remain refused.
 
+use crate::durability::db::commit_semantic_read;
 use oteryn_gameplay_economy::npc_trade as rules;
 mod grizzly;
 mod obsidian_knife;
@@ -48,7 +47,7 @@ use super::character_authority::{
 };
 use super::character_progression::numeric_u64;
 use super::db::{
-    begin_semantic_transaction, begin_type2_transaction, commit_semantic_transaction,
+    begin_semantic_transaction, begin_type2_transaction,
     lock_admission_relations,
 };
 use super::item_mint::{TypedDefinitionRef, uuid_text};
@@ -801,7 +800,7 @@ impl DurabilityRoot {
                     .fetch_optional(&mut *tx)
                     .await?
                     else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     if uuid_text(&row.try_get::<String, _>("occurrence_id")?)? != occurrence {
@@ -826,7 +825,7 @@ impl DurabilityRoot {
                         unit_price: numeric_u64(&row, "unit_price")?,
                         sell_all: row.try_get("sell_all")?,
                     };
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(receipt)))
                 })
             })
@@ -1094,6 +1093,35 @@ impl DurabilityRoot {
                     if !yasir_permitted(&mut tx, world_id, &request.cause.npc_key, yasir_position).await? {
                         return Ok(Err(NpcTradeError::RequirementNotMet));
                     }
+                    if request.cause.npc_key == "oteryn:npc.chip"
+                        && !super::world_event::change_active(&mut tx, world_id, "lumberjack").await? {
+                        return Ok(Err(NpcTradeError::RequirementNotMet));
+                    }
+                    // The character fence serializes buyers. Use the existing committed trade
+                    // receipt so retries and purchases before this gate share the same limit.
+                    if request.cause.side == NpcTradeSide::Buy
+                        && request.cause.npc_key == "oteryn:npc.valentina"
+                        && matches!(request.item.definition.production_key.as_str(),
+                            "oteryn:item.tibia.i10202" | "oteryn:item.tibia.i21953")
+                    {
+                        let bought: bool = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM game_npc_trades
+                             WHERE character_id = encode($1,'hex')::uuid AND npc_key = $2
+                               AND item_definition_production_key = $3 AND side = $4
+                               AND extract(year FROM to_timestamp(occurred_at / 1000) AT TIME ZONE 'UTC')
+                                 = extract(year FROM to_timestamp($5::bigint / 1000) AT TIME ZONE 'UTC'))",
+                        )
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .bind(&request.cause.npc_key)
+                        .bind(&request.item.definition.production_key)
+                        .bind(i16::try_from(request.cause.side.code()).map_err(|_| DurabilityError::InvalidStoredState)?)
+                        .bind(request.occurred_at_unix_ms)
+                        .fetch_one(&mut **tx)
+                        .await?;
+                        if bought || request.quantity != 1 || request.offer_count != 1 {
+                            return Ok(Err(NpcTradeError::RequirementNotMet));
+                        }
+                    }
                     let house_key=if hireling.is_some() {Some(super::house_hireling::audit::read_key(&mut tx,&fence).await?)} else {None};
 
                     if !grizzly::permitted(&mut tx, fence.character_id, &request).await?
@@ -1305,6 +1333,9 @@ impl DurabilityRoot {
                         (house_key.as_deref(), &shop),
                     )
                     .await?;
+                    if super::quest_state::carlos_trade::is_food_sale(&request) {
+                        super::quest_state::carlos_trade::advance(&mut tx, fence.character_id, &request).await?;
+                    }
                     if let Some(source)=&hireling
                         && let Err(error)=source.apply_materialized(&mut tx,world_id,&request,plan.item_instance_id).await {return Ok(Err(error));}
                     grant_missing(

@@ -277,7 +277,7 @@ fn replay_capture() -> TestResult {
     let run = root
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
-        .filter(|name| name.starts_with("captures.") && name.len() == 15)
+        .filter(|name| name.starts_with("row-captures.") && name.len() == 19)
         .ok_or("S18 replay requires a fresh cloud capture directory")?;
     let checkout = std::process::Command::new("git")
         .args(["rev-parse", "HEAD"])

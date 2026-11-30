@@ -119,7 +119,13 @@ pub(super) async fn serve_listener_with_drain<A, I, O>(
             // slot, even when no remaining connection can wake this listener.
             context.waker().wake_by_ref();
         }
-        lifecycles.retain_mut(|lifecycle| lifecycle.as_mut().poll(context).is_pending());
+        if drain.is_some_and(gameplay_drain::GameplayDrain::owner_failed) {
+            // A retired owner cannot finish a grace lifecycle. Shutdown recovery
+            // retains the durable sessions after the sockets receive their refusal.
+            lifecycles.clear();
+        } else {
+            lifecycles.retain_mut(|lifecycle| lifecycle.as_mut().poll(context).is_pending());
+        }
         let polled = poll_started.elapsed();
         if polled >= LISTENER_POLL_REPORT {
             operator_event(&format!(
@@ -170,7 +176,9 @@ fn connection_end_kind(end: &connection::ConnectionEnd) -> &'static str {
         }
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::PremiumRequired) => "refused_premium",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Rejected) => "refused_rejected",
-        ConnectionEnd::AdmissionRefused(AdmissionRefusal::Unavailable) => "refused_unavailable",
+        ConnectionEnd::AdmissionRefused(
+            AdmissionRefusal::Unavailable | AdmissionRefusal::PostgresHolderUnavailable { .. },
+        ) => "refused_unavailable",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Classified(_)) => "refused_classified",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::Queued(_)) => "refused_queued",
         ConnectionEnd::AdmissionRefused(AdmissionRefusal::RecoveryCapabilityRequired) => {
@@ -182,6 +190,18 @@ fn connection_end_kind(end: &connection::ConnectionEnd) -> &'static str {
         ConnectionEnd::AdmittedThenControlLost(_) => "admitted_then_control_lost",
         ConnectionEnd::AdmittedThenLoggedOut(_) => "admitted_then_logged_out",
         ConnectionEnd::TransportFailed => "transport_failed",
+    }
+}
+
+async fn send_owner_unavailable<S: tokio::io::AsyncWrite + Unpin>(
+    stream: &mut S,
+    trace: Option<[u8; 16]>,
+    generation: u64,
+) {
+    let refusal = connection::send_join_unavailable(stream, generation);
+    match trace {
+        Some(trace) => connection::with_selected_connection_trace(trace, refusal).await,
+        None => refusal.await,
     }
 }
 
@@ -211,9 +231,7 @@ fn report_transport_close(
     let reason = match end {
         connection::ConnectionEnd::ProtocolViolation(error)
         | connection::ConnectionEnd::AdmittedThenClosed(_, error) => Some(*error),
-        connection::ConnectionEnd::AdmissionRefused(connection::AdmissionRefusal::Classified(
-            error,
-        )) => Some(*error),
+        connection::ConnectionEnd::AdmissionRefused(refusal) => refusal.protocol_error(),
         _ => None,
     };
     if let Some(error) = reason {
@@ -304,6 +322,13 @@ where
     if entry_ms >= LISTENER_POLL_REPORT.as_millis() {
         operator_event_with_trace(&format!("event=connection_entry_slow ms={entry_ms}"), trace);
     }
+    if drain.is_some_and(gameplay_drain::GameplayDrain::owner_failed) {
+        send_owner_unavailable(&mut stream, None, 0).await;
+        let end = ConnectionEnd::AdmissionRefused(connection::AdmissionRefusal::Unavailable);
+        report_transport_close(&end, false, entry_started.elapsed(), trace);
+        observer.ended(end);
+        return None;
+    }
     if super::world_login_info::route(&mut stream, &frame, authority).await {
         return None;
     }
@@ -330,6 +355,19 @@ where
     };
     drop(unit);
     match &admitted {
+        Err(
+            end @ ConnectionEnd::AdmissionRefused(
+                connection::AdmissionRefusal::PostgresHolderUnavailable { waited },
+            ),
+        ) => operator_event_with_trace(
+            &format!(
+                "event=connection_admit_failed end={} resource=postgres_holder wait_ms={} ms={}",
+                connection_end_kind(end),
+                waited.as_millis(),
+                admit_started.elapsed().as_millis(),
+            ),
+            trace,
+        ),
         Err(end) => operator_event_with_trace(
             &format!(
                 "event=connection_admit_failed end={} ms={}",
@@ -382,6 +420,26 @@ where
         .await
         {
             Some(end) => (end, true),
+            None if drain.is_some_and(gameplay_drain::GameplayDrain::owner_failed) => {
+                let negotiated_trace = trace.filter(|_| {
+                    admitted.continuity.selected_capabilities.contains(
+                        oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1,
+                    )
+                });
+                send_owner_unavailable(
+                    &mut stream,
+                    negotiated_trace,
+                    admitted.continuity.connection_generation,
+                )
+                .await;
+                (
+                    ConnectionEnd::AdmittedThenClosed(
+                        authority.current_activity_connection(admitted),
+                        crate::foundation::FoundationProtocolError::SessionJoinUnavailable,
+                    ),
+                    false,
+                )
+            }
             // A shutdown drain is not evidence of lost playable control.
             None => (
                 ConnectionEnd::AdmittedThenDisconnected(

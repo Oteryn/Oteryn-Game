@@ -526,6 +526,16 @@ def validate_record(record):
             if record == expected
             else ["static activity geometry differs from its qualified source"]
         )
+    import crystal_traversal_facts
+
+    if (
+        record["provenance"]["source"].get("profile")
+        == crystal_traversal_facts.SOURCE["profile"]
+    ):
+        traversal, _ = activity_static.traversal_records()
+        if record in traversal[family]:
+            return []
+        return ["Crystal traversal fact differs from its source"]
     if "item_pointer" not in record["provenance"]:
         if family == "Terrain":
             import scoped_spawn_ground
@@ -598,6 +608,7 @@ def validate_record(record):
                     "Soulpit static Terrain differs from its qualified official source"
                 ]
             )
+        import crystal_delta_ground
         import grizzly_ground
         import sugar_room
         import summer_ground
@@ -608,6 +619,15 @@ def validate_record(record):
                 []
                 if record in expected
                 else ["Sugar room differs from its exact official source"]
+            )
+        if record["provenance"]["source_item_id"] in crystal_delta_ground.GROUND_SPEEDS:
+            expected = json.loads(
+                crystal_delta_ground.outputs()[crystal_delta_ground.SHARD]
+            )["records"]
+            return (
+                []
+                if record in expected
+                else ["Crystal spawn ground differs from its exact official source"]
             )
         ground = (
             grizzly_ground

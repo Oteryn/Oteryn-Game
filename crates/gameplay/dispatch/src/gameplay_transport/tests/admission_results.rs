@@ -310,10 +310,10 @@ fn achievement_earned_names_the_grant_and_sums_the_account_facts() -> Result<(),
 
 /// P11: Crystal's achievement advance text preserves the catalogue display name verbatim.
 #[test]
-fn achievement_notification_uses_the_donor_message_text() {
+fn achievement_notification_uses_the_global_message_text() {
     assert_eq!(
         achievement_notification_text("Allow Cookies?!"),
-        "Congratulations! You earned the achievement Allow Cookies?!."
+        "Congratulations! You earned the achievement \"Allow Cookies?!\"."
     );
 }
 

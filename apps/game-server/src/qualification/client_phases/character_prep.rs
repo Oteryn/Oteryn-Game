@@ -1,6 +1,30 @@
+//! Disposable character preparation through the node control socket.
 //! Seeded rows use the disposable node's root-only control socket and then
 //! re-admit to read the durable state through the ordinary player path.
 use super::*;
+
+/// Fixture placement for an explicitly released character in the disposable world.
+pub(super) async fn place_released_character(
+    clients: &SeamClients<'_>,
+    index: usize,
+    at: TilePos,
+) -> TestResult<bool> {
+    wait_character_released(clients, index).await?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let updated = sqlx::query(
+        "UPDATE game_character_last_positions
+         SET tile_x=$1, tile_y=$2, tile_floor=$3, write_sequence=write_sequence+1
+         WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid",
+    )
+    .bind(i32::from(at.x))
+    .bind(i32::from(at.y))
+    .bind(-i16::from(at.floor))
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .execute(&mut db)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
 
 pub(super) fn declare_seeded(row: &str, prerequisites: &str, reason: &str) {
     evidence(&format!(
@@ -41,7 +65,7 @@ impl Seeded {
             socket_env,
             uuid_text(session.as_bytes()),
             "--profile",
-            self.profile.into(),
+            self.profile.to_owned(),
         )
         .await
         .map_err(|error| format!("character preparation {} refused: {error}", self.profile))?;
@@ -185,7 +209,7 @@ pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) 
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "premium".into(),
+        "premium".to_owned(),
     )
     .await?;
     Ok(())

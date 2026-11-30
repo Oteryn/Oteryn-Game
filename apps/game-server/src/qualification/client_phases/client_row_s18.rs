@@ -1,5 +1,6 @@
 //! S18 verifies attributed public speech on two live clients and captures their original
 //! server envelopes, including fresh admissions, for the Session replay.
+use super::s18_recorded_harness as harness_support;
 use super::*;
 use oteryn_dev_client::native_session::{Admission, Session};
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatSpeechMode, SessionEvent};
@@ -1114,7 +1115,7 @@ async fn full_speech(
     request_fixture_control(
         uuid_text(low_session.as_bytes()),
         "--profile",
-        "sorcerer".into(),
+        Some(String::from("sorcerer")),
     )
     .await?;
     harness_support::asserted_logout(&mut low, clients.url, low_capture.trace).await?;
@@ -1355,7 +1356,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
             let run = root
                 .file_name()
                 .and_then(std::ffi::OsStr::to_str)
-                .filter(|name| name.starts_with("captures.") && name.len() == 15)
+                .filter(|name| name.starts_with("row-captures.") && name.len() == 19)
                 .ok_or("S18 requires the cloud wrapper's fresh capture directory")?;
             journey(clients, world, root, head.trim(), run).await
         }),

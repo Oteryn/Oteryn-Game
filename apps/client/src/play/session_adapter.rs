@@ -29,6 +29,9 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<Option<oteryn_client_runtime::inventory::MoveResponse>, SessionError> {
         oteryn_client_runtime::inventory::send(self, request).await
     }
+    fn open_corpse(&self) -> Option<oteryn_session::OpenContainer> {
+        self.open_container().cloned()
+    }
     fn container_views(&self) -> Option<oteryn_client_runtime::container_tree::ContainerViews> {
         oteryn_client_runtime::container_tree::initial(self)
     }
@@ -79,6 +82,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         page: u32,
     ) -> Result<oteryn_client_runtime::account_achievements::Response, SessionError> {
         oteryn_client_runtime::account_achievements::send(self, page).await
+    }
+
+    async fn account_achievements_filtered(
+        &mut self,
+        page: u32,
+        completion: oteryn_client_runtime::account_achievements::AchievementCompletion,
+    ) -> Result<oteryn_client_runtime::account_achievements::Response, SessionError> {
+        Session::account_achievements_filtered(self, page, completion).await
     }
 
     fn inventory(&self) -> Option<oteryn_session::CharacterInventory> {
@@ -331,6 +342,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<String, SessionError> {
         oteryn_client_runtime::world_interaction::send_framed(self, command, raw_wire).await
     }
+    async fn world_context_response(
+        &mut self,
+        command: &oteryn_client_runtime::world_interaction::Command,
+        raw_wire: bool,
+    ) -> Result<oteryn_client_runtime::world_interaction::Response, SessionError> {
+        oteryn_client_runtime::world_interaction::send_framed_response(self, command, raw_wire)
+            .await
+    }
     fn feature_selected(&self, capability: u32) -> bool {
         self.is_selected(capability)
     }
@@ -339,6 +358,9 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
         oteryn_client_runtime::raw_feature::send(self, command).await
+    }
+    fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
+        Session::actor_cooldown_snapshot(self).cloned()
     }
     fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
         self.gated_snapshot(domain)

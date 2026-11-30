@@ -13,6 +13,8 @@ mod channel_boot;
 mod public_house_catalogue;
 mod qualification_fixture;
 #[cfg(test)]
+pub(crate) use qualification_fixture::{W11_BOSS_LEVEL, W11_BOSS_PROFILE, fixture_build_spec};
+#[cfg(test)]
 #[path = "serve/postgres_tests/readiness.rs"]
 mod readiness_postgres_tests;
 mod supervision;
@@ -108,7 +110,12 @@ const AUDIT_RUN_CAP: u32 = 64;
 /// The longest valid control line: `spawn <36-byte session> <key of at most 128 bytes>\n`
 /// (172 bytes); `qualify` and operation ids are shorter. A longer line is refused unread.
 const CONTROL_REQUEST_BYTES: usize = 6 + 36 + 1 + 128 + 1;
+#[cfg(feature = "qualification-spawn")]
+const FORGE_CONTROL_REQUEST_BYTES: usize =
+    qualification_fixture::FORGE_SPAWN_PREFIX.len() + 36 + 1 + 128 + 12 + 12 + 7 + 13 + 1;
 const CONTROL_DEADLINE: Duration = Duration::from_secs(30);
+/// Allow two complete three-second source exchanges, plus backoff and S2 acceptance.
+const BOOTSTRAP_SECURITY_WINDOW: Duration = Duration::from_secs(8);
 const MAX_GAMEPLAY_KEY_BYTES: usize = 16 * 1024;
 
 /// A boot failure; every variant exits non-zero with a distinct code.
@@ -123,7 +130,6 @@ pub enum BootError {
     Readiness(&'static str),
     ClockSkew,
     Serve,
-    GameplayServe(crate::gameplay_transport::GameplayServeError),
     ContentActivation(&'static str),
     /// MAP-CUTOVER-1a: the configured world bundle failed a boot check.
     WorldBundle(crate::map::boot::BootRefusal),
@@ -168,7 +174,7 @@ impl BootError {
             Self::Bind(_) => BootErrorKind::BindFailed,
             Self::Readiness(_) => BootErrorKind::ReadinessFailed,
             Self::ClockSkew => BootErrorKind::ClockSkew,
-            Self::Serve | Self::GameplayServe(_) => BootErrorKind::ServeConfigRejected,
+            Self::Serve => BootErrorKind::ServeConfigRejected,
             Self::ContentActivation(_) => BootErrorKind::ContentActivationRefused,
             Self::WorldBundle(_) => BootErrorKind::WorldBundleRefused,
         }
@@ -192,7 +198,7 @@ impl BootError {
             Self::AssignmentWait => 15,
             Self::Bind(_) => 16,
             Self::Readiness(_) | Self::ClockSkew => 17,
-            Self::Serve | Self::GameplayServe(_) => 18,
+            Self::Serve => 18,
             Self::ContentActivation(_) => 19,
             Self::WorldBundle(_) => 20,
         }
@@ -211,7 +217,6 @@ impl std::fmt::Display for BootError {
             Self::Readiness(stage) => write!(formatter, "readiness failed at {stage}"),
             Self::ClockSkew => formatter.write_str("clock skew beyond the uncertainty bound"),
             Self::Serve => formatter.write_str("gameplay listener configuration rejected"),
-            Self::GameplayServe(error) => write!(formatter, "gameplay serving failed: {error}"),
             Self::ContentActivation(stage) => {
                 write!(
                     formatter,
@@ -1252,7 +1257,7 @@ async fn resync_projection(
         .map_err(ResyncError::Durability)?
         .run(move |holder, deadline| {
             Box::pin(async move {
-                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 let millis = u64::try_from(remaining.as_millis().max(1))
                     .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?;
                 let mut tx = sqlx::Connection::begin(&mut **holder).await?;
@@ -2792,13 +2797,6 @@ impl Readiness<'_> {
         ready: bool,
         budget: Option<tokio::time::Instant>,
     ) -> Result<AdmissionAuthorityPublicationV1, BootError> {
-        // The serving loops keep running during withdrawal. Reserve foreground
-        // preference across both the guard read and its fenced publication.
-        let _foreground = if ready {
-            None
-        } else {
-            self.root.foreground_demand().ok()
-        };
         for _ in 0..2 {
             let publication = self.prepare(ready, budget).await?;
             let mut attempt = 0;
@@ -2860,7 +2858,6 @@ fn readiness_publication_retryable(error: &AssignmentError) -> bool {
 }
 
 /// The closed control-socket result (D2).
-#[cfg_attr(feature = "qualification-spawn", allow(clippy::too_many_arguments))]
 async fn bootstrap_one(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -2869,7 +2866,6 @@ async fn bootstrap_one(
     intents: &ProducerDescriptor,
     capacity: &TransientCapacity,
     operation_id: [u8; 16],
-    #[cfg(feature = "qualification-spawn")] fixture: bool,
 ) -> &'static str {
     let budget = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
     // A committed result is answered without any external read.
@@ -2907,28 +2903,40 @@ async fn bootstrap_one(
         }
     };
     let account = uuid_text(intent.account_id().as_bytes());
-    #[cfg(feature = "qualification-spawn")]
-    let intent = if fixture && account == qualification_fixture::UNASSIGNED_ACCOUNT {
-        intent.into_qualification_unassigned()
-    } else {
-        intent
-    };
     // Current account security is fetched into S2 through the D4 lane; an
     // authenticated denial is accepted there and then rejects the bootstrap.
     // The refresh failure renders as fixed step/cause tokens only.
-    if let Err(unavailable) = retry_busy(
-        Some(root),
-        budget,
-        EvidenceUnavailable::holder_busy,
-        async || evidence.refresh_account(root, proof, &account).await,
+    let security_deadline = tokio::time::Instant::now() + BOOTSTRAP_SECURITY_WINDOW;
+    let mut last_error = None;
+    match tokio::time::timeout_at(
+        security_deadline,
+        bootstrap_account_security(Some(root), security_deadline, async || {
+            evidence
+                .refresh_account(root, proof, &account)
+                .await
+                .inspect_err(|error| last_error = Some(*error))
+        }),
     )
     .await
     {
-        event(&format!(
-            "event=character_bootstrap_failure stage=account_security reason=evidence {unavailable}"
-        ));
-        return "unavailable";
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            event(&format!(
+                "event=character_bootstrap_failure stage=account_security reason=evidence {error}"
+            ));
+            return "unavailable";
+        }
+        Err(_) => {
+            if let Some(error) = last_error {
+                event(&format!(
+                    "event=character_bootstrap_failure stage=account_security reason=retry_deadline {error}"
+                ));
+                return "unavailable";
+            }
+            return bootstrap_unavailable("account_security", "retry_deadline");
+        }
     }
+    let budget = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
     match retry_busy(Some(root), budget, holder_busy, async || {
         root.bootstrap_character(authority, proof, &intent).await
     })
@@ -2944,37 +2952,50 @@ async fn bootstrap_one(
     }
 }
 
+pub(crate) async fn bootstrap_account_security(
+    root: Option<&DurabilityRoot>,
+    budget: tokio::time::Instant,
+    mut refresh: impl AsyncFnMut() -> Result<(), EvidenceUnavailable>,
+) -> Result<(), EvidenceUnavailable> {
+    let mut attempt = 0;
+    loop {
+        match retry_busy(root, budget, EvidenceUnavailable::holder_busy, &mut refresh).await {
+            Err(error) if error.source_retryable() && tokio::time::Instant::now() < budget => {
+                event(&format!(
+                    "event=character_bootstrap_retry stage=account_security reason=evidence {error}"
+                ));
+                backoff_within(&mut attempt, Some(budget)).await;
+            }
+            outcome => return outcome,
+        }
+    }
+}
+
 /// Runs one durable bootstrap `step`, retrying an outcome `busy` reports as a busy holder
 /// until `budget` (DEFLAKE-4). Every step takes the single, non-blocking durability holder
 /// that background passes also take, so a busy holder fails the step at once, before any SQL
 /// runs; the bootstrap commit is idempotent by its operation id. Any other outcome is final.
 ///
-/// With a `root`, prefer this foreground step over scheduled passes and keep its
-/// place in the holder queue from its first refused checkout through the retries.
-/// Other transient failures retry within the ordinary backoff and deadline.
+/// With a `root`, a retry starts as soon as the busy holder is returned, not before
+/// [`HOLDER_RETRY_FLOOR`] and not after the backoff (NODEBOOT-1): a step sleeping its
+/// backoff lost the holder to the background passes that poll it on their own cadence.
 async fn retry_busy<T, E>(
     root: Option<&DurabilityRoot>,
     budget: tokio::time::Instant,
     busy: impl Fn(&E) -> bool,
     mut step: impl AsyncFnMut() -> Result<T, E>,
 ) -> Result<T, E> {
-    let _foreground = root.and_then(|root| root.foreground_demand().ok());
-    let mut waiter = None;
     let mut attempt = 0;
     loop {
         let outcome = step().await;
         match &outcome {
             Err(error) if busy(error) && tokio::time::Instant::now() < budget => match root {
                 Some(root) => {
-                    let _ = waiter.get_or_insert_with(|| root.holder_waiter());
                     let now = tokio::time::Instant::now();
                     let delay = retry_delay(attempt, Some(budget.saturating_duration_since(now)));
                     attempt = attempt.saturating_add(1);
-                    let earliest = now + HOLDER_RETRY_FLOOR;
-                    let latest = now + delay;
-                    if !root.wait_holder_turn(earliest, latest).await {
-                        root.wait_holder_retry(earliest, latest).await;
-                    }
+                    root.wait_holder_retry(now + HOLDER_RETRY_FLOOR, now + delay)
+                        .await;
                 }
                 None => backoff_within(&mut attempt, Some(budget)).await,
             },
@@ -3010,9 +3031,17 @@ fn parse_operation_id(request: &[u8]) -> Option<[u8; 16]> {
 }
 
 async fn handle_control(stream: &mut UnixStream) -> Option<Vec<u8>> {
-    let mut request = Vec::with_capacity(CONTROL_REQUEST_BYTES);
-    let mut limited = (&mut *stream).take(CONTROL_REQUEST_BYTES as u64 + 1);
+    #[cfg(feature = "qualification-spawn")]
+    let read_bound = FORGE_CONTROL_REQUEST_BYTES;
+    #[cfg(not(feature = "qualification-spawn"))]
+    let read_bound = CONTROL_REQUEST_BYTES;
+    let mut request = Vec::with_capacity(read_bound);
+    let mut limited = (&mut *stream).take(read_bound as u64 + 1);
     limited.read_to_end(&mut request).await.ok()?;
+    #[cfg(feature = "qualification-spawn")]
+    if request.starts_with(qualification_fixture::FORGE_SPAWN_PREFIX) {
+        return (request.len() <= read_bound).then_some(request);
+    }
     if request.len() > CONTROL_REQUEST_BYTES {
         return None;
     }
@@ -3146,7 +3175,24 @@ async fn control_loop(
                     .unwrap_or_else(|| "rejected reason=damage_unavailable".to_owned()),
                     "qualification_damage",
                 ),
-                Some(request) if request.starts_with(b"spawn ") => (
+                #[cfg(feature = "qualification-spawn")]
+                Some(request) if request.starts_with(b"qualify-taming-draw ") => (
+                    Box::pin(qualification_fixture::arm_taming_draw(
+                        root, authority, config, &request,
+                    ))
+                    .await
+                    .unwrap_or("rejected")
+                    .to_owned(),
+                    "qualification_taming",
+                ),
+                #[cfg(any(test, feature = "qualification-spawn"))]
+                Some(request) if request.starts_with(b"inspect-forge ") => (
+                    qualification_fixture::inspect_forge(config, spawn, &request)
+                        .await
+                        .unwrap_or_else(|| "rejected reason=forge_census_unavailable".to_owned()),
+                    "qualification_forge",
+                ),
+                Some(request) if is_control_spawn(&request) => (
                     Box::pin(qualification_fixture::spawn(
                         root, authority, proof, config, native, spawn, &request,
                     ))
@@ -3159,15 +3205,7 @@ async fn control_loop(
                     };
                     (
                         bootstrap_one(
-                            root,
-                            authority,
-                            proof,
-                            evidence,
-                            intents,
-                            &capacity,
-                            operation,
-                            #[cfg(feature = "qualification-spawn")]
-                            config.qualification_fixture,
+                            root, authority, proof, evidence, intents, &capacity, operation,
                         )
                         .await
                         .to_owned(),
@@ -3178,7 +3216,13 @@ async fn control_loop(
             };
             match event_name {
                 "ops_health" => event_traced("event=ops_health result=served", connection),
-                "qualification_damage" => {}
+                "qualification_damage" | "qualification_taming" => {}
+                "qualification_forge" => {
+                    event_traced(
+                        &format!("event=qualification_forge DIAGNOSTIC marked={answer}"),
+                        connection,
+                    );
+                }
                 "ops_diagnose" => {
                     event_traced("event=ops_diagnose result=served", connection);
                 }
@@ -3198,6 +3242,24 @@ async fn control_loop(
             );
         }
     }
+}
+
+fn is_control_spawn(request: &[u8]) -> bool {
+    #[cfg(feature = "qualification-spawn")]
+    if request.starts_with(qualification_fixture::FORGE_SPAWN_PREFIX) {
+        return true;
+    }
+    request.starts_with(b"spawn ")
+}
+
+#[cfg(test)]
+#[test]
+fn forge_spawn_control_route_requires_qualification_spawn_feature() {
+    assert_eq!(
+        is_control_spawn(b"spawn-forge "),
+        cfg!(feature = "qualification-spawn")
+    );
+    assert!(is_control_spawn(b"spawn "));
 }
 
 /// Ordinary Character audit expiry at start and then at a fixed interval
@@ -4429,70 +4491,6 @@ source_authority = "OTERYN_GAME_JOURNAL"
     }
 
     #[test]
-    fn readiness_withdrawal_precedes_scheduled_holder_work()
-    -> crate::bestiary_postgres_harness::TestResult {
-        use crate::bestiary_postgres_harness as fixture;
-
-        let Some(admin) = fixture::configured_admin() else {
-            return Ok(());
-        };
-        std::thread::Builder::new()
-            .stack_size(64 << 20)
-            .spawn(move || -> Result<(), String> {
-                fixture::runtime()
-                    .map_err(fixture::debug)?
-                    .block_on(async {
-                        let harness =
-                            fixture::Harness::create(admin, "withdrawal_holder", false).await?;
-                        let result: fixture::TestResult = async {
-                            let mut config =
-                                NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
-                            config.readiness.source_authority = "game-runtime-publisher".into();
-                            let readiness = Readiness {
-                                root: &harness.root,
-                                proof: &harness.node,
-                                scope: fixture::scope()?,
-                                generation: 1,
-                                config: &config,
-                            };
-                            harness.root.await_ready().await?;
-                            let occupied = harness.root.try_issue_semantic_pass()?;
-                            let deadline = tokio::time::Instant::now() + SHUTDOWN_BUDGET;
-                            let mut withdrawal =
-                                std::pin::pin!(readiness.publish(false, Some(deadline)));
-                            std::future::poll_fn(|context| {
-                                assert!(withdrawal.as_mut().poll(context).is_pending());
-                                Poll::Ready(())
-                            })
-                            .await;
-                            occupied.run(|_, _| Box::pin(async { Ok(()) })).await?;
-                            assert!(harness.root.is_ready(), "the occupied holder returned");
-                            let background = DurabilityRoot::with_background_holder(async {
-                                harness.root.try_issue_semantic_pass().map(drop)
-                            })
-                            .await;
-                            assert!(matches!(background, Err(DurabilityError::RootUnavailable)));
-                            withdrawal.await.map_err(fixture::debug)?;
-                            let ready: bool = sqlx::query_scalar(
-                                "SELECT ready FROM game_durability_admission_runtime_guards",
-                            )
-                            .fetch_one(&harness.pool)
-                            .await?;
-                            assert!(!ready);
-                            Ok(())
-                        }
-                        .await;
-                        harness.cleanup().await?;
-                        result
-                    })
-                    .map_err(fixture::debug)
-            })?
-            .join()
-            .map_err(|_| "readiness withdrawal test thread failed")??;
-        Ok(())
-    }
-
-    #[test]
     fn readiness_publication_returns_a_definite_database_rejection()
     -> crate::bestiary_postgres_harness::TestResult {
         use crate::bestiary_postgres_harness::{
@@ -5078,52 +5076,6 @@ assignment_epoch = 1
     }
 
     #[test]
-    fn bootstrap_durability_step_has_foreground_holder_preference()
-    -> crate::bestiary_postgres_harness::TestResult {
-        use crate::bestiary_postgres_harness as fixture;
-
-        let Some(admin) = fixture::configured_admin() else {
-            return Ok(());
-        };
-        std::thread::Builder::new()
-            .stack_size(64 << 20)
-            .spawn(move || -> Result<(), String> {
-                fixture::runtime()
-                    .map_err(|error| error.to_string())?
-                    .block_on(async {
-                        let harness =
-                            fixture::Harness::create(admin, "bootstrap_holder", false).await?;
-                        let root = &harness.root;
-                        root.await_ready().await?;
-                        assert!(root.background_holder_ready());
-
-                        let budget =
-                            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
-                        let result = retry_busy(Some(root), budget, holder_busy, async || {
-                            let background = DurabilityRoot::with_background_holder(async {
-                                root.try_issue_semantic_pass().map(drop)
-                            })
-                            .await;
-                            Ok((background, root.is_ready()))
-                        })
-                        .await
-                        .map_err(fixture::debug);
-                        let background_resumed = root.background_holder_ready();
-                        harness.cleanup().await?;
-                        let (background, foreground) = result?;
-                        assert!(matches!(background, Err(DurabilityError::RootUnavailable)));
-                        assert!(foreground);
-                        assert!(background_resumed);
-                        Ok::<(), Box<dyn std::error::Error>>(())
-                    })
-                    .map_err(|error| error.to_string())
-            })?
-            .join()
-            .map_err(|_| "bootstrap holder preference test thread failed")??;
-        Ok(())
-    }
-
-    #[test]
     fn boot_step_lines_name_the_step_and_only_the_error_class() {
         use crate::durability::{DurabilityError, SqlxFailureClass};
         assert_eq!(
@@ -5480,26 +5432,18 @@ assignment_epoch = 1
         let index = gameplay
             .and_then(|state| state.item_index())
             .expect("index");
-        let mut expected_doors = 0;
-        oteryn_world_bundle::bundle::visit(&bytes, |manifest, sector| {
-            expected_doors += sector
-                .tiles
-                .iter()
-                .flat_map(|tile| &tile.items)
-                .filter(|item| {
-                    let entry = &manifest.palette[item.palette as usize];
-                    item.depth == 0
-                        && entry.family == oteryn_world_bundle::bundle::Family::Item
-                        && crate::map::boot::native_item_definition(gameplay, &entry.key)
-                            .is_some_and(|definition| definition.door)
-                })
-                .count();
-            Ok(())
-        })
-        .expect("count top-level doors in the active generation");
-        let booted = boot_bundle_world(checked(), world, channel, gameplay).expect("booted");
-        assert_eq!(booted.facts().doors().len(), expected_doors);
+        let booted = boot_bundle_items(checked(), world, channel, gameplay).expect("booted");
+        // The active profile does not classify 1629 as a Door (`item_type`), so no door is
+        // placed whatever its appearance id, and a preprod node refuses to serve this bundle
+        // rather than open a doorway in name only.
+        assert_eq!(booted.facts().doors().len(), 0);
         assert_eq!(booted.facts().doors().sealed(), 0);
+        assert!(matches!(
+            boot_bundle_world(checked(), world, channel, gameplay),
+            Err(BootError::WorldBundle(
+                crate::map::boot::BootRefusal::NoDoors
+            ))
+        ));
         for (key, x, compact) in [(boxed, 6, boxed_id), (coin, 7, coin_id)] {
             use crate::map::view::MapFacts;
             let reference = index

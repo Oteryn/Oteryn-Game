@@ -95,3 +95,98 @@ async fn evidence(h: &Harness, action: Request, bank_before: i64) -> TestResult 
     assert_eq!(minted, 0, "mixed payment cannot mint a change stack");
     Ok(())
 }
+
+pub(in super::super) async fn transfer(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    carried: i64,
+    bank_before: i64,
+) -> TestResult {
+    const TRANSFER_FEE: i64 = 8_000_000;
+    fixture::seed_bank_with_balance(h, bank_before).await?;
+    seed_items(
+        h,
+        &[
+            (101, CLASS_FOUR, 1, 0),
+            (102, OTHER_CLASS_FOUR, 1, 2),
+            (103, EXALTED_CORE_KEY, 1, 0),
+        ],
+    )
+    .await?;
+    if carried > 0 {
+        seed_items(h, &[(104, "oteryn:item.tibia.i3043", carried / 10_000, 0)]).await?;
+    }
+    let before = assets(h).await?;
+    let expected_bank_debit = TRANSFER_FEE - carried;
+    let newer = usize::from(carried > 0);
+    let (action, (status, reply)) = exchange_pair(
+        owner,
+        admitted,
+        request(Operation::Transfer, 149),
+        PairSelection {
+            indices: Some((2 + newer, 1 + newer)),
+            ..PairSelection::default()
+        },
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    if bank_before < expected_bank_debit {
+        assert_eq!(reply["applied"], false, "{reply}");
+        assert_eq!(reply["reason"], "INSUFFICIENT_GOLD");
+        receipt(h, action, &reply, None).await?;
+        assert_eq!(assets(h).await?, before);
+    } else {
+        assert_eq!(reply["applied"], true, "{reply}");
+        assert_eq!(reply["result"]["gold_spent"], TRANSFER_FEE);
+        receipt(h, action, &reply, Some((100, 1, TRANSFER_FEE))).await?;
+        item_state(h, id(101), Some(1)).await?;
+        item_state(h, id(102), None).await?;
+        if carried > 0 {
+            item_state(h, id(104), None).await?;
+        }
+        let split: (i64, i64, i64, i64, bool) = sqlx::query_as(
+            "SELECT f.burned_gold_units, f.change_gold_units, f.bank_debit_gold_units,
+                    a.schema_revision, a.retention_profile_id = $1
+             FROM game_forge_operations p
+             JOIN game_item_fee_burns f USING(transaction_id, event_id, envelope_sha256)
+             JOIN game_item_audit_outbox a USING(transaction_id, event_id, envelope_sha256)
+             WHERE p.occurrence_id = encode($2,'hex')::uuid",
+        )
+        .bind("DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2")
+        .bind(action.occurrence.as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(split, (carried, 0, expected_bank_debit, 2, true));
+        assert_eq!(bank(h).await?, bank_before - expected_bank_debit);
+
+        // The same Browse projection the client requests after the paid command.
+        use oteryn_protocol_oteryn::forge_preview as wire;
+        let browse = wire::Request {
+            nonce: 1,
+            selection: wire::Selection::Browse { after: 0 },
+        }
+        .encode()
+        .ok_or("forge balance refresh")?;
+        let (status, payload) = support::exchange_typed(
+            owner,
+            admitted,
+            wire::COMMAND_TYPE_FORGE_PREVIEW,
+            &browse,
+        )
+        .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let projection = wire::Reply::decode(&payload).ok_or("forge balance projection")?;
+        assert_eq!(projection.nonce, 1);
+        let wire::Payload::Page(page) = projection.payload else {
+            return Err("expected a forge balance page".into());
+        };
+        assert_eq!(page.resources.carried_gold, 0);
+        assert_eq!(page.resources.bank_gold, u64::try_from(bank_before - expected_bank_debit)?);
+        assert!(page.resources.bank_spendable);
+    }
+    let after = assets(h).await?;
+    assert_eq!(exchange(owner, admitted, action).await?, (status, reply));
+    assert_eq!(assets(h).await?, after, "replay leaves the original payment intact");
+    Ok(())
+}

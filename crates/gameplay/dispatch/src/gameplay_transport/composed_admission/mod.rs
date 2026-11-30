@@ -4,8 +4,18 @@ use super::*;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static FRESH_ENTRY_BARRIER: std::sync::Arc<FreshEntryBarrier>;
     pub(super) static FRESH_SPELL_ADMISSION_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct FreshEntryBarrier {
+    pub(super) resolving: tokio::sync::Notify,
+    pub(super) writer_locked: tokio::sync::Notify,
+    pub(super) finished_resolving: tokio::sync::Notify,
+    pub(super) writer_released: tokio::sync::Notify,
 }
 
 #[cfg(test)]
@@ -24,18 +34,6 @@ pub(super) struct FamiliarLoginCheckoutProbe {
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static FAMILIAR_LOGIN_CHECKOUT: FamiliarLoginCheckoutProbe;
-}
-
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct LogoutReleaseCommitBarrier {
-    pub(super) entered: tokio::sync::Notify,
-    pub(super) proceed: tokio::sync::Notify,
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static LOGOUT_RELEASE_COMMIT_BARRIER: std::sync::Arc<LogoutReleaseCommitBarrier>;
 }
 
 mod achievements;

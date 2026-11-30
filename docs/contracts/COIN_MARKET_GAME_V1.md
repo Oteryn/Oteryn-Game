@@ -17,7 +17,9 @@ free and Premium participants, transferable-only trades, expandable history),
 `docs/reference/tibia-manual/controls_trading.md` §4.3.3 and MARKET-0 §3–§6
 (bank-only fee, per-World gold, 30-day expiry, 100 open offers, maker price/time,
 no self-account trades, no junior bank users). Canary `04b83b5`
-`src/game/game.cpp:10739–10748` pins a 2% fee clamped to 20..1,000,000 gold.
+`src/game/game.cpp:10739–10748` pinned a 2% fee clamped to 20..1,000,000 gold;
+since Tibia Global news 8996 (2026-10-06) the fee is 2.5% clamped to
+20..2,500,000 gold (migration 3437, `coin_market_fee` in `coin_market/prepare.rs`).
 Coin offers allow 1..64,000 coins, positive per-coin gold prices and total at most
 999,999,999,999 gold; market amounts are not restricted to the gift step of 25.
 The fee is never refunded after an offer opens. No Premium restriction applies.

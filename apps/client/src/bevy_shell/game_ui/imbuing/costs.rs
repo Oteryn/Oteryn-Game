@@ -2,10 +2,13 @@
 use super::*;
 
 pub(super) fn summary(panel: &ImbuePanel, selected: Option<usize>) -> String {
-    let mut text = String::from(
-        "Balance: not supplied by this session; affordability is checked by the server.\n\
-         Protection: unavailable in this session; no protection charge.\n",
-    );
+    let mut text = String::new();
+    if !panel.affordability_selected {
+        text.push_str(
+            "Balance: not supplied by this session; affordability is checked by the server.\n",
+        );
+    }
+    text.push_str("Protection: unavailable in this session; no protection charge.\n");
     let Some(offer) = selected
         .filter(|index| *index == panel.offer)
         .and_then(|index| panel.window.as_ref()?.offers.get(index))
