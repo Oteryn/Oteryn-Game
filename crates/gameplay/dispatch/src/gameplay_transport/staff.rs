@@ -24,6 +24,10 @@ fn trusted_clock() -> Option<(u64, u64)> {
         u64::try_from(time.upper_us()).ok()? / 1000,
     ))
 }
+
+pub(in crate::gameplay_transport) fn staff_mute_end_is_active(ends_at: u64) -> bool {
+    ends_at != 0 && trusted_clock().is_none_or(|(lower, _)| ends_at > lower)
+}
 pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: AdmittedSession,
@@ -117,6 +121,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn staff_muted(&self, session: GameSessionId) -> bool {
         self.staff_only_mute_wait(session, true).await.is_some()
     }
+
+    pub(super) async fn observe_staff_mute(&self, session: GameSessionId) -> Option<bool> {
+        use crate::durability::{DurabilityError, SqlxFailureClass};
+
+        if !self.root.staff_moderation_configured() {
+            return Some(false);
+        }
+        super::AdmissionRetryBudget::for_root(&session, self.root)
+            .retry_command_guard(async || {
+                self.staff_mute_end_once(session)
+                    .await
+                    .map_err(|error| match error {
+                        DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                            DurabilityError::RootUnavailable
+                        }
+                        error => error,
+                    })
+            })
+            .await
+            .ok()
+            .flatten()
+            .map(staff_mute_end_is_active)
+    }
+
+    async fn staff_mute_end_once(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<u64>, crate::durability::DurabilityError> {
+        let Some(fence) =
+            super::character_gameplay_fence::current_once(self, session, false).await?
+        else {
+            return Ok(None);
+        };
+        self.root
+            .staff_mute_for_session(self.character, self.holder, fence.item_fence())
+            .await
+    }
     pub(super) async fn staff_mute_wait(&self, session: GameSessionId) -> Option<u32> {
         self.chat_mute_wait(session, true).await
     }
@@ -176,16 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let staff_wait = match super::AdmissionRetryBudget::for_command(self.root)
-            .retry_command_guard(async || {
-                let Some(fence) =
-                    super::character_gameplay_fence::current_once(self, session, false).await?
-                else {
-                    return Ok(None);
-                };
-                self.root
-                    .staff_mute_for_session(self.character, self.holder, fence.item_fence())
-                    .await
-            })
+            .retry_command_guard(async || self.staff_mute_end_once(session).await)
             .await
         {
             Ok(Some(0)) => None,
