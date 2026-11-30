@@ -51,7 +51,10 @@ pub(super) fn npc_keys(source: &str) -> Option<BTreeSet<String>> {
             continue;
         }
         if !slug(&programme.key)
-            || programme.mode != "personal_on_demand"
+            || !matches!(
+                programme.mode.as_str(),
+                "personal_on_demand" | "shared_escort"
+            )
             || programme.repeat != "once"
             || !programme.quest.starts_with("oteryn:quest.")
             || programme.quest.len() > 256
@@ -138,6 +141,16 @@ mod tests {
         assert_ne!(book.catalogue_revision, disabled.catalogue_revision);
         Ok(())
     }
+    #[test]
+    fn worldchg_noodles_shared_journal_admits_king_and_preserves_personal_npcs()
+    -> Result<(), String> {
+        let keys = super::npc_keys(super::SOURCE).ok_or("world-change journal NPCs")?;
+        assert!(keys.contains("oteryn:npc.king_tibianus"));
+        assert!(keys.contains("oteryn:npc.noodles"));
+        assert!(keys.contains("oteryn:npc.king_tibianus"));
+        Ok(())
+    }
+
     #[test]
     fn worldchg_journal_npc_membership_rejects_foreign_or_unbounded_programmes()
     -> Result<(), String> {

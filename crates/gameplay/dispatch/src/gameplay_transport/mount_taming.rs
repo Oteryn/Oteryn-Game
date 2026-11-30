@@ -58,7 +58,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 _ => None,
             };
             if let Some(result) = self
-                .use_carried_quest_item(actor, command, &intent, source, corpse)
+                .use_carried_quest_item(actor, command, &intent, source, corpse, false)
                 .await?
             {
                 return Ok(Some(result));

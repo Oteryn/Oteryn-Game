@@ -1,4 +1,4 @@
-//! Personal native world-change programmes, independent of global calendars.
+//! Quest journals and native callbacks for personal and shared world changes.
 use super::{QuestStateCatalogue, QuestTrack, native_kills::Counter};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, sync::OnceLock};
@@ -185,7 +185,10 @@ fn parse(source: &'static str) -> Result<Document, String> {
             program.key
         );
         if !keys.insert(program.quest.clone())
-            || program.mode != "personal_on_demand"
+            || !matches!(
+                program.mode.as_str(),
+                "personal_on_demand" | "shared_escort"
+            )
             || program.repeat != "once"
             || program.sources.is_empty()
             || program.journal.name.is_empty()
@@ -364,7 +367,13 @@ fn lower_npc_callbacks(
                 "oteryn:quest-reward/worldchg-m31/{}/",
                 program.key
             ))
-            || callback.carried_item.is_some()
+            || (callback.carried_item.is_some()
+                && (program.mode != "shared_escort" || callback.npc_tool_target().is_none()))
+            || callback.counter.as_ref().is_some_and(|counter| {
+                !program.tracks.iter().any(|track| {
+                    track.key == counter.track && track.initial == 0 && track.max == counter.maximum
+                })
+            })
             || callback.completes != program.completion.callbacks.contains(&callback.key)
             || callback.achievement.as_ref().is_some_and(|achievement| {
                 !callback.completes || program.achievement.as_ref() != Some(achievement)
@@ -1514,5 +1523,55 @@ fn hive_journal_checks_western_defenders_before_tower_completion() -> Result<(),
     assert!(west.completes);
     apply(west, &mut tracks)?;
     assert!(catalogue.evaluate(west, &tracks, 0).is_err());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn worldchg_noodles_loads_collar_escort_and_terminal_journal() -> Result<(), String> {
+    let lowered =
+        super::loader::load_embedded_quest_state("content-1").map_err(|err| format!("{err:?}"))?;
+    let program = document()?
+        .programs
+        .iter()
+        .find(|p| p.key == "noodles_is_gone")
+        .ok_or("Noodles programme")?;
+    let callbacks = super::reward_callbacks::load_for(lowered.catalogue())?;
+    for callback in &program.npc_callbacks {
+        let key = callback["key"].as_str().ok_or("callback key")?;
+        let loaded = callbacks
+            .iter()
+            .find(|c| c.key == key)
+            .ok_or("runtime callback")?;
+        assert_eq!(loaded.quest, program.quest);
+        let transition = lowered
+            .catalogue()
+            .transition(key)
+            .ok_or("runtime transition")?;
+        assert_eq!(transition.completes, loaded.completes);
+        if key.ends_with("/escort") {
+            assert_eq!(loaded.npc_tool_target(), Some("oteryn:npc.noodles"));
+            assert!(loaded.take.is_empty());
+        }
+        if key.ends_with("/return") {
+            assert!(loaded.completes);
+            assert_eq!(loaded.achievement, program.achievement);
+            assert_eq!(loaded.experience, Some(1000));
+            assert_eq!(loaded.give.as_ref().map(|gift| gift.count), Some(5));
+        }
+    }
+    let log = super::log::loader::load_embedded_quest_log(&lowered)?;
+    let entry = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|q| q.key == program.quest)
+        .ok_or("active journal")?;
+    assert_eq!(entry.start, Some((program.phase_track.clone(), 1)));
+    assert_eq!(
+        entry.missions.first().map(|mission| mission.end_value),
+        Some(3)
+    );
     Ok(())
 }

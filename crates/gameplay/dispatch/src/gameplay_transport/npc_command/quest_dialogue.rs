@@ -390,16 +390,32 @@ pub(super) async fn apply(
             .and_then(|g| g.native_gameplay())
             .and_then(|native| {
                 let state = states.get(&runtime, actor, command.game_session_id)?;
-                crate::durability::reward_claim_mint::QuestActorConditionProof::read_current(
-                    &runtime,
-                    actor,
-                    fence,
-                    CommandRef::new(command.game_session_id, id),
-                    &transition,
-                    native,
-                    state.owned_conditions(),
-                    admission.owner_now().get(),
-                )
+                let proof =
+                    crate::durability::reward_claim_mint::QuestActorConditionProof::read_current(
+                        &runtime,
+                        actor,
+                        fence,
+                        CommandRef::new(command.game_session_id, id),
+                        &transition,
+                        native,
+                        state.owned_conditions(),
+                        admission.owner_now().get(),
+                    )?;
+                use crate::durability::world_event::changes::escort;
+                use oteryn_gameplay_world_change::escort::{KING, NOODLES_NPC};
+                match transition.as_str() {
+                    escort::COLLAR => {
+                        proof.with_npc_source(&runtime, actor, intent.npc_actor, KING, None)
+                    }
+                    escort::RETURN => proof.with_npc_source(
+                        &runtime,
+                        actor,
+                        intent.npc_actor,
+                        KING,
+                        Some(NOODLES_NPC),
+                    ),
+                    _ => Some(proof),
+                }
             })
     };
     let request = QuestTransitionRequest {

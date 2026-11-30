@@ -457,6 +457,13 @@ impl OutfitReward {
     }
 }
 impl RewardCallback {
+    /// An NPC-targeted tool proves custody without consuming the selected item.
+    pub fn npc_tool_target(&self) -> Option<&str> {
+        self.creature_target
+            .as_deref()
+            .filter(|key| key.starts_with("oteryn:npc."))
+    }
+
     fn valid_carried_inputs(&self) -> bool {
         let selected = |key: &str| {
             self.take
@@ -474,6 +481,18 @@ impl RewardCallback {
             }
             (None, Some(_)) => false,
             (Some(source), None) => {
+                if let Some(npc) = self.npc_tool_target() {
+                    return self.npc == npc
+                        && self.keywords.is_empty()
+                        && self.take.is_empty()
+                        && self.give.is_none()
+                        && !self.capture_creature
+                        && self.corpse_target.is_none()
+                        && self
+                            .present
+                            .iter()
+                            .any(|item| item.item == *source && item.count == 1);
+                }
                 matches!(self.take.as_slice(), [input]
                 if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
                     && (self.give.is_none() || self.creature_target.is_some())
@@ -1243,7 +1262,7 @@ fn validate_document_with_capacity(
                     || c.give.as_ref().is_some_and(|give| {
                         give.count != 1 || !give.contents.is_empty() || !give.additional.is_empty()
                     })
-                    || !slug(key, "oteryn:creature.", b"_", 160)
+                    || !(slug(key, "oteryn:creature.", b"_", 160) || c.npc_tool_target().is_some())
             })
             || c.peer_requires.as_ref().is_some_and(|requirement| {
                 c.carried_item.is_none()

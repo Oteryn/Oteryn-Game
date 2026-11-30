@@ -4,6 +4,8 @@ use oteryn_gameplay_durability::durability::world_event::changes::counters;
 use oteryn_gameplay_entities::carrier::WorldSpawnProjection;
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 
+mod escort;
+
 pub(in crate::node) fn project(
     runtime: &mut ChannelRuntimeV1,
     day: &DailyWorldChanges,
@@ -129,7 +131,13 @@ pub(super) async fn observe(
     let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
     // Database fences are acquired before the brief synchronous runtime projection.
     // A busy Channel retries on the next supervision tick; no DB await holds its mutex.
-    let mut context = (scheduler.runtime, scheduler.map, generation);
+    let mut context = (
+        scheduler.runtime,
+        scheduler.map,
+        generation,
+        scheduler.npc_talk,
+        scheduler.movement_cells,
+    );
     let result = scheduler
         .root
         .project_world_change_counters(
@@ -153,6 +161,24 @@ pub(super) async fn observe(
                     .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                 if let Some(map) = context.1 {
                     project_map(map, day)?;
+                    if let Some(book) = context.3 {
+                        escort::project(
+                            &mut runtime,
+                            day,
+                            |key| book.display_name(key).is_some(),
+                            |position| {
+                                context.4.index().lookup(
+                                    context.4.scope(),
+                                    crate::content::LogicalCell {
+                                        x: position.x,
+                                        y: position.y,
+                                        z: i32::from(position.floor),
+                                    },
+                                ) == Ok(crate::content::CollisionClass::Walkable)
+                            },
+                        )
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    }
                 }
                 Ok(())
             },

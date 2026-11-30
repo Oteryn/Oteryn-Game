@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PROFILE = ROOT / "content/quests/world-change-journals.json"
 KEYS = {
     "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost",
-    "horse_station", "insectoid_invasion", "jungle_camp", "kingsday", "lumberjack",
+    "horse_station", "insectoid_invasion", "jungle_camp", "kingsday", "lumberjack", "noodles_is_gone",
 }
 
 
@@ -58,7 +58,7 @@ class NativeWorldChangeJournals(unittest.TestCase):
                 for callback in program["world_callbacks"]:
                     self.assertEqual(callback.get("minimum_level", 0), None if callback["key"] in program.get("egress_callbacks", []) else recipe["requirements"]["min_level"])
                 self.assertEqual(program["repeat"], "once")
-                self.assertEqual(program["mode"], "personal_on_demand")
+                self.assertEqual(program["mode"], "shared_escort" if program["key"] == "noodles_is_gone" else "personal_on_demand")
                 self.assertTrue(program["sources"])
                 self.assertTrue(all(s.startswith("https://") for s in program["sources"]))
                 self.assertTrue(program["world_callbacks"] or program["npc_callbacks"])
