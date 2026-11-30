@@ -1788,14 +1788,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         command: connection::UseCommand,
         item: item_view::ItemKey,
-    ) -> Option<UseOutcome> {
+        intent: oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> Result<Option<UseOutcome>, ()> {
         if let Some(outcome) = self.read_training_book(admitted, item).await {
-            return Some(outcome);
+            return Ok(Some(outcome));
         }
         if let Some(outcome) = self.use_koshei_corpse(actor, command, item).await {
-            return Some(outcome);
+            return Ok(Some(outcome));
         }
-        self.use_ladder_handle(actor, command, item).await
+        if matches!(
+            item,
+            item_view::ItemKey::Entity(_) | item_view::ItemKey::Instance(_)
+        ) {
+            return self.use_quest_corpse(actor, command, item, &intent).await;
+        }
+        Ok(self.use_ladder_handle(actor, command, item).await)
     }
 
     /// ITEM-USE-1c: one `USE` of a main backpack entry under capability 15.

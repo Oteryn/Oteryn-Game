@@ -1,0 +1,1289 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.the_isle_of_evil_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/door_04",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/scutty.lua:108-118"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission01",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:190-254"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission02",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:190-254"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission03",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:190-254"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 5,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:190-254"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission05",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:190-254"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission06",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:130-136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_isle_of_evil.lua:83-100"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 16,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:130-136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/rapanaio-travel",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_isle_of_evil.lua:83-100"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/scutty.lua:108-118"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/offer-crossing",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission06",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Hello, my friend, what took you so long? Some sightseeing in my cavern, perhaps? You did not even notice me when I passed you in the cavern earlier. Tsk, you really should be more alert if you value your life. ...",
+        "This here is my secret. An underwater boat! Evil will not even see us coming! I hope you are prepared for a big battle on that isle! If not, you had better go and get some additional resources and then return. So, do you feel ready for our trip?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/confirm-1",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "You are aware that this could mean your death? I mean the evil is probably overpowering and .. and I will not be able to help you. I will have to stay with the boat to ensure the fight goes on even if you die.",
+        "So, do you still think it is a good idea?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:104"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/confirm-2",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Now seriously, we .. I mean, you don't have to do this! I would not blame you at all. You probably have plans for your future which don't contain being chained up in some madman's dungeon for the rest of your life, being cruelly tortured. ...",
+        "Do you really want to take the risk upon yourself?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/confirm-3",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Are you absolutely sure?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:116"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/confirm-4",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        4
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Honestly?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:119"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/confirm-5",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        5
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "This is your last chance - do you really want to do this?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:122"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/confirm-6",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        6
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 7
+        }
+      ],
+      "reply": [
+        "Well .. I guess then it is time for us to depart, right?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:125"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/confirm-7",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        7
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 8
+        }
+      ],
+      "reply": [
+        "I really hope I won't regret what you are doing here. Uhm, I mean I hope that we will not regret what we are doing, of course. We had better talk about your future mission when we arrive. So .. shall we really depart?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:128"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/crossing",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 12
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission06",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission06",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 13
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32668,
+            "y": 31457,
+            "floor": -6
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "So be it!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:131"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/decline-1",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Very well. Come find me again when you are ready."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:146"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/decline-2",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Very well. Come find me again when you are ready."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:146"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/decline-3",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Very well. Come find me again when you are ready."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:146"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/decline-4",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        4
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Very well. Come find me again when you are ready."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:146"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/decline-5",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        5
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Very well. Come find me again when you are ready."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:146"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/decline-6",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        6
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Very well. Come find me again when you are ready."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:146"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/decline-7",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        7
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Very well. Come find me again when you are ready."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:146"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_boat/decline-8",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "no"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Very well. Come find me again when you are ready."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:146"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_isle_of_evil/start-final-mission",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_isle_of_evil",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 13
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 14
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/rapanaio-travel",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Now that we have arrived you should waste no time and fight your way to the lair of evil and destroy its master before it's too late!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_isle_of_evil.lua:85"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_isle_of_evil/mission-in-progress",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_isle_of_evil",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 14
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [],
+      "reply": [
+        "You haven't finished destroying the evil master yet. Come back when you're done."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_isle_of_evil.lua:91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_isle_of_evil/report-victory",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_isle_of_evil",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 14
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "value": 3
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 15
+        },
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "You made it?! Uhm, I mean of course you did! We did it! We have slain the master of all evil! The world will be a happier place from now on, thanks to our efforts. ...",
+        "Concerning this membership card you have found, I think you should take it to King Tibianus, perhaps you will get a reward! Well, nothing stopping us going {back}, now, eh?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_isle_of_evil.lua:94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_isle_of_evil/offer-return-0",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_isle_of_evil",
+      "trigger": "say",
+      "keywords": [
+        "back"
+      ],
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 15
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Time to leave this unfriendly place, eh? So are you ready to depart?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_isle_of_evil.lua:106"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_isle_of_evil/offer-return-1",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_isle_of_evil",
+      "trigger": "say",
+      "keywords": [
+        "back"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 15
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Time to leave this unfriendly place, eh? So are you ready to depart?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_isle_of_evil.lua:106"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio_isle_of_evil/return",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_isle_of_evil",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 15
+        }
+      ],
+      "effects": [
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32700,
+            "y": 31990,
+            "floor": -15
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "I thought you were going to stay here forever. Let's go."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_isle_of_evil.lua:112"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio/issue-rod",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission01",
+          "value": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i9306",
+          "count": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Great. Here is your fishing rod. Happy fishing. Don't return without the mechanical fish. Make sure you are not followed!."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:190"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio/deliver-mission01",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        9
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9307",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 3
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission01",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Interesting, a most interesting construction. A marvel of science. While I try to figure out how it works you might as well continue with your next mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:197"
+      ],
+      "inventory_failure_reply": [
+        "Come back after finishing your mission."
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio/deliver-mission02",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        10
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i2874",
+          "count": 10,
+          "subtype": 13
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 5
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission02",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You did it! Ye Gods, what a temptation! But I will not give in! I will put it into the machine as soon as possible. Oh and if you happen to see a dwarf wearing a funnel, please ask him to return it to me. ...",
+        "But now let's talk about your next mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:208"
+      ],
+      "inventory_failure_reply": [
+        "You dont have what I ask for."
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio/deliver-mission03",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        11
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 6
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i2874",
+          "count": 1,
+          "subtype": 14
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 7
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission03",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Ahhhh that juice was just what I needed. I haven't had any fruit juice for ages! You can't fight evil the whole day without allowing yourself a small treat! ...",
+        "Though I bet it would have tasted better in a glass with one of those amusing umbrellas on top! But I don't blame you. ...",
+        "I fear we hunters of evil must be content with the small pleasures life grants us. Now where were we? Oh, yes you are probably eager to learn about your next mission as part of our big plan!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:222"
+      ],
+      "inventory_failure_reply": [
+        "You dont have what I ask for."
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio/deliver-mission04",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        12
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 8
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9390",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 9
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "value": 5
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Ah, marvellous. That's the little beauty I was looking for. It will fit perfectly into my invention. Not much longer and we can start on our journey. However, I have another mission for you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:237"
+      ],
+      "inventory_failure_reply": [
+        "You dont have what I ask for."
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio/deliver-mission05",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        13
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "op": "eq",
+          "value": 10
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9308",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 11
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission05",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Hmm, what fine maps those explorers draw. Wouldn't it be a cunning idea to tattoo it on your back where evil would least expect to find it! I guess with a nail from my workshop and a bucket of old ship paint I could improvise that. ...",
+        "On the other hand the forces of evil probably know all too well that I am cunning, so I have to surprise them with the unexpected! I'll just hide it in my beard! There we go. Now lets talk about our final mission."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio.lua:248"
+      ],
+      "inventory_failure_reply": [
+        "You dont have what I ask for."
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/scutty/issue-worm-punisher",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.scutty",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        2
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/door_04",
+          "value": 1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i9234",
+          "count": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Good. Here is the 'Worm punisher'. Remember DO NOT hurt the drilling worms! If you do it will cost you 500 gold!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/scutty.lua:109"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/scutty/give-machine",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.scutty",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "value": 4
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i9390",
+          "count": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Finally! I could have shaved off and grown a new beard in the time it has taken you to complate that task. However, here is your machine. Now leave me alone, I have experiments to carry out."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/scutty.lua:90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/scutty/pay-worm-compensation",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.scutty",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        3
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_money",
+          "amount": 500
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "value": 0
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "There we go. Now get back out there and be more careful with my drilling worms this time!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/scutty.lua:118"
+      ],
+      "inventory_failure_reply": [
+        "You don't even have 500 gold on you..."
+      ]
+    }
+  ],
+  "source_files": [
+    {
+      "path": "data-global/npc/rapanaio_boat.lua",
+      "sha256": "00fb234a23a56d91cae7417bd81db23291c544421880f5266670c95539146632",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/rapanaio_isle_of_evil.lua",
+      "sha256": "b019e365ea9eebea4de89bda67d24b3778f75be58c884b02fc5a0a0ea1a0c257",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/rapanaio.lua",
+      "sha256": "625b6bb2fa4b0027f2b99fd806ac2841f44a55bc38c72b76bb9f92b375b3426b",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    },
+    {
+      "path": "data-global/npc/scutty.lua",
+      "sha256": "fb449c7be939462d457617de853cecd66590d4c32af8399a1be9f8bf1f4361de",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8"
+    }
+  ]
+}

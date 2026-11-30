@@ -254,8 +254,25 @@ pub(super) fn extend(
             experience: None,
         });
     }
-    super::QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
-        .map_err(|error| format!("{error:?}"))
+    let mut updated =
+        super::QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
+            .map_err(|error| format!("{error:?}"))?;
+    updated.npc_legacy = catalogue.npc_legacy;
+    updated.predecessors = catalogue.predecessors;
+    // Staging before the Isle's travel, kennel and corpse rules were installed.
+    updated
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash: [
+                0x57, 0x3e, 0x29, 0xf8, 0xcf, 0xfa, 0xaf, 0xfb, 0xe4, 0x01, 0x4c, 0xce, 0xf1, 0xb8,
+                0x99, 0x15, 0x9e, 0x09, 0xbf, 0xaa, 0x39, 0xfd, 0x2b, 0x64, 0x86, 0xf8, 0x65, 0xc8,
+                0x07, 0x2d, 0xff, 0x0d,
+            ],
+            defaults: BTreeMap::new(),
+        });
+    Ok(updated)
 }
 
 #[cfg(test)]

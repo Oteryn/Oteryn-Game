@@ -310,6 +310,11 @@ pub(super) fn prepare(
         message: intent.text.clone(),
         topic: if greeting {
             0
+        } else if matches!(
+            context.2.as_str(),
+            "oteryn:npc.rapanaio" | "oteryn:npc.scutty"
+        ) {
+            i32::from(state.quest_dialogue.topic(&context).number)
         } else if context.2 == super::isle_of_evil::BOAT {
             // The authored Isle dialogue owns the seven preceding confirmations.
             i32::from(state.quest_dialogue.topic(&context).number)
@@ -396,6 +401,7 @@ pub(super) fn prepare(
                 | "oteryn:quest.the_ape_city_quest"
                 | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
                 | "oteryn:quest.the_paradox_tower_quest"
+                | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
                 | "oteryn:quest.wrath_of_the_emperor_quest"
         )
     }) {
