@@ -1,4 +1,7 @@
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use oteryn_world_bundle_compiler::source;
 use serde::Deserialize;
@@ -24,6 +27,18 @@ struct AdjacentContact {
     cell: (u16, u16, u8),
 }
 
+#[derive(Deserialize)]
+struct MainlandContacts {
+    crystal: Vec<MainlandContact>,
+}
+
+#[derive(Deserialize)]
+struct MainlandContact {
+    npc: String,
+    cell: (u16, u16, u8),
+    nearby: Option<AdjacentContact>,
+}
+
 #[test]
 fn regional_npcs_are_loaded_at_every_qualified_source_anchor() -> TestResult {
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
@@ -31,6 +46,24 @@ fn regional_npcs_are_loaded_at_every_qualified_source_anchor() -> TestResult {
         "../../../content-schema/npc-authoring/regional_placements.json"
     ))?;
     assert_eq!(selection.placements.len(), 400);
+    let mainland: MainlandContacts = serde_json::from_str(include_str!(
+        "../../../content-schema/npc-authoring/mainland_contacts.json"
+    ))?;
+    // The mainland selection owns the final cell for a shared Crystal spawn.
+    // Kamil's clear Meluna dock cell also matches TibiaWiki BR revision 408724.
+    let mainland_cells: BTreeMap<_, _> = mainland
+        .crystal
+        .iter()
+        .map(|contact| {
+            (
+                (contact.npc.as_str(), contact.cell),
+                contact
+                    .nearby
+                    .as_ref()
+                    .map_or(contact.cell, |nearby| nearby.cell),
+            )
+        })
+        .collect();
 
     let project = source::project(root)?;
     let (resolver, palette) = source::registry(root, &project)?;
@@ -61,11 +94,20 @@ fn regional_npcs_are_loaded_at_every_qualified_source_anchor() -> TestResult {
     let missing: Vec<_> = selection
         .placements
         .iter()
-        .map(|p| {
+        .map(|placement| {
+            let cell = mainland_cells
+                .get(&(placement.npc.as_str(), placement.cell))
+                .copied()
+                .unwrap_or_else(|| {
+                    placement
+                        .adjacent
+                        .as_ref()
+                        .map_or(placement.cell, |contact| contact.cell)
+                });
             (
-                format!("oteryn:npc.{}", p.npc),
-                p.adjacent.as_ref().map_or(p.cell, |contact| contact.cell),
-                p.direction,
+                format!("oteryn:npc.{}", placement.npc),
+                cell,
+                placement.direction,
             )
         })
         .filter(|(key, cell, direction)| !loaded.contains(&(key.as_str(), *cell, *direction)))

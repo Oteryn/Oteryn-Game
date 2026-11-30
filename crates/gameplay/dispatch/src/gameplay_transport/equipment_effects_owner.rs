@@ -557,6 +557,9 @@ fn equipped_offence_inner(
         if item.slot == 4 && in_own_slot(semantics, semantic_slot) {
             tiers.1 = item.tier;
         }
+        if slot == EquipmentSlot::Head && in_own_slot(semantics, semantic_slot) {
+            helmet_tier = item.tier;
+        }
         if item.slot == 6
             && matches!(&semantics.weapon, ReferenceItemField::Known(weapon)
             if matches!(weapon.weapon_type, ReferenceItemField::Known(kind) if !matches!(kind, crate::content::ReferenceWeaponType::Shield)))
@@ -960,6 +963,9 @@ pub(in crate::gameplay_transport) fn install_suppressions(
 #[cfg(test)]
 #[path = "equipment_effects_owner_tests.rs"]
 mod tests;
+
+#[path = "equipment_combat_charges.rs"]
+pub(in crate::gameplay_transport) mod combat_charges;
 
 #[path = "equipment_field.rs"]
 mod field;

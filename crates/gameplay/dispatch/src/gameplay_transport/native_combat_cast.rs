@@ -3092,6 +3092,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 .is_some_and(|magnitude| magnitude.has_resisted_pve_hit());
             attack.record_committed_pve_spell_hit(&runtime, attempt.prepared.batch(), &batch, resisted_pve_hit);
             if let Some(at) = attempt.prepared.batch().now_us && batch.applied {
+                if spell.aggressive {
+                    attack.record_in_fight(&runtime, actor, session, at);
+                }
                 for effect in &batch.effects {
                     if effect.health.is_some_and(|h| h.committed_health_loss().is_some())
                         && let Ok(snapshot) = runtime.companion_snapshot_including_dead(effect.target)
