@@ -433,7 +433,7 @@ fn scenario_case(
     let outfit_world = name.starts_with("l1-") && name.ends_with("-wardrobe");
     let shared_rewards = name == "questpc7-grave"
         || name == "questpc7-ferumbras"
-        || name == "questpc7-hero"
+        || matches!(name, "questpc7-hero" | "questpc7-hero-shared")
         || name == "questpc7-hydra"
         || name == "questpc7-hoist-story"
         || name == "questpc7-tokens"
@@ -566,7 +566,7 @@ fn scenario_case(
         callback("questpc7-grave-entry")?
     } else if name == "questpc7-ferumbras" {
         callback("questpc7-ferumbras-entry")?
-    } else if name == "questpc7-hero" {
+    } else if matches!(name, "questpc7-hero" | "questpc7-hero-shared") {
         callback("questpc7-hero-entry")?
     } else if name == "questpc7-hydra" {
         callback("questpc7-hydra-entry")?
@@ -985,6 +985,8 @@ fn scenario_case(
             &super::super::questpc7_ferumbras_fixtures::objects(),
             &[],
         )?
+    } else if name == "questpc7-hero-shared" {
+        super::super::questpc7_hero_fixtures::shared_world(&callback, trigger)?
     } else if name == "questpc7-hero" {
         world_with_objects(
             &callback,
@@ -2022,7 +2024,7 @@ fn scenario_case(
             || name == "qengine-rewards-grimvale-story"
             || name == "questpc7-grave"
             || name == "questpc7-ferumbras"
-            || name == "questpc7-hero"
+            || matches!(name, "questpc7-hero" | "questpc7-hero-shared")
             || name == "questpc7-hydra"
             || name == "questpc7-hoist-story"
             || (name.starts_with("questpc7-eligibility-") && !name.ends_with("no-premium"))
@@ -3137,8 +3139,10 @@ fn scenario_case(
             .await?;
         } else if name == "questpc7-ferumbras" {
             super::super::questpc7_ferumbras_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
-        } else if name == "questpc7-hero" {
-            super::super::questpc7_hero_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+        } else if matches!(name, "questpc7-hero" | "questpc7-hero-shared") {
+            super::super::questpc7_hero_fixtures::exercise(
+                &mut owner, &mut admitted, &h, name == "questpc7-hero-shared",
+            ).await?;
         } else if name == "questpc7-hydra" {
             super::super::questpc7_hydra_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
             // An activated pointer is a boot/reset-consumer precondition, as in

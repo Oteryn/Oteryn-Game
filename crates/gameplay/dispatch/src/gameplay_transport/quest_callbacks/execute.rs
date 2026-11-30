@@ -1084,6 +1084,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        if let Some(effect) = &callback.effects.shared_trial
+            && let Some(result) = self.shared_trial_gate(
+                runtime,
+                states,
+                map,
+                (actor, session),
+                key,
+                effect,
+                expected,
+            )
+        {
+            return result;
+        }
         let party = if let Some(party) = &callback.effects.party_transfer {
             if after.appearance_id != party.activation_appearance {
                 return if map.facts.apply_quest_callback(

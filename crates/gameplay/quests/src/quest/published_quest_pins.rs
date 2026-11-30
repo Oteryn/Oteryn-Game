@@ -540,6 +540,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         ],
     ),
     (
+        "oteryn:quest.hero_of_rathleton_quest",
+        hash(b"64adbc090f3a6fb5d23717f20df5a460637154420ef736f9c01d710d5f4a0867"),
+        &[hash(
+            b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38",
+        )],
+    ),
+    (
         "oteryn:quest.grimvale_quest",
         GRIMVALE_ANCIENT_FEUD,
         &[GRIMVALE_PRE_ANCIENT_FEUD, GRIMVALE_SHAMAN_TREASURE_PIN],

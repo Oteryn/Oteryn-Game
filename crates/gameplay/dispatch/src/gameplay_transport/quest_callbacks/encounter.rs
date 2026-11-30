@@ -69,6 +69,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) {
             return true;
         }
+        if callbacks.shared_trials.lock().map_or(true, |trials| {
+            trials.blocks_switch((actor, session), position)
+        }) {
+            return true;
+        }
         self.bundle_map().is_some_and(|map| {
             let now = self.owner_now().get();
             callbacks.timed.lock().map_or(true, |visits| {

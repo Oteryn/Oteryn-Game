@@ -119,6 +119,7 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
+    shared_trials: std::sync::Mutex<timed_encounter::shared_trial::Registry>,
     timed: std::sync::Mutex<Vec<timed_encounter::TimedEncounter>>,
     encounters: std::sync::Mutex<Vec<encounter::EncounterVisit>>,
     records: std::sync::Mutex<std::collections::HashMap<GameSessionId, Pending>>,
@@ -210,6 +211,14 @@ impl PendingCallbacks {
             .ok()?
             .iter()
             .map(|pending| pending.next_due_us())
+            .min()
+            .into_iter()
+            .chain(
+                self.shared_trials
+                    .lock()
+                    .ok()
+                    .and_then(|trials| trials.next_due()),
+            )
             .min()
     }
 }

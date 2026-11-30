@@ -1474,6 +1474,4170 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/hero-shared-access",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33568,
+          "y": 31950,
+          "floor": -14
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/programme",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "success_message": "Activate eight machines to open the Deep Terror chamber.",
+      "teleport": {
+        "x": 33724,
+        "y": 31951,
+        "floor": -14
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-entry",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33726,
+          "y": 31953,
+          "floor": -14
+        },
+        "appearance": 1949
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/programme",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "entry",
+          "group": "oteryn:shared-trial/hero/deep",
+          "trial": {
+            "quorum": 8,
+            "join_ms": 180000,
+            "timeout_ms": 1200000,
+            "victory_ms": 120000,
+            "arrival": {
+              "x": 33738,
+              "y": 31953,
+              "floor": -14
+            },
+            "failure": {
+              "x": 33724,
+              "y": 31951,
+              "floor": -14
+            },
+            "waves": [
+              {
+                "delay_ms": 0,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33740,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33741,
+                      "y": 31952,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33741,
+                      "y": 31954,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33742,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33740,
+                      "y": 31952,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33740,
+                      "y": 31954,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33742,
+                      "y": 31952,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33742,
+                      "y": 31954,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33739,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33741,
+                      "y": 31951,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33741,
+                      "y": 31955,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33743,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33739,
+                      "y": 31952,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33739,
+                      "y": 31954,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33740,
+                      "y": 31951,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33740,
+                      "y": 31955,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33742,
+                      "y": 31951,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33742,
+                      "y": 31955,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33743,
+                      "y": 31952,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33743,
+                      "y": 31954,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33739,
+                      "y": 31951,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33739,
+                      "y": 31955,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33743,
+                      "y": 31951,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33743,
+                      "y": 31955,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33741,
+                      "y": 31950,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33741,
+                      "y": 31956,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33744,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33738,
+                      "y": 31952,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33738,
+                      "y": 31954,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33740,
+                      "y": 31950,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33740,
+                      "y": 31956,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33742,
+                      "y": 31950,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33742,
+                      "y": 31956,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33744,
+                      "y": 31952,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33744,
+                      "y": 31954,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33738,
+                      "y": 31951,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33738,
+                      "y": 31955,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33739,
+                      "y": 31950,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33739,
+                      "y": 31956,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33743,
+                      "y": 31950,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33743,
+                      "y": 31956,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33744,
+                      "y": 31951,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33744,
+                      "y": 31955,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33738,
+                      "y": 31950,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33738,
+                      "y": 31956,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33744,
+                      "y": 31950,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33744,
+                      "y": 31956,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33737,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33741,
+                      "y": 31949,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33741,
+                      "y": 31957,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33745,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33737,
+                      "y": 31952,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33737,
+                      "y": 31954,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33740,
+                      "y": 31949,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33740,
+                      "y": 31957,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33742,
+                      "y": 31949,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33742,
+                      "y": 31957,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33745,
+                      "y": 31952,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33745,
+                      "y": 31954,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33737,
+                      "y": 31951,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33737,
+                      "y": 31955,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33739,
+                      "y": 31949,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_anemone",
+                    "position": {
+                      "x": 33739,
+                      "y": 31957,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 4,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.tentacle_of_the_deep_terror",
+                    "position": {
+                      "x": 33736,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.tentacle_of_the_deep_terror",
+                    "position": {
+                      "x": 33738,
+                      "y": 31951,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.tentacle_of_the_deep_terror",
+                    "position": {
+                      "x": 33738,
+                      "y": 31955,
+                      "floor": -14
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.tentacle_of_the_deep_terror",
+                    "position": {
+                      "x": 33740,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 5000,
+                "required": 1,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.deep_terror",
+                    "position": {
+                      "x": 33740,
+                      "y": 31953,
+                      "floor": -14
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-machine-1",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33724,
+          "y": 31952,
+          "floor": -14
+        },
+        "appearance": 1856
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/deep",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-machine-2",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33723,
+          "y": 31952,
+          "floor": -14
+        },
+        "appearance": 1857
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/deep",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-machine-3",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33726,
+          "y": 31951,
+          "floor": -14
+        },
+        "appearance": 8291
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/deep",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-machine-4",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33727,
+          "y": 31952,
+          "floor": -14
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/deep",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-machine-5",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33727,
+          "y": 31953,
+          "floor": -14
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/deep",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-machine-6",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33727,
+          "y": 31954,
+          "floor": -14
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/deep",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-machine-7",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33726,
+          "y": 31955,
+          "floor": -14
+        },
+        "appearance": 8291
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/deep",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-machine-8",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33725,
+          "y": 31956,
+          "floor": -14
+        },
+        "appearance": 1855
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_deep_terror.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/deep",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-deep-exit",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33748,
+          "y": 31952,
+          "floor": -14
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_deep_terror.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/creaturescripts_tentacle.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/creaturescripts_bosses_kill.lua:1",
+        "content/world/placements/region-z14-x131-y124.b3:1#retained-rathleton:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a"
+      ],
+      "failure_teleport": {
+        "x": 33724,
+        "y": 31951,
+        "floor": -14
+      },
+      "teleport": {
+        "x": 33571,
+        "y": 31947,
+        "floor": -15
+      },
+      "effects": {
+        "shared_trial": {
+          "kind": "exit",
+          "group": "oteryn:shared-trial/hero/deep"
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-entry",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33570,
+          "y": 31949,
+          "floor": -15
+        },
+        "appearance": 1949
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/programme",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_glooth_horror.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "entry",
+          "group": "oteryn:shared-trial/hero/horror",
+          "trial": {
+            "quorum": 8,
+            "join_ms": 180000,
+            "timeout_ms": 1200000,
+            "victory_ms": 120000,
+            "arrival": {
+              "x": 33555,
+              "y": 31954,
+              "floor": -15
+            },
+            "failure": {
+              "x": 33571,
+              "y": 31947,
+              "floor": -15
+            },
+            "waves": [
+              {
+                "delay_ms": 0,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33557,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33555,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33556,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33557,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33558,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33558,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33555,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33559,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33555,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33551,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33550,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33550,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31949,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31949,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33556,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33557,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33555,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33556,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33557,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33558,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33558,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33555,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33559,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33555,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33551,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33550,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33550,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31949,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31949,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33556,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33557,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33555,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33556,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33557,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33558,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33558,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33555,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33559,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33555,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33551,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33550,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33550,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31949,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31949,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33556,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33557,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33555,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33556,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33557,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33558,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33558,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33555,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33553,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33559,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33555,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33553,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33551,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33550,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33554,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33552,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.rot_elemental",
+                    "position": {
+                      "x": 33550,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.devourer",
+                    "position": {
+                      "x": 33554,
+                      "y": 31949,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 1,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.feeble_glooth_horror",
+                    "position": {
+                      "x": 33554,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 0,
+                "required": 2,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.weakened_glooth_horror",
+                    "position": {
+                      "x": 33556,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.weakened_glooth_horror",
+                    "position": {
+                      "x": 33553,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 0,
+                "required": 4,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_horror",
+                    "position": {
+                      "x": 33555,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_horror",
+                    "position": {
+                      "x": 33553,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_horror",
+                    "position": {
+                      "x": 33559,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_horror",
+                    "position": {
+                      "x": 33552,
+                      "y": 31952,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 0,
+                "required": 8,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.strong_glooth_horror",
+                    "position": {
+                      "x": 33554,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.strong_glooth_horror",
+                    "position": {
+                      "x": 33553,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.strong_glooth_horror",
+                    "position": {
+                      "x": 33552,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.strong_glooth_horror",
+                    "position": {
+                      "x": 33551,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.strong_glooth_horror",
+                    "position": {
+                      "x": 33550,
+                      "y": 31951,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.strong_glooth_horror",
+                    "position": {
+                      "x": 33554,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.strong_glooth_horror",
+                    "position": {
+                      "x": 33552,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.strong_glooth_horror",
+                    "position": {
+                      "x": 33550,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 0,
+                "required": 16,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33554,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33552,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33550,
+                      "y": 31950,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33554,
+                      "y": 31949,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33553,
+                      "y": 31949,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33554,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33556,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33553,
+                      "y": 31948,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33554,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33553,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33557,
+                      "y": 31954,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33555,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33554,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33556,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33553,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.empowered_glooth_horror",
+                    "position": {
+                      "x": 33557,
+                      "y": 31953,
+                      "floor": -15
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-machine-1",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33570,
+          "y": 31947,
+          "floor": -15
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_glooth_horror.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/horror",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-machine-2",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33570,
+          "y": 31948,
+          "floor": -15
+        },
+        "appearance": 8294
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_glooth_horror.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/horror",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-machine-3",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33572,
+          "y": 31949,
+          "floor": -15
+        },
+        "appearance": 1855
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_glooth_horror.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/horror",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-machine-4",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33573,
+          "y": 31948,
+          "floor": -15
+        },
+        "appearance": 1856
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_glooth_horror.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/horror",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-machine-5",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33569,
+          "y": 31949,
+          "floor": -15
+        },
+        "appearance": 8291
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_glooth_horror.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/horror",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-machine-6",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33571,
+          "y": 31950,
+          "floor": -15
+        },
+        "appearance": 1866
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_glooth_horror.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/horror",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-machine-7",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33570,
+          "y": 31950,
+          "floor": -15
+        },
+        "appearance": 8294
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_glooth_horror.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/horror",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-machine-8",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33573,
+          "y": 31944,
+          "floor": -15
+        },
+        "appearance": 1855
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_glooth_horror.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/horror",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-horror-exit",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33550,
+          "y": 31951,
+          "floor": -15
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_glooth_horror.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/creaturescripts_glooth_horror.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/creaturescripts_bosses_kill.lua:1",
+        "content/world/placements/region-z15-x131-y124.b3:1#retained-rathleton:sha256:692bc84358e34b6eb4bd295d10e88c7b4aa3eed500064cd66d0fa05838af13c3"
+      ],
+      "failure_teleport": {
+        "x": 33571,
+        "y": 31947,
+        "floor": -15
+      },
+      "teleport": {
+        "x": 33371,
+        "y": 31955,
+        "floor": -15
+      },
+      "effects": {
+        "shared_trial": {
+          "kind": "exit",
+          "group": "oteryn:shared-trial/hero/horror"
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-lava-entry",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33369,
+          "y": 31955,
+          "floor": -15
+        },
+        "appearance": 1949
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/programme",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_lava.lua:1",
+        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "entry",
+          "group": "oteryn:shared-trial/hero/lava",
+          "trial": {
+            "quorum": 7,
+            "join_ms": 30000,
+            "timeout_ms": 420000,
+            "victory_ms": 120000,
+            "arrival": {
+              "x": 33552,
+              "y": 32049,
+              "floor": -15
+            },
+            "failure": {
+              "x": 33371,
+              "y": 31955,
+              "floor": -15
+            },
+            "waves": [
+              {
+                "delay_ms": 0,
+                "required": 5,
+                "clear_within_ms": 30000,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33551,
+                      "y": 32049,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33552,
+                      "y": 32048,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33552,
+                      "y": 32050,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33553,
+                      "y": 32049,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33551,
+                      "y": 32048,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 15000,
+                "required": 5,
+                "clear_within_ms": 45000,
+                "arrival": {
+                  "x": 33552,
+                  "y": 32082,
+                  "floor": -15
+                },
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33551,
+                      "y": 32082,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33552,
+                      "y": 32081,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33552,
+                      "y": 32083,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33553,
+                      "y": 32082,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33551,
+                      "y": 32081,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 15000,
+                "required": 5,
+                "clear_within_ms": 45000,
+                "arrival": {
+                  "x": 33552,
+                  "y": 32115,
+                  "floor": -15
+                },
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33551,
+                      "y": 32115,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33552,
+                      "y": 32114,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33552,
+                      "y": 32116,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33553,
+                      "y": 32115,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33551,
+                      "y": 32114,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 15000,
+                "required": 5,
+                "clear_within_ms": 45000,
+                "arrival": {
+                  "x": 33552,
+                  "y": 32148,
+                  "floor": -15
+                },
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33551,
+                      "y": 32148,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33552,
+                      "y": 32147,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33552,
+                      "y": 32149,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33553,
+                      "y": 32148,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33551,
+                      "y": 32147,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 15000,
+                "required": 5,
+                "clear_within_ms": 45000,
+                "arrival": {
+                  "x": 33584,
+                  "y": 32148,
+                  "floor": -15
+                },
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33583,
+                      "y": 32148,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33584,
+                      "y": 32147,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33584,
+                      "y": 32149,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33583,
+                      "y": 32147,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33583,
+                      "y": 32149,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 15000,
+                "required": 5,
+                "clear_within_ms": 45000,
+                "arrival": {
+                  "x": 33586,
+                  "y": 32148,
+                  "floor": -15
+                },
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33586,
+                      "y": 32147,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33586,
+                      "y": 32149,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33585,
+                      "y": 32147,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33585,
+                      "y": 32149,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33586,
+                      "y": 32146,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 15000,
+                "required": 5,
+                "clear_within_ms": 45000,
+                "arrival": {
+                  "x": 33585,
+                  "y": 32148,
+                  "floor": -15
+                },
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33585,
+                      "y": 32147,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33585,
+                      "y": 32149,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33584,
+                      "y": 32147,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33584,
+                      "y": 32149,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.raging_fire",
+                    "position": {
+                      "x": 33586,
+                      "y": 32147,
+                      "floor": -15
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-lava-machine-1",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33369,
+          "y": 31956,
+          "floor": -15
+        },
+        "appearance": 8294
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_lava.lua:1",
+        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/lava",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-lava-machine-2",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33369,
+          "y": 31953,
+          "floor": -15
+        },
+        "appearance": 8294
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_lava.lua:1",
+        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/lava",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-lava-machine-3",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33369,
+          "y": 31957,
+          "floor": -15
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_lava.lua:1",
+        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/lava",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-lava-machine-4",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33368,
+          "y": 31955,
+          "floor": -15
+        },
+        "appearance": 20894
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_lava.lua:1",
+        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/lava",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-lava-machine-5",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33368,
+          "y": 31954,
+          "floor": -15
+        },
+        "appearance": 5026
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_lava.lua:1",
+        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/lava",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-lava-machine-6",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33368,
+          "y": 31956,
+          "floor": -15
+        },
+        "appearance": 5026
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_lava.lua:1",
+        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/lava",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-lava-machine-7",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33368,
+          "y": 31953,
+          "floor": -15
+        },
+        "appearance": 5026
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_lava.lua:1",
+        "content/world/placements/region-z15-x130-y124.b3:1#retained-rathleton:sha256:061167a4088f8b250984600792f00f801cfa6200eaa8d38f17c57a7fa61f78ec"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/lava",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-lava-exit",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33586,
+          "y": 32149,
+          "floor": -15
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_lava.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "failure_teleport": {
+        "x": 33371,
+        "y": 31955,
+        "floor": -15
+      },
+      "teleport": {
+        "x": 33661,
+        "y": 32058,
+        "floor": -15
+      },
+      "effects": {
+        "shared_trial": {
+          "kind": "exit",
+          "group": "oteryn:shared-trial/hero/lava"
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-entry",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33662,
+          "y": 32060,
+          "floor": -15
+        },
+        "appearance": 1949
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/programme",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": true
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_professor_maxxen.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "entry",
+          "group": "oteryn:shared-trial/hero/maxxen",
+          "trial": {
+            "quorum": 8,
+            "join_ms": 180000,
+            "timeout_ms": 1200000,
+            "victory_ms": 120000,
+            "arrival": {
+              "x": 33711,
+              "y": 32052,
+              "floor": -15
+            },
+            "failure": {
+              "x": 33661,
+              "y": 32058,
+              "floor": -15
+            },
+            "waves": [
+              {
+                "delay_ms": 0,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33710,
+                      "y": 32046,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33711,
+                      "y": 32045,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33711,
+                      "y": 32047,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33712,
+                      "y": 32046,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33710,
+                      "y": 32045,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33710,
+                      "y": 32047,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33712,
+                      "y": 32045,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33712,
+                      "y": 32047,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33709,
+                      "y": 32046,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33711,
+                      "y": 32044,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33711,
+                      "y": 32048,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33713,
+                      "y": 32046,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33709,
+                      "y": 32045,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33709,
+                      "y": 32047,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33710,
+                      "y": 32044,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33710,
+                      "y": 32048,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33712,
+                      "y": 32044,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33712,
+                      "y": 32048,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33713,
+                      "y": 32045,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33713,
+                      "y": 32047,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33709,
+                      "y": 32044,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33709,
+                      "y": 32048,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33713,
+                      "y": 32044,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33713,
+                      "y": 32048,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33708,
+                      "y": 32046,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33711,
+                      "y": 32043,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33711,
+                      "y": 32049,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33714,
+                      "y": 32046,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 0,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33708,
+                      "y": 32045,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33708,
+                      "y": 32047,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_masher",
+                    "position": {
+                      "x": 33710,
+                      "y": 32043,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33710,
+                      "y": 32049,
+                      "floor": -15
+                    }
+                  }
+                ]
+              },
+              {
+                "delay_ms": 40000,
+                "required": 1,
+                "clear_within_ms": null,
+                "arrival": null,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.professor_maxxen",
+                    "position": {
+                      "x": 33710,
+                      "y": 32046,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_trasher",
+                    "position": {
+                      "x": 33711,
+                      "y": 32045,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_slasher",
+                    "position": {
+                      "x": 33711,
+                      "y": 32047,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_golem",
+                    "position": {
+                      "x": 33712,
+                      "y": 32046,
+                      "floor": -15
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.glooth_slasher",
+                    "position": {
+                      "x": 33710,
+                      "y": 32045,
+                      "floor": -15
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-machine-1",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33662,
+          "y": 32059,
+          "floor": -15
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_professor_maxxen.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/maxxen",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-machine-2",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33663,
+          "y": 32059,
+          "floor": -15
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_professor_maxxen.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/maxxen",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-machine-3",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33659,
+          "y": 32056,
+          "floor": -15
+        },
+        "appearance": 20891
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_professor_maxxen.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/maxxen",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-machine-4",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33663,
+          "y": 32060,
+          "floor": -15
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_professor_maxxen.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/maxxen",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-machine-5",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33664,
+          "y": 32058,
+          "floor": -15
+        },
+        "appearance": 20894
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_professor_maxxen.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/maxxen",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-machine-6",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33662,
+          "y": 32061,
+          "floor": -15
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_professor_maxxen.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/maxxen",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-machine-7",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33664,
+          "y": 32059,
+          "floor": -15
+        },
+        "appearance": 5026
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_professor_maxxen.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/maxxen",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-machine-8",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33663,
+          "y": 32061,
+          "floor": -15
+        },
+        "appearance": 20710
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_machines_professor_maxxen.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "effects": {
+        "shared_trial": {
+          "kind": "machine",
+          "group": "oteryn:shared-trial/hero/maxxen",
+          "active_ms": 600000
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-maxxen-exit",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33718,
+          "y": 32047,
+          "floor": -15
+        },
+        "appearance": 1949
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_professor_maxxen.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/creaturescripts_bosses_kill.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "failure_teleport": {
+        "x": 33661,
+        "y": 32058,
+        "floor": -15
+      },
+      "teleport": {
+        "x": 33707,
+        "y": 32107,
+        "floor": -15
+      },
+      "effects": {
+        "shared_trial": {
+          "kind": "exit",
+          "group": "oteryn:shared-trial/hero/maxxen"
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-reward",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33707,
+          "y": 32103,
+          "floor": -15
+        },
+        "appearance": 2023
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/shared-trials",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/programme",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/hero_rathleton/access_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "completes": true,
+      "achievements": [
+        "oteryn:achievement/the_professor_s_nut",
+        "oteryn:achievement/go_with_da_lava_flow"
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": true,
+        "completed_quests": []
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i21897",
+        "count": 1,
+        "contents": [],
+        "backpack_outputs": [
+          {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i3035",
+            "count": 4
+          },
+          {
+            "item": "oteryn:item.tibia.i9058",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i836",
+            "count": 1
+          }
+        ]
+      },
+      "success_message": "You opened Maxxen's chest and read the secret codes."
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-shortcut-1",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33705,
+          "y": 32107,
+          "floor": -15
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/programme",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_fast_way.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "teleport": {
+        "x": 33740,
+        "y": 31940,
+        "floor": -15
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-shortcut-2",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33706,
+          "y": 32107,
+          "floor": -15
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/programme",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_fast_way.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "teleport": {
+        "x": 33534,
+        "y": 31955,
+        "floor": -15
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-shortcut-3",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33709,
+          "y": 32107,
+          "floor": -15
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/hero/programme",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
+        }
+      ],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_fast_way.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "teleport": {
+        "x": 33611,
+        "y": 32055,
+        "floor": -15
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/hero-shared-exit",
+      "quest": "oteryn:quest.hero_of_rathleton_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33710,
+          "y": 32103,
+          "floor": -15
+        }
+      },
+      "storage": [],
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/movements_exit.lua:1",
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+      ],
+      "success_message": "Slurp!",
+      "teleport": {
+        "x": 33622,
+        "y": 31901,
+        "floor": -6
+      }
+    },
+    {
       "key": "oteryn:quest-callback/questpc7-ferumbras-entry",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "step_in",
