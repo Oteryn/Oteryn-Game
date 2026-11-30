@@ -986,6 +986,21 @@ PY_WORLD
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     game_platform_config "$WORK/node.toml"
   fi
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    local premium_required groups batch
+    groups="${NODE_BOOT_E2E_ONLY:-}"
+    batch="$(node_boot_row_selection batch)"
+    premium_required="$(NODE_BOOT_E2E_ONLY="$groups" OTERYN_E2E_ROW_BATCH="$batch" \
+      python3 "$GAME_SOURCE/tools/qualification/node_boot/row_selection.py")" || return 1
+    groups=",${groups//[[:space:]]/},"
+    if [[ "$premium_required" == 1 || "$groups" == ,, || "$groups" == *,c17d,* || "$groups" == *,f5,* ]]; then
+      cat >> "$WORK/node.toml" <<'TOML'
+[premium_activation]
+activation_id = "node-boot-fixture-premium"
+switch_over_us = 1
+TOML
+    fi
+  fi
   install_owned root -m 0644 "$WORK/node.toml" "$BASE/node/node.toml"
 }
 # Root/client writes an atomic offset; the service can only read it. Start at

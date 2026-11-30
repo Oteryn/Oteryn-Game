@@ -2027,6 +2027,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(107) {
+                // Requires current Premium.
                 verdict::indexed("C17d.client", async {
                     client_row_c17d::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3437,6 +3438,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(308) {
+                // Requires current Premium.
                 verdict::indexed("C17d.full", async {
                     full_e2ef5::run_challenge(clients, world).await;
                     release_row_characters(clients).await
@@ -4153,7 +4155,10 @@ fn challenge_full_is_registered_in_its_own_indexed_batch() -> TestResult {
     let (registration, _) = source
         .split_once("verdict::indexed(\"C17d.full\",")
         .ok_or("missing full verdict")?;
-    assert!(registration.ends_with(concat!("if e2e_row_selected(", "308) {\n                ")));
+    assert!(registration.ends_with(concat!(
+        "if e2e_row_selected(",
+        "308) {\n                // Requires current Premium.\n                "
+    )));
     assert_eq!(e2e_row_batch(Some("308:1")), Some((308, 1)));
     Ok(())
 }
