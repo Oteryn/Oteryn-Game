@@ -22,6 +22,11 @@ fn crystal_rope_pulled_player_gets_stairhop_cooldown() -> TestResult {
 }
 
 #[test]
+fn crystal_rope_denies_ghost_swimming_landing() -> TestResult {
+    exercise(RopeUse::PullGhost, &[3003])
+}
+
+#[test]
 fn crystal_rope_skips_full_item_landing() -> TestResult {
     exercise(RopeUse::PullFromFullLanding, &[3003])
 }

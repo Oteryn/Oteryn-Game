@@ -147,6 +147,13 @@ pub(super) fn render(
             commands.entity(button).insert(Checked);
         }
     }
+    if tab == Tab::Titles {
+        commands
+            .entity(content)
+            .insert(super::super::feature_forms::TitlesHost);
+        button(commands, skin, body, control, tr!("Close"), false);
+        return body;
+    }
     text(
         commands,
         skin,

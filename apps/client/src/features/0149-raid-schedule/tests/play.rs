@@ -229,7 +229,7 @@ async fn refresh_finished_raid() -> Result<(), Error> {
     ready(&link).await?;
     assert_eq!(
         link.feature_form_view(form).text,
-        "Raid schedule\r\nNo raid scheduled\r\nRaid schedule updated",
+        "Raid schedule\r\nraid:badger | Completed\r\nCommitted steps: 3 | Active creatures: 2\r\nRaid schedule updated",
     );
     drop(link);
     task.await?;
