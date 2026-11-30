@@ -40,6 +40,7 @@ mod serpentine_lever;
 mod shared_gate;
 mod soul_war_reward;
 mod source_transforms;
+mod survey;
 mod timed_encounter;
 mod timed_passages;
 
@@ -426,6 +427,9 @@ fn matches_legacy_chest_uid(
 }
 
 pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
+    if callback.effects.survey.is_some() {
+        return false;
+    }
     if callback.effects.loot_merchant
         || oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some()
     {

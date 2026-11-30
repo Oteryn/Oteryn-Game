@@ -5,11 +5,11 @@
   "inputs": [
     {
       "path": "content/items/definitions/spell-native-profiles.json",
-      "sha256": "c18ce235edfc5d318f193eb1787ab3f7783e6050ba1aea5aa4ed9b6012a7011d"
+      "sha256": "c24d447442e0409dca367abfd4792ce8b7a9e9b48451e5a9d13a8c41e211d0c0"
     },
     {
       "path": "content/items/definitions/srx1-item-updates.json",
-      "sha256": "6270896d7b4f7bcb0b51d4cba932ab94cc9dcb3390e5a3c30525ea7c518f768c"
+      "sha256": "4104969935e1e363040c24ddf6a79e3b27b59a736ae267f0b1b9cd0553a5d080"
     },
     {
       "path": "content/items/definitions/starting-loadout-profiles.json",
@@ -673,6 +673,8 @@
     "oteryn:item.tibia.i21007",
     "oteryn:item.tibia.i2114",
     "oteryn:item.tibia.i21145",
+    "oteryn:item.tibia.i21192",
+    "oteryn:item.tibia.i21208",
     "oteryn:item.tibia.i21218",
     "oteryn:item.tibia.i21219",
     "oteryn:item.tibia.i21287",

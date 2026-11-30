@@ -92,8 +92,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
             .find(|item| item.item_instance_id == source)
         else {
-            return Ok(None);
+            return self
+                .use_survey_tool(actor, command, intent, source, None)
+                .await;
         };
+        if let Some(outcome) = self
+            .use_survey_tool(
+                actor,
+                command,
+                intent,
+                source,
+                Some(&item.definition.production_key),
+            )
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
         let Some(catalogue) = self.quest_catalogue.as_deref() else {
             return Ok(None);
         };

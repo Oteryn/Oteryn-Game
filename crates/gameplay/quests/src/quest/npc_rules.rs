@@ -561,6 +561,7 @@ impl NpcRuleCatalog {
                                 | "oteryn:quest.the_beginning_quest"
                                 | "oteryn:quest.the_paradox_tower_quest"
                                 | "oteryn:quest.marlin_trophy_quest"
+                                | "oteryn:quest.oramond_quest"
                                 | "oteryn:quest.the_djinn_war_efreet_faction"
                                 | "oteryn:quest.the_djinn_war_marid_faction"
                                 | "oteryn:quest.the_white_raven_monastery_quest"

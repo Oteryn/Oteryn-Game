@@ -86,6 +86,7 @@ mod selected_tool_tests;
 mod solid_repair_tests;
 mod solid_repairs;
 mod state_operations;
+pub mod survey;
 mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
@@ -858,6 +859,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/oramond-survey.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qc-chests.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1133,7 +1137,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.action.is_none()
                 && selector.native.is_none()
                 && callback.effects.place_item.is_none()
-                && !callback.effects.loot_merchant)
+                && !callback.effects.loot_merchant
+                && callback.effects.survey.is_none())
             || selector.position.is_some_and(|p| !valid_pos(p))
             || selector
                 .native
@@ -1162,6 +1167,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .any(|r| r.ground.is_some())
                 && !callback.has_personal_state())
             || !effects::valid(callback)
+            || callback.effects.survey.as_ref().is_some_and(|tool| !survey::valid(callback, tool))
             || !state_operations::valid(callback)
             || !solid_repairs::valid(callback)
             || callback

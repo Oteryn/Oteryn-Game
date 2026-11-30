@@ -87,6 +87,8 @@ pub struct CallbackEffects {
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survey: Option<super::survey::SurveyTool>,
     pub transform: Option<u16>,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]

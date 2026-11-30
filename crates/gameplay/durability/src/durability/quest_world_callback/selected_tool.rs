@@ -1,7 +1,7 @@
 //! The carried selection accompanies a World turn without changing legacy contexts.
 use super::{QuestWorldContext, paid_projection::PaidArrival};
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseTarget};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct QuestWorldToolContext {
@@ -13,11 +13,21 @@ pub struct QuestWorldToolContext {
     pub(super) paid_arrivals: Vec<PaidArrival>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) selected_tool: Option<SelectedQuestTool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) survey: Option<SurveyUse>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct SelectedQuestTool {
     pub source: [u8; 16],
+    pub intent: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurveyUse {
+    pub source: [u8; 16],
+    pub position: super::Position,
     pub intent: Vec<u8>,
 }
 
@@ -27,10 +37,16 @@ impl From<QuestWorldContext> for QuestWorldToolContext {
             world,
             paid_arrivals: Vec::new(),
             selected_tool: None,
+            survey: None,
         }
     }
 }
 impl QuestWorldToolContext {
+    pub fn with_survey(mut self, survey: SurveyUse) -> Self {
+        self.survey = Some(survey);
+        self
+    }
+
     pub fn with_paid_arrivals(mut self, arrivals: Vec<PaidArrival>) -> Self {
         self.paid_arrivals = arrivals;
         self
@@ -82,6 +98,7 @@ impl QuestWorldContext {
             world: self,
             paid_arrivals: Vec::new(),
             selected_tool: Some(SelectedQuestTool { source, intent }),
+            survey: None,
         })
     }
 }
