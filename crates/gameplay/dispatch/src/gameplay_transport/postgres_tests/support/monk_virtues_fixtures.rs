@@ -238,6 +238,7 @@ pub(super) async fn scenario(
         npc_key: "oteryn:npc.eremo".into(),
         npc_identity: id(203),
         npc_generation: 1,
+        quest_stage: None,
         service: PurchaseService::Promotion("oteryn:service.promotion.eremo".into()),
         coins,
         expected_backpack: Some(id(210)),

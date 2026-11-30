@@ -2,7 +2,7 @@
 //! transaction ownership remain with the calling normal or native writer.
 use super::*;
 
-pub(super) struct QuestWrite<'a> {
+pub(in crate::durability) struct QuestWrite<'a> {
     pub character: CharacterId,
     pub root_revision: u64,
     pub request: &'a QuestTransitionRequest,
@@ -48,6 +48,18 @@ pub(super) async fn persist(
             return Err(DurabilityError::InvalidStoredState);
         }
     }
+    persist_at_successor(tx, write).await
+}
+
+/// Persist the quest proof when its co-transactional NPC participant moved the root.
+pub(in crate::durability) async fn persist_at_successor(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    write: QuestWrite<'_>,
+) -> StoredResult<u64> {
+    let id = write.character.as_bytes().as_slice();
+    let committed_revision = write.root_revision.checked_add(1)
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    let (original, committed) = (write.root_revision.to_string(), committed_revision.to_string());
     let (cause_id, ordinal) = write.request.cause.key();
     let track_keys: Vec<&str> = write
         .changes

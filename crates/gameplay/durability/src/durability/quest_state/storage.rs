@@ -461,7 +461,7 @@ pub(super) async fn insert_xp_obligation(
 /// Version byte plus SHA-256 over the request only (§5.1): the Character, the cause (kind, id,
 /// ordinal) and the transition key. The fence, the revision and the definition are not inputs,
 /// so a retry after a reconnect, a revision move or a content change replays.
-pub(super) fn request_binding(
+pub(in super::super) fn request_binding(
     character: CharacterId,
     request: &QuestTransitionRequest,
 ) -> [u8; 33] {

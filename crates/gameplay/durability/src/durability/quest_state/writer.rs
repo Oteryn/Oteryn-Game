@@ -851,6 +851,9 @@ impl DurabilityRoot {
         let reward_callback = reward_callbacks
             .into_iter()
             .find(|c| c.key == request.transition_key);
+        if reward_callback.as_ref().is_some_and(|c| c.blessing_purchase.is_some()) {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
         if reward_callback
             .as_ref()
             .and_then(|c| c.map_mark.as_ref())

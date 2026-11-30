@@ -693,6 +693,8 @@ async fn wardrobe(
         .clone()
         .ok_or("wardrobe outfit")?;
     let seed = RewardCallback {
+        blessing_purchase: None,
+        blessing_turn_in: None,
         world_contribution: None,
         account_reservation: None,
         repeatable: false,

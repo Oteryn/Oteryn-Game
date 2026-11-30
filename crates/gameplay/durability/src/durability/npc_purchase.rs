@@ -15,9 +15,11 @@ use crate::domain::{CharacterId, CharacterRevision};
 use crate::foundation::CommandRef;
 use sqlx::Row;
 
-mod receipt;
 mod phoenix;
+mod quest_stage;
+mod receipt;
 mod recovery;
+pub use quest_stage::{QuestBlessingOffer, quest_blessing_price};
 pub(super) use receipt::load_by_command;
 pub(super) use recovery::verify_purchase_integrity;
 
@@ -51,6 +53,7 @@ pub struct NpcPurchaseRequest {
     pub npc_identity: [u8; 16],
     pub npc_generation: u64,
     pub service: PurchaseService,
+    pub quest_stage: Option<QuestBlessingOffer>,
     pub coins: FeeChangeFacts,
     pub expected_backpack: Option<[u8; 16]>,
     pub occurred_at_unix_ms: i64,
@@ -63,6 +66,7 @@ pub enum PurchaseRefusal {
     PartialOwnership,
     PremiumRequired,
     InsufficientFunds,
+    QuestOfferChanged,
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +78,7 @@ pub struct PurchaseReceipt {
     pub npc_generation: u64,
     pub service: PurchaseService,
     pub price: u64,
+    pub quest_transition: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -91,6 +96,14 @@ pub trait NpcPurchaseGate: Sync {
         account: [u8; 16],
         service: &PurchaseService,
     ) -> impl Future<Output = Result<bool, DurabilityError>> + Send;
+
+    fn authorize_quest_premium(
+        &self,
+        _tx: &mut Type2Transaction<'_>,
+        _account: [u8; 16],
+    ) -> impl Future<Output = Result<bool, DurabilityError>> + Send {
+        std::future::ready(Ok(false))
+    }
 }
 
 impl DurabilityRoot {
@@ -125,7 +138,17 @@ impl DurabilityRoot {
                 if request.npc_generation == 0 || request.occurred_at_unix_ms <= 0
                     || check_uuid_v7(&request.occurrence).is_err()
                 { return Ok(Err(CharacterProgressionError::InvalidInput)); }
-                if !gate.authorize(&mut tx,request.account,&request.service).await? {
+                let requires_quest_premium = request.quest_stage.as_ref().is_some_and(|offer| {
+                    offer.callback().is_some_and(|callback| callback.requires_premium)
+                        || offer.catalogue.transition(&offer.transition).is_some_and(|transition|
+                            super::quest_state::authored_admission::requires_premium(&offer.catalogue, transition, true))
+                });
+                let authorized = if requires_quest_premium {
+                    gate.authorize_quest_premium(&mut tx, request.account).await?
+                } else {
+                    gate.authorize(&mut tx, request.account, &request.service).await?
+                };
+                if !authorized {
                     return Ok(Ok(PurchaseOutcome::Refused(PurchaseRefusal::PremiumRequired)));
                 }
                 let root = match assert_gameplay_fence(&mut tx, &fence, &node).await? {
@@ -149,8 +172,23 @@ impl DurabilityRoot {
                     return Ok(Err(CharacterProgressionError::AuthorityRejected));
                 }
                 let level = u32::try_from(state.try_get::<i64,_>("level")?).map_err(|_| DurabilityError::InvalidStoredState)?;
+                let stage = if let Some(offer) = &request.quest_stage {
+                    let content_revision: String = state.try_get("content_revision")?;
+                    let Some(stage) = quest_stage::Stage::plan(&mut tx, &fence, &request, offer, level, &content_revision).await? else {
+                        return Ok(Ok(PurchaseOutcome::Refused(PurchaseRefusal::NotEligible)));
+                    };
+                    Some(stage)
+                } else { None };
                 if request.service.key() == oteryn_gameplay_content::content::npc_catalogue::premium_services::PHOENIX_PREPARATION {
+                    if request.quest_stage.as_ref().is_some_and(|offer| offer.price != 0)
+                        || stage.as_ref().and_then(|stage| stage.callback.blessing_purchase.as_ref())
+                            .is_some_and(|terms| terms.discount_gold != 0) {
+                        return Ok(Ok(PurchaseOutcome::Refused(PurchaseRefusal::QuestOfferChanged)));
+                    }
                     let outcome = phoenix::prepare(&mut tx, &fence, &request, &binding).await?;
+                    if let (Some(stage), PurchaseOutcome::Committed(_)) = (stage, &outcome) {
+                        stage.persist(&mut tx, &fence, request.command).await?;
+                    }
                     tx.commit(deadline).await?;
                     return Ok(Ok(outcome));
                 }
@@ -168,10 +206,26 @@ impl DurabilityRoot {
                     PurchaseService::Promotion(_) => super::promotion_purchase::quote(&mut tx,fence.character_id,&request.npc_key,&request.service,level).await?.map(|(price, _)| (price, Vec::new())),
                     PurchaseService::Blessing(_) => super::blessing_purchase::quote(&mut tx,fence.character_id,&request.npc_key,&request.service,level).await?,
                 };
-                let (price,blessing) = match quote {
+                if matches!(quote, Err(PurchaseRefusal::AlreadyHeld)) && let Some(stage) = stage {
+                    receipt::insert_stage(&mut tx, &fence, &request, &binding).await?;
+                    stage.persist(&mut tx, &fence, request.command).await?;
+                    let receipt = load_by_command(&mut tx, fence.character_id, request.command)
+                        .await?.ok_or(DurabilityError::InvalidStoredState)?.1;
+                    tx.commit(deadline).await?;
+                    return Ok(Ok(PurchaseOutcome::Committed(receipt)));
+                }
+                let (mut price,blessing) = match quote {
                     Ok(quote) => quote,
                     Err(refusal) => return Ok(Ok(PurchaseOutcome::Refused(refusal))),
                 };
+                let discount = stage.as_ref().and_then(|stage| stage.callback.blessing_purchase.as_ref())
+                    .map(|terms| terms.discount_gold);
+                if let Some((offer, discount)) = request.quest_stage.as_ref().zip(discount) {
+                    if quest_blessing_price(price, discount) != Some(offer.price) {
+                        return Ok(Ok(PurchaseOutcome::Refused(PurchaseRefusal::QuestOfferChanged)));
+                    }
+                    price = offer.price;
+                }
                 // Bind the participant to this physical XID before any fee/effect write.
                 let xid: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text").fetch_one(&mut **tx).await?;
                 let cause = match &request.service {
@@ -190,7 +244,7 @@ impl DurabilityRoot {
                 }
                 let current_xid: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text").fetch_one(&mut **tx).await?;
                 if xid != current_xid { return Err(DurabilityError::InvalidStoredState); }
-                receipt::insert(&mut tx,&fence,&request,&fee,&blessing,&binding).await?;
+                receipt::insert(&mut tx,&fence,&request,(&fee,discount),&blessing,&binding).await?;
                 if blessing.is_empty() {
                     super::promotion_purchase::grant(&mut tx,fence.character_id,occurrence).await?;
                 } else {
@@ -201,6 +255,9 @@ impl DurabilityRoot {
                 if request.service.key() == oteryn_gameplay_content::content::npc_catalogue::premium_services::PHOENIX_SERVICE {
                     sqlx::query("UPDATE game_character_phoenix_prerequisites SET active=false,consumed_by_purchase=encode($2,'hex')::uuid WHERE character_id=encode($1,'hex')::uuid AND active")
                         .bind(fence.character_id.as_bytes().as_slice()).bind(occurrence.as_slice()).execute(&mut **tx).await?;
+                }
+                if let Some(stage) = stage {
+                    stage.persist(&mut tx, &fence, request.command).await?;
                 }
                 let receipt = load_by_command(&mut tx,fence.character_id,request.command).await?.ok_or(DurabilityError::InvalidStoredState)?.1;
                 tx.commit(deadline).await?;
