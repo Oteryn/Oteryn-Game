@@ -218,6 +218,8 @@ pub struct DailyWorldChanges {
     pub counter_progress: [[u64; 3]; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
+    pub lightbearer_active: bool,
+    pub lightbearer_reward_until_ms: i64,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -315,6 +317,8 @@ impl DailyWorldChanges {
             counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
             counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
             shared_used_sources_mask: 0,
+            lightbearer_active: false,
+            lightbearer_reward_until_ms: 0,
             reset_epoch,
             fury_gates,
             fury_exit,
@@ -503,6 +507,8 @@ mod tests {
                 counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
                 counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
                 shared_used_sources_mask: 0,
+                lightbearer_active: false,
+                lightbearer_reward_until_ms: 0,
             }
         );
         let none = roll([u64::MAX; 11], 5, 12);

@@ -562,6 +562,9 @@ impl DurabilityRoot {
                     let Some(mut day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
                         return Ok(false);
                     };
+                    let (phase, reward_until) = super::super::timed_objects::status(&mut tx, scope.world_id(), oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
+                    day.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
+                    day.lightbearer_reward_until_ms = reward_until;
                     if day.noodles_anchor.is_some() {
                         day.noodles_state = Some(super::escort::state(
                             &mut tx, scope.world_id(), epoch,

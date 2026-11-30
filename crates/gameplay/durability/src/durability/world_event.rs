@@ -30,6 +30,7 @@ pub(super) fn prepare_catalogue()
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
+pub(crate) mod timed_objects;
 async fn seasonal_for_epoch(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
@@ -99,6 +100,7 @@ pub(super) async fn record_reset(
     }
     capture_calendar(tx, world, epoch, catalogue).await?;
     changes::record(tx, world, epoch).await?;
+    timed_objects::record_reset(tx, world, epoch).await?;
     super::world_event_outcomes::capture_reset(tx, world, epoch).await?;
     Ok(())
 }
@@ -211,6 +213,9 @@ impl DurabilityRoot {
                 world.as_bytes(), epoch, bound.month, bound.day, &bound.native,
             );
             let mut changes = bound.native;
+            let (phase, reward_until) = timed_objects::status(&mut tx, world, oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
+            changes.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
+            changes.lightbearer_reward_until_ms = reward_until;
             // Same key order as definition and kill writers.
             changes.fury_gates = change_active(&mut tx, world, "fury_gates").await?.then_some(changes.fury_exit);
             changes.grimvale_full_moon = change_active(&mut tx, world, "grimvale").await?;
@@ -470,6 +475,20 @@ impl DurabilityRoot {
                     state.announcement.push('.');
                     state.active = true;
                 }
+            }
+            use oteryn_gameplay_world_change::timed_objects::Phase;
+            let timed_announcement = match timed_objects::status(&mut tx, world, oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?.0 {
+                Phase::Active => "The Lightbearer is active.",
+                Phase::Reward => "Fafnar's rewards are available.",
+                _ => "",
+            };
+            if !timed_announcement.is_empty()
+                && state.announcement.len() + usize::from(!state.announcement.is_empty()) + timed_announcement.len()
+                    <= oteryn_protocol_oteryn::world_event::MAX_ANNOUNCEMENT_BYTES
+            {
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str(timed_announcement);
+                state.active = true;
             }
             if state.reset_epoch != 0
                 && let Some(day) = changes::load(&mut tx, world, state.reset_epoch).await?

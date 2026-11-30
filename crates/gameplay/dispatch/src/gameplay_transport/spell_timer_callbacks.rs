@@ -794,6 +794,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         let phase_now = owner.owner_now();
                         let leech_rates = super::super::item_spell_augments::leech(
                             &owned, &saved.binding.source, state, phase_now,
+                            super::super::item_spell_augments::world_event_leech(runtime),
                         );
                         let mut source: serde_json::Value =
                             serde_json::from_slice(&saved.binding.parent_binding)

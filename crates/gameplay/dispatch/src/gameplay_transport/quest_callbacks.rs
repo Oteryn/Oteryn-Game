@@ -391,6 +391,8 @@ fn shared_added_source(
         || !(oteryn_gameplay_quests::quest::shared_world_progress::callbacks()
             .iter()
             .any(|expected| expected == callback)
+            || oteryn_gameplay_quests::quest::lightbearer::callbacks()
+                .is_ok_and(|callbacks| callbacks.contains(callback))
             || oteryn_gameplay_quests::quest::fire_feathered_native::callbacks()
                 .iter()
                 .any(|expected| expected == callback)
