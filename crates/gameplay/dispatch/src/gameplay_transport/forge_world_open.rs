@@ -72,19 +72,21 @@ fn runtime_actor(runtime: &ChannelRuntimeV1, admitted: AdmittedSession) -> Optio
 }
 
 pub(super) fn reachable_tile(at: ActorPosition, request: Request) -> Result<TilePos, Status> {
-    // Crystal 201189f8, src/lua/creature/actions.cpp:269–280.
-    if at.floor != i16::from(request.z)
-        || at.x.abs_diff(i32::from(request.x)) > 1
-        || at.y.abs_diff(i32::from(request.y)) > 1
-    {
-        return Err(Status::OutOfReach);
-    }
-    super::world_map::tile_pos(ActorPosition {
+    // Wire floors increase downward; the bundle position uses native floors.
+    let tile = super::world_map::tile_pos(ActorPosition {
         x: i32::from(request.x),
         y: i32::from(request.y),
         floor: -i16::from(request.z),
     })
-    .ok_or(Status::OutOfReach)
+    .ok_or(Status::OutOfReach)?;
+    // Crystal 201189f8, src/lua/creature/actions.cpp:269–280.
+    if at.floor != i16::from(tile.floor)
+        || at.x.abs_diff(i32::from(tile.x)) > 1
+        || at.y.abs_diff(i32::from(tile.y)) > 1
+    {
+        return Err(Status::OutOfReach);
+    }
+    Ok(tile)
 }
 
 pub(super) fn inspect_tile(tile: Option<&view::ComposedTile>, request: Request) -> Status {

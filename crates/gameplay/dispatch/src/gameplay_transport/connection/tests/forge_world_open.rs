@@ -1,10 +1,14 @@
 use super::*;
 use crate::durability::DurabilityError;
+use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
+use crate::gameplay_transport::bundle_map_position;
 use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
 use crate::gameplay_transport::forge_world_open::{inspect_tile, reachable_tile};
 use crate::gameplay_transport::item_view::ViewItem;
 use crate::gameplay_transport::session_ingress::SessionCommands;
 use crate::map::{
+    boot::{BootPins, boot},
+    facts::ItemDefinition,
     overlay::TilePos,
     view::{ComposedEntry, ComposedTile, EntryFacts, EntrySource},
 };
@@ -23,8 +27,8 @@ use std::num::NonZeroU32;
 const FORGE: u16 = 37122;
 const CHEST: u16 = 2472;
 const FORGE_POS: TilePos = TilePos {
-    x: 101,
-    y: 101,
+    x: 3,
+    y: 0,
     floor: -7,
 };
 const FULL: &[u32] = &[
@@ -65,7 +69,10 @@ impl FreshAdmissionAuthority for ForgeAuthority {
 
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
         Some(WorldSpatialObservation {
-            actor_position: self.at,
+            actor_position: ActorPosition {
+                floor: -self.at.floor,
+                ..self.at
+            },
             ..at(0)
         })
     }
@@ -105,6 +112,86 @@ impl FreshAdmissionAuthority for ForgeAuthority {
         self.training_calls.set(self.training_calls.get() + 1);
         true
     }
+}
+
+fn bundle_actor_position(admitted: &mut AdmittedSession) -> Result<ActorPosition, Box<dyn Error>> {
+    // The boot fixture has walkable ground at x=2, adjacent to the Forge test tile.
+    let start = TilePos { x: 2, ..FORGE_POS };
+    let (bytes, pins) = crate::map::boot::tests::bundle();
+    let map_revision = format!(
+        "sha256:{}",
+        pins.digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    let map = boot(
+        &bytes,
+        &BootPins {
+            bundle: pins,
+            map_revision,
+            start,
+        },
+        admitted.world_id,
+        admitted.channel_id,
+        |key| {
+            let reference = NonZeroU32::new(match key {
+                "item:box" => 1,
+                "item:coin" => 2,
+                _ => return None,
+            })?;
+            Some(ItemDefinition {
+                reference,
+                solid: Some(key == "item:box"),
+                pickupable: key == "item:coin",
+                blocks_projectile: false,
+                door: false,
+            })
+        },
+    )?;
+    let room = crate::content::qualify_native_entry_room(admitted.world_id)
+        .map_err(|error| format!("{error:?}"))?;
+    let cells = map
+        .movement_cells(room.movement_cells())
+        .map_err(|error| format!("{error:?}"))?;
+    let pin = ChannelContentPin::from_activation(
+        admitted.world_id,
+        1,
+        room.compiled().server_digest(),
+        room.compiled().client_digest(),
+        map.frame_binding_digest(admitted.world_id),
+        map.map_revision_digest(),
+        (
+            i32::from(start.x),
+            i32::from(start.y),
+            -i16::from(start.floor),
+        ),
+    );
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        admitted.world_id,
+        admitted.channel_id,
+        NodeId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1])?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        2,
+        pin,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let slot = runtime
+        .reserve_fresh_session(admitted.game_session_id)
+        .map_err(|error| format!("{error:?}"))?;
+    let actor = runtime
+        .commit_fresh_session(slot)
+        .map_err(|error| format!("{error:?}"))?;
+    runtime
+        .initialize_first_entry_position(actor)
+        .map_err(|error| format!("{error:?}"))?;
+    admitted.runtime_actor = Some(actor);
+    Ok(bundle_map_position(&mut runtime, &cells, actor)
+        .ok_or("bundle actor position")?
+        .at)
 }
 
 fn tile(pos: TilePos) -> Result<ComposedTile, Box<dyn Error>> {
@@ -178,6 +265,8 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                 };
                 let distance_two = payload(farther, 1, FORGE)?;
                 let wrong_floor = payload(other_floor, 1, FORGE)?;
+                let mut session = positioned()?;
+                let at = bundle_actor_position(&mut session)?;
                 for (supported, payload, busy, expected, calls) in [
                     (FULL, &valid[..], false, Some(0), 1),
                     (FULL, &chest[..], false, Some(1), 1),
@@ -197,11 +286,7 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                     (FULL, &valid[..7], false, None, 0),
                 ] {
                     let authority = ForgeAuthority {
-                        at: ActorPosition {
-                            x: 100,
-                            y: 100,
-                            floor: 7,
-                        },
+                        at,
                         tiles: [tile(FORGE_POS)?, tile(other_floor)?, tile(farther)?],
                         holder_busy: busy,
                         commands: SessionCommands::default(),
@@ -209,7 +294,7 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
                     };
-                    let mut admitted = positioned()?;
+                    let mut admitted = session;
                     admitted.continuity.selected_capabilities =
                         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
                             .ok_or("forge capabilities")?;
@@ -238,7 +323,8 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                     if let Some(status) = expected {
                         assert_eq!(
                             (result.status, result.payload),
-                            (CommandStatus::Accepted, &[status][..])
+                            (CommandStatus::Accepted, &[status][..]),
+                            "Forge command 6391 with payload {payload:?}"
                         );
                     } else {
                         assert_eq!(
@@ -289,12 +375,10 @@ fn resumed_malformed_forge(
             .stack_size(64 << 20)
             .spawn_scoped(scope, || {
                 run(async {
+                    let mut admitted = resumed_positioned()?;
+                    let at = bundle_actor_position(&mut admitted)?;
                     let authority = ForgeAuthority {
-                        at: ActorPosition {
-                            x: 100,
-                            y: 100,
-                            floor: 7,
-                        },
+                        at,
                         tiles: [tile(FORGE_POS)?, tile(FORGE_POS)?, tile(FORGE_POS)?],
                         holder_busy: false,
                         commands: SessionCommands::default(),
@@ -302,7 +386,6 @@ fn resumed_malformed_forge(
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
                     };
-                    let mut admitted = resumed_positioned()?;
                     admitted.continuity.selected_capabilities =
                         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
                             .ok_or("forge capabilities")?;
