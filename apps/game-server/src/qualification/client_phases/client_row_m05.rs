@@ -599,20 +599,12 @@ async fn journey(clients: &SeamClients<'_>, full: bool) -> TestResult {
         harness_support::route_step(&mut client, enter, target, StepDisposition::Moved).await?;
         check_collateral(client.take_events(), Some((door, open)), &mut capacity)?;
         // Crystal checks east, south, north and west in that order.
-        // The basic door's east tile has blocking grass. The unlocked key door
-        // has bare ground immediately east.
-        let (at, toward_closed) = if family == "basic" {
-            (approach, StepDirection::East)
-        } else {
-            (
-                TilePos {
-                    x: 32380,
-                    y: 32198,
-                    floor: -7,
-                },
-                StepDirection::West,
-            )
+        // Both authored east landings are traversable.
+        let at = TilePos {
+            x: target.x + 1,
+            ..target
         };
+        let toward_closed = StepDirection::West;
         let close = toggle(
             &mut client,
             world,

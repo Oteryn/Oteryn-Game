@@ -363,7 +363,7 @@ fn m05_replays_four_live_door_transitions() -> Result<(), Error> {
                 TileCoord::new(32402, 32235),
                 2177,
                 2178,
-                TileCoord::new(32401, 32235),
+                TileCoord::new(32403, 32235),
             )),
             None,
         )
@@ -380,7 +380,7 @@ fn m05_replays_four_live_door_transitions() -> Result<(), Error> {
             Some((
                 TileCoord::new(32402, 32235),
                 2177,
-                TileCoord::new(32401, 32235),
+                TileCoord::new(32403, 32235),
             )),
         )
         .await?;
@@ -412,27 +412,22 @@ fn m05_rejects_the_audited_occupied_and_missing_relog_probe() -> Result<(), Erro
         std::env::var_os("M05_REJECTED_CAPTURE_DIR").ok_or("M05 audit capture is required")?;
     let root = Path::new(&root);
     let character = CharacterId::decode(&std::fs::read(root.join("m05.character"))?)?;
-    let [basic, _, relog] = open_capture(&root.join("m05.wire"))?
+    let [basic, key, relog] = open_capture(&root.join("m05.wire"))?
         .try_into()
         .map_err(|_| "M05 audit capture requires exactly three sessions")?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        let occupied = replay(
-            basic,
-            character,
-            Some((
-                TileCoord::new(32402, 32235),
-                2177,
-                2178,
-                TileCoord::new(32401, 32235),
-            )),
-            None,
-        )
-        .await
-        .expect_err("occupied-close refusal must fail the native replay");
-        assert!(occupied.to_string().contains("Use: occupied"), "{occupied}");
+        for (records, door) in [
+            (basic, (TileCoord::new(32402, 32235), 2177, 2178, TileCoord::new(32403, 32235))),
+            (key, (TileCoord::new(32379, 32198), 1629, 1630, TileCoord::new(32380, 32198))),
+        ] {
+            let occupied = replay(records, character, Some(door), None)
+                .await
+                .expect_err("occupied-close refusal must fail the native replay");
+            assert!(occupied.to_string().contains("Use: occupied"), "{occupied}");
+        }
         // The old final admission is already west of the door. Bind that actual
         // landing here to isolate the missing probe from the old displacement.
         let missing = replay(
@@ -451,7 +446,7 @@ fn m05_rejects_the_audited_occupied_and_missing_relog_probe() -> Result<(), Erro
             missing.to_string(),
             "M05 fresh relog must probe the closed threshold before any other command"
         );
-        println!("M05_AUDIT_NEGATIVE rejected=occupied-close,missing-relog-probe");
+        println!("M05_AUDIT_NEGATIVE rejected=basic-occupied-close,key-occupied-close,missing-relog-probe");
         Ok(())
     })
 }
