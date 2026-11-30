@@ -206,7 +206,8 @@ async fn access<'g>(
     let mut runtime = admission.runtime.lock().await;
     let states = admission.states.spell_states.lock().await;
     let live = runtime
-        .player_control_facts(actor, command.game_session_id)
+        .house_player_control_facts(actor, command.game_session_id)
+        .or_else(|_| runtime.player_control_facts(actor, command.game_session_id))
         .is_ok_and(|facts| facts.control_loss.is_none());
     let native = live
         .then(|| {

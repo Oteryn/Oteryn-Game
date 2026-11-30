@@ -85,14 +85,17 @@ fn capacity_scope(
 ) -> Option<Option<[u8; 16]>> {
     let fence = admitted.item_fence?;
     let actor = admitted.runtime_actor?;
+    if let Some(origin) = resident_origin(runtime, admitted) {
+        let facts = runtime
+            .house_player_control_facts(actor, admitted.game_session_id)
+            .ok()?;
+        return facts.control_loss.is_none().then_some(Some(origin));
+    }
     let facts = runtime
         .player_control_facts(actor, admitted.game_session_id)
         .ok()?;
     if facts.control_loss.is_some() {
         return None;
-    }
-    if let Some(origin) = resident_origin(runtime, admitted) {
-        return Some(Some(origin));
     }
     let binding = runtime.binding();
     let lease = runtime
