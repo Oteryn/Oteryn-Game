@@ -110,6 +110,30 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     }
 }
 
+/// Lines for the two native announcement surfaces, keyed by the daily change.
+pub struct DailyAnnouncement {
+    pub key: &'static str,
+    pub board: &'static str,
+    pub towncryer: &'static str,
+}
+
+const DAILY_ANNOUNCEMENTS: &[DailyAnnouncement] = &[
+    // Thawing clues follow Crystal 201189f, world_board.lua:29–30 and npc/towncryer.lua:40.
+    DailyAnnouncement {
+        key: "thawing",
+        board: "A thaw near Svargrond has exposed rare ice flowers. The mammoths have grown restless as the snow recedes.",
+        towncryer: "News from Svargrond! The retreating snow has uncovered ice flowers. Look for them before the thaw ends, and save any seeds you find for planting.",
+    },
+];
+
+pub fn daily_announcements(
+    day: &DailyWorldChanges,
+) -> impl Iterator<Item = &'static DailyAnnouncement> {
+    DAILY_ANNOUNCEMENTS
+        .iter()
+        .filter(|entry| is_active(day, entry.key))
+}
+
 /// Content admission is independent of a persisted progress counter. Held mechanics
 /// can accumulate test/upgrade state but cannot produce a physical activation.
 pub fn counter_admitted(kind: crate::counter::CounterKind) -> bool {
@@ -133,6 +157,22 @@ pub fn counter_admitted(kind: crate::counter::CounterKind) -> bool {
 #[cfg(test)]
 mod imported_layer_tests {
     use super::*;
+
+    #[test]
+    fn daily_announcements_follow_the_committed_thawing_flag() {
+        let mut day = DailyWorldChanges::roll(1, 6, 13, |_| 0);
+        assert_eq!(
+            daily_announcements(&day)
+                .map(|entry| entry.key)
+                .collect::<Vec<_>>(),
+            ["thawing"],
+        );
+        day.thawing = false;
+        assert_eq!(daily_announcements(&day).count(), 0);
+        day.thawing = true;
+        day.reset_epoch = 0;
+        assert_eq!(daily_announcements(&day).count(), 0);
+    }
 
     #[test]
     fn m01b_exact_fury_entry_requires_selected_city_and_committed_epoch() {

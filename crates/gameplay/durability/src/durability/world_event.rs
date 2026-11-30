@@ -1,14 +1,14 @@
 //! Immutable reset decision and session-fenced durable announcement observations.
 use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
+use super::character_progression::{CharacterProgressionError, assert_item_only_fence, assert_runtime_scope_fence};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
-use crate::foundation::WorldId;
+use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId};
 use oteryn_gameplay_world_change::scheduled::announcement_for_epoch;
 use oteryn_protocol_oteryn::world_event::{
     WorldEventState, decode_world_event_state, encode_world_event_state,
@@ -193,6 +193,61 @@ impl DurabilityRoot {
             changes.their_masters_voice = change_active(&mut tx, world, "their_masters_voice").await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(changes)
+        })).await
+    }
+
+    /// Observe the World Board's announcements under a live player fence.
+    pub async fn world_board_announcements(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        epoch: u64,
+    ) -> Result<Vec<&'static str>, CharacterProgressionError> {
+        let recovery = authority.record_for(self).map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            let world = fence.runtime_scope.world_id();
+            let current: Option<String> = sqlx::query_scalar(
+                "SELECT reset_epoch::text FROM game_world_reset_read_locked(encode($1,'hex')::uuid)"
+            ).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+            if current.as_deref().unwrap_or("0") != epoch.to_string()
+                || !bank_robbery::player_fenced(&mut tx, &node, &fence).await?
+            {
+                return Ok(Err(CharacterProgressionError::AuthorityRejected));
+            }
+            let lines = active_announcements(&mut tx, world, epoch, bank_robbery::BOARD_LINE, |entry| entry.board).await?;
+            commit_semantic_transaction(tx, deadline).await?;
+            Ok(Ok(lines))
+        })).await?
+    }
+
+    /// Observe Towncryer announcements under the live Channel owner fence.
+    pub async fn towncryer_announcements(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        epoch: u64,
+    ) -> Result<Vec<&'static str>, DurabilityError> {
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
+                return Ok(Vec::new());
+            }
+            let lines = active_announcements(
+                &mut tx, scope.world_id(), epoch, bank_robbery::TOWNCRYER_LINE, |entry| entry.towncryer,
+            ).await?;
+            commit_semantic_transaction(tx, deadline).await?;
+            Ok(lines)
         })).await
     }
 
@@ -397,6 +452,24 @@ impl DurabilityRoot {
             Ok(Ok(bytes))
         })).await?
     }
+}
+
+/// Resolve both sources inside the surface's existing authority fence.
+async fn active_announcements(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+    robbery_line: &'static str,
+    daily_line: fn(&oteryn_gameplay_world_change::owner::DailyAnnouncement) -> &'static str,
+) -> Result<Vec<&'static str>, DurabilityError> {
+    let mut lines = Vec::new();
+    if bank_robbery::announced(tx, world, epoch).await? {
+        lines.push(robbery_line);
+    }
+    if epoch != 0 && let Some(day) = changes::load(tx, world, epoch).await? {
+        lines.extend(oteryn_gameplay_world_change::owner::daily_announcements(&day).map(daily_line));
+    }
+    Ok(lines)
 }
 
 /// Read the active occurrence only; old epochs can never grant current progress.
