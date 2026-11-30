@@ -955,10 +955,11 @@ impl<'a, 'db> CurrentMonsterMap<'a, 'db> {
         )
         .await
         .ok()?;
-        let static_present = facts
-            .qualified_tile()
-            .top_source_ids()
+        let tile = facts.qualified_tile();
+        let static_present = tile
+            .ground_source_id()
             .iter()
+            .chain(tile.top_source_ids())
             .any(|id| ids.iter().any(|wanted| u32::from(*wanted) == *id));
         let mut present = static_present;
         if !present {

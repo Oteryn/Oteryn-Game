@@ -1,4 +1,6 @@
 //! Typed loaded-document membership qualification. No digest->membership inference.
+pub mod tile_tick;
+
 use oteryn_gameplay_content::content::{
     EffectFamilyDocument, ProjectReferenceRecord, ProjectV2AuthoringProfile,
     ProjectV2AuthoringProfileData, ProjectV2Draft, ProjectV2Family, ProjectV2FormulaAuthoring,
