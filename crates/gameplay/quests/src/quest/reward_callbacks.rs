@@ -521,7 +521,14 @@ impl OutfitReward {
     }
 }
 impl RewardCallback {
+    pub fn corpse_transform(&self) -> Option<&super::world_callbacks::CorpseTransform> {
+        self.corpse_target.as_ref()?.transform.as_ref()
+    }
+
     fn valid_carried_inputs(&self) -> bool {
+        if self.corpse_transform().is_some() {
+            return self.carried_target.is_none() && self.take.is_empty();
+        }
         let selected = |key: &str| {
             self.take
                 .iter()
@@ -574,7 +581,8 @@ impl RewardCallback {
     fn value_only_guarded(&self) -> bool {
         // Repeatable source trades spend exact admitted inputs and produce a
         // native backpack MINT in the same fenced transaction.
-        temporal_payment::guarded(self)
+        self.corpse_transform().is_some()
+            || temporal_payment::guarded(self)
             || (self.per_occurrence_mint
                 && self.state_ops.iter().any(|operation| {
                     matches!(&operation.from, StateCondition::ElapsedAtLeast { seconds } if *seconds > 0)
@@ -652,6 +660,54 @@ struct Document {
     callbacks: Vec<RewardCallback>,
 }
 
+const SHADOWS_OF_YALAHAR: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/shadows-of-yalahar.json");
+
+/// Preserve the already shipped mission-one pin while adding the later callbacks.
+pub(super) fn retain_shadows_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.shadows_of_yalahar_quest";
+    let document: Document = serde_json::from_str(SHADOWS_OF_YALAHAR).map_err(|e| e.to_string())?;
+    let mut additions = BTreeSet::new();
+    for callback in &document.callbacks {
+        additions.insert(reward_rule_key(callback)?);
+        additions.insert(callback.key.clone());
+    }
+    let map_callbacks = super::world_callbacks::load()?;
+    for callback in map_callbacks
+        .iter()
+        .filter(|c| c.key.starts_with("oteryn:quest-callback/shadows-"))
+    {
+        additions.insert(callback.key.clone());
+        if callback.item_reward().is_some() {
+            additions.insert(super::world_callbacks::value_marker_key(callback)?);
+        }
+    }
+    let mut tracks = catalogue.tracks.clone();
+    tracks
+        .remove("oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/m02_dispenser");
+    tracks.remove("oteryn:quest-progress/quest/u8_5/shadows_of_yalahar/door_02");
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(key, transition)| transition.quest == QUEST && !additions.contains(*key))
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    if catalogue.definition_hash(QUEST).is_some() {
+        let hash = super::definition_hash(QUEST, &tracks, &transitions);
+        catalogue
+            .predecessors
+            .entry(QUEST.into())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash,
+                defaults: BTreeMap::new(),
+            });
+    }
+    Ok(())
+}
+
 const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/shared-reward-callbacks.json"),
     include_str!("../../../../../content/quests/chosen-reward-callbacks.json"),
@@ -693,6 +749,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
+    SHADOWS_OF_YALAHAR,
     WARRIOR_COMPLETIONS,
     include_str!("../../../../../content/quests/native-reward-callbacks/nrwicked.json"),
     // Append Explorer Society so its corpse targets follow the retained live creature callbacks.

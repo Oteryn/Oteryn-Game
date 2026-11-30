@@ -9,6 +9,8 @@ use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+pub(super) mod corpse_transform;
+
 // A possibly committed capture cannot leave the target available to another
 // action. Cancellation and an unknown acknowledgement retire this owner turn.
 struct CreatureTurn<'a> {
@@ -294,7 +296,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .corpse_target
             .as_ref()
             .is_some_and(|target| target.advance_decay);
-        if callback.capture_creature
+        let transform = callback.corpse_transform().cloned();
+        let ground_change =
+            super::loop_move::GroundChange(transform.as_ref().map(|_| &self.states.loop_ground));
+        if (callback.capture_creature || transform.is_some())
             && let Some(turn) = &creature_runtime
         {
             turn.uncertain.store(true, Ordering::Relaxed);
@@ -323,6 +328,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| ())?;
+        let transformed = creature
+            .as_ref()
+            .and_then(|proof| proof.staged_corpse_outcome());
+        drop(creature);
         if let Some(turn) = &mut creature_runtime {
             if matches!(result, QuestTransitionOutcome::Committed(_))
                 && let Some(target) = capture_target
@@ -331,9 +340,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .remove_mount_taming_subject(target, capture_key.as_deref().ok_or(())?)
                     .map_err(|_| ())?;
             }
+            if matches!(result, QuestTransitionOutcome::Committed(_))
+                && let Some(rule) = &transform
+            {
+                let (draw, cell) = transformed.ok_or(())?;
+                self.project_corpse_outcome(
+                    &mut turn.runtime,
+                    actor,
+                    command_ref,
+                    rule,
+                    draw,
+                    cell,
+                )
+                .await?;
+            }
             turn.uncertain.store(false, Ordering::Relaxed);
         }
         drop(creature_runtime);
+        drop(ground_change);
         drop(revision);
         drop(permit);
         let disposition = if matches!(

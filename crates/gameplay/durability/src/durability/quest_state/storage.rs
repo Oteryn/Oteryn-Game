@@ -38,6 +38,11 @@ impl DurabilityRoot {
                 JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key)
                 WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid
                   AND c.cause_ordinal=$3::text::numeric AND s.plan #>> '{corpse_target,advance_decay}'='true'
+                UNION ALL
+                SELECT t.proof,t.item_instance_id,NULL::bytea
+                FROM game_quest_corpse_transforms t
+                WHERE t.character_id=encode($1,'hex')::uuid AND t.cause_id=encode($2,'hex')::uuid
+                  AND t.cause_ordinal=$3::text::numeric
                 LIMIT 2"#)
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {

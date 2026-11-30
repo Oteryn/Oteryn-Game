@@ -739,6 +739,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
         let bound = callbacks
             .iter()
+            .filter(|callback| callback.corpse_transform().is_none())
             .filter(|c| c.carried_item.as_deref() == Some(&item.definition.production_key))
             .filter(|c| {
                 c.carried_target.as_deref()

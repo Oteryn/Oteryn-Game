@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/shadows-m02-cannon",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32871,
+          "y": 31257,
+          "floor": -11
+        },
+        "appearance": 2342,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32871,
+            "y": 31257,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 2342
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/m02_dispenser",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "return_on_failure": false,
+      "success_message": "The red column goes offline. The core dispenser is safe to use.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/actions_mission02.lua:7-18,56-109"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/m02_dispenser": 0
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32871,
+            "y": 31253,
+            "floor": -11
+          },
+          "appearance": 9139
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/shadows-m02-dispenser",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32864,
+          "y": 31262,
+          "floor": -11
+        },
+        "appearance": 9250,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32864,
+            "y": 31262,
+            "floor": -11
+          },
+          "ordinal": 1,
+          "appearance": 9250
+        }
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/m02_dispenser",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "requires_world_admission": true,
+      "offerings": [],
+      "passages": [],
+      "reversible": false,
+      "return_on_failure": false,
+      "success_message": "Take the core to Telas.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/shadows_of_yalahar_quest/actions_mission02.lua:111-141"
+      ],
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i9249",
+          "count": 1
+        }
+      }
+    }
+  ]
+}

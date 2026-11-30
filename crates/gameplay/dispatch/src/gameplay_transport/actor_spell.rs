@@ -2838,7 +2838,8 @@ impl ChannelSpellStates {
                     // creature hit.
                     if !tick.provenance.is_unattributed() && !crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                         &tick.provenance,
-                    ) && (tick.provenance.source_kind != ConditionSourceKind::Creature
+                    ) && !super::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance)
+                    && (tick.provenance.source_kind != ConditionSourceKind::Creature
                         || !tick
                             .provenance
                             .source

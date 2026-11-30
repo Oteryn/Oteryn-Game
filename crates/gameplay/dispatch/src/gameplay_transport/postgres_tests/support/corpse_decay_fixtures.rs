@@ -627,7 +627,7 @@ async fn owner_sweep(owner: &mut ComposedFreshAdmission<'_, '_, '_>) -> TestResu
     Ok(())
 }
 
-async fn set_corpse_age(h: &Harness, item: [u8; 16], age_ms: i64) -> TestResult {
+pub(super) async fn set_corpse_age(h: &Harness, item: [u8; 16], age_ms: i64) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
@@ -648,7 +648,7 @@ async fn set_corpse_age(h: &Harness, item: [u8; 16], age_ms: i64) -> TestResult 
     Ok(())
 }
 
-async fn current_definition(h: &Harness, item: [u8; 16]) -> TestResult<String> {
+pub(super) async fn current_definition(h: &Harness, item: [u8; 16]) -> TestResult<String> {
     Ok(sqlx::query_scalar("SELECT definition_production_key FROM game_item_instances WHERE item_instance_id = encode($1,'hex')::uuid")
         .bind(item.as_slice()).fetch_one(&h.pool).await?)
 }
