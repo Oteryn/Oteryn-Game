@@ -1005,6 +1005,13 @@ def main():
         )
         baseline_qengine_count = len(keys(json.loads(baseline_qengine)))
     documents = [json.loads((ROOT / p).read_text()) for p in paths]
+    manifest = json.loads((ROOT / "content/spells.manifest.json").read_bytes())
+    if (pin := manifest.get("library_corpse_item_profiles")) is not None:
+        supplement = (ROOT / "content" / pin["path"]).read_bytes()
+        if hashlib.sha256(supplement).hexdigest() != pin["sha256"]:
+            raise ValueError("library corpse Item profile pin differs")
+        # Runtime adds the library corpse supplement after the starting loadout.
+        documents[4]["records"].extend(json.loads(supplement)["records"])
     documents[2], documents[3] = registered_engine_npc_documents(
         ROOT, documents[2], documents[3]
     )
