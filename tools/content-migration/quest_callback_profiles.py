@@ -80,6 +80,9 @@ def callback_items(callback):
         yield give["item"]
         for field in ("contents", "backpack_outputs", "additional"):
             yield from (child["item"] for child in give.get(field, []))
+    pool = effects.get("mount_filtered_rewards")
+    if pool:
+        yield from (entry["item"] for entry in pool["alternatives"])
     for field in ("take", "present", "offerings"):
         yield from (item["item"] for item in callback.get(field, []))
     yield from (item["item"] for item in effects.get("carried_inputs", []))
@@ -456,7 +459,10 @@ def _requested_inputs(root, extra_keys=()):
     quest_content = [
         callback
         for callback in callbacks["callbacks"]
-        if callback["quest"] == EXPLORER_QUEST or callback["key"] == OUTLAW_TREASURE
+        if callback["quest"] == EXPLORER_QUEST
+        or callback["key"] == OUTLAW_TREASURE
+        or isinstance(callback.get("effects"), dict)
+        and callback["effects"].get("mount_filtered_rewards")
     ]
     if explorer_npc.is_file():
         quest_content.extend(json.loads(explorer_npc.read_bytes())["callbacks"])

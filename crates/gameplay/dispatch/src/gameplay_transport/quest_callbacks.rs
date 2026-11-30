@@ -479,6 +479,14 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         .map(|(id, _)| *id)
                 })
                 .is_some_and(|id| {
+                    if let Some(appearance) = callback.effects.source_appearance
+                        && !map
+                            .facts
+                            .base_entry(pos, ordinal, id)
+                            .is_some_and(|facts| facts.appearance_id == appearance)
+                    {
+                        return false;
+                    }
                     eroth_crystal
                         || map
                             .facts
@@ -938,10 +946,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_or(true, |records| {
                 records.values().any(|pending| {
                     (pending.session == session || pending.participants.contains(&session))
-                        && self
-                            .callback_content()
-                            .iter()
-                            .any(|callback| callback.key == pending.callback && may_debit(callback))
+                        && self.callback_content().iter().any(|callback| {
+                            callback.key == pending.callback
+                                && (may_debit(callback)
+                                    || callback.effects.source_appearance.is_some())
+                        })
                 })
             })
     }
@@ -964,7 +973,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter_map(|pending| {
                     self.callback_content()
                         .iter()
-                        .any(|callback| callback.key == pending.callback && may_debit(callback))
+                        .any(|callback| {
+                            callback.key == pending.callback
+                                && (may_debit(callback)
+                                    || callback.effects.source_appearance.is_some())
+                        })
                         .then_some(pending.session)
                 })
                 .collect::<Vec<_>>(),
@@ -1655,7 +1668,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
-            if scene_items.is_some() || VampireCoffinKind::for_callback(&callback.key).is_some() {
+            if scene_items.is_some() || callback.effects.source_appearance.is_some() || VampireCoffinKind::for_callback(&callback.key).is_some() {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let mut scene_publication = None;

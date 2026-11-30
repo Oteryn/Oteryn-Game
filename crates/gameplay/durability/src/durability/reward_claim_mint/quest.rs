@@ -600,6 +600,37 @@ pub(crate) async fn give_world(
     if admission.weights.generation_digest() != admission.native.source_digest() {
         return Ok(false);
     }
+    // The quest receipt returns before this draw on replay. Only the selected
+    // item and its eligibility snapshot enter the mint receipt.
+    let mut selected = None;
+    let mut reward_draw = None;
+    if let Some(pool) = &callback.effects.mount_filtered_rewards {
+        use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, EarnedCosmetics, UnlockFact};
+        let Some(cosmetics) = admission.native.cosmetics() else {
+            return Ok(false);
+        };
+        if !cosmetics.mount_exists(&pool.mount) {
+            return Ok(false);
+        }
+        let facts = super::super::character_appearance::earned_unlocks::read(
+            tx, fence.character_id, &cosmetics.earned_grant_keys(),
+        ).await.map_err(|_| DurabilityError::InvalidStoredState)?;
+        let owns_mount = EarnedCosmetics { content: cosmetics, facts: &facts }
+            .fact_for(EarnedCosmetic::Mount(&pool.mount), None) == UnlockFact::Compatible;
+        let mut eligible = pool.eligible_items(reward, owns_mount);
+        let bound = i32::try_from(eligible.clone().count())
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let index: i32 = sqlx::query_scalar("SELECT floor(random() * $1::integer)::integer")
+            .bind(bound).fetch_one(&mut **tx).await?;
+        let item = eligible.nth(usize::try_from(index)
+            .map_err(|_| DurabilityError::InvalidStoredState)?)
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let mut bundle = reward.clone();
+        bundle.item = item.into();
+        selected = Some(bundle);
+        reward_draw = Some(serde_json::json!({"owns_mount": owns_mount, "index": index}));
+    }
+    let reward = selected.as_ref().unwrap_or(reward);
     let claim_key = if callback.has_repeating_clock()
         || callback.storage.iter().any(|storage| storage.add.is_some())
     {
@@ -646,6 +677,9 @@ pub(crate) async fn give_world(
     let mut plan = serde_json::json!({"key": callback.key, "quest": callback.quest,
         "storage": callback.storage, "take": take, "present": [], "give": reward,
         "outfit": null, "completes": callback.completes, "world_callback": callback});
+    if let Some(draw) = reward_draw {
+        plan["world_reward_draw"] = draw;
+    }
     if !callback.state_operations.is_empty() {
         plan["state_ops"] = serde_json::to_value(&callback.state_operations)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
