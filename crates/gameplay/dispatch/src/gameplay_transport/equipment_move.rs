@@ -673,43 +673,58 @@ async fn move_equipment_inner(
             let Some(durable) = durable_move(request) else {
                 return refused(RejectionStage::EquipmentRequest);
             };
-            if house {
-                admission
-                    .root
-                    .commit_house_equipment_move(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(session, command_id),
-                        &NativeItemWeights(native),
-                        durable,
-                        *admission.channel_id.as_bytes(),
-                    )
-                    .await
-            } else if hotkey {
-                admission
-                    .root
-                    .commit_hotkey_equipment_move(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native),
-                        durable,
-                    )
-                    .await
-            } else {
-                admission
-                    .root
-                    .commit_equipment_move(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native),
-                        durable,
-                    )
-                    .await
+            let committed = retry
+                .retry_unavailable(async || {
+                    let result = if house {
+                        admission
+                            .root
+                            .commit_house_equipment_move(
+                                admission.character,
+                                admission.holder,
+                                &fence,
+                                CommandRef::new(session, command_id),
+                                &NativeItemWeights(native),
+                                durable,
+                                *admission.channel_id.as_bytes(),
+                            )
+                            .await
+                    } else if hotkey {
+                        admission
+                            .root
+                            .commit_hotkey_equipment_move(
+                                admission.character,
+                                admission.holder,
+                                &fence,
+                                CommandRef::new(command.game_session_id, command_id),
+                                &NativeItemWeights(native),
+                                durable,
+                            )
+                            .await
+                    } else {
+                        admission
+                            .root
+                            .commit_equipment_move(
+                                admission.character,
+                                admission.holder,
+                                &fence,
+                                CommandRef::new(command.game_session_id, command_id),
+                                &NativeItemWeights(native),
+                                durable,
+                            )
+                            .await
+                    };
+                    match result {
+                        // Holder contention rejected checkout before any write.
+                        Err(crate::durability::DurabilityError::RootUnavailable) => {
+                            Err(super::connection::AdmissionRefusal::Unavailable)
+                        }
+                        result => Ok(result),
+                    }
+                })
+                .await;
+            match committed {
+                Ok(result) => result,
+                Err(_) => return refused(RejectionStage::EquipmentAvailability),
             }
         }
     };
