@@ -1734,9 +1734,10 @@ fn scenario_case(
 
         let initial_level: Option<u32> = match name {
             _ if koshei => Some(150),
-            // The settlement journey includes combat with a classed starter loadout.
+            // The starter staff still has to land a real hit through the mine leader's
+            // physical resistance, defence and armor, independent of the content digest's rolls.
             new_frontier_journey_fixtures::NAME | new_frontier_journey_fixtures::POLISHER_RETRY => {
-                Some(8)
+                Some(300)
             }
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
             "regional-hunt-dialogue-daniel" => Some(29),
