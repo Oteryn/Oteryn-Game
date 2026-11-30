@@ -300,6 +300,9 @@ pub struct CraftIngredient {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ItemOnTarget {
+    /// Require the locked carried tool's exact fluid subtype. Zero denotes an empty vessel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_fluid_subtype: Option<u8>,
     pub item: String,
     /// Exact interchangeable source definitions, never wildcard identity matching.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -696,6 +699,9 @@ pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)>
             Some(("the_fire_feathered_serpent", Some(3)))
         }
         "oteryn:quest-callback/grimvale-full-moon-entry" => Some(("grimvale", None)),
+        "oteryn:quest-callback/roshamuul-cross-traverse" => Some(("roshamuul", Some(2))),
+        "oteryn:quest-callback/roshamuul-cross-wall"
+        | "oteryn:quest-callback/roshamuul-upper-passage" => Some(("roshamuul", Some(3))),
         "oteryn:quest-callback/mages-tower-entry" => Some(("the_mage_s_tower", None)),
         "oteryn:quest-callback/worldchg-m31/poacher_caves/survey" => Some(("poacher_caves", None)),
         "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game" => {
@@ -707,6 +713,15 @@ pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)>
         | "oteryn:quest-callback/deeplings-boss-28574"
         | "oteryn:quest-callback/deeplings-boss-28575"
         | "oteryn:quest-callback/deeplings-boss-28576" => Some(("deeplings", Some(3))),
+        _ => None,
+    }
+}
+
+/// Only these admitted map USE receipts contribute to the cooperative campaign.
+pub fn cooperative_contribution(key: &str) -> Option<(&'static str, u8)> {
+    match key {
+        "oteryn:quest-callback/roshamuul-handover-mortar" => Some(("roshamuul", 0)),
+        "oteryn:quest-callback/roshamuul-resonance-chamber" => Some(("roshamuul", 1)),
         _ => None,
     }
 }
@@ -911,6 +926,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qready1-crafts.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/roshamuul.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/feaster-phase-routes.json"
@@ -1620,6 +1638,12 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                             && !super::dreamer_carrot::shared_input(callback)
                     }
                     || (item.selected_instance && !callback.requires_world_admission)
+                    || (item.source_fluid_subtype.is_some()
+                        && (!item.selected_instance || item.count != 1
+                            || item.on_step
+                            || (item.source_fluid_subtype != Some(0) && item.replacement.is_some())
+                            || !item.alternatives.is_empty()
+                            || callback.passages.iter().any(|p| p.replacement_passable == Some(false))))
                     || item.count == 0
                     || item.count > 100
                     || item.ingredients.len() > 15
@@ -4022,6 +4046,61 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
             }));
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn roshamuul_journey_registers_physical_participants_and_world_gates() -> Result<(), String> {
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let registry = load_for(catalogue)?;
+    for track in [
+        "bone",
+        "chalk",
+        "chalk-cave",
+        "complete",
+        "deliveries",
+        "gravel",
+        "plateau-mark",
+        "resonance",
+        "traverse",
+        "wall",
+    ] {
+        let progress = catalogue
+            .track(&format!("oteryn:quest-progress/roshamuul/{track}"))
+            .ok_or_else(|| format!("missing Roshamuul track {track}"))?;
+        assert_eq!(progress.initial, 0);
+    }
+    let roshamuul = |name| {
+        registry
+            .iter()
+            .find(|c| c.key == format!("oteryn:quest-callback/roshamuul-{name}"))
+            .ok_or_else(|| format!("missing Roshamuul callback {name}"))
+    };
+    let gravel = roshamuul("gather-gravel-1")?;
+    let bucket = gravel.item_on_target.as_ref().ok_or("bucket")?;
+    assert!(bucket.selected_instance);
+    assert_eq!(bucket.source_fluid_subtype, Some(0));
+    let mortar = roshamuul("handover-mortar")?;
+    assert_eq!(
+        cooperative_contribution(&mortar.key),
+        Some(("roshamuul", 0))
+    );
+    assert_eq!(
+        mortar
+            .item_on_target
+            .as_ref()
+            .and_then(|input| input.replacement.as_deref()),
+        Some("oteryn:item.tibia.i2873")
+    );
+    let upper = roshamuul("upper-passage")?;
+    assert_eq!(
+        world_change_requirement(&upper.key),
+        Some(("roshamuul", Some(3)))
+    );
+    assert!(primary_transition(upper)?.completes);
     Ok(())
 }
 

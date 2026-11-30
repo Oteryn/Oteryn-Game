@@ -299,10 +299,9 @@ pub async fn credit(
         return Ok(CreditOutcome::Refused);
     }
     let mut values = states(tx, world, true).await?;
-    // Preserve the binding digest of previously sealed receipts. The appended
-    // generation participates only in receipts that credit the new population.
-    let mut generations = event.counter_generations[..CounterKind::Nimmersatt.index()].to_vec();
-    for kind in [CounterKind::Nimmersatt, CounterKind::PoacherCaves] {
+    // Preserve the receipt digest for events issued before this counter was added.
+    let mut generations = event.counter_generations[..CounterKind::Roshamuul.index()].to_vec();
+    for kind in [CounterKind::Roshamuul, CounterKind::Nimmersatt, CounterKind::PoacherCaves] {
         if event.credits.iter().any(|(credited, _)| *credited == kind) {
             generations.push(event.counter_generations[kind.index()]);
         }
