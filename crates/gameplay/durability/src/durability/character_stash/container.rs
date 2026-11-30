@@ -209,6 +209,9 @@ impl DurabilityRoot {
                 .bind(i16::try_from(stacks.rows.len()).map_err(|_| DurabilityError::InvalidStoredState)?)
                 .bind(i32::try_from(stacks.quantity).map_err(|_| DurabilityError::InvalidStoredState)?)
                 .execute(&mut *tx).await?;
+            super::super::quest_state::committed_actions::advance(
+                &mut tx, fence.character_id, command, CommittedAction::StashDeposit,
+            ).await?;
             super::super::db::commit_semantic_transaction(tx, deadline).await?;
             Ok(Some(ResultView { reply: Reply::Committed(stacks.quantity), quote: None }))
         })).await

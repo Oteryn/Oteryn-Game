@@ -263,6 +263,7 @@ fn admit_native_bindings(
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
+    super::targuna_arrival::retain_predecessor(&mut lowered.catalogue);
     Ok(lowered)
 }
 
@@ -1135,6 +1136,7 @@ mod tests {
             include_str!("../../../../../content/quests/authored-world-callbacks.json"),
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),
+            include_str!("../../../../../content/quests/world-callbacks/targuna-arrival.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),

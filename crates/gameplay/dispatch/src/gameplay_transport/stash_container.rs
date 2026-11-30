@@ -82,7 +82,7 @@ pub(super) async fn execute(
     let Some(native) = native else {
         return Ok(None);
     };
-    owner
+    let result = owner
         .root
         .stash_container(
             Admission {
@@ -100,5 +100,10 @@ pub(super) async fn execute(
             native,
             &super::item_ref_admission::NativeItemWeights(native),
         )
-        .await
+        .await?;
+    drop(permit);
+    if result.as_ref().is_some_and(|view| matches!(view.reply, oteryn_protocol_oteryn::container_batch::Reply::Committed(_))) {
+        Box::pin(owner.refresh_quest_session(admitted.game_session_id, false)).await;
+    }
+    Ok(result)
 }

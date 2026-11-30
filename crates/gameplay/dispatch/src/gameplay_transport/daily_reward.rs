@@ -268,7 +268,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
         );
-        let _permit = self.spell_lane_permit().await?;
+        let permit = self.spell_lane_permit().await?;
         let remote = matches!(
             kind,
             wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM
@@ -397,6 +397,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(DailyRewardClaimOutcome::Committed(receipt)) => {
+                drop(permit);
+                Box::pin(self.refresh_quest_session(command.game_session_id, false)).await;
                 self.states.resting_areas.install(
                     command.game_session_id,
                     actor,
