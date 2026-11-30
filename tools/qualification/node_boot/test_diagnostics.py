@@ -817,6 +817,8 @@ class ChristmasFixtureTests(unittest.TestCase):
 set -Eeuo pipefail
 GAME_SOURCE=$PWD; WORK=$PWD; NODE_BOOT_LIBTEST=$1
 export OTERYN_E2E_ROW_BATCH=$2
+export E2E_ALL_CAPTURE_DIR
+E2E_ALL_CAPTURE_DIR="$(mktemp -d "$WORK/row-captures.XXXXXX")"
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
@@ -846,7 +848,13 @@ sleep() { :; }
             executable.write_text(
                 '#!/bin/bash\ncase "$1" in\n'
                 '  *qualification_spawn_transaction*) echo "test result: ok. 1 passed; 0 failed; 0 ignored;" ;;\n'
-                '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset}" ;;\nesac\n'
+                '  *replays_live_challenge_cast) echo "test $1 ... ok"; '
+                'echo "test result: ok. 1 passed; 0 failed; 0 ignored;" ;;\n'
+                '  *) echo "batch=${OTERYN_E2E_ROW_BATCH-unset}"; '
+                'if [[ -n ${NODE_BOOT_C17D_CAPTURE_DIR:-} ]]; then '
+                'for name in c17d-server.bin c17d-commands.bin c17d-manifest.json; do '
+                'echo fixture > "$NODE_BOOT_C17D_CAPTURE_DIR/$name"; done; '
+                'echo "SEAM_EVIDENCE C17D_CAPTURE_READY"; fi ;;\nesac\n'
             )
             executable.chmod(0o700)
             for batch, expected in (
@@ -862,8 +870,10 @@ sleep() { :; }
                         check=False,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(f"batch={expected}", result.stdout.splitlines())
                     self.assertEqual(
-                        result.stdout.splitlines()[-1], f"batch={expected}"
+                        "scenario=C17d.client status=CAPTURED" in result.stdout,
+                        batch.startswith("0:"),
                     )
 
     def test_assignment_waits_for_rendered_christmas_epoch(self):
