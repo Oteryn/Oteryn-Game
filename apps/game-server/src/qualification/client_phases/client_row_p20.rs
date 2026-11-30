@@ -144,7 +144,7 @@ async fn walk_castle(
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("P20 castle route lost its landing")?;
-        harness_support::route_step(client, direction, expected).await?;
+        harness_support::route_step_expected(client, direction, expected).await?;
     }
     Ok(())
 }
@@ -240,7 +240,7 @@ async fn approach_king(
         revision + 1,
     )
     .await?;
-    harness_support::route_step(client, StepDirection::North, DOOR).await?;
+    harness_support::route_step_expected(client, StepDirection::North, DOOR).await?;
     walk_castle(client, world, &stairs).await?;
     client
         .world_entities()

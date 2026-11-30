@@ -495,6 +495,29 @@ impl<S: Clone> ConditionStore<S> {
 }
 
 impl<S: Clone> ConditionStore<S> {
+    /// Earliest runnable damage deadline; this observes the same physical
+    /// cursor as the owner drain without advancing the condition or RNG.
+    pub fn next_damage_tick_at(&self) -> Option<u64> {
+        self.instances
+            .iter()
+            .filter(|instance| {
+                matches!(
+                    instance.definition.condition_type(),
+                    ConditionType::DamageOverTime(_) | ConditionType::Agony
+                )
+            })
+            .flat_map(|instance| {
+                [
+                    instance.immediate_due,
+                    instance
+                        .next_tick_at
+                        .filter(|due| instance.ends_at.is_none_or(|end| *due <= end)),
+                ]
+            })
+            .flatten()
+            .min()
+    }
+
     pub fn accepts_time(&self, now: u64) -> bool {
         now >= self.pass_at && self.instances.iter().all(|v| v.started_at <= now)
     }

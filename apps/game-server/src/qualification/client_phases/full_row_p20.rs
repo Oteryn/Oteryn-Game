@@ -516,7 +516,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         })
         .await;
         let cleanup = harness_support::asserted_logout(&mut client, clients.url).await;
-        result.and(cleanup)
+        result.and(cleanup.map(|_| ()))
     }))
     .await
     .unwrap_or_else(|_| Err("P20 journey deadline after native mechanic commands".into()));

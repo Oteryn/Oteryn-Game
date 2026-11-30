@@ -91,6 +91,45 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
     )
 }
 
+/// Required durable steps report checkout expiry here before command-specific
+/// fallback results can erase it. Preserve the normal logout result and framing.
+pub(super) async fn execute_with_holder<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    outcome: &mut CommandOutcome,
+    holder_deadline: tokio::time::Instant,
+) -> Result<Dispatch, ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    let (dispatch, wait) = crate::durability::DurabilityRoot::with_command_holder_budget(
+        holder_deadline,
+        Box::pin(execute(stream, authority, session, command, outcome)),
+    )
+    .await;
+    if let Some(wait) = wait {
+        operator_event(&format!(
+            "event=command_refused resource=postgres_holder caller={} wait_ms={}",
+            command.command_type,
+            wait.as_millis(),
+        ));
+        return Ok(
+            if command.command_type == oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT {
+                Dispatch::Logout(LogoutResult::Busy)
+            } else {
+                Dispatch::Reply(
+                    CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                )
+            },
+        );
+    }
+    dispatch
+}
+
 async fn logout<S, A>(
     stream: &mut S,
     authority: &A,
@@ -116,8 +155,11 @@ where
                 .held
                 .iter()
                 .any(|(frame, _, _)| is_logout_command(frame, session.generation));
-            let mut logout =
-                std::pin::pin!(authority.logout_command(session.admitted, command.command_id));
+            let mut logout = std::pin::pin!(super::super::super::logout::with_logout_command(
+                session.generation,
+                command.command_id,
+                authority.logout_command(session.admitted, command.command_id),
+            ));
             let reply = loop {
                 let reading = !outcome.lost_while_logging_out
                     && session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
@@ -148,7 +190,10 @@ where
                 LogoutReply::Result(result) => Dispatch::Logout(result),
                 // §1.6 unknown outcome: no result; the loss lifecycle reconciles the row.
                 LogoutReply::Unknown => {
-                    return Err(ServeEnd::Disconnected);
+                    return Err(command::disconnected(
+                        "route.logout.reply_unknown",
+                        "unknown",
+                    ));
                 }
             }
         },
