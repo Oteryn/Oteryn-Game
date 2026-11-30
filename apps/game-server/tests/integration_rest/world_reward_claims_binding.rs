@@ -462,6 +462,15 @@ fn world_reward_claims_variants_and_other_records_are_filtered_out() -> TestResu
     let hours = plain
         .replace("oteryn:reward-claim.kv.a", "oteryn:reward-claim.kv.hours")
         .replace(r#"{"kind":"once"}"#, r#"{"kind":"cooldown","hours":24}"#);
+    let cooldown = bind(&base, std::slice::from_ref(&hours))?;
+    assert!(cooldown.left_out.is_empty());
+    assert!(cooldown.unbound.is_empty());
+    assert_eq!(cooldown.served.len(), 1);
+    assert_eq!(
+        cooldown.served[0].cooldown_hours.map(|hours| hours.get()),
+        Some(24)
+    );
+    let invalid_hours = hours.replace(r#""hours":24"#, r#""hours":0"#);
     let container = plain
         .replace(
             "oteryn:reward-claim.kv.a",
@@ -490,7 +499,7 @@ fn world_reward_claims_variants_and_other_records_are_filtered_out() -> TestResu
         plain,
         variant,
         waiting,
-        hours,
+        invalid_hours,
         container,
         two,
         over_limit.to_string(),

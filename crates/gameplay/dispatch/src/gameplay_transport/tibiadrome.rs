@@ -813,6 +813,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .collect::<String>()
         );
         Some(RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             root_charges_remaining: None,
             root_fluid_subtype: None,

@@ -176,6 +176,7 @@ fn scenario(
             for index in 0..20 {
                 let request = RewardClaimMintRequest {
                     additional_items: Vec::new(),
+                    cooldown_hours: None,
                     backpack_outputs: false,
                     command: CommandRef::new(
                         admitted.game_session_id,

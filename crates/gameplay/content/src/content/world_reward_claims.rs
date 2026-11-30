@@ -16,7 +16,7 @@ use oteryn_world_bundle::bundle;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
+use std::{fmt, num::NonZeroU16};
 
 #[path = "native_reward_claims.rs"]
 mod native_authored;
@@ -151,6 +151,7 @@ pub struct ServedClaim {
     pub key: ProductionKey,
     pub revision: DefinitionRevisionRef,
     pub authority_digest: [u8; 32],
+    pub cooldown_hours: Option<NonZeroU16>,
     pub placements: Vec<BoundPlacement>,
 }
 
@@ -324,6 +325,7 @@ fn bind_reward_claims_with_aliases(
 }
 
 struct Candidate {
+    cooldown_hours: Option<NonZeroU16>,
     revision: String,
     placements: Vec<CandidatePlacement>,
 }
@@ -380,6 +382,24 @@ fn only(value: &Value, allowed: &[&str]) -> bool {
         .is_some_and(|map| map.keys().all(|key| allowed.contains(&key.as_str())))
 }
 
+/// The outer option rejects unsupported terms. The inner option distinguishes
+/// a one-time claim from a rolling, per-character cooldown.
+fn character_claim_cooldown(claim: Option<&Value>) -> Option<Option<NonZeroU16>> {
+    let claim = claim?;
+    if !only(claim, &["per", "repeat"]) || claim.get("per")?.as_str()? != "character" {
+        return None;
+    }
+    let repeat = claim.get("repeat")?;
+    match repeat.get("kind")?.as_str()? {
+        "once" if only(repeat, &["kind"]) => Some(None),
+        "cooldown" if only(repeat, &["kind", "hours"]) => {
+            let hours = u16::try_from(repeat.get("hours")?.as_u64()?).ok()?;
+            Some(Some(NonZeroU16::new(hours)?))
+        }
+        _ => None,
+    }
+}
+
 /// Whether the record is a served candidate; the outer error is a malformed shard.
 fn candidate(
     definition: &serde_json::Map<String, Value>,
@@ -413,22 +433,13 @@ fn candidate(
         return Ok(Err(LeftOut::NotReady));
     }
     let whole = Value::Object(definition.clone());
-    let claim = definition.get("claim");
+    let Some(cooldown_hours) = character_claim_cooldown(definition.get("claim")) else {
+        return Ok(Err(LeftOut::UnencodedField));
+    };
     let encoded = definition.keys().all(|key| {
         DEFINITION_FIELDS.contains(&key.as_str())
             || (reconciled && key == "native_contents")
             || (key_variant && KEY_VARIANT_FIELDS.contains(&key.as_str()))
-    }) && claim.is_some_and(|claim| {
-        only(claim, &["per", "repeat"])
-            && claim.get("per").and_then(Value::as_str) == Some("character")
-            && claim
-                .get("repeat")
-                .is_some_and(|repeat| only(repeat, &["kind"]))
-            && claim
-                .get("repeat")
-                .and_then(|repeat| repeat.get("kind"))
-                .and_then(Value::as_str)
-                == Some("once")
     });
     let placements = whole
         .get("placements")
@@ -462,7 +473,12 @@ fn candidate(
             None => all_encoded = false,
         }
     }
-    if !all_encoded {
+    if !all_encoded
+        || (cooldown_hours.is_some()
+            && parsed.iter().any(|placement| {
+                placement.quest_transition.is_some() || placement.achievement.is_some()
+            }))
+    {
         return Ok(Err(LeftOut::UnencodedField));
     }
     if parsed.iter().any(|placement| {
@@ -479,6 +495,7 @@ fn candidate(
         return Ok(Err(LeftOut::ItemNotAdmitted));
     }
     Ok(Ok(Candidate {
+        cooldown_hours,
         revision: revision.to_owned(),
         placements: parsed,
     }))
@@ -1216,6 +1233,7 @@ fn bind_candidate(
             key: ProductionKey::new(key)?,
             revision: DefinitionRevisionRef::new(&candidate.revision)?,
             authority_digest,
+            cooldown_hours: candidate.cooldown_hours,
             placements: bound,
         });
     }
@@ -1743,6 +1761,29 @@ mod container_tests {
                     .is_err(),
                 "{mutation}"
             );
+        }
+    }
+
+    #[test]
+    fn native_claim_cooldown_lowers_botany_and_refuses_unsupported_terms() {
+        let source = authored("an_interest_in_botany.botany_almanach").expect("Almanach source");
+        let parsed = candidate(source.as_object().expect("definition"), &|_| true)
+            .expect("decoded")
+            .expect("native cooldown");
+        assert_eq!(parsed.cooldown_hours.map(NonZeroU16::get), Some(168));
+        assert!(parsed.placements[0].root_text.is_some());
+        for repeat in [
+            serde_json::json!({"kind": "cooldown", "hours": 0}),
+            serde_json::json!({"kind": "cooldown", "hours": 65536}),
+            serde_json::json!({"kind": "cooldown", "hours": 168, "days": 7}),
+            serde_json::json!({"kind": "once", "hours": 168}),
+        ] {
+            let mut changed = source.clone();
+            changed["claim"]["repeat"] = repeat;
+            assert!(matches!(
+                candidate(changed.as_object().expect("definition"), &|_| true),
+                Ok(Err(LeftOut::UnencodedField))
+            ));
         }
     }
 

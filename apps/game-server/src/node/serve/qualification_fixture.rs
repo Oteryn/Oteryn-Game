@@ -1043,6 +1043,7 @@ async fn prepare_items(
         let item = generation_item_facts(native, &definition)
             .map_err(|error| format!("qualification Item {key}: {error:?}"))?;
         let request = RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             additional_items: Vec::new(),
             // Reserved fixture ids cannot collide with the client's low command ids.
