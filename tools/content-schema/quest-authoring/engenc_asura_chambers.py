@@ -112,7 +112,12 @@ def attach_chambers(document, root):
         )
         if stage == "s3":
             admission["storage"].append(
-                {"track": room_owner, "minimum": 0, "maximum": defender_room, "set": defender_room}
+                {
+                    "track": room_owner,
+                    "minimum": 0,
+                    "maximum": defender_room,
+                    "set": defender_room,
+                }
             )
         admission["effects"] = {
             "transform": None,
@@ -195,11 +200,13 @@ def attach_chambers(document, root):
                 {"track": opened, "minimum": 2, "maximum": 2, "set": 2},
             ]
             unlocked["activation"] = {"track": opened, "minimum": 2, "maximum": 2}
-            quest["stages"].append({
-                "key": "orchid-exit",
-                "completes": False,
-                "trigger": {"kind": "map_use", "callback": unlocked},
-            })
+            quest["stages"].append(
+                {
+                    "key": "orchid-exit",
+                    "completes": False,
+                    "trigger": {"kind": "map_use", "callback": unlocked},
+                }
+            )
     # The pitfall and the cave directly beneath it are the Global Hydra hideout.
     hydra_source = "oteryn:quest-callback/engenc/asura/hydra/entry"
     hydra_count = f"{BASE}/hydra/count"
@@ -275,7 +282,12 @@ def attach_chambers(document, root):
             gate(f"{BASE}/s4/opened", 1),
             {"track": fire_door, "minimum": 1, "maximum": 2, "set": 2},
             gate(f"{BASE}/s3/count", 2),
-            {"track": room_owner, "minimum": 0, "maximum": defender_room, "set": orchid_room},
+            {
+                "track": room_owner,
+                "minimum": 0,
+                "maximum": defender_room,
+                "set": orchid_room,
+            },
             {"track": attempt, "minimum": 0, "maximum": 1, "set": 0},
         ],
     )
@@ -365,13 +377,12 @@ def attach_chambers(document, root):
     ]:
         claimed = f"{BASE}/orchid/{gem}"
         track(claimed, 1)
+        requirements = [gate(count, 1)] if completes else []
+        requirements.append({"track": claimed, "minimum": 0, "maximum": 0, "set": 1})
         reward = callback(
             f"oteryn:quest-callback/engenc/asura/orchid/{gem}",
             position,
-            [
-                gate(count, 1),
-                {"track": claimed, "minimum": 0, "maximum": 0, "set": 1},
-            ],
+            requirements,
         )
         if reward["selector"]["native"]["appearance"] != appearance:
             raise ValueError("Asura treasure source changed")

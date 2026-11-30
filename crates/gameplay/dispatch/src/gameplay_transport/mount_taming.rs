@@ -219,6 +219,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 target,
                 QuestToolUse {
                     direct,
+                    explicit_target: !direct,
                     tool_definition: Some(&selected.definition.production_key),
                     selected_tool: required
                         .selected_instance

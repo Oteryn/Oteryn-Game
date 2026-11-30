@@ -731,9 +731,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     map,
                     &target,
                     super::quest_callbacks::QuestToolUse {
-                        direct: false,
                         tool_definition: Some(tool),
                         selected_tool: Some((source, encoded)),
+                        ..Default::default()
                     },
                 )
                 .await);

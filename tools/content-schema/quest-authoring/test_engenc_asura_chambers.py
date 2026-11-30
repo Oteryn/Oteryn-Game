@@ -58,24 +58,26 @@ class AsuraChambers(unittest.TestCase):
         for name, item, entrance in (("sapphire", 3029, 2472), ("ruby", 3030, 1993)):
             claim = stages[f"orchid-{name}"]["trigger"]["callback"]
             self.assertEqual(claim["selector"]["native"]["appearance"], entrance)
-            self.assertEqual(
-                claim["storage"],
-                [
+            requirements = []
+            if name == "ruby":
+                requirements.append(
                     {
                         "track": "oteryn:quest-progress/engenc/asura/orchid/count",
                         "minimum": 1,
                         "maximum": 1,
                         "set": 1,
                         "preserve": True,
-                    },
-                    {
-                        "track": f"oteryn:quest-progress/engenc/asura/orchid/{name}",
-                        "minimum": 0,
-                        "maximum": 0,
-                        "set": 1,
                     }
-                ],
+                )
+            requirements.append(
+                {
+                    "track": f"oteryn:quest-progress/engenc/asura/orchid/{name}",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1,
+                }
             )
+            self.assertEqual(claim["storage"], requirements)
             self.assertEqual(
                 claim["effects"]["item_reward"],
                 {
@@ -97,7 +99,9 @@ class AsuraChambers(unittest.TestCase):
         self.assertEqual(hydra["effect"], {"kind": "add", "value": -3})
         pit = stages["hydra-entry"]["trigger"]["callback"]
         self.assertTrue(pit["return_on_failure"])
-        self.assertEqual(pit["teleport"], pit["effects"]["encounter"]["players"][0]["to"])
+        self.assertEqual(
+            pit["teleport"], pit["effects"]["encounter"]["players"][0]["to"]
+        )
         hunt = stages["hydra"]["trigger"]["counter"]
         self.assertEqual(hunt["creature"], "oteryn:creature.cave_hydra")
         self.assertEqual(hunt["maximum"], 3)

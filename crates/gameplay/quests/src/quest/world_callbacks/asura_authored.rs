@@ -257,12 +257,20 @@ mod tests {
         assert!(!death.completes);
         for gem in ["ruby", "sapphire"] {
             let claim = catalogue.transition(&find(gem)?.key).ok_or("gem claim")?;
-            assert!(catalogue.evaluate(claim, &Default::default(), 0).is_err());
-            let defeated = std::collections::BTreeMap::from([(
+            assert_eq!(
+                catalogue.evaluate(claim, &Default::default(), 0).is_ok(),
+                gem == "sapphire"
+            );
+            let mut defeated = std::collections::BTreeMap::from([(
                 "oteryn:quest-progress/engenc/asura/orchid/count".into(),
                 1,
             )]);
             assert!(catalogue.evaluate(claim, &defeated, 0).is_ok());
+            defeated.insert(
+                format!("oteryn:quest-progress/engenc/asura/orchid/{gem}"),
+                1,
+            );
+            assert!(catalogue.evaluate(claim, &defeated, 0).is_err());
         }
         let ruby = find("ruby")?;
         assert!(

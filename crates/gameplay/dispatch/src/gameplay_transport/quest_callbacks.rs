@@ -183,6 +183,7 @@ pub(super) struct PaidCallbackClose<'a> {
 #[derive(Default)]
 pub(super) struct QuestToolUse<'a> {
     pub(super) direct: bool,
+    pub(super) explicit_target: bool,
     pub(super) tool_definition: Option<&'a str>,
     pub(super) selected_tool: Option<([u8; 16], Vec<u8>)>,
 }
@@ -1655,6 +1656,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<UseOutcome> {
         let QuestToolUse {
             direct,
+            explicit_target,
             tool_definition,
             selected_tool,
         } = tool_use;
@@ -2179,7 +2181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .states
                 .world_gate
                 .lock()
-                .is_ok_and(|mut g| if selected_tool.is_some() {
+                .is_ok_and(|mut g| if explicit_target && selected_tool.is_some() {
                     g.admit_use_with(actor, self.clock_origin.elapsed())
                 } else {
                     g.admit(actor, self.clock_origin.elapsed())
