@@ -14,11 +14,13 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
     if !panel.selected {
         return;
     }
+    let mut receipt = panel.loot_receipt_sequence;
     for fact in facts {
         if let AnalyserFact::KillLoot {
             corpse_items, race, ..
         } = fact
         {
+            receipt = receipt.saturating_add(1);
             for item in corpse_items {
                 tracking::check_value(panel, item.item_type.get(), panel.auto_track_value);
             }
@@ -27,32 +29,37 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
                 .map(|item| item.item_type.get())
                 .filter(|id| panel.loot_tracked.contains(id))
                 .peekable();
-            if tracked.peek().is_some() {
+            let counted = tracked.peek().is_some();
+            if counted {
                 panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
                 for item in tracked {
-                    if panel.pending_drop_alerts.len() == tracking::MAX_TRACKED {
-                        panel.pending_drop_alerts.pop_front();
-                    }
-                    panel
-                        .pending_drop_alerts
-                        .push_back(tracking::DropAlert { item, race: *race });
+                    tracking::queue_alert(&mut panel.pending_drop_alerts, item, *race);
                 }
-            } else {
-                let unresolved: Vec<_> = corpse_items
-                    .iter()
-                    .map(|item| item.item_type.get())
-                    .filter(|id| panel.pending_drop_values.contains_key(id))
-                    .collect();
-                if !unresolved.is_empty() {
-                    if panel.pending_drop_groups.len() == super::tracking::MAX_RECENT {
-                        panel.pending_drop_groups.pop_front();
-                    }
-                    panel.pending_drop_groups.push_back(unresolved);
+            }
+            let unresolved: Vec<_> = corpse_items
+                .iter()
+                .map(|item| item.item_type.get())
+                .filter(|id| {
+                    panel.pending_drop_values.contains_key(id) && !panel.loot_tracked.contains(id)
+                })
+                .collect();
+            if !unresolved.is_empty() {
+                if panel.pending_drop_groups.len() == tracking::MAX_RECENT {
+                    panel.pending_drop_groups.pop_front();
                 }
+                panel
+                    .pending_drop_groups
+                    .push_back(tracking::PendingDropGroup {
+                        receipt,
+                        received_at: now,
+                        race: *race,
+                        items: unresolved,
+                        counted,
+                    });
             }
         }
     }
-    // Stamp drops in all reports after resolving any automatic selections.
+    // Stamp every report with the same receipt IDs before advancing the sequence.
     let mut reports = std::mem::take(&mut panel.reports);
     for report in reports.values_mut() {
         report.swap(panel);
@@ -61,9 +68,11 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
     }
     panel.reports = reports;
     apply_facts(panel, facts, now);
+    panel.loot_receipt_sequence = receipt;
 }
 fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
     let seconds = now.as_secs();
+    let mut receipt = panel.loot_receipt_sequence;
     for fact in facts {
         match fact {
             AnalyserFact::Kill { race } => {
@@ -86,6 +95,7 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
                 gold,
                 race,
             } => {
+                receipt = receipt.saturating_add(1);
                 panel.gold = panel.gold.saturating_add(*gold);
                 panel.gold_chart.add(seconds, *gold);
                 if *gold != 0 {
@@ -98,6 +108,7 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
                         u64::from(item.count.get()),
                         now,
                         *race,
+                        receipt,
                     );
                     if let Some(row) = super::state::items::record_item(
                         &mut panel.loot,
@@ -308,14 +319,7 @@ pub fn catalogue_result(
                 super::tracking::check_value(panel, item, threshold);
             }
         }
-        panel.pending_drop_groups.retain_mut(|items| {
-            if items.iter().any(|id| panel.auto_tracked.contains(id)) {
-                panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
-                return false;
-            }
-            items.retain(|id| panel.pending_drop_values.contains_key(id));
-            !items.is_empty()
-        });
+        tracking::resolve_pending(panel);
         panel.feedback = Some(tr!(
             "Item identities received; resolve again if more items remain"
         ));

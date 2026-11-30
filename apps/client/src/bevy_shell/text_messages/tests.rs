@@ -897,3 +897,75 @@ fn drop_tracker_untracked_kill_loot_shows_no_alert() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult {
+    use oteryn_session::{
+        CommandStatus, GatedCommandResult,
+        analyser_catalogue::{ItemInfo, encode_reply},
+        analyser_transport::{AnalyserFact, AnalyserItemCount},
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let mut host = HostOwner::new(None)?;
+    host.settings.preferences.game_window.loot_messages = false;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.bevy_analyser_initialize();
+    outbox.bevy_drop_tracker_names();
+    link.analyser_auto_value("100");
+    host.play = Some(crate::bevy_shell::owner::ActivePlay {
+        link,
+        view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+    });
+    let (mut app, _) = screen_app();
+    app.insert_non_send(host).init_resource::<Time<Real>>();
+    install(&mut app);
+    app.update();
+    outbox.push(vec![SessionEvent::AnalyserFacts(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: vec![AnalyserFact::KillLoot {
+            race: Some(NonZeroU32::MIN),
+            corpse_items: vec![AnalyserItemCount {
+                item_type: NonZeroU32::new(2).ok_or("item type")?,
+                count: NonZeroU16::MIN,
+            }],
+            gold: 0,
+        }],
+    })]);
+    app.update();
+    let mut texts = app
+        .world_mut()
+        .query_filtered::<&Text, With<TrackedDropAlert>>();
+    assert!(texts.single(app.world())?.0.is_empty());
+    let host = app.world().non_send::<HostOwner>();
+    host.play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .analyser_resolve_items();
+    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("catalogue request".into());
+    };
+    assert_eq!(
+        oteryn_session::analyser_catalogue::decode_request(&command.payload)?,
+        vec![2]
+    );
+    outbox.bevy_analyser_catalogue_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: encode_reply(&[ItemInfo {
+            item_type: 2,
+            name: "Gold coin".into(),
+            coin_worth: 100,
+        }])?,
+    });
+    app.update();
+    assert_eq!(
+        texts.single(app.world())?.0,
+        "Tracked drop: Gold coin from Cave rat"
+    );
+    Ok(())
+}
