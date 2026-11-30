@@ -2035,7 +2035,25 @@ async fn combat_rows(clients: &SeamClients<'_>, world: &BundleWorld, challenge_o
         let watch = row.0.watch();
         let result: TestResult = async {
             let _row = watch.enter();
-            let mut client = admit_row(clients, tag, usize::from(id != "C17d")).await?;
+            let challenge_slots = if id == "C17d" {
+                let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_F5_C17D_ACCOUNT").await?;
+                Some(fixture.replace_slot(clients, 0)?)
+            } else {
+                None
+            };
+            let challenge_clients = challenge_slots.as_ref().map(|(accounts, characters)| {
+                SeamClients { accounts, characters, ..*clients }
+            });
+            let clients = challenge_clients.as_ref().unwrap_or(clients);
+            let mut client = if challenge_clients.is_some() {
+                character_prep::declare_seeded("C17d.full", "knight,level-20,premium", "spell access inputs");
+                character_prep::Seeded {
+                    profile: "f5-c17d",
+                    reason: "Challenge tests retargeting rather than leveling",
+                }.connect(clients, tag, 0).await?
+            } else {
+                admit_row(clients, tag, 1).await?
+            };
             let mut peer_cancelled = false;
             let mut completed = false;
             let deadline = format!("{id} 420s journey deadline; required actions unproven");
@@ -2815,7 +2833,7 @@ async fn challenge(
     let vocation = current_vocation(client).await?;
     if !spell.vocations.contains(&vocation) {
         return Err(format!(
-            "Challenge requires an admitted Knight vocation {:?}; character_index=0 served={vocation:?}; reference bootstrap uses one profile for both characters; source:tools/qualification/node_boot/run.sh:1258",
+            "Challenge requires an admitted Knight vocation {:?}; dedicated caster served={vocation:?}",
             spell.vocations
         ).into());
     }
