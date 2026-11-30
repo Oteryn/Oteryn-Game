@@ -1502,6 +1502,7 @@ mod postgres {
                         operation: 4,
                         replayed: false,
                         floor_effect: None,
+                        ground_fluid: None,
                     };
                     // A real corpse already on this tile is not proof of a fresh arrival.
                     assert!(matches!(

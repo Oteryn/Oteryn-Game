@@ -1219,6 +1219,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             gate.start_drink(self.owner_ms())?;
         }
         let analyser_supply = restore.as_ref().map(|_| request.change.definition.clone());
+        let splash_cue = splash.as_ref().and_then(|splash| {
+            let (digest, key) = splash.placement.split_at_checked(32)?;
+            let map = self.bundle_map()?;
+            if digest != map.overlay.base().digest() {
+                return None;
+            }
+            let (at, _) = crate::map::view::placement_of(u64::from_be_bytes(key.try_into().ok()?))?;
+            Some((map, at, splash.fluid_subtype))
+        });
         let commit =
             self.root
                 .commit_item_fluid_at(self.character, self.holder, fence, request, splash);
@@ -1233,6 +1242,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Ok(Err(_)) => (UseDisposition::Rejected, false, false),
         };
+        if known_commit && let Some((map, at, subtype)) = splash_cue {
+            self.publish_quest_ground_add(map, at, None, subtype);
+        }
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if known_commit && let Some(restore) = restore {
