@@ -34,6 +34,8 @@ BUTTERFLY_REMAINS = 4378
 GROUPS = ("physical", "stack", "container", "temporal", "classification")
 # The Dwarf Letter bodies share root 6007, and Koshei adds root 7535.
 MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 74, 8, 256
+# Classic quests qualify eight additional roots and 26 additional stages.
+CLASSIC_ROOTS, CLASSIC_STAGES = 8, 26
 RAT_DEATH_BODY = 5964
 # Global Dead Rat documents the movable appearances in order. Animate Dead
 # Rune documents the initial ten-second window. The pinned XML binds the IDs
@@ -81,7 +83,14 @@ def required_with_loot_scope(root, creatures):
     if (
         not {"schema", "objectives", "sources"} <= set(ordinary)
         or set(ordinary)
-        - {"schema", "objectives", "sources", "capacity_projections", "loot_creatures"}
+        - {
+            "schema",
+            "objectives",
+            "sources",
+            "capacity_projections",
+            "loot_creatures",
+            "source_loot_probabilities_ppm",
+        }
         or ordinary.get("schema") != 1
         or not isinstance(ordinary["objectives"], list)
         or len(ordinary["objectives"]) > MAX_RULES
@@ -134,7 +143,7 @@ def required_with_loot_scope(root, creatures):
     loot_creatures = ordinary.get("loot_creatures", {})
     if (
         not isinstance(loot_creatures, dict)
-        or len(loot_creatures) > MAX_ROOTS
+        or len(loot_creatures) > MAX_ROOTS + CLASSIC_ROOTS
         or (loot_creatures and not ordinary["sources"])
     ):
         raise ValueError("QUEST_CORPSE_LOOT_REQUIREMENTS")
@@ -171,7 +180,8 @@ def required_with_loot_scope(root, creatures):
             raise ValueError("QUEST_CORPSE_RABBIT_SOURCE")
         roots.add(6017)
     required_roots = roots | loot_roots
-    if len(required_roots) > MAX_ROOTS:
+    renegade_orc_root = int(6001 in required_roots)
+    if len(required_roots) > MAX_ROOTS + CLASSIC_ROOTS + renegade_orc_root:
         raise ValueError("QUEST_CORPSE_ROOT_BOUNDS")
     return required_roots, loot_roots - roots
 
@@ -222,7 +232,11 @@ def decay_closure(roots, xml):
             if not 0 <= current <= 65535:
                 raise ValueError("QUEST_CORPSE_SOURCE_DECAY_TARGET")
         selected.update(chain)
-    if len(selected) > MAX_ITEMS:
+    # The Koshei quest provider adds a disjoint five-stage chain.
+    koshei_stages = 5 if 7535 in roots else 0
+    # The Renegade Orc adds the four-stage dead orc chain.
+    renegade_orc_stages = 4 if 6001 in roots else 0
+    if len(selected) > MAX_ITEMS + CLASSIC_STAGES + koshei_stages + renegade_orc_stages:
         raise ValueError("QUEST_CORPSE_CLOSURE_BOUNDS")
     return selected
 
@@ -333,6 +347,11 @@ def qualify(
     if (not fresh or plain) and "containersize" not in grizzly.source.attrs(node):
         source["semantics"]["container"] = copy.deepcopy(grizzly.source.NA)
     expected = source["semantics"]
+    # The native-goal owner supplies the canonical Ground definition before
+    # ordinary corpse registration applies the qualified portable stage.
+    if number == 4147 and not fresh and attributes.get("decayto") == "0":
+        expected["physical"]["value"]["pickupable"] = grizzly.source.K(False)
+        source["admission"]["legal_destinations"] = ["Ground"]
     if terminal_bones:
         # The shared bones already have an accepted weight. This admission supplies decay.
         canonical_weight = definition["semantics"]["physical"]["value"]["weight"]
@@ -512,7 +531,89 @@ def qualifications(root=ROOT, creatures=None, *, include_rat=False):
     return Qualification(roots, records, source_capacities, ordinary_loot_only)
 
 
-def admit(root, generated, profile_path, manifest_path, order, canonical):
+# Ordinary Crystal corpse providers own these eight quest decay chains when
+# installed. The quest still qualifies every stage for its loot and objectives.
+SHARED_ORDINARY_STAGES = frozenset(
+    f"oteryn:item.tibia.i{number}"
+    for number in (
+        6018, 4176, 4177, 4178,
+        16197, 16196, 16195, 16194,
+        17425, 17430, 17431, 17432,
+        18114, 18115, 18116, 18117,
+        21987, 21989, 21990, 21991,
+        31419, 31418, 31417, 31416,
+        31646, 31645, 31644, 31643,
+        36982, 36983, 36984, 36985,
+    )
+)
+
+
+def shared_ordinary_stages(root):
+    if (root / "imports/crystalserver/ordinary-corpses/item-ids.json").is_file():
+        return SHARED_ORDINARY_STAGES
+    return frozenset()
+
+
+def validate_shared_stages(records, qualified, shared_keys):
+    remaining = set(shared_keys)
+    for record in records:
+        key = record["production_definition"]["production_key"]
+        if key not in shared_keys:
+            continue
+        expected = qualified.records[key]
+        if key not in remaining or any(
+            record[field] != expected[field]
+            for field in ("production_definition", "production_binding", "admission")
+        ) or record["semantics"]["container"] != expected["semantics"]["container"]:
+            raise ValueError(f"Conflicting shared quest corpse custody: {key}")
+        # Timed quest transitions must still reach the same next stage. The
+        # ordinary corpse owner also supports untimed terminal remains.
+        temporal = expected["semantics"].get("temporal", {})
+        if temporal.get("value", {}).get("decay_target", {}).get("state") == "KNOWN":
+            if record["semantics"].get("temporal") != temporal:
+                raise ValueError(f"Conflicting shared quest corpse decay: {key}")
+        remaining.remove(key)
+    if remaining:
+        raise ValueError(f"Missing shared quest corpse profiles: {sorted(remaining)}")
+
+
+def published_corpse_profile(root, prior, record, ordinary_shared):
+    """Replay later source-owned projections when checking the final native profile."""
+    key = record["production_definition"]["production_key"]
+    item = int(record["production_binding"]["external_id"])
+    # Crystal 201189f8 items.xml:12592-12604,12738-12742 and appearances.dat
+    # (take=true, unmove=false) qualify the Renegade Orc's shared terminal
+    # remains for ordinary portable custody.
+    if item == 4147 and "CharacterInventory" in prior["admission"]["legal_destinations"]:
+        from ordinary_corpse_profiles import (
+            inherited_portable_stage_ids,
+            promote_inherited_portable_stage,
+        )
+
+        if item in inherited_portable_stage_ids(root):
+            record = copy.deepcopy(record)
+            promote_inherited_portable_stage(item, record)
+    if key in ordinary_shared and "temporal" not in prior["semantics"]:
+        from ordinary_corpse_profiles import read
+
+        # The movable-stage owner publishes the terminal retirement schedule
+        # through MINT. Omit the native timer only for its exact captured stage.
+        stage = dict(read(root, "movable-stages")).get(item)
+        known = grizzly.source.K
+        if stage and stage["target"] is None and record["semantics"]["temporal"] == known(
+            {
+                "consumption_mode": known("DURABLE_ABSOLUTE_DEADLINE"),
+                "duration": known(stage["duration_millis"]),
+                "stop_duration": known(False),
+                "decay_target": grizzly.source.NA,
+            }
+        ):
+            record = copy.deepcopy(record)
+            del record["semantics"]["temporal"]
+    return record
+
+
+def admit(root, generated, profile_path, manifest_path, order, canonical, *, shared_keys=frozenset()):
     creatures = json.loads(
         generated[CREATURES] if CREATURES in generated else (root / CREATURES).read_bytes()
     )
@@ -521,15 +622,20 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
     existing = {row["production_definition"]["production_key"]: row for row in document["records"]}
     if len(existing) != len(document["records"]):
         raise ValueError("QUEST_CORPSE_DUPLICATE_NATIVE_PROFILE")
+    ordinary_shared = shared_ordinary_stages(root)
     for key, record in qualified.records.items():
+        if key in shared_keys:
+            continue
         if key in existing:
             prior = existing[key]
+            record = published_corpse_profile(root, prior, record, ordinary_shared)
             if (
                 prior["production_definition"] != record["production_definition"]
                 or prior["production_binding"] != record["production_binding"]
                 or prior["admission"] != record["admission"]
                 or any(
-                    prior["semantics"][group] != record["semantics"][group]
+                    prior["semantics"].get(group, grizzly.source.U)
+                    != record["semantics"].get(group, grizzly.source.U)
                     for group in GROUPS
                     if group != "classification"
                 )

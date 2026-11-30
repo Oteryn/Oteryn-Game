@@ -77,6 +77,7 @@ FIXED_PUBLIC_BOSSES = {
     "oteryn:creature.morguthis": (33172, 32694, 14, 90),
     "oteryn:creature.omruc": (33201, 33001, 14, 90),
     "oteryn:creature.rahemos": (33076, 32780, 14, 90),
+    "oteryn:creature.renegade_orc": (33059, 31299, 7, 90),
     "oteryn:creature.thalas": (33396, 32839, 14, 90),
     "oteryn:creature.vashresamun": (33121, 32655, 15, 90),
 }
@@ -485,10 +486,14 @@ def convert(xml: bytes) -> dict[str, str]:
                     sys.exit(f"{key}: fixed public boss spawn differs from its source")
                 scheduled = {key: value for key, value in point.items() if key != "respawn_ms"}
                 scheduled["boss_policy"] = {"respawn": {"min_s": seconds, "max_s": seconds}}
-                suffix = "pharaoh" if creature in PHARAOHS else "fixed_boss"
+                if creature == "oteryn:creature.renegade_orc":
+                    spawn_key = key
+                else:
+                    suffix = "pharaoh" if creature in PHARAOHS else "fixed_boss"
+                    spawn_key = f"{key}.{suffix}"
                 fixed_bosses[creature] = {"declaration": {
                     "centre": {"floor": cz, "x": cx, "y": cy},
-                    "identity": {"key": f"{key}.{suffix}", "revision": "definition-r1"},
+                    "identity": {"key": spawn_key, "revision": "definition-r1"},
                     "points": [scheduled],
                 }}
             elif point["creature"] == FRONTIER_MINE_LEADER:
@@ -561,6 +566,7 @@ def convert(xml: bytes) -> dict[str, str]:
         sys.exit("Koshei mainland spawn missing from the pinned source")
     records.append(koshei_spawn)
     records.extend(fixed_bosses[key] for key in sorted(PHARAOHS))
+    renegade = fixed_bosses.pop("oteryn:creature.renegade_orc")
     records.extend(fixed_bosses[key] for key in sorted(fixed_bosses.keys() - PHARAOHS))
     if corrections:
         sys.exit(f"spawn reconciliation matches no donor point: {sorted(corrections)}")
@@ -570,6 +576,7 @@ def convert(xml: bytes) -> dict[str, str]:
     if mine_leader is None:
         sys.exit("Farmine mine leader placement is missing")
     records.append(mine_leader)
+    records.append(renegade)
     files, shards, retained_records = {}, [], []
     for start in range(0, len(records), SHARD_SIZE):
         part = records[start : start + SHARD_SIZE]

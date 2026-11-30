@@ -2,6 +2,21 @@
 use super::*;
 use crate::durability::quest_state::CommittedQuestTransition;
 
+pub(super) fn hoard_message(item: &str) -> Option<String> {
+    let treasure = match item {
+        "oteryn:item.tibia.i3035" => "a platinum coins",
+        "oteryn:item.tibia.i3029" => "some gems",
+        "oteryn:item.tibia.i3089" => "a life ring",
+        "oteryn:item.tibia.i3039" => "a red gem",
+        "oteryn:item.tibia.i237" => "a mana potion",
+        "oteryn:item.tibia.i236" => "a health potion",
+        _ => return None,
+    };
+    Some(format!(
+        "It is impossible to take along all of the treasures here. But you pick out {treasure}"
+    ))
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A death can advance the Character revision without changing its quest tracks.
     /// Encounter credit needs a coherent predecessor before the tomb receipt is applied.

@@ -198,11 +198,11 @@
   "outputs": [
     {
       "path": "npc.json.gz",
-      "sha256": "e3893b94bfd234a99c0b0d0a4b0671fa53ea2d3641af261a8b614868fe57c31c"
+      "sha256": "8a57185b7ee767dc6a3c5bf25f929fc9b39742e06cd35409e0027ff9fde25aa0"
     },
     {
       "path": "npc-index.json",
-      "sha256": "6075d7c696290e0aa4082817bba0d29c1e4b13049708196a791c39f7aa17598f"
+      "sha256": "9e1ee7842142a540c8853b364b97c774c8fdd3542303e8f18cc637a451396412"
     },
     {
       "path": "rewards.json.gz",
@@ -210,7 +210,7 @@
     },
     {
       "path": "npc-dependencies.json",
-      "sha256": "595f719261afccd1e2beb5ecf7b4ad341fe1315fa7df7c03620fa3f3aaba5200"
+      "sha256": "ac9d8ecda22595c888dff64470512d927e9396e7236bc8268821691d87b81902"
     },
     {
       "path": "gap-triage.json",
@@ -274,15 +274,15 @@
     },
     {
       "path": "components248/crosswalk.json",
-      "sha256": "7359a7ab4c2e2616c17db22800d70082cd5c21e983a4b60aecddafacb1b0e765"
+      "sha256": "c01787e421da21d0ef1800579699b2c3233a016b763660edc687f5b28370629c"
     },
     {
       "path": "components248/dialogue.json.gz",
-      "sha256": "835ebc6006d7702b2b91e59b6f706cd52d6661366bf3079f141d2a3e23d135f8"
+      "sha256": "654d51f8260642c2c9d6a40bb26f6331bbe585db26ba6ce3519eabd7c438f253"
     },
     {
       "path": "components248/summary.json",
-      "sha256": "013ce5eee71c236aa3fb0ea14539ba63e10a2ce4073f080672b8976b709dd2fb"
+      "sha256": "859fbecee09b2b7c739569269e0cc4ca93317ee45fed09c5d08445bbd31bd563"
     },
     {
       "path": "refinements/conditions.json",

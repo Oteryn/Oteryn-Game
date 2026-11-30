@@ -3,7 +3,49 @@ use super::{Offer, Offers};
 use oteryn_gameplay_quests::quest::QuestStateCatalogue;
 use std::collections::BTreeMap;
 
+// Every speaker has the same offer and cancellation. Their paid confirmation
+// remains the separate source-authored reward callback.
+const TRAVORA_SELLERS: &[&str] = &[
+    "oteryn:npc.captain_bluebear",
+    "oteryn:npc.captain_breezelda",
+    "oteryn:npc.captain_fearless",
+    "oteryn:npc.captain_greyhound",
+    "oteryn:npc.captain_pelagia",
+    "oteryn:npc.captain_seagull",
+    "oteryn:npc.captain_seahorse",
+    "oteryn:npc.captain_sinbeard",
+    "oteryn:npc.captain_waverider",
+    "oteryn:npc.charles",
+    "oteryn:npc.jack_fate",
+    "oteryn:npc.karith",
+    "oteryn:npc.petros",
+];
+
 impl Offer {
+    pub(super) fn matches_npc(&self, npc: &str) -> bool {
+        self.npc == npc
+            || self.shared_with.as_deref() == Some(npc)
+            || (self.shared_travora_ticket_dialogue && TRAVORA_SELLERS.contains(&npc))
+    }
+
+    pub(super) fn valid_travora_sharing(&self) -> bool {
+        !self.shared_travora_ticket_dialogue
+            || (self.npc == "oteryn:npc.captain_breezelda"
+                && self.shared_with.is_none()
+                && self.transition.is_none()
+                && !self.any_topic
+                && self.exclude_topic.is_none()
+                && !self.preserve_topic
+                && !self.open_shop
+                && !self.source_dialogue
+                && self.reward_order.is_none()
+                && match (self.topic, self.next_topic) {
+                    (0, 3810) => self.keywords == ["ticket"],
+                    (3810, 0) => self.keywords == ["no"],
+                    _ => false,
+                })
+    }
+
     pub(super) fn matches_keyword(&self, text: &str) -> bool {
         if self
             .exclude_keywords
@@ -13,6 +55,9 @@ impl Offer {
             return false;
         }
         if self.crystal_keyword {
+            if self.npc == "oteryn:npc.zalamon" && text == "wrath mission" {
+                return self.keywords.iter().any(|word| word == text);
+            }
             self.keywords
                 .iter()
                 .any(|word| super::crystal_keyword(text, word))
@@ -34,7 +79,7 @@ impl Offer {
         tracks: &BTreeMap<String, i64>,
         quest_now: Option<i64>,
     ) -> bool {
-        self.npc == npc
+        self.matches_npc(npc)
             && self.matches_topic(topic)
             && self.matches_keyword(text)
             && self.storage.iter().all(|s| {

@@ -53,6 +53,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/outfit-completions.json"),
     include_str!("../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
     include_str!("../../../../content/quests/npc-callbacks/token-exchanges.json"),
+    include_str!("../../../../content/quests/npc-callbacks/classic-quest-rewards.json"),
     include_str!("../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../content/quests/npc-callbacks/classic-missions.json"),
     include_str!("../../../../content/quests/npc-callbacks/fibula.json"),
@@ -1569,6 +1570,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn classic_reward_contacts_use_their_authored_messages() -> Result<(), &'static str> {
+        let trooper = reward_messages("oteryn:npc.gnome_trooper").ok_or("Gnome Trooper")?;
+        assert_eq!(trooper.greet, "Greetings, |PLAYERNAME|.");
+        for key in ["gnomargery", "gnombold", "gnomilly", "gnommander"] {
+            let messages = reward_messages(&format!("oteryn:npc.{key}")).ok_or(key)?;
+            assert_eq!(messages.farewell, "Good bye, |PLAYERNAME|.");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn m04_native_terminal_npcs_have_talk_entries_without_static_keyword_authority()
     -> Result<(), String> {
         let catalogue = crate::content::NpcDataCatalogue::load(
@@ -1628,6 +1640,13 @@ mod tests {
             assert!(!entry.greeting_reply.is_empty());
             source_dialogue_tests::assert_reward_lore(name, entry);
         }
+        let rotem = "oteryn:npc.rotem_valos";
+        assert!(!reward_callback_npc(rotem));
+        let native_book = NpcTalkBook::from_model_with_native_quests(&model, &[rotem]);
+        let entry = native_book.get(rotem).ok_or("Rotem's conversation")?;
+        assert!(entry.admitted_dialogue);
+        assert!(entry.dialogue_keywords.is_empty());
+        assert!(!entry.matches_focus_or_dialogue("map"));
         assert!(!reward_callback_npc("oteryn:npc.unqualified"));
         Ok(())
     }

@@ -19,12 +19,19 @@ fn koshei_validator_accepts_definition_route_and_refuses_appearance_only() -> Te
             1 => bad.trigger = world_callbacks::Trigger::StepIn,
             2 => bad.item_on_target.as_mut().ok_or("tool")?.selected_instance = false,
             3 => bad.selector.appearance = Some(7535),
-            _ => bad.world_requirements.push(world_callbacks::WorldRequirement {
-                position: world_callbacks::Position { x: 1, y: 1, floor: -8 },
-                appearance: 162,
-                ground_stack: None,
-                ground: None,
-            }),
+            _ => bad
+                .world_requirements
+                .push(world_callbacks::WorldRequirement {
+                    hidden: false,
+                    position: world_callbacks::Position {
+                        x: 1,
+                        y: 1,
+                        floor: -8,
+                    },
+                    appearance: 162,
+                    ground_stack: None,
+                    ground: None,
+                }),
         }
         assert!(world_callbacks::validate_callbacks(&[bad]).is_err());
     }
@@ -34,18 +41,22 @@ fn koshei_validator_accepts_definition_route_and_refuses_appearance_only() -> Te
 #[test]
 fn koshei_validator_accepts_distinct_tools_and_refuses_overlapping_alternatives() -> TestResult {
     let mut primary = source::callback()?;
-    primary.item_on_target.as_mut().ok_or("primary tool")?.alternatives = vec![
-        "oteryn:item.tibia.i7533".into(),
-    ];
+    primary
+        .item_on_target
+        .as_mut()
+        .ok_or("primary tool")?
+        .alternatives = vec!["oteryn:item.tibia.i7533".into()];
     let mut other = primary.clone();
     other.key.push_str("-different-tool");
     let tool = other.item_on_target.as_mut().ok_or("other tool")?;
     tool.item = "oteryn:item.tibia.i3031".into();
     tool.alternatives.clear();
     world_callbacks::validate_callbacks(&[primary.clone(), other.clone()])?;
-    other.item_on_target.as_mut().ok_or("other tool")?.alternatives = vec![
-        "oteryn:item.tibia.i7533".into(),
-    ];
+    other
+        .item_on_target
+        .as_mut()
+        .ok_or("other tool")?
+        .alternatives = vec!["oteryn:item.tibia.i7533".into()];
     assert!(world_callbacks::validate_callbacks(&[primary, other]).is_err());
     Ok(())
 }

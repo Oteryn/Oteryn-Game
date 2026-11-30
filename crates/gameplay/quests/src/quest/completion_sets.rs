@@ -284,8 +284,72 @@ pub fn extend(base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> 
     catalogue.authored_bindings = base.authored_bindings;
     catalogue.native_recipe_evidence = base.native_recipe_evidence;
     retain_alawar_predecessor(&mut catalogue, &rules)?;
+    retain_draconia_predecessor(&mut catalogue, &rules)?;
     catalogue.completion_sets = rules;
     Ok(catalogue)
+}
+
+// The two corrected door placements changed their transition binding digests.
+// Reconstruct the saved completion-set hash using the old depth byte.
+fn retain_draconia_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+    rules: &BTreeMap<String, CompletionSet>,
+) -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.draconia_quest";
+    let Some(binding) = catalogue.authored_bindings().and_then(|bindings| {
+        bindings
+            .quests
+            .iter()
+            .find(|binding| binding.quest == QUEST)
+    }) else {
+        return Ok(());
+    };
+    let mut transitions: BTreeMap<_, _> = catalogue
+        .transitions
+        .iter()
+        .filter(|(_, transition)| transition.quest == QUEST)
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    for (x, y) in [(32675_u64, 31649_u64), (32676, 31671)] {
+        let placement = (x << 32) | (y << 16) | (10 << 8) | 1;
+        let Some((door, completes)) =
+            binding
+                .stages
+                .iter()
+                .find_map(|stage| match &stage.trigger {
+                    authored_bindings::Trigger::DoorUse { usage }
+                        if usage.native_placement_key == placement && usage.key_number == 3012 =>
+                    {
+                        Some((usage, stage.completes))
+                    }
+                    _ => None,
+                })
+        else {
+            return Ok(());
+        };
+        let mut previous = door.clone();
+        previous.native_placement_key = (x << 32) | (y << 16) | (246 << 8) | 1;
+        transitions.insert(previous.key.clone(), previous.transition(QUEST, completes)?);
+    }
+    let rule = rules.get(QUEST).ok_or("Draconia completion rule")?;
+    let hash = Sha256::new()
+        .chain_update(super::definition_hash(
+            QUEST,
+            &catalogue.tracks,
+            &transitions,
+        ))
+        .chain_update(serde_json::to_vec(rule).map_err(|error| error.to_string())?)
+        .finalize()
+        .into();
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
 }
 
 // The original approach and the two independent chest transitions have the same
@@ -476,7 +540,8 @@ mod tests {
         let lowered = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = lowered.catalogue();
-        assert_eq!(catalogue.completion_sets.len(), 26);
+        // Devil Helmet and Dragon Corpse add two source claim sets.
+        assert_eq!(catalogue.completion_sets.len(), 28);
         for (quest, rule) in &catalogue.completion_sets {
             if quest == "oteryn:quest.fanfare_quest" {
                 // Crystal chest.lua:1680-1687: the access key is not final loot.
@@ -490,6 +555,14 @@ mod tests {
                     rule.groups,
                     vec![vec![
                         "oteryn:quest-progress/kv/legiondawnport/claimed".to_owned()
+                    ]]
+                );
+            } else if quest == "oteryn:quest.dragon_corpse_quest" {
+                assert!(rule.mint_only);
+                assert_eq!(
+                    rule.groups,
+                    vec![vec![
+                        "oteryn:quest-progress/kv/dragoncorpse/claimed".to_owned()
                     ]]
                 );
             } else {
@@ -584,16 +657,18 @@ mod journey_predecessor_tests {
         let active =
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
         let active = active.catalogue();
-        for (quest, transition, saved) in [
+        for (quest, transition, saved, now) in [
             (
                 "oteryn:quest.the_new_frontier_quest",
                 "oteryn:quest-reward/l2-cael-tome-2",
                 "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
+                72_000,
             ),
             (
                 "oteryn:quest.the_shattered_isles_quest",
                 "oteryn:quest-callback/authored-shattered-isles-ring",
                 "oteryn:quest-progress/quest/u7_8/the_shattered_isles/the_governor_daughter",
+                0,
             ),
         ] {
             let pin = previous.catalogue().definition_hash(quest).ok_or(quest)?;
@@ -603,8 +678,14 @@ mod journey_predecessor_tests {
                 .clone();
             progress.insert(saved.to_owned(), 1);
             let transition = active.transition(transition).ok_or(transition)?;
+            if now != 0 {
+                assert!(matches!(
+                    active.evaluate(transition, &progress, now - 1),
+                    Err(crate::quest::QuestRefusal::TomeDeliveryCooldown)
+                ));
+            }
             let changes = active
-                .evaluate(transition, &progress, 0)
+                .evaluate(transition, &progress, now)
                 .map_err(|error| format!("{quest}: {error:?}"))?;
             assert!(
                 changes

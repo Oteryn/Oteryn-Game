@@ -46,7 +46,8 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
         // The Skull of Ratha coverage case also calls the shared M35 scenario.
         if matches!(
             module,
-            "mod m35_claim_sets;"
+            "mod bear_room_beggar_battle_axe;"
+                | "mod m35_claim_sets;"
                 | "mod qa_global_reward_corrections;"
                 | "mod qc_chests;"
                 | "mod qready1_reward_claims;"

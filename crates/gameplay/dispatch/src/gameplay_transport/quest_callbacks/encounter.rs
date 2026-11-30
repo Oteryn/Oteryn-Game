@@ -1,10 +1,10 @@
 //! Source parties are the players standing on the exact staging tiles, not a social-party id.
-use super::super::grizzly_kills::KosheiVisitClaim;
+use super::super::grizzly_kills::{KosheiVisitClaim, PreparedEncounter};
 use super::*;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
 use oteryn_gameplay_entities::carrier::encounter_access::{
-    EncounterDefenders, ReservedQuestEncounter, StagedQuestEncounter,
+    EncounterDefenders, EncounterSpawnReservation, ReservedQuestEncounter,
 };
 use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
 use std::sync::Arc;
@@ -15,19 +15,21 @@ pub(super) struct PreparedPhase {
     roster: Option<EncounterDefenders>,
 }
 
-struct EncounterCreditPublication {
-    cache: std::sync::Arc<std::sync::Mutex<super::super::grizzly_kills::GrizzlyCaptureCache>>,
-    prepared: super::super::grizzly_kills::PreparedEncounter,
+type EncounterPlayer = (ExactActorRef, GameSessionId, MovementPositionSnapshot);
+
+pub(super) struct ReservedEncounter {
+    pub(super) slots: EncounterSpawnReservation,
+    players: Vec<EncounterPlayer>,
 }
 
-pub(super) type StagedSourceBoss<'owner> =
-    SourceBossProjection<StagedQuestEncounter<'owner, PreparedPhase>>;
-
-pub(super) struct SourceBossProjection<N> {
-    native: N,
-    pub(super) players: Vec<(ExactActorRef, GameSessionId, MovementPositionSnapshot)>,
-    capture: Option<EncounterCreditPublication>,
-    visit: Option<EncounterVisit>,
+enum PaidEncounter<'a> {
+    Reserve(&'a mut Option<ReservedEncounter>),
+    Hold(&'a mut Option<ReservedSourceBoss>),
+    Publish {
+        players: &'a [EncounterPlayer],
+        actors: Option<&'a [ExactActorRef]>,
+        lever: &'a mut Option<crate::map::facts::SourceBossLeverProjection>,
+    },
 }
 
 pub(super) fn koshei_defender(
@@ -58,19 +60,7 @@ pub(super) fn koshei_defender(
 
 pub(super) struct ReservedSourceBoss {
     pub(super) native: ReservedQuestEncounter,
-    pub(super) players: Vec<(ExactActorRef, GameSessionId, MovementPositionSnapshot)>,
-}
-
-impl StagedSourceBoss<'_> {
-    pub(super) fn reserve(self) -> Result<ReservedSourceBoss, UseDisposition> {
-        Ok(ReservedSourceBoss {
-            native: self
-                .native
-                .reserve()
-                .map_err(|_| UseDisposition::Rejected)?,
-            players: self.players,
-        })
-    }
+    pub(super) players: Vec<EncounterPlayer>,
 }
 
 pub(in crate::gameplay_transport) fn room_contains(
@@ -228,15 +218,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
-    pub(super) fn stage_source_boss<'owner>(
+    pub(super) fn stage_source_boss(
         &self,
-        runtime: &'owner mut ChannelRuntimeV1,
+        runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
         actor: ExactActorRef,
         session: GameSessionId,
         source: &super::court_warlock::SourceBossUse<'_>,
-        paid_players: Option<&[(ExactActorRef, GameSessionId, MovementPositionSnapshot)]>,
-    ) -> Result<StagedSourceBoss<'owner>, UseDisposition> {
+    ) -> Result<ReservedSourceBoss, UseDisposition> {
         let mut staged = None;
         let disposition = self.quest_encounter(
             runtime,
@@ -252,60 +241,90 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             source.cause,
             None,
             None,
-            Some(&mut staged),
-            paid_players,
+            Some(PaidEncounter::Hold(&mut staged)),
+            None,
         );
         staged.ok_or(disposition)
     }
 
-    pub(super) fn publish_source_boss(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn publish_reserved_encounter(
         &self,
-        staged: StagedSourceBoss<'_>,
+        reserved: ReservedEncounter,
+        runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
         map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        revision: u64,
+        after: EntryFacts,
+        cause: QuestCause,
         lever: crate::map::facts::SourceBossLeverProjection,
-    ) {
-        self.publish_staged_encounter(staged, states, map, lever, None);
+        personal: Option<&mut personal_encounter::Reservation<'_>>,
+    ) -> UseDisposition {
+        let mut lever = Some(lever);
+        reserved
+            .slots
+            .publish(runtime, |runtime, actors| {
+                self.quest_encounter(
+                    runtime,
+                    states,
+                    actor,
+                    session,
+                    map,
+                    callback,
+                    key,
+                    revision,
+                    after,
+                    false,
+                    cause,
+                    personal,
+                    None,
+                    Some(PaidEncounter::Publish {
+                        players: &reserved.players,
+                        actors: Some(actors),
+                        lever: &mut lever,
+                    }),
+                    Some(&reserved.players),
+                )
+            })
+            .unwrap_or(UseDisposition::StaleState)
     }
 
-    fn publish_staged_encounter(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn publish_paid_boss_projection(
         &self,
-        staged: StagedSourceBoss<'_>,
+        runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
-        map: &BundleMap,
-        lever: crate::map::facts::SourceBossLeverProjection,
-        reservation: Option<&mut personal_encounter::Reservation<'_>>,
-    ) {
-        let (runtime, (snapshots, prepared)) = staged.native.publish();
-        if let (Some(capture), Some(roster)) = (staged.capture, prepared.roster) {
-            capture
-                .cache
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .publish_encounter(capture.prepared, roster);
-        }
-        if let Some(phase) = prepared.phase {
-            states
-                .encounter_phases
-                .active
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(phase);
-        }
-        if let Some(mut visit) = staged.visit {
-            visit.creatures.clone_from(&prepared.actors);
-            self.states
-                .quest_callbacks
-                .encounters
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(visit);
-        }
-        if let Some(reservation) = reservation {
-            reservation.publish_staged(runtime, prepared.actors);
-        }
-        lever.publish();
-        self.project_encounter_movements(runtime, states, map, staged.players, snapshots);
+        actor: ExactActorRef,
+        session: GameSessionId,
+        source: &super::court_warlock::SourceBossUse<'_>,
+        players: &[EncounterPlayer],
+        lever: &mut Option<crate::map::facts::SourceBossLeverProjection>,
+    ) -> UseDisposition {
+        self.quest_encounter(
+            runtime,
+            states,
+            actor,
+            session,
+            source.map,
+            source.callback,
+            source.key,
+            source.revision,
+            source.after,
+            false,
+            source.cause,
+            None,
+            None,
+            Some(PaidEncounter::Publish {
+                players,
+                actors: None,
+                lever,
+            }),
+            Some(players),
+        )
     }
 
     #[allow(
@@ -315,7 +334,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn deliver_coffin(
         &self,
         mut runtime_guard: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
-        mut spell_guard: tokio::sync::MutexGuard<'_, ChannelSpellStates>,
+        mut states_guard: tokio::sync::MutexGuard<'_, ChannelSpellStates>,
         actor: ExactActorRef,
         session: GameSessionId,
         map: &BundleMap,
@@ -329,13 +348,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reservation: Option<&mut personal_encounter::Reservation<'_>>,
         kind: VampireCoffinKind,
     ) -> UseDisposition {
+        let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
         let (Some(fence), QuestCause::Use(command), Some(reservation)) =
             (fence, cause, reservation)
         else {
             return UseDisposition::Rejected;
         };
-        let runtime = &mut *runtime_guard;
-        let states = &mut *spell_guard;
         let content = runtime.content_pin().server_artifact_digest();
         let Some(coffin) = map.facts.reserve_source_boss_lever(key, expected, after) else {
             return UseDisposition::Rejected;
@@ -355,25 +373,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             cause,
             Some(reservation),
             None,
-            Some(&mut staged),
+            Some(PaidEncounter::Reserve(&mut staged)),
             None,
         );
-        let Some(staged) = staged else {
+        let Some(reserved) = staged else {
             return disposition;
         };
-        let [count] = staged.native.prepared().actors.as_slice() else {
+        let [count] = reserved.slots.actors() else {
             return UseDisposition::Rejected;
         };
         let count = *count;
-        let Ok(held) = staged.reserve() else {
-            return UseDisposition::Rejected;
-        };
-        drop(spell_guard);
+        drop(states_guard);
         drop(runtime_guard);
         #[cfg(test)]
-        if let Ok(barrier) =
-            super::court_warlock::PRE_SOURCE_BOSS_CHARGE.try_with(std::sync::Arc::clone)
-        {
+        if let Ok(barrier) = super::PRE_SOURCE_BOSS_CHARGE.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
@@ -408,48 +421,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             delivery
         };
         if matches!(delivery, Ok(true)) {
-            let (mut runtime, mut states) = self.quest_turn_with(&self.states.spell_states).await;
-            let published = held.native.publish(&mut runtime, |runtime| {
-                let mut staged = None;
-                self.quest_encounter(
-                    runtime,
-                    &mut states,
-                    actor,
-                    session,
-                    map,
-                    callback,
-                    key,
-                    expected,
-                    after,
-                    false,
-                    cause,
-                    Some(reservation),
-                    None,
-                    Some(&mut staged),
-                    None,
-                );
-                let Some(staged) = staged else { return false };
-                if staged.players != held.players
-                    || staged.native.prepared().actors.as_slice() != [count]
-                {
-                    return false;
-                }
-                self.publish_staged_encounter(staged, &mut states, map, coffin, Some(reservation));
-                true
-            });
-            drop(held);
-            runtime.reclaim_abandoned_quest_encounter();
-            if published {
-                UseDisposition::Committed
-            } else {
-                UseDisposition::Rejected
+            let (mut runtime, mut states) = self.lock_callback_guards().await;
+            // The durable delivery row owns recovery even if the live publication conflicts.
+            if let Ok(mut records) = self.states.quest_callbacks.records.lock()
+                && records
+                    .get(&session)
+                    .is_some_and(|record| record.cause == cause && record.actor == actor)
+            {
+                records.remove(&session);
             }
+            if !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+                || !runtime
+                    .bound_attacker_lease(actor, session)
+                    .is_ok_and(|lease| {
+                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                            && lease.generation() == fence.character_lease_generation
+                    })
+            {
+                reserved.slots.cancel(&mut runtime);
+                return UseDisposition::StaleState;
+            }
+            self.publish_reserved_encounter(
+                reserved,
+                &mut runtime,
+                &mut states,
+                actor,
+                session,
+                map,
+                callback,
+                key,
+                expected,
+                after,
+                cause,
+                coffin,
+                Some(reservation),
+            )
         } else {
-            drop(held);
-            self.runtime
-                .lock()
-                .await
-                .reclaim_abandoned_quest_encounter();
+            reserved.slots.cancel(&mut *self.runtime.lock().await);
             // The payment is durable. A fresh use may recover it after an
             // abandoned delivery, including when its identity write committed.
             if matches!(
@@ -498,9 +506,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn quest_encounter<'owner>(
+    fn quest_encounter(
         &self,
-        runtime: &'owner mut ChannelRuntimeV1,
+        runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -513,8 +521,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         cause: QuestCause,
         reservation: Option<&mut personal_encounter::Reservation<'_>>,
         projection: Option<&QuestCallbackProjection>,
-        staged_source_boss: Option<&mut Option<StagedSourceBoss<'owner>>>,
-        paid_players: Option<&[(ExactActorRef, GameSessionId, MovementPositionSnapshot)]>,
+        staged_source_boss: Option<PaidEncounter<'_>>,
+        paid_players: Option<&[EncounterPlayer]>,
     ) -> UseDisposition {
         let Some(encounter) = &callback.effects.encounter else {
             return UseDisposition::Rejected;
@@ -536,6 +544,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let ready = oteryn_gameplay_quests::quest::world_callbacks::personal_trial::admitted(
                     callback,
                 )
+                    || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(
+                        callback,
+                    )
+                    .is_some()
                     || (callback.starts_merchant_wave() && projection.is_some());
                 let ready = ready
                     && encounter.players.is_empty()
@@ -779,9 +791,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map(|(actor, session, _)| (*actor, *session))
             .collect();
         let scoped_hash = self.quest_catalogue.as_deref().and_then(|catalogue| {
+            use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
             let bindings = catalogue.authored_bindings()?;
             bindings.quests.iter().find(|quest| quest.stages.iter().any(|stage|
-                matches!(&stage.trigger, oteryn_gameplay_quests::quest::authored_bindings::Trigger::MapUse { callback: source }
+                matches!(&stage.trigger, Trigger::MapUse { callback: source } | Trigger::StepIn { callback: source }
                     if source.as_ref() == callback))
                 && quest.stages.iter().any(|stage|
                     matches!(&stage.trigger, oteryn_gameplay_quests::quest::authored_bindings::Trigger::Kill { counter }
@@ -812,20 +825,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let prepared = if let (Some(capture), Some(hash)) = (capture.as_mut(), scoped_hash) {
-            match capture.prepare_encounter(
-                runtime,
-                &callback.key,
-                hash,
-                &party,
-                native_claim.clone(),
-            ) {
-                Ok(prepared) => Some(prepared),
-                Err(_) => return UseDisposition::Rejected,
-            }
-        } else {
-            None
-        };
+        let prepared: Option<PreparedEncounter> =
+            if let (Some(capture), Some(hash)) = (capture.as_mut(), scoped_hash) {
+                match capture.prepare_encounter(
+                    runtime,
+                    &callback.key,
+                    hash,
+                    &party,
+                    native_claim.clone(),
+                ) {
+                    Ok(prepared) => Some(prepared),
+                    Err(_) => return UseDisposition::Rejected,
+                }
+            } else {
+                None
+            };
         if native_koshei.is_some() && prepared.is_none() {
             return UseDisposition::Rejected;
         }
@@ -896,33 +910,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     roster,
                 })
         };
-        if let Some(staged) = staged_source_boss {
-            let Ok(native) = runtime.stage_quest_encounter_with_phase(proofs, &monsters, bind)
-            else {
-                return UseDisposition::Rejected;
-            };
-            let capture = prepared.zip(attack.as_ref()).map(|(prepared, attack)| {
-                EncounterCreditPublication {
-                    cache: attack.kills().1.clone(),
-                    prepared,
-                }
-            });
-            *staged = Some(StagedSourceBoss {
-                native,
-                players,
-                capture,
-                visit: visits.as_ref().map(|_| EncounterVisit {
-                    room_return: None,
-                    room: encounter.clone(),
-                    participants: party,
-                    creatures: Vec::new(),
-                    native_claim: None,
-                }),
-            });
-            return UseDisposition::Committed;
-        }
-        // Crystal returns the hunter to the tile they stepped from, including
-        // when the durable entry receipt is recovered on a later owner turn.
+        // The timed return belongs to the exact STEP that entered the room.
         let room_return = if let Some(delay) = encounter.return_after_ms {
             let Ok(Some(exit)) = STEP_ORIGIN.try_with(|position| *position) else {
                 return UseDisposition::Rejected;
@@ -938,6 +926,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let paid = staged_source_boss.is_some();
+        let result = if let Some(action) = staged_source_boss {
+            let Ok(native) = runtime.stage_quest_encounter_with_phase(proofs, &monsters, bind)
+            else {
+                return UseDisposition::Rejected;
+            };
+            match action {
+                PaidEncounter::Reserve(out) => {
+                    let actors = native.prepared().actors.clone();
+                    let Ok(slots) = native.reserve_spawns(
+                        actor,
+                        session,
+                        actors,
+                        party.iter().map(|(member, _)| *member).collect(),
+                        local(encounter.room_min),
+                        local(encounter.room_max),
+                    ) else {
+                        return UseDisposition::Rejected;
+                    };
+                    *out = Some(ReservedEncounter { slots, players });
+                    return UseDisposition::Committed;
+                }
+                PaidEncounter::Hold(out) => {
+                    let Ok(held) = native.reserve() else {
+                        return UseDisposition::Rejected;
+                    };
+                    *out = Some(ReservedSourceBoss {
+                        native: held,
+                        players,
+                    });
+                    return UseDisposition::Committed;
+                }
+                PaidEncounter::Publish {
+                    players: expected,
+                    actors,
+                    lever,
+                } => {
+                    if players != expected
+                        || actors.is_some_and(|actors| native.prepared().actors != actors)
+                    {
+                        return UseDisposition::StaleState;
+                    }
+                    let Some(lever) = lever.take() else {
+                        return UseDisposition::StaleState;
+                    };
+                    let (_, result) = native.publish();
+                    lever.publish();
+                    Ok(result)
+                }
+            }
+        } else {
+            runtime.commit_quest_encounter_with_phase(proofs, &monsters, bind, || {
+                map.facts
+                    .apply_quest_callback(key, expected_revision, after, &[], &[], false, None)
+            })
+        };
         let Ok((
             snapshots,
             PreparedPhase {
@@ -945,10 +989,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actors,
                 roster,
             },
-        )) = runtime.commit_quest_encounter_with_phase(proofs, &monsters, bind, || {
-            map.facts
-                .apply_quest_callback(key, expected_revision, after, &[], &[], false, None)
-        })
+        )) = result
         else {
             return UseDisposition::Rejected;
         };
@@ -985,9 +1026,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // personal quest cleanup and retirement of the player's room visit.
         if native_koshei.is_none()
             && let Some(reservation) = reservation
-            && let Err(disposition) = reservation.publish(runtime, actors)
         {
-            return disposition;
+            if paid {
+                reservation.publish_staged(runtime, actors);
+            } else if let Err(disposition) = reservation.publish(runtime, actors) {
+                return disposition;
+            }
         }
         self.project_encounter_movements(runtime, states, map, players, snapshots);
         UseDisposition::Committed

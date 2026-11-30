@@ -356,7 +356,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Ordinary carried quest tools borrow the same fenced quest/value owner as
     /// NPC exchanges. The selected instance and ingress remain in its input proof.
-    /// Ordinary self-use may reach only the registered item-disguise arm.
+    /// Ordinary self-use admits registered disguises and the two fixed-target horns.
     /// Other carried actions keep their existing target and receipt owners.
     pub(super) async fn use_carried_item_disguise(
         &self,
@@ -681,6 +681,83 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         }
         let source = item.item_instance_id;
+        if disguise_only
+            && matches!(
+                item.definition.production_key.as_str(),
+                "oteryn:item.tibia.i7140" | "oteryn:item.tibia.i7141"
+            )
+        {
+            use crate::map::view::{MapFacts, placement_key};
+            use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+
+            let callback = self.callback_content().iter().find(|callback| {
+                callback.fixed_horn_target()
+                    && callback.item_on_target.as_ref().is_some_and(|tool| {
+                        tool.selected_instance && tool.item == item.definition.production_key
+                    })
+            });
+            let Some(callback) = callback else {
+                return Ok(None);
+            };
+            let pos = callback.selector.position.ok_or(())?;
+            let ordinal = callback
+                .selector
+                .ordinal
+                .and_then(|o| u8::try_from(o).ok())
+                .ok_or(())?;
+            let key = placement_key(
+                crate::map::overlay::TilePos {
+                    x: pos.x,
+                    y: pos.y,
+                    floor: pos.floor,
+                },
+                ordinal,
+            )
+            .ok_or(())?;
+            let map = self.bundle_map().ok_or(())?;
+            if !super::quest_callbacks::matches(map, callback, key) {
+                return Ok(Some(outcome(UseDisposition::NothingToUse)));
+            }
+            let mut placement = map.overlay.base().digest().to_vec();
+            placement.extend_from_slice(&key.to_be_bytes());
+            let target = WorldObjectTarget {
+                placement,
+                expected_revision: map.facts.object_revision(key),
+            };
+            return Ok(self
+                .use_quest_callback_with_tool(
+                    actor,
+                    command,
+                    map,
+                    &target,
+                    super::quest_callbacks::QuestToolUse {
+                        tool_definition: Some(tool),
+                        selected_tool: Some((source, encoded)),
+                        ..Default::default()
+                    },
+                )
+                .await);
+        }
+        if disguise_only
+            && matches!(
+                intent.target,
+                oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
+            )
+            && matches!(
+                item.definition.production_key.as_str(),
+                "oteryn:item.tibia.i19205" | "oteryn:item.tibia.i19206"
+            )
+        {
+            return Box::pin(self.use_carried_quest_item(
+                actor,
+                command,
+                intent,
+                Some(ItemKey::Instance(source)),
+                None,
+                views,
+            ))
+            .await;
+        }
         if let Some(rules) =
             oteryn_gameplay_quests::quest::item_disguises::rules().filter(|rules| {
                 rules
@@ -1044,6 +1121,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        if !self
+            .survey_allows_use(actor, command, callback.survey.as_ref())
+            .await?
+        {
+            return Ok(Some(outcome(UseDisposition::Committed)));
+        }
         // Reserve only the participants during the Character commit.
         let mut sequence = self.revision_sequencer.acquire(fence.character_id).await;
         let native = self
@@ -1116,6 +1199,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             if samples_corpse {
                 self.states.loop_ground.invalidate();
+            }
+            if callback.survey.is_some() && matches!(result, QuestTransitionOutcome::Committed(_)) {
+                for line in &callback.reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
             }
             self.refresh_quest_session(command.game_session_id, false)
                 .await;

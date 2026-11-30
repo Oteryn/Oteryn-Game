@@ -356,6 +356,7 @@ def compose_placement_palette(placement, activity_registry, soulpit_rows, root=R
 
 def compose_terrain_notes(notes):
     """Use one canonical order for the terrain publication notes."""
+    import classic_quest_ground
     import soulpit_static
 
     notes = re.sub(
@@ -363,13 +364,12 @@ def compose_terrain_notes(notes):
         "",
         notes,
     )
-    traversal = TRAVERSAL_NOTES["Terrain"]
-    return (
-        notes.replace(soulpit_static.NOTE, "").replace(traversal, "")
-        + NOTE
-        + soulpit_static.NOTE
-        + traversal
+    notes = notes.replace(soulpit_static.NOTE, "").replace(
+        TRAVERSAL_NOTES["Terrain"], ""
     )
+    if classic_quest_ground.NOTE in notes:
+        notes = notes.replace(classic_quest_ground.NOTE, "") + classic_quest_ground.NOTE
+    return notes + NOTE + soulpit_static.NOTE + TRAVERSAL_NOTES["Terrain"]
 
 
 def preserved_restore_item_pointer(root=ROOT):

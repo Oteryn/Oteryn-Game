@@ -83,6 +83,8 @@ IDS = {
     28792,
     28793,
 }
+# Lower Spike parcels must be portable and stackable for the four outpost deliveries.
+IDS.update({19203, 19205, 19206, 19219})
 # Zizzle hands out the dream potion and the sheet bearing the dragon's word.
 IDS |= {11372, 11426}
 # Knightwatch leader confirmations grant these two shields alongside the documents.
@@ -131,6 +133,8 @@ IDS |= {27654}
 # The retained client/Canary physical rows agree with the donor item weights.
 IDS |= {15703, 15801, 15802, 19203, 19204, 19205, 19206, 19207, 19214, 19216, 19218, 19219, 27307, 27308}
 IDS |= qmech_m39.ITEMS
+# Rotem Valos hands out the carried Adventurer's Map for Cartography 101.
+IDS |= {22107}
 IDS |= {21504, 21505}
 # Lion trials: exact holy-water vessel plus separately qualified one-hour flower duration.
 IDS |= {21466, 21389}
@@ -507,6 +511,7 @@ CANONICAL_WEIGHTS = {
     39187: (70, 0),
     19361: (150, 850),
     19371: (1700, 170),
+    22107: (200, 240),
     23677: (2700, 200),
     # Crystal ordinary loot uses this same physical-profile admission path.
     23729: (10, 0),
@@ -929,10 +934,6 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
         canonical,
         packet["records"] + packet["custody_promotions"],
     )
-
-    import s06_golden_box_profile
-
-    s06_golden_box_profile.admit(root, generated, profile_path, manifest_path, order, canonical)
 
 
 def admit_records(

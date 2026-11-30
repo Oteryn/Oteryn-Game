@@ -165,6 +165,11 @@ class CorpseQualification(unittest.TestCase):
             self.assertTrue(private["system_eligibility"]["reward_boss"], creature)
             self.assertEqual(private["corpse_item"], facts[key]["item"], creature)
             self.assertNotIn("ordinary_corpse_only", facts[key])
+        for number, capacity in ((16197, 15), (17425, 30)):
+            key = f"oteryn:item.tibia.i{number}"
+            self.assertTrue(facts[key]["materializable"], key)
+            self.assertEqual(facts[key]["container_capacity"], capacity, key)
+            self.assertIn(key, corpse.shared_ordinary_stages(corpse.ROOT))
         for key in self.plan.projected_source_capacities:
             self.assertTrue(facts[key]["ordinary_corpse_only"], key)
 
@@ -183,9 +188,11 @@ class CorpseQualification(unittest.TestCase):
             5975,
             5995,
             5999,
+            6001,
             6006,
             6007,
             6017,
+            6018,
             6025,
             6030,
             6031,
@@ -199,6 +206,8 @@ class CorpseQualification(unittest.TestCase):
             8109,
             8909,
             11675,
+            16197,
+            17425,
             17445,
             17446,
             17449,
@@ -207,10 +216,12 @@ class CorpseQualification(unittest.TestCase):
             18038,
             18099,
             18110,
+            18114,
             18186,
             18953,
             20972,
             21910,
+            21987,
             22010,
             22066,
             22067,
@@ -219,10 +230,13 @@ class CorpseQualification(unittest.TestCase):
             27714,
             27718,
             30272,
+            31419,
             31453,
             31599,
             31611,
+            31646,
             33821,
+            36982,
             50029,
         }
         packet = json.loads((corpse.ROOT / corpse.REQUIREMENTS).read_bytes())
@@ -286,6 +300,7 @@ class CorpseQualification(unittest.TestCase):
             (5967, 10, 4266),
             (5968, 5, 4007),
             (5975, 20, 4291),
+            (6001, 10, 4119),
             (8109, 10, 8110),
             (18953, 15, 18954),
         ]:

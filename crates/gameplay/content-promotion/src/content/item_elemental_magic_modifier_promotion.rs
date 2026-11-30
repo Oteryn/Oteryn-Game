@@ -10,7 +10,7 @@ pub const ITEM_ELEMENTAL_MAGIC_MODIFIER_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-elemental-magic-modifier-promotion-v1.json"
 );
 pub const ITEM_ELEMENTAL_MAGIC_MODIFIER_PACKET_SHA256: &str =
-    "b8188fb1ff863dbf998e76be75a27a4e47a782b79ea1a123278d35339fb01ce5";
+    "e8d24bb6ff4e203baada9e73248928886be5111b4e217171e00ca01ea1af687e";
 
 fn validate_targets<'a>(
     bytes: &[u8],

@@ -901,6 +901,17 @@ async fn scenario(
         let (actor, session) = players[index];
         {
             let runtime = owner.runtime.lock().await;
+            if case.forge() {
+                assert!(owner.states.attack.lock().await.set_modes(
+                    &runtime,
+                    actor,
+                    session,
+                    oteryn_protocol_oteryn::attack::FightModes {
+                        fight_mode: oteryn_protocol_oteryn::attack::FightMode::Offensive,
+                        ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
+                    }
+                ));
+            }
             let command = if foreign_case {
                 let states = owner.states.spell_states.lock().await;
                 let state = states
@@ -921,17 +932,6 @@ async fn scenario(
                     })
                     .ok_or("bounded contributor swing")?
             } else {
-                if case.forge() {
-                    assert!(owner.states.attack.lock().await.set_modes(
-                        &runtime,
-                        actor,
-                        session,
-                        oteryn_protocol_oteryn::attack::FightModes {
-                            fight_mode: oteryn_protocol_oteryn::attack::FightMode::Offensive,
-                            ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
-                        }
-                    ));
-                }
                 30
             };
             assert_eq!(

@@ -5,6 +5,18 @@ use super::*;
 // both paid coffin routes. The unpublished subset keeps its document bound.
 const MAX_RESOLVED_CALLBACKS: usize = world_callbacks::MAX_EMBEDDED_CALLBACKS;
 
+pub(in crate::quest) fn gated_world_operations<'a>(
+    callbacks: impl Iterator<Item = &'a world_callbacks::Callback>,
+) -> Result<Vec<QuestTransition>, String> {
+    callbacks
+        .filter_map(|callback| match world_callbacks::gated_binding(callback) {
+            Ok(Some(_)) => Some(world_callbacks::primary_transition(callback)),
+            Ok(None) => None,
+            Err(error) => Some(Err(error)),
+        })
+        .collect()
+}
+
 pub fn validate_resolved_world(
     catalogue: &super::super::QuestStateCatalogue,
     transition: &QuestTransition,
@@ -15,7 +27,8 @@ pub fn validate_resolved_world(
     // Published transitions also require a structurally valid supplied registry.
     // The catalogue composition and its embedded fallback are already validated.
     let composed = catalogue.authored_world_callbacks();
-    if !composed.is_some_and(|registered| std::ptr::eq(registered, callbacks))
+    let exact_composed = composed.is_some_and(|registered| std::ptr::eq(registered, callbacks));
+    if !exact_composed
         && (callbacks.len() > MAX_RESOLVED_CALLBACKS
             || callbacks
                 .iter()
@@ -45,31 +58,40 @@ pub fn validate_resolved_world(
         for quest in &bindings.source.quests {
             authored_tracks.extend(quest.tracks.iter().map(|track| &track.key));
             for stage in &quest.stages {
-                if stage
-                    .transitions(&quest.quest)?
-                    .iter()
-                    .any(|op| op.key == transition.key)
-                {
+                if stage.owns_transition(&transition.key) {
                     return validate_for_catalogue(catalogue, transition, world_context);
                 }
             }
         }
     }
+    let derived;
+    let operations = if let Some(bindings) = catalogue
+        .authored_bindings
+        .as_ref()
+        .filter(|_| exact_composed)
+    {
+        // The immutable composed source only adds authored callbacks to the published set.
+        &bindings.gated_world_operations
+    } else {
+        derived = gated_world_operations(
+            callbacks
+                .iter()
+                .filter(|callback| !published.owners.contains_key(&callback.key)),
+        )?;
+        &derived
+    };
     let mut owned = None;
     let mut protected = BTreeSet::new();
-    for callback in callbacks {
-        if published.owners.contains_key(&callback.key)
-            || world_callbacks::gated_binding(callback)?.is_none()
-        {
+    for operation in operations {
+        if published.owners.contains_key(&operation.key) {
             continue;
         }
-        let operation = world_callbacks::primary_transition(callback)?;
         protected.extend(
             operation
                 .effects
                 .iter()
                 .filter(|e| changes(e.effect))
-                .map(|e| e.track.clone()),
+                .map(|e| &e.track),
         );
         if operation.key == transition.key && owned.replace(operation).is_some() {
             return Err("ambiguous resolved World owner".into());
@@ -77,7 +99,7 @@ pub fn validate_resolved_world(
     }
     if let Some(operation) = owned {
         if !world_context
-            || operation != *transition
+            || operation != transition
             || transition.effects.iter().any(|e| {
                 published.protected_tracks.contains(&e.track) || authored_tracks.contains(&e.track)
             })
@@ -162,10 +184,12 @@ mod tests {
         for route in door_routes {
             assert!(base.iter().any(|callback| route["key"] == callback.key));
         }
-        // Train 7b adds 74 Twenty Miles, three door, and seven Koshei callbacks.
-        assert_eq!(base.len(), 1_365 + 5 + 8 + 74 + 3 + 7);
-        // Train 7b adds 19 Top of the City callbacks and the Old Silver Key desk.
-        assert_eq!(bindings.world_callbacks().count(), 109 + 19 + 1);
+        // The published World callback registry returned by world_callbacks::load().
+        assert_eq!(base.len(), 1_677);
+        // The admitted map-use and step-in callbacks returned by the authored bindings.
+        assert_eq!(bindings.world_callbacks().count(), 135);
+        // The composed runtime registry returned by world_callbacks::load_for().
+        assert_eq!(callbacks.len(), 1_812);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

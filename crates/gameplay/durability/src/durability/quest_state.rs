@@ -229,6 +229,8 @@ impl QuestXpObligation {
 /// One committed transition: its receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommittedQuestTransition {
+    /// Fresh-commit feedback for the primary item selected from a dragon hoard.
+    pub hoard_reward: Option<String>,
     pub character_id: CharacterId,
     pub cause: QuestCause,
     pub transition_key: String,
@@ -764,6 +766,7 @@ pub mod native_doors;
 pub mod kill_objectives;
 pub mod carlos_trade;
 mod persist;
+mod lost_palace_raider;
 mod planegazer_finale;
 pub mod native_kills;
 pub(crate) mod native_observation;
@@ -781,7 +784,7 @@ pub mod source_deaths;
 pub mod soul_war_source;
 mod storage;
 mod task_board_use;
-mod terrain_use;
+pub(super) mod terrain_use;
 pub use terrain_use::TerrainUseObservation;
 mod world_change_journal_rewards;
 #[cfg(test)]

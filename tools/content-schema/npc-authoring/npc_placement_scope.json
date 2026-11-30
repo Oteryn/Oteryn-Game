@@ -75,6 +75,7 @@
     "oteryn:npc.an_ancient_priest",
     "oteryn:npc.an_apparition",
     "oteryn:npc.an_idol",
+    "oteryn:npc.an_old_dragonlord",
     "oteryn:npc.an_ominous_bat",
     "oteryn:npc.an_orc_guard",
     "oteryn:npc.anaztassja_moroia_init",
@@ -228,6 +229,7 @@
     "oteryn:npc.costello",
     "oteryn:npc.cranky_lizard_crone",
     "oteryn:npc.cruleo",
+    "oteryn:npc.curos",
     "oteryn:npc.dabui",
     "oteryn:npc.dagomir",
     "oteryn:npc.dalbrect",
@@ -696,6 +698,7 @@
     "oteryn:npc.rose",
     "oteryn:npc.ross",
     "oteryn:npc.roswitha",
+    "oteryn:npc.rotem_valos",
     "oteryn:npc.rottin_wood",
     "oteryn:npc.rowenna",
     "oteryn:npc.rudolph",
@@ -774,6 +777,7 @@
     "oteryn:npc.tarak_inner",
     "oteryn:npc.tarak_sunken",
     "oteryn:npc.tarisu",
+    "oteryn:npc.tarun",
     "oteryn:npc.taya",
     "oteryn:npc.telas",
     "oteryn:npc.telas_golem",
@@ -1909,6 +1913,25 @@
           "direction": "NORTH"
         }
       ]
+    },
+    "oteryn:npc.an_old_dragonlord": {
+      "basis": "Crystal world-npc.xml:48-50 anchors An Old Dragonlord at the tower for his existing Dragonfetish exchange. The source leaves direction unspecified, so the native placement uses north.",
+      "placements": [
+        {
+          "direction": "NORTH",
+          "position": {
+            "x": 32796,
+            "y": 31558,
+            "z": 2
+          }
+        }
+      ],
+      "source": {
+        "origin": "crystal",
+        "path": "data-global/world/world-npc.xml",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+      }
     },
     "oteryn:npc.an_ominous_bat": {
       "basis": "Edron region. Crystal world-npc.xml line(s) 1607. The source cell is the spawn center plus its child offsets. Explicit XML facing takes precedence over the north default.",
@@ -8921,6 +8944,25 @@
         }
       ]
     },
+    "oteryn:npc.tarun": {
+      "basis": "Crystal world-npc.xml:2254 gives the exact Tarun spawn cells. The XML has no facing, so use the NPC engine default north.",
+      "source": {
+        "origin": "crystal",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/world/world-npc.xml",
+        "sha256": "db07b021856008bce61efe816e8a8eea00a01cb9750f1be5e750093758d1c029"
+      },
+      "placements": [
+        {
+          "direction": "NORTH",
+          "position": {
+            "x": 32976,
+            "y": 32715,
+            "z": 7
+          }
+        }
+      ]
+    },
     "oteryn:npc.taya": {
       "source": {
         "origin": "crystal",
@@ -8987,7 +9029,7 @@
       ]
     },
     "oteryn:npc.tereban": {
-      "basis": "Edron region. Crystal world-npc.xml line(s) 628. The source cell is the spawn center plus its child offsets. Explicit XML facing takes precedence over the north default.",
+      "basis": "Crystal world-npc.xml:628 gives the Tereban spawn on retained terrain. The XML has no facing, so use the NPC engine default north.",
       "source": {
         "origin": "crystal",
         "revision": "201189f871d23597b82caf88fd611454a2ddefb8",

@@ -184,9 +184,10 @@ pub(super) async fn exercise(
     eprintln!("POSTGRES_DATABASE_READY l6_diprath_room version={version}");
     let expires = name.ends_with("-expiry");
     let interrupted = name.ends_with("-recovery");
+    let shared = name.ends_with("-shared");
     let (switches, signs, open) = if expires {
         (7, 0, false)
-    } else if interrupted || name.ends_with("-shared") {
+    } else if interrupted || shared {
         (7, 0, true)
     } else if name.ends_with("-personal") {
         (0, 8, true)
@@ -255,6 +256,9 @@ pub(super) async fn exercise(
         );
     }
     let ordinal = admitted.continuity.next_command_id;
+    if shared {
+        owner.states.quest_callbacks.interrupt_after_commit.store(true, std::sync::atomic::Ordering::Release);
+    }
     let payload = encode_step_intent(StepDirection::East);
     let reply = super::quest_world_callbacks_fixtures::wire(
         owner,
@@ -285,6 +289,19 @@ pub(super) async fn exercise(
         assert!(!owner.has_pending_quest_callback(session));
         assert!(owner.reconcile_quest_callbacks(session).await);
         assert_eq!(snapshot(h).await?, committed);
+    }
+    if shared {
+        assert!(owner.has_pending_quest_callback(admitted.game_session_id));
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        let expired = sqlx::query("UPDATE game_shared_switch_leases SET occurred_at_unix_ms=occurred_at_unix_ms-1200001,
+            expires_at_unix_ms=expires_at_unix_ms-1200001 WHERE transaction_id=(
+            SELECT transaction_id FROM game_shared_switch_leases ORDER BY cause_ordinal DESC LIMIT 1)")
+            .execute(&mut *tx).await?;
+        assert_eq!(expired.rows_affected(), 1);
+        tx.commit().await?;
+        assert!(owner.reconcile_quest_callbacks(admitted.game_session_id).await);
+        assert!(owner.reconcile_quest_callbacks(admitted.game_session_id).await);
     }
     let expected = if open { GOAL } else { ORIGIN };
     let actual = owner

@@ -1043,7 +1043,8 @@ fn row(
             .is_some_and(|details| !details.system_eligibility.reward_boss)
         && matches!(
             creature,
-            "oteryn:creature.mushroom"
+            "oteryn:creature.cave_hydra"
+                | "oteryn:creature.mushroom"
                 | "oteryn:creature.pillar_of_dark_energy"
                 | "oteryn:creature.spiteful_spitter"
         )
@@ -1808,6 +1809,78 @@ mod protected_loot_tests {
                     (actual.min_count, actual.max_count, actual.probability_ppm),
                     (source.min_count, source.max_count, source.probability_ppm),
                     "{key}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn asura_pit_and_renegade_orc_kills_load_their_native_rewards()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, loot) = documents()?;
+        let rewards = CreatureRewardTable::from_pin(&creatures, Some(&loot));
+        let hydra = rewards
+            .row("oteryn:creature.cave_hydra")
+            .map_err(NoSettlementReason::as_str)?;
+        assert_eq!(hydra.xp_amount, ExactI64::new(2100));
+        assert!(hydra.corpse_item.is_none());
+        assert!(hydra.loot_table.entries.is_empty());
+
+        let orc = rewards
+            .row("oteryn:creature.renegade_orc")
+            .map_err(NoSettlementReason::as_str)?;
+        assert_eq!(orc.xp_amount, ExactI64::new(270));
+        assert_eq!(
+            orc.corpse_item
+                .as_ref()
+                .map(|item| item.production_key.as_str()),
+            Some("oteryn:item.tibia.i6001")
+        );
+        assert_eq!(orc.loot_table.entries.len(), 15);
+        Ok(())
+    }
+
+    #[test]
+    fn wanted_bosses_load_native_corpses_and_issavi_addon_loot()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (creatures, _) = documents()?;
+        let loot = LootTablesSection::decode(
+            include_bytes!("../../../../../tools/content-schema/native-gameplay/loot-tables.json"),
+            &creatures,
+        )?;
+        let table = CreatureRewardTable::from_pin(&creatures, Some(&loot));
+        for (boss, corpse) in [
+            ("amenef_the_burning", 31646),
+            ("neferi_the_spy", 36982),
+            ("sister_hetai", 31419),
+        ] {
+            let boss = format!("oteryn:creature.{boss}");
+            let row = table
+                .row(&boss)
+                .map_err(|reason| format!("{boss}: {}", reason.as_str()))?;
+            let corpse = format!("oteryn:item.tibia.i{corpse}");
+            assert_eq!(
+                row.corpse_item
+                    .as_ref()
+                    .map(|item| item.production_key.as_str()),
+                Some(corpse.as_str()),
+            );
+            for (item, expected_ppm) in match boss.as_str() {
+                "oteryn:creature.amenef_the_burning" => [(37002, 2538), (37003, 1900)],
+                "oteryn:creature.neferi_the_spy" => [(37002, 1748), (37003, 1870)],
+                _ => [(37002, 520), (37003, 1560)],
+            } {
+                let key = format!("oteryn:item.tibia.i{item}");
+                let drop = row
+                    .loot_table
+                    .entries
+                    .iter()
+                    .find(|entry| entry.item.production_key == key)
+                    .ok_or_else(|| format!("{boss}: missing {key}"))?;
+                assert_eq!(
+                    (drop.probability_ppm, drop.min_count, drop.max_count),
+                    (Some(expected_ppm), 1, 1)
                 );
             }
         }

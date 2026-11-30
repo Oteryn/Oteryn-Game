@@ -28,6 +28,8 @@ pub struct QuestWorldToolContext {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SelectedQuestTool {
+    #[serde(skip)]
+    pub bare: bool,
     pub source: [u8; 16],
     pub intent: Vec<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -92,6 +94,7 @@ impl QuestWorldContext {
             selected_tool: Some(SelectedQuestTool {
                 source,
                 intent,
+                bare: decoded.use_with_map_item.is_none(),
                 target: None,
                 direct,
             }),
@@ -135,6 +138,7 @@ impl QuestWorldContext {
                 source,
                 intent,
                 direct: false,
+                bare: false,
                 target: Some(SelectedGroundTarget {
                     item: target,
                     actor_position,

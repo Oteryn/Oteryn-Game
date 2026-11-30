@@ -168,9 +168,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .flat_map(|bag| &bag.entries)
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
-            .find_map(|entry| {
+            .map(|entry| &entry.item)
+            .chain(&inventory.equipment)
+            .find_map(|item| {
                 let (required, key) = tools.iter().copied().find(|(required, _)| {
-                    quest_objects::is_required_tool(required, &entry.item.definition.production_key)
+                    quest_objects::is_required_tool(required, &item.definition.production_key)
                 })?;
                 let definition = self
                     .active_generation
@@ -178,18 +180,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .and_then(|native| native.item_index())
                     .and_then(|index| {
                         index.definition_ref(
-                            &entry.item.definition.family,
-                            &entry.item.definition.production_key,
-                            &entry.item.definition.revision_ref,
+                            &item.definition.family,
+                            &item.definition.production_key,
+                            &item.definition.revision_ref,
                         )
                     });
                 quest_objects::matches_source(
                     &intent.target,
                     source,
-                    entry.item.item_instance_id,
+                    item.item_instance_id,
                     definition,
                 )
-                .then_some((entry, required, key))
+                .then_some((item, required, key))
             });
         let Some((selected, required, key)) = selected else {
             return Ok(target.map(|_| outcome(UseDisposition::NothingToUse)));
@@ -217,10 +219,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 target,
                 QuestToolUse {
                     direct,
-                    tool_definition: Some(&selected.item.definition.production_key),
+                    explicit_target: !direct,
+                    tool_definition: Some(&selected.definition.production_key),
                     selected_tool: required
                         .selected_instance
-                        .then_some((selected.item.item_instance_id, intent)),
+                        .then_some((selected.item_instance_id, intent)),
                 },
             )
             .await)

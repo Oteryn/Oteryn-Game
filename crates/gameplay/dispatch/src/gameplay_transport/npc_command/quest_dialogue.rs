@@ -143,13 +143,18 @@ impl NpcConversations {
         &self,
         session: GameSessionId,
     ) -> Result<u16, String> {
+        self.fixture_optional_quest_topic(session)?
+            .ok_or_else(|| "session".into())
+    }
+
+    pub(in crate::gameplay_transport) fn fixture_optional_quest_topic(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<u16>, String> {
         let sessions = self.sessions.lock().map_err(|_| "sessions")?;
         Ok(sessions
             .get(&session)
-            .ok_or("session")?
-            .quest_dialogue
-            .topic
-            .number)
+            .map(|state| state.quest_dialogue.topic.number))
     }
 
     pub(in crate::gameplay_transport) fn fixture_interrupt_quest_dialogue_commit(
@@ -393,6 +398,21 @@ fn reply(
     }
 }
 
+fn close_delivered_parcel(
+    chat: &ChatRuntime,
+    session: GameSessionId,
+    context: &Context,
+    reply: &mut NpcTalkOutcome,
+) {
+    if context.2 == "oteryn:npc.gnome_trooper"
+        && let Some(conversation) = &mut reply.conversation
+        && let Some(npc) = chat.engaged(session)
+        && chat.end_engagement(session, npc)
+    {
+        conversation.open = None;
+    }
+}
+
 /// A receipt remains successful when its original conversation has ended. Only
 /// the current conversation may receive dialogue, including a refusal line.
 /// Reconciliation must not reopen an older generation or publish into another
@@ -422,8 +442,69 @@ impl SessionNpc {
 enum Completion {
     Committed,
     Refused,
-    ClearTopic,
+    KeepTopic,
     RefusedAt(Topic),
+    ClearTopic,
+}
+
+fn known_refusal(
+    reason: Option<QuestRefusal>,
+    transition: &str,
+    failure_topic: Option<u16>,
+    failure_reply: Vec<String>,
+) -> (Completion, Vec<String>) {
+    // The locked writer reports missing payment as StageMismatch. The donor's
+    // refusal branch changes topic only for that predicate, not for a stale
+    // definition or another rejected write (Crystal a_sweaty_cyclops.lua:196–247,
+    // cael.lua:108–133, chavis.lua:83–101).
+    if reason == Some(QuestRefusal::StageMismatch) {
+        let completion = if transition.starts_with("oteryn:quest-reward/vampire-hunter-rank-") {
+            // Crystal storkus.lua:142–197 closes the rank offer on refusal.
+            Completion::ClearTopic
+        } else {
+            failure_topic.map_or(Completion::Refused, |topic| {
+                Completion::RefusedAt(Topic::from(topic))
+            })
+        };
+        return (completion, failure_reply);
+    }
+    if reason == Some(QuestRefusal::TomeDeliveryCooldown) {
+        return (
+            Completion::KeepTopic,
+            vec!["I am still reading your last tome. I can accept another twenty hours after the last delivery.".into()],
+        );
+    }
+    // Crystal gnomally.lua:154–166 explains a failed delivery and closes this
+    // exchange quote. Those lines do not belong to other NPCs.
+    if transition.starts_with("oteryn:quest-reward/gnomally-exchange-") {
+        let line = match reason {
+            Some(QuestRefusal::RewardInventoryFull) => {
+                Some("First make sure you have enough space in your inventory.")
+            }
+            Some(QuestRefusal::RewardTooHeavy) => {
+                Some("First make sure you have enough capacity to hold it.")
+            }
+            _ => None,
+        };
+        if let Some(line) = line {
+            return (Completion::ClearTopic, vec![line.into()]);
+        }
+    }
+    if failure_topic.is_some() {
+        (Completion::KeepTopic, Vec::new())
+    } else {
+        (Completion::Refused, failure_reply)
+    }
+}
+
+fn recovered_completion(committed: bool, failure_topic: Option<u16>) -> Completion {
+    if committed {
+        Completion::Committed
+    } else {
+        failure_topic.map_or(Completion::Refused, |topic| {
+            Completion::RefusedAt(Topic::from(topic))
+        })
+    }
 }
 
 fn finish(
@@ -458,6 +539,7 @@ fn finish(
                 }
                 pending.next_topic
             }
+            Completion::KeepTopic => return,
             Completion::Refused if !pending.clear_topic_on_refusal => return,
             Completion::ClearTopic | Completion::Refused => Some(Topic::default()),
             Completion::RefusedAt(topic) => {
@@ -812,7 +894,7 @@ pub(super) async fn apply(
                     &callback.magic_effects,
                 );
             }
-            publish_committed_reply(
+            let mut reply = publish_committed_reply(
                 admission.states.npc_conversations.current_npc(
                     &admission.states.chat,
                     &runtime,
@@ -822,40 +904,29 @@ pub(super) async fn apply(
                 ),
                 &step.context,
                 rendered,
-            )
+            );
+            close_delivered_parcel(
+                &admission.states.chat,
+                command.game_session_id,
+                &step.context,
+                &mut reply,
+            );
+            reply
         }
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),
         other => {
-            // The locked reward writer reports a missing payment as StageMismatch.
-            // Crystal storkus.lua:142-197 closes each rank offer after a refusal.
-            let completion = if matches!(
-                other,
-                Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))
-            ) && reward_callback.as_ref().is_some_and(|callback| {
-                callback
-                    .key
-                    .starts_with("oteryn:quest-reward/vampire-hunter-rank-")
-            }) {
-                Completion::ClearTopic
-            } else if matches!(other, Ok(QuestTransitionOutcome::Refused(_)))
-                && let Some(topic) = step.failure_topic
-            {
-                Completion::RefusedAt(Topic::from(topic))
-            } else {
-                Completion::Refused
+            let reason = match other {
+                Ok(QuestTransitionOutcome::Refused(reason)) => Some(reason),
+                _ => None,
             };
+            let key = reward_callback
+                .as_ref()
+                .map_or("", |callback| callback.key.as_str());
+            let (completion, failure_reply) =
+                known_refusal(reason, key, step.failure_topic, step.failure_reply);
             finish(admission, command.game_session_id, completion);
-            let failure_reply = match other {
-                Ok(QuestTransitionOutcome::Refused(QuestRefusal::RewardInventoryFull)) => {
-                    vec!["First make sure you have enough space in your inventory.".into()]
-                }
-                Ok(QuestTransitionOutcome::Refused(QuestRefusal::RewardTooHeavy)) => {
-                    vec!["First make sure you have enough capacity to hold it.".into()]
-                }
-                _ => step.failure_reply,
-            };
             if failure_reply.is_empty() {
                 return rejected();
             }
@@ -878,6 +949,14 @@ pub(super) async fn apply(
                 &step.context,
                 rendered,
             );
+            if reason == Some(QuestRefusal::StageMismatch) {
+                close_delivered_parcel(
+                    &admission.states.chat,
+                    command.game_session_id,
+                    &step.context,
+                    &mut outcome,
+                );
+            }
             outcome.disposition = NpcIntentDisposition::Rejected;
             outcome
         }
@@ -938,13 +1017,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Clearing the NPC request and retaining its command result have no
         // suspension point between them.
-        let completion = if receipt.is_some() {
-            Completion::Committed
-        } else {
-            pending.failure_topic.map_or(Completion::Refused, |topic| {
-                Completion::RefusedAt(Topic::from(topic))
-            })
-        };
+        let completion = recovered_completion(receipt.is_some(), pending.failure_topic);
         finish(self, session, completion);
         true
     }
@@ -984,13 +1057,7 @@ pub(in crate::gameplay_transport) async fn resume(
         .await
     {
         Ok(receipt) => {
-            let completion = if receipt.is_some() {
-                Completion::Committed
-            } else {
-                pending.failure_topic.map_or(Completion::Refused, |topic| {
-                    Completion::RefusedAt(Topic::from(topic))
-                })
-            };
+            let completion = recovered_completion(receipt.is_some(), pending.failure_topic);
             if receipt.is_some() {
                 admission
                     .refresh_quest_session(command.game_session_id, false)
@@ -1023,7 +1090,7 @@ pub(in crate::gameplay_transport) async fn resume(
                     });
                 }
                 finish(admission, command.game_session_id, completion);
-                Some(publish_committed_reply(
+                let mut reply = publish_committed_reply(
                     admission.states.npc_conversations.current_npc(
                         &admission.states.chat,
                         &runtime,
@@ -1033,7 +1100,14 @@ pub(in crate::gameplay_transport) async fn resume(
                     ),
                     &pending.context,
                     rendered,
-                ))
+                );
+                close_delivered_parcel(
+                    &admission.states.chat,
+                    command.game_session_id,
+                    &pending.context,
+                    &mut reply,
+                );
+                Some(reply)
             } else {
                 finish(admission, command.game_session_id, completion);
                 Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
@@ -1109,6 +1183,87 @@ mod tests {
             state.topic(&(7, 9, "oteryn:npc.bozo".into())),
             Topic::default()
         );
+    }
+
+    #[test]
+    fn live_payment_refusals_apply_the_donor_topic_without_stale_write_dialogue() {
+        use super::{Completion, QuestRefusal, known_refusal};
+        for (key, reply) in [
+            ("oteryn:quest-reward/qc-friends-melt-gold", Vec::new()),
+            (
+                "oteryn:quest-reward/l2-cael-tome-1",
+                vec!["You dont have one!".into()],
+            ),
+            (
+                "oteryn:quest-reward/oramond/native-roots-report-food",
+                vec!["You don't have enough items.".into()],
+            ),
+        ] {
+            let (completion, missing) = known_refusal(
+                Some(QuestRefusal::StageMismatch),
+                key,
+                Some(0),
+                reply.clone(),
+            );
+            assert!(
+                matches!(completion, Completion::RefusedAt(topic) if topic == Topic::default())
+            );
+            assert_eq!(missing, reply);
+
+            let (completion, stale) =
+                known_refusal(Some(QuestRefusal::RevisionMismatch), key, Some(0), reply);
+            assert!(matches!(completion, Completion::KeepTopic));
+            assert!(stale.is_empty());
+        }
+        let (completion, cooldown) = known_refusal(
+            Some(QuestRefusal::TomeDeliveryCooldown),
+            "oteryn:quest-reward/l2-cael-tome-2",
+            Some(0),
+            vec!["I am waiting for a tome.".into()],
+        );
+        assert!(matches!(completion, Completion::KeepTopic));
+        assert!(cooldown[0].contains("twenty hours"));
+    }
+
+    #[test]
+    fn gnomally_reports_delivery_refusals_and_closes_the_quote() {
+        use super::{Completion, QuestRefusal, known_refusal};
+        for (reason, expected) in [
+            (
+                QuestRefusal::RewardInventoryFull,
+                "First make sure you have enough space in your inventory.",
+            ),
+            (
+                QuestRefusal::RewardTooHeavy,
+                "First make sure you have enough capacity to hold it.",
+            ),
+        ] {
+            let (completion, lines) = known_refusal(
+                Some(reason),
+                "oteryn:quest-reward/gnomally-exchange-16094",
+                None,
+                Vec::new(),
+            );
+            assert!(matches!(completion, Completion::ClearTopic));
+            assert_eq!(lines, [expected]);
+        }
+    }
+
+    #[test]
+    fn both_receipt_recovery_paths_keep_the_pending_failure_topic_contract() {
+        use super::{Completion, recovered_completion};
+        assert!(matches!(
+            recovered_completion(true, Some(3)),
+            Completion::Committed
+        ));
+        assert!(matches!(
+            recovered_completion(false, None),
+            Completion::Refused
+        ));
+        assert!(matches!(
+            recovered_completion(false, Some(3)),
+            Completion::RefusedAt(topic) if topic == Topic::from(3)
+        ));
     }
 
     fn source_reply_fixture() -> Result<

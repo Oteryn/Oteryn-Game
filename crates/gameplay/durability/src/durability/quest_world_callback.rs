@@ -559,11 +559,11 @@ pub(super) async fn consume(
         .as_ref()
         .is_some_and(|item| item.selected_instance);
     if exact != context.selected_tool.is_some()
-        || (context
-            .selected_tool
-            .as_ref()
-            .is_some_and(|tool| tool.direct)
-            && callback.effects.direct_use_area.is_none())
+        || context.selected_tool.as_ref().is_some_and(|tool| {
+            (tool.bare || tool.direct)
+                && !callback.fixed_horn_target()
+                && callback.effects.direct_use_area.is_none()
+        })
     {
         return Ok(false);
     }

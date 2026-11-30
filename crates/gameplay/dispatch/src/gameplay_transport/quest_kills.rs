@@ -64,7 +64,7 @@ pub(super) async fn settle(
     {
         return false;
     }
-    for recipient in &frozen.native {
+    for (index, recipient) in frozen.native.iter().enumerate() {
         if needs_peer_admission(recipient)
             && !frozen
                 .source_party
@@ -130,6 +130,45 @@ pub(super) async fn settle(
                     .chat
                     .push_quest_feedback(recipient.session, &format!("Report the task to {npc}."));
             }
+        }
+        if let Ok(
+            QuestTransitionOutcome::Committed(receipt)
+            | QuestTransitionOutcome::AlreadyCommitted(receipt),
+        ) = &outcome
+            && let Some(hunt) =
+                oteryn_gameplay_quests::quest::kill_objectives::party_hunt(&receipt.transition_key)
+            && let Some((track, maximum)) = hunt.counter
+            && let Some(change) = receipt.changes.iter().find(|change| change.track == track)
+        {
+            // A later recipient or ordinary reward can retry this same queued death.
+            let feedback = frozen.spike_feedback.get_or_init(|| {
+                frozen
+                    .native
+                    .iter()
+                    .map(|_| std::sync::OnceLock::new())
+                    .collect()
+            });
+            feedback[index].get_or_init(|| {
+                let (species, npc) = match hunt.creature {
+                    "oteryn:creature.demon_skeleton" => ("Demon Skeletons", "Gnomilly"),
+                    "oteryn:creature.crystalcrusher" => ("Crystalcrushers", "Gnombold"),
+                    "oteryn:creature.drillworm" => ("Drillworms", "Gnomargery"),
+                    _ => unreachable!("known Spike hunt"),
+                };
+                owner.states.chat.push_quest_feedback(
+                    recipient.session,
+                    &format!(
+                        "You have slayed {} out of {maximum} {species}.",
+                        change.after
+                    ),
+                );
+                if change.after == maximum {
+                    owner.states.chat.push_quest_feedback(
+                        recipient.session,
+                        &format!("Report the task to {npc}."),
+                    );
+                }
+            });
         }
         match outcome {
             Ok(

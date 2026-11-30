@@ -7,19 +7,9 @@ tokio::task_local! {
 }
 
 pub(super) enum GateObservation {
-    Denied,
-    PersonalCompletion,
-    Timed(u64),
-}
-
-impl GateObservation {
-    pub(super) fn allows(self, now: u64) -> bool {
-        match self {
-            Self::Denied => false,
-            Self::PersonalCompletion => true,
-            Self::Timed(deadline) => now < deadline,
-        }
-    }
+    Closed,
+    Open,
+    OpenUntil(u64),
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -27,43 +17,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn admit_shared_switch_gate(
         &self,
         permit: &SpellLanePermit,
-        artifact: [u8; 32],
-        placement_context: Vec<u8>,
+        context: QuestWorldContext,
         actor: ExactActorRef,
         session: GameSessionId,
-        map: &BundleMap,
-        callback: &Callback,
+        gate: &oteryn_gameplay_quests::quest::shared_switches::Gate,
         key: u64,
         revision: u64,
         cause: QuestCause,
         fence: Option<CurrentCharacterGameplayFence>,
         expected: MovementPositionSnapshot,
-    ) -> GateObservation {
-        let Some(gate) = oteryn_gameplay_quests::quest::shared_switches::gate(&callback.key) else {
-            return GateObservation::Denied;
-        };
-        let (Some(fence), QuestCause::Step(_), Some(native)) = (
+    ) -> Option<GateObservation> {
+        let (Some(fence), QuestCause::Step(step), Some(native)) = (
             fence,
             cause,
             self.active_generation.and_then(|g| g.native_gameplay()),
         ) else {
-            return GateObservation::Denied;
+            return None;
         };
-        let context = QuestWorldContext {
-            map_revision: crate::map::overlay::map_revision(map.overlay.base()),
-            content_revision: format!("sha256:{}", hex(&artifact)),
-            placement_context,
-            reset_epoch: self.reset_epoch,
-            actor_placement: actor.placement_identity(),
-            movement_revision: expected.revision(),
-            party: Vec::new(),
-        };
-        let context = if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
+        let retry_step = {
+            let mut records = self.states.quest_callbacks.records.lock().ok()?;
             let pending = records.entry(session).or_insert(Pending {
                 actor,
                 session,
                 expected,
-                callback: callback.key.clone(),
+                callback: gate.key.to_owned(),
                 key,
                 revision,
                 cause,
@@ -71,18 +48,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 context: None,
                 paid_arrivals: Vec::new(),
                 flame: None,
+                gate_admitted: false,
                 ingress_settled: false,
+                nest_spawn: None,
                 participants: Vec::new(),
                 projection_target: None,
                 tomb: None,
                 flame_effect_sent: false,
                 selected_tool: None,
             });
-            pending.context.get_or_insert(context).clone()
-        } else {
-            return GateObservation::Denied;
+            if pending.actor != actor
+                || pending.expected != expected
+                || pending.cause != cause
+                || pending.key != key
+                || pending.revision != revision
+                || pending.callback != gate.key
+            {
+                return None;
+            }
+            if pending
+                .context
+                .as_ref()
+                .is_some_and(|saved| saved != &context)
+            {
+                return None;
+            }
+            pending.context.get_or_insert_with(|| context.clone());
+            pending.gate_admitted.then_some(step)
         };
-        let started = self.owner_now().get();
         let result = self
             .root
             .read_shared_switch_count(
@@ -92,54 +85,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence,
                 native,
                 crate::durability::quest_world_callback::shared_count::Request {
-                    gate: callback.key.clone(),
+                    gate: gate.key.to_owned(),
+                    retry_step,
                     context,
                 },
             )
             .await;
-        let decision = match result {
-            // The optional flag is a canonical one-way completion fact observed
-            // for this actor in the same fenced statement snapshot as the count.
-            Ok(Some(observed)) if observed.personal_completion => {
-                Some(GateObservation::PersonalCompletion)
+        match result {
+            Ok(Some(observed)) if observed.committed_step || observed.personal_completion => {
+                Some(GateObservation::Open)
             }
-            Ok(Some(observed)) => {
-                if observed.count < gate.required {
-                    Some(GateObservation::Denied)
-                } else {
-                    observed
-                        .next_change_unix_ms
-                        .and_then(|due| due.checked_sub(observed.observed_at_unix_ms))
-                        .and_then(|ms| u64::try_from(ms).ok())
-                        .and_then(|ms| ms.checked_mul(1_000))
-                        .and_then(|us| started.checked_add(us))
-                        .filter(|deadline| *deadline > self.owner_now().get())
-                        .map(GateObservation::Timed)
-                }
-            }
-            Ok(None) => Some(GateObservation::Denied),
-            Err(error) => {
+            Ok(Some(observed)) if observed.count >= gate.required => {
+                let remaining = observed
+                    .next_change_unix_ms?
+                    .checked_sub(observed.observed_at_unix_ms)?;
+                let owner_now = self.owner_now().get();
+                let remaining = std::time::Duration::from_millis(u64::try_from(remaining).ok()?)
+                    .saturating_sub(observed.statement_started.elapsed());
+                let due = owner_now.checked_add(u64::try_from(remaining.as_micros()).ok()?)?;
                 #[cfg(test)]
-                eprintln!("SHARED_GATE read error: {error:?}");
-                #[cfg(not(test))]
-                let _ = error;
-                None
+                if let Ok(barrier) = TIMED_GATE_READ.try_with(std::sync::Arc::clone) {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                }
+                Some(GateObservation::OpenUntil(due))
             }
-        };
-        if let Some(allowed) = decision {
-            if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
-                records.remove(&session);
-            }
-            #[cfg(test)]
-            if matches!(allowed, GateObservation::Timed(_))
-                && let Ok(barrier) = TIMED_GATE_READ.try_with(std::sync::Arc::clone)
-            {
-                barrier.0.notify_one();
-                barrier.1.notified().await;
-            }
-            allowed
-        } else {
-            GateObservation::Denied
+            Ok(_) => Some(GateObservation::Closed),
+            Err(_) => None,
         }
     }
 }

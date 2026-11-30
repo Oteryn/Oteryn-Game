@@ -28,12 +28,12 @@ class ConvertSpawnsTest(unittest.TestCase):
 
     def test_counts(self):
         # Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
-        self.assertEqual(len(self.records), 55084)
+        self.assertEqual(len(self.records), 55085)
         self.assertEqual(
-            sum(len(r["declaration"]["points"]) for r in self.records), 88486
+            sum(len(r["declaration"]["points"]) for r in self.records), 88487
         )
-        self.assertEqual(self.index["record_count"], 55084)
-        self.assertEqual(self.index["point_count"], 88486)
+        self.assertEqual(self.index["record_count"], 55085)
+        self.assertEqual(self.index["point_count"], 88487)
 
     def test_crystal_revision_delta_accounts_for_every_exact_source_point(self):
         capture = cs.crystal_capture()
@@ -126,9 +126,23 @@ class ConvertSpawnsTest(unittest.TestCase):
         self.assertEqual(self.index["additional_sources"][0]["record_count"], 10)
         held = json.loads(self.files["held-bosses.json"])["records"]
         # Admitted Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
-        self.assertEqual(len(held), 25)
-        self.assertEqual(self.index["held_bosses"]["point_count"], 25)
+        self.assertEqual(len(held), 24)
+        self.assertEqual(self.index["held_bosses"]["point_count"], 24)
         self.assertTrue(all("boss_policy" not in row["point"] for row in held))
+
+    def test_renegade_orc_has_the_source_fixed_spawn_and_respawn(self):
+        points = [
+            point
+            for record in self.records
+            for point in record["declaration"]["points"]
+            if point["creature"] == "oteryn:creature.renegade_orc"
+        ]
+        self.assertEqual(len(points), 1)
+        self.assertEqual(points[0]["cell"], {"floor": 7, "x": 33059, "y": 31299})
+        self.assertEqual(
+            points[0]["boss_policy"], {"respawn": {"min_s": 90, "max_s": 90}}
+        )
+        self.assertNotIn("respawn_ms", points[0])
 
     def test_public_pharaohs_retain_their_exact_spawn_and_respawn(self):
         points = [

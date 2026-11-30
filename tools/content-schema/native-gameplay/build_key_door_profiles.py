@@ -10,6 +10,7 @@ the same provider already supplies closed 5107 and open 5108.
 Desert Dungeon uses the existing5102/5103 pair with action1020 at32673,32100,8
 (Crystal startup/tables/door_level.lua:9-15); reuse questpc4/5 profile closure.
 Crystal 201189f data/libs/tables/doors.lua:4,9,265,273 supplies the identities.
+Mintwallin's source Key 3667 gate needs locked 5106 alongside 5107/5108.
 The Vampire Shield level70 placements are startup/tables/door_level.lua:152-158.
 Crystal startup/tables/door_level.lua:116-129 binds the restored level-50 gates.
 The classic quest captures add locked5106 and locked6251 from door_key.lua,
@@ -22,6 +23,7 @@ Shirith and the Prisoner award the silver key (2969); pinned items.xml types it 
 Koshei's level-40 gate uses 5120/5121, Crystal 201189f door_level.lua:76,105.
 The retained Darashia corridor also needs the source collision of its debris
 (1892/1895/1898/1899), webs (3110/3115/3116) and cracks (6298).
+Alawar's lock uses 7033/7034/7035 (Crystal doors.lua:39 and door_key.lua:163-166).
 The existing pinned importer supplies physics and classifications without overrides.
 """
 
@@ -73,6 +75,9 @@ IDS = {
     7714,
     9565,
     9566,
+    7033,
+    7034,
+    7035,
 }
 
 

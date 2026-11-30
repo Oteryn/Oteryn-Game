@@ -10,7 +10,7 @@ pub const ITEM_MARKET_TRUE_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261003-item-market-true-promotion-v2.json"
 );
 pub const ITEM_MARKET_TRUE_PACKET_SHA256: &str =
-    "67045db8d750997c5b4de347828e2ca932e3ee7213af5786294f86f8699f08e1";
+    "475871292c02dc6a202415a8b11b91a55c20ee23f5be2f54a4149fc2f2cf389b";
 #[derive(Deserialize)]
 struct Packet {
     schema: String,

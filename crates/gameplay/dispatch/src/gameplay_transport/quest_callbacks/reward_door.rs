@@ -14,10 +14,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         map: &BundleMap,
-        callback: &Callback,
         key: u64,
         expected_revision: u64,
-        claimed: Option<bool>,
         optional_pvp: Option<bool>,
     ) -> UseDisposition {
         let Some((target, _)) = crate::map::view::placement_of(key) else {
@@ -26,16 +24,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let doors = map.facts.doors();
         if !doors.contains(key) {
             return UseDisposition::Rejected;
-        }
-        match claimed {
-            Some(false) => {}
-            Some(true) => {
-                if let Some(message) = &callback.failure_message {
-                    self.states.chat.push_quest_feedback(session, message);
-                }
-                return UseDisposition::NotPossible;
-            }
-            None => return UseDisposition::Rejected,
         }
         let Ok(expected) = runtime.read_actor_position(actor) else {
             return UseDisposition::Rejected;

@@ -1,6 +1,6 @@
-use oteryn_gameplay_world::map::view::MapFacts;
 use super::annihilator_combat::{KNIGHT_POTION, PALADIN_POTION};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult, fixture::debug};
+use oteryn_gameplay_world::map::view::MapFacts;
 
 use crate::foundation::MovementLocalPosition;
 use oteryn_protocol_oteryn::attack::*;
@@ -59,6 +59,7 @@ pub(super) async fn scenario(
         target.actor,
         target.generation,
         potion,
+        1200,
         ChaseMode::Chase,
     )
     .await?;
@@ -122,9 +123,19 @@ pub(super) async fn fight(
     target: crate::foundation::ExactActorRef,
     generation: u64,
     potion: &str,
+    heal_at_missing: u32,
     chase: ChaseMode,
 ) -> TestResult {
-    fight_until_lethal(owner, member, target, generation, potion, chase).await?;
+    fight_until_lethal(
+        owner,
+        member,
+        target,
+        generation,
+        potion,
+        heal_at_missing,
+        chase,
+    )
+    .await?;
     let outcome = owner.drain_kill_rewards(member.game_session_id).await;
     assert!(
         matches!(
@@ -142,6 +153,7 @@ pub(super) async fn fight_until_lethal(
     target: crate::foundation::ExactActorRef,
     generation: u64,
     potion: &str,
+    heal_at_missing: u32,
     chase: ChaseMode,
 ) -> TestResult {
     ComposedFreshAdmission::with_fixture_attack_turns(Box::pin(fight_using_owner_turns(
@@ -252,7 +264,7 @@ async fn fight_using_owner_turns(
         let state = states
             .get(&runtime, player, member.game_session_id)
             .ok_or("player state")?;
-        let heal = state.character_facts().max_health - state.health >= 1200;
+        let heal = state.character_facts().max_health - state.health >= heal_at_missing;
         drop(states);
         let remaining = runtime
             .companion_snapshot(target)
@@ -387,6 +399,7 @@ async fn upper_defenders(
                 target.actor,
                 target.generation,
                 PALADIN_POTION,
+                1200,
                 chase,
             )
             .await?;

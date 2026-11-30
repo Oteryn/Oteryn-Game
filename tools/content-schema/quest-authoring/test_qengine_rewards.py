@@ -5,6 +5,7 @@ import json
 import unittest
 
 import qengine_rewards as q
+import spike_world
 from jsonschema import Draft202012Validator, ValidationError
 
 
@@ -105,6 +106,113 @@ class QuestRewards(unittest.TestCase):
             if (outfit["key"], addon) not in covered
         ]
         self.assertEqual(missing, [])
+
+    def zalamon_phantom_army_callbacks(self, stage, mission, topic, keyword):
+        prefix = "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/"
+        tracks = {prefix + "questline": stage, prefix + "mission05": mission}
+        generated = json.loads(self.outputs[q.qmech_m39.SHARD])
+        chosen = json.loads(
+            (q.ROOT / "content/quests/chosen-reward-callbacks.json").read_bytes()
+        )
+        return [
+            row["key"]
+            for row in generated["callbacks"] + chosen["callbacks"]
+            if row["key"] not in q.qmech_m39.PHANTOM_SOURCE_ONLY
+            and row["quest"] == "oteryn:quest.children_of_the_revolution_quest"
+            and row["npc"] == "oteryn:npc.zalamon"
+            and row["topic"] == topic
+            and keyword in row["keywords"]
+            and all(
+                gate["minimum"] <= tracks.get(gate["track"], 0) <= gate["maximum"]
+                for gate in row["storage"] + row.get("requires", [])
+            )
+        ]
+
+    def test_phantom_army_saved_report_has_one_reward_owner(self):
+        self.assertEqual(
+            self.zalamon_phantom_army_callbacks(20, 2, 0, "mission"),
+            ["oteryn:quest-reward/chosen/children/phantom-army-report"],
+        )
+
+    def test_phantom_army_partial_refuses_entry_without_battlefield_settlement(self):
+        generated = json.loads(self.outputs[q.qmech_m39.SHARD])
+        held = [
+            row
+            for row in generated["callbacks"]
+            if row["key"] in q.qmech_m39.PHANTOM_SOURCE_ONLY
+        ]
+        self.assertEqual(len(held), 2)
+        self.assertEqual({row["key"] for row in held}, q.qmech_m39.PHANTOM_SOURCE_ONLY)
+        self.assertEqual(self.zalamon_phantom_army_callbacks(18, 0, 13, "yes"), [])
+        self.assertEqual(self.zalamon_phantom_army_callbacks(19, 1, 0, "mission"), [])
+        offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])
+        self.assertFalse(
+            any(
+                offer["npc"] == "oteryn:npc.zalamon"
+                and offer["next_topic"] == 13
+                and "mission" in offer["keywords"]
+                for offer in offers["offers"]
+            )
+        )
+
+    def test_spike_offer_and_confirmation_use_the_same_level_range(self):
+        offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])[
+            "offers"
+        ]
+        for npc, tier, minimum, maximum in [
+            ("gnomilly", "upper", 25, 49),
+            ("gnombold", "middle", 50, 79),
+            ("gnomargery", "lower", 80, None),
+        ]:
+            with self.subTest(tier=tier):
+                offer = next(
+                    row
+                    for row in offers
+                    if row["npc"] == f"oteryn:npc.{npc}" and row["keywords"] == ["kill"] and row["next_topic"] == 24
+                )
+                callback = next(
+                    row
+                    for row in self.classic["callbacks"]
+                    if row["key"] == f"oteryn:quest-reward/l12-spike-{tier}-accept"
+                )
+                self.assertTrue(offer["any_topic"])
+                report_word = "kill" if tier == "lower" else "killing"
+                unstarted = next(row for row in offers if row["npc"] == offer["npc"]
+                                 and row["keywords"] == [report_word] and row["topic"] == 1
+                                 and row["storage"][0]["minimum"] == 0)
+                self.assertEqual(unstarted["reply"], ["You have not started that mission."])
+                self.assertEqual(unstarted["next_topic"], 0)
+                self.assertLess(offers.index(unstarted), offers.index(offer))
+                for row in (offer, callback):
+                    self.assertEqual(row["minimum_level"], minimum)
+                    self.assertEqual(row.get("maximum_level"), maximum)
+
+    def test_spike_report_feedback_precedes_switchable_commission_offers(self):
+        offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])["offers"]
+        for word, last_active in [
+            ("delivery", 4), ("temperature", 1), ("tracking", 3), ("release", 1), ("nests", 5),
+        ]:
+            with self.subTest(word=word):
+                rows = [
+                    row for row in offers
+                    if word in row["keywords"]
+                    and any("quest-progress/spike/" in gate["track"] for gate in row["storage"])
+                ]
+                unstarted, incomplete, request, active = rows
+                if word == "delivery":
+                    for row in (unstarted, incomplete):
+                        self.assertEqual(row["keywords"], ["delivery"])
+                    for row in (request, active):
+                        self.assertIn("deliver", row["keywords"])
+                self.assertTrue(active["any_topic"])
+                self.assertEqual(active["reply"], ["You have already started that mission."])
+                for row, minimum, maximum in [(unstarted, 0, 0), (incomplete, 1, last_active)]:
+                    self.assertEqual((row["topic"], row["next_topic"]), (1, 0))
+                    gate, = row["storage"]
+                    self.assertEqual((gate["minimum"], gate["maximum"]), (minimum, maximum))
+                    self.assertTrue(row["reply"])
+                self.assertTrue(request["any_topic"])
+                self.assertIn(str(request["minimum_level"]), request["failure_reply"][0])
 
     def test_royal_costume_completes_only_after_crown_exchange(self):
         rows = {row["key"].split("/")[-1]: row for row in self.callbacks["callbacks"]}
@@ -413,13 +521,9 @@ class QuestRewards(unittest.TestCase):
             q.validate_callbacks(document)
 
     def test_native_trial_bindings_require_full_goals_and_one_shot_grants(self):
-        document = json.loads(q.build()["content/quests/shared-reward-callbacks.json"])
-        rows = {c["key"].split("/")[-1]: c for c in document["callbacks"]}
-        for label, goals in [
-            ("dragon-slayer", [20, 20]),
-            ("cave-explorer", [20]),
-            ("fire-fighter", [10]),
-        ]:
+        callbacks = self.callbacks["callbacks"] + self.classic["callbacks"]
+        rows = {c["key"].split("/")[-1]: c for c in callbacks}
+        for label, goals in [("dragon-slayer", [20, 20]), ("fire-fighter", [10])]:
             start = rows[f"l12-{label}-start"]
             base = rows[f"l12-{label}-base"]
             self.assertEqual(start["storage"][0]["minimum"], 0)
@@ -428,13 +532,27 @@ class QuestRewards(unittest.TestCase):
             self.assertEqual(base["storage"][0]["set"], 2)
             self.assertTrue(base["requires_premium"])
             self.assertEqual(base["forbids_outfits"], [base["outfit"]["outfit"]])
-        self.assertEqual(
-            [
-                rows[f"l12-cave-explorer-{stage}"]["fee"]["gold"]
-                for stage in ["base", "first", "second"]
-            ],
-            [1000, 2000, 3000],
-        )
+        choices = [
+            rows[f"l12-cave-explorer-{stage}"] for stage in ["base", "first", "second"]
+        ]
+        self.assertEqual([row["fee"]["gold"] for row in choices], [1000, 2000, 3000])
+        self.assertEqual([row["minimum_level"] for row in choices], [25, 50, 80])
+        for row in choices:
+            debit = row["participants"][0]["state_ops"][0]
+            self.assertEqual(debit["from"]["minimum"], 100)
+            self.assertEqual(debit["effect"]["value"], -100)
+        for tier, level, experience in [
+            ("upper", 25, 1000),
+            ("middle", 50, 2000),
+            ("lower", 80, 3500),
+        ]:
+            accept = rows[f"l12-spike-{tier}-accept"]
+            report = rows[f"l12-spike-{tier}-report"]
+            self.assertEqual(accept["minimum_level"], level)
+            self.assertEqual(accept["state_ops"][0]["from"]["seconds"], 72001)
+            self.assertEqual(report["experience"], experience)
+            self.assertEqual(report["storage"][1]["minimum"], 7)
+            self.assertEqual(report["state_ops"][1]["effect"]["value"], 1)
         appearance = json.loads(q.build()["content/cosmetics/outfits/authoring.json"])[
             "document"
         ]
@@ -457,6 +575,9 @@ class QuestRewards(unittest.TestCase):
         cls.callbacks = json.loads(
             cls.outputs["content/quests/shared-reward-callbacks.json"]
         )
+        cls.classic = json.loads(
+            cls.outputs["content/quests/npc-callbacks/classic-quest-rewards.json"]
+        )
         cls.outfit_completions = json.loads(
             cls.outputs["content/quests/npc-callbacks/outfit-completions.json"]
         )["callbacks"]
@@ -477,20 +598,15 @@ class QuestRewards(unittest.TestCase):
             ("dream-warrior", 250),
             ("dream-warrior-undal", 250),
             ("issavi", 250),
-            ("makeshift", 100),
         ]:
             for stage in ["base", "first", "second"]:
                 row = rows[f"l11-{label}-{stage}"]
                 self.assertEqual(row["minimum_level"], level)
                 self.assertTrue(row["requires_premium"])
-            if label != "makeshift":
-                row = rows[f"l11-{label}-base"]
-                self.assertEqual(row["storage"], [])
-                self.assertEqual(row["forbids_outfits"], [row["outfit"]["outfit"]])
-            if label in ("issavi", "makeshift"):
-                self.assertEqual(
-                    rows[f"l11-{label}-second"]["requires_addons"][0]["addons"], 1
-                )
+            row = rows[f"l11-{label}-base"]
+            self.assertEqual(row["storage"], [])
+            self.assertEqual(row["forbids_outfits"], [row["outfit"]["outfit"]])
+        self.assertEqual(rows["l11-issavi-second"]["requires_addons"][0]["addons"], 1)
         for label, npc in [
             ("dream-warrior", "vanys"),
             ("dream-warrior-undal", "undal"),
@@ -531,6 +647,37 @@ class QuestRewards(unittest.TestCase):
             with self.assertRaises((ValueError, ValidationError)):
                 q.validate_callbacks(bad)
 
+    def test_makeshift_tokens_belong_to_native_item_use(self):
+        tokens = {27655, 27656, 27657}
+        item_keys = {f"oteryn:item.tibia.i{item}" for item in tokens}
+        conflicts = [
+            row["key"]
+            for row in self.callbacks["callbacks"]
+            if row["quest"] == "oteryn:quest.makeshift_warrior_outfits_quest"
+            or row.get("carried_item") in item_keys
+        ]
+        self.assertEqual(conflicts, [])
+        offers = json.loads(self.outputs["content/quests/shared-reward-offers.json"])[
+            "offers"
+        ]
+        self.assertEqual(
+            [
+                row
+                for row in offers
+                if row["npc"] == "oteryn:npc.gnomadness"
+                and "salvage" in row["keywords"]
+            ],
+            [],
+        )
+        item_rules = json.loads(
+            self.outputs[
+                "tools/content-schema/native-gameplay/item-cosmetic-actions-native.json"
+            ]
+        )["rules"]
+        self.assertCountEqual(
+            [row["item_id"] for row in item_rules if row["item_id"] in tokens], tokens
+        )
+
     def test_l10_distinct_order_documents_and_exact_carried_binding(self):
         rows = {c["key"].rsplit("/", 1)[-1]: c for c in self.callbacks["callbacks"]}
         for family in ["brotherhood", "nightmare"]:
@@ -569,6 +716,30 @@ class QuestRewards(unittest.TestCase):
                     row["forbids_outfits"] if bit == 0 else row["requires_outfits"],
                     ["oteryn:outfit." + family],
                 )
+        leader = rows["l10-nightmare-leader"]
+        self.assertEqual(
+            leader["give"]["additional"],
+            [{"item": "oteryn:item.tibia.i6390", "count": 1}],
+        )
+        nightmare = "oteryn:quest-progress/quest/u7_9/nightmare_outfits/"
+        for family in ("nightmare", "brotherhood"):
+            (permit,) = rows[f"l10-{family}-join"]["participants"]
+            self.assertEqual(permit["quest"], "oteryn:quest.dreamer_s_challenge_quest")
+            self.assertEqual(
+                {row["track"]: row["set"] for row in permit["storage"]},
+                {nightmare + "knightwatch_tower_door": 1},
+            )
+        protector = rows["l10-nightmare-lord-protector"]
+        self.assertEqual(
+            protector["take"], [{"item": "oteryn:item.tibia.i6499", "count": 1500}]
+        )
+        self.assertEqual(protector["achievement"], "oteryn:achievement/lord_protector")
+        self.assertEqual(
+            {row["track"]: row["set"] for row in protector["storage"]}[
+                nightmare + "door"
+            ],
+            1,
+        )
         for field, value in [
             ("carried_item", "oteryn:item.tibia.i769"),
             ("take", []),
@@ -847,12 +1018,17 @@ class QuestRewards(unittest.TestCase):
                 {"item": "oteryn:item.tibia.i5890", "count": 100},
             ],
         )
-        declaration = next(t for t in self.callbacks["tracks"] if t.get("writable"))
+        (declaration,) = (
+            t
+            for t in self.callbacks["tracks"]
+            if t["key"] == "oteryn:quest-progress/outfit_quest/ref"
+        )
+        self.assertTrue(declaration["writable"])
         self.assertEqual(declaration["quest"], "oteryn:quest.outfit_and_addon_quests")
         altered = copy.deepcopy(self.callbacks)
-        next(t for t in altered["tracks"] if t.get("writable"))["quest"] = (
-            "oteryn:quest.citizen_outfits_quest_on_rook"
-        )
+        next(t for t in altered["tracks"] if t["key"] == declaration["key"])[
+            "quest"
+        ] = "oteryn:quest.citizen_outfits_quest_on_rook"
         with self.assertRaises(ValueError):
             q.validate_callbacks(altered)
 
@@ -893,8 +1069,31 @@ class QuestRewards(unittest.TestCase):
 
     def test_qengine_rewards_outputs_reproduce_and_validate(self):
         q.validate_callbacks(self.callbacks)
+        world_callbacks = json.loads(self.outputs[spike_world.WORLD])["callbacks"]
+        q.validate_callbacks(self.classic, world_callbacks)
         for path, raw in self.outputs.items():
             self.assertEqual((q.ROOT / path).read_bytes(), raw, path)
+
+    def test_spike_transform_clock_requires_its_world_callback_owner(self):
+        world_callbacks = json.loads(self.outputs[spike_world.WORLD])["callbacks"]
+        track = "oteryn:quest-progress/spike/nests/transformed_at"
+        self.assertIn(track, {row["key"] for row in self.classic["tracks"]})
+        with self.assertRaisesRegex(ValueError, track):
+            q.validate_callbacks(self.classic)
+        read_only = [
+            callback for callback in world_callbacks
+            if not any(
+                state["track"] == track and state["effect"]["kind"] == "set_now"
+                for state in callback.get("state_ops", [])
+            )
+        ]
+        with self.assertRaisesRegex(ValueError, track):
+            q.validate_callbacks(self.classic, read_only)
+        for callback in world_callbacks:
+            if any(state["track"] == track for state in callback.get("state_ops", [])):
+                callback["quest"] = "oteryn:quest.test"
+        with self.assertRaisesRegex(ValueError, track):
+            q.validate_callbacks(self.classic, world_callbacks)
 
     def test_quest_catalogue_pairs_both_sexes_and_explicit_addon_bits(self):
         outfits = {r["key"]: r for r in self.author["document"]["outfits"]}
@@ -1266,7 +1465,11 @@ class QuestRewards(unittest.TestCase):
         self.assertTrue(all(offer.get("msg_contains") for offer in migrated))
 
     def test_original_six_and_eight_l1_source_compositions_exist(self):
-        merged = self.callbacks["callbacks"] + self.outfit_completions
+        merged = (
+            self.callbacks["callbacks"]
+            + self.classic["callbacks"]
+            + self.outfit_completions
+        )
         full_outfit = [c for c in merged if c["key"].endswith("-full-outfit")]
         self.assertEqual(len(full_outfit), 14)
         self.assertEqual(len(self.outfit_completions), 18)
@@ -1316,6 +1519,11 @@ class QuestRewards(unittest.TestCase):
                 "outfox-helmet",
                 "sam-backpack",
                 "between-the-lines-phillip-accept",
+                "sven-start",
+                "sven-honeycomb",
+                "sven-mead-report",
+                "sven-bear-report",
+                "sven-mammoth-report",
             },
         )
         completion_variants = {
@@ -1329,7 +1537,7 @@ class QuestRewards(unittest.TestCase):
         }
         self.assertLessEqual(completion_variants, outfit_keys)
         self.assertEqual(sum(c["outfit"] is not None for c in callbacks), 109)
-        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 159)
+        self.assertEqual(sum(c["outfit"] is None for c in callbacks), 193)
         self.assertTrue(
             any(
                 len(c["take"]) > 1 and any(i["count"] == 100 for i in c["take"])
@@ -1342,13 +1550,57 @@ class QuestRewards(unittest.TestCase):
             "data-global/npc/the_bone_master.lua:78-80,123-128:sha256:"
             "65a6ff562c38b78383ad4e9a4ba13ede2e875cd07686955f7c7741308d8fe3b1",
         }
+        spike_references = {
+            **dict.fromkeys(
+                ("nests-accept", "nests-report", "release-accept", "release-report"),
+                "https://www.tibiawiki.com.br/wiki/Spike_Tasks",
+            ),
+            **dict.fromkeys(
+                (
+                    "temperature-accept", "temperature-report", "temperature-survey-1",
+                    "tracking-accept", "tracking-report", "tracking-survey-1",
+                    "tracking-survey-2", "tracking-survey-3",
+                ),
+                "https://tibia.fandom.com/wiki/Spike_Tasks_Quest/Spoiler",
+            ),
+        }
+        source_routes = (
+            "l12-cave-explorer-",
+            "l12-spike-",
+            "sven-",
+            "l2-battle-mage-report-",
+        )
+        library_handins = {
+            "l2-battle-mage-book",
+            "l2-battle-mage-book-complete",
+            "l2-battle-mage-epaulettes",
+            "l2-battle-mage-epaulettes-complete",
+        }
         for callback in callbacks:
             if callback["key"] in additional_sources:
                 self.assertEqual(
                     callback["sources"], [additional_sources[callback["key"]]]
                 )
-            else:
-                self.assertIn(q.PIN, callback["sources"][0])
+                continue
+            key = callback["key"].rsplit("/", 1)[-1]
+            if key.startswith("l12-spike-") and key[10:] in spike_references:
+                self.assertEqual(callback["sources"][0], spike_references[key[10:]])
+                continue
+            if key in {
+                "l12-cave-explorer-legacy-report",
+                "l12-cave-explorer-legacy-addon-1",
+                "l12-cave-explorer-legacy-addon-2",
+            }:
+                self.assertEqual(
+                    callback["sources"][0],
+                    "owner:chosen-trial:cave_explorer:fixed-native-creature-deaths:questpc3-engine-5e72a3f0b",
+                )
+                continue
+            new_source = key.startswith(source_routes) or key in library_handins
+            revision = (
+                "201189f871d23597b82caf88fd611454a2ddefb8" if new_source else q.PIN
+            )
+            self.assertTrue(callback["sources"][0].startswith(f"crystal:{revision}:"), key)
 
     def test_l1_handins_preserve_source_crest_identity_and_exclusive_sides(self):
         callbacks = {c["key"].split("/")[-1]: c for c in self.callbacks["callbacks"]}

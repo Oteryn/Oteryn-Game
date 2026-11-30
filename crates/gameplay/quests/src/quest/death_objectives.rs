@@ -123,6 +123,11 @@ impl DeathObjective {
             }
     }
 
+    #[cfg(test)]
+    pub(super) fn area(&self) -> Option<(Position, Position)> {
+        self.minimum.zip(self.maximum)
+    }
+
     fn valid_area(&self) -> bool {
         match (self.minimum, self.maximum) {
             (Some(min), Some(max)) => {

@@ -29,8 +29,19 @@ struct Offers {
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct OfferCooldown {
+    track: String,
+    seconds: u32,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Offer {
     npc: String,
+    #[serde(default)]
+    shared_with: Option<String>,
+    #[serde(default)]
+    shared_travora_ticket_dialogue: bool,
     keywords: Vec<String>,
     #[serde(default)]
     msg_contains: bool,
@@ -51,6 +62,8 @@ pub(super) struct Offer {
     source_dialogue: bool,
     #[serde(default)]
     reward_order: Option<RewardOrder>,
+    #[serde(default)]
+    cooldown: Option<OfferCooldown>,
     next_topic: u16,
     // A dialogue alias can select the NPC's existing fenced reward callback.
     #[serde(default)]
@@ -67,6 +80,8 @@ pub(super) struct Offer {
     requires_premium: Option<bool>,
     #[serde(default)]
     elapsed_at_least: Option<ElapsedRequirement>,
+    #[serde(default)]
+    maximum_level: Option<u32>,
     #[serde(default)]
     failure_reply: Vec<String>,
     #[serde(default)]
@@ -282,7 +297,9 @@ pub(super) fn needs_quest_clock(
     let text = callback_keyword(admission, command, npc, message);
     offers::load(admission).is_some_and(|offers| {
         offers.iter().any(|offer| {
-            offer.elapsed_at_least.is_some() && offer.npc == npc && offer.matches_keyword(&text)
+            offer.elapsed_at_least.is_some()
+                && offer.matches_npc(npc)
+                && offer.matches_keyword(&text)
         })
     })
 }
@@ -323,6 +340,12 @@ pub(super) fn prepare(
         actor,
         command.game_session_id,
         intent.npc_actor,
+    );
+    // The authored Spike offers and hand-ins share a topic. Let them handle
+    // matching commission dialogue before the older NPC rule programme.
+    let spike_commission = matches!(
+        context.2.as_str(),
+        "oteryn:npc.gnomilly" | "oteryn:npc.gnombold" | "oteryn:npc.gnomargery"
     );
     let text = callback_keyword(admission, command, &context.2, &intent.text);
     let raw_text = intent.text.trim().to_ascii_lowercase();
@@ -387,9 +410,9 @@ pub(super) fn prepare(
                 "yes" | "hi" | "hello" | "bye" | "farewell"
             )
             && offers.clone().any(|offer| {
-                offer.npc == context.2
+                offer.matches_npc(&context.2)
                     && !(awaiting_amount && offer.next_topic == 5)
-                    && (phase == Phase::Offers || offer.reward_order.is_some())
+                    && (phase == Phase::Offers || spike_commission || offer.reward_order.is_some())
                     && offer.matches_keyword(requests_offer)
             }))
     {
@@ -444,14 +467,50 @@ pub(super) fn prepare(
             });
             let callbacks = callbacks
                 .iter()
+                .filter(|callback| {
+                    callback.npc_area.as_ref().is_none_or(|area| {
+                        super::service_context::npc_in_talk_range(
+                            runtime,
+                            actor,
+                            command.game_session_id,
+                            intent.npc_actor,
+                        )
+                        .is_some_and(|npc| {
+                            area.contains(npc.position.x, npc.position.y, npc.position.floor)
+                        })
+                    })
+                })
                 .filter(|callback| match eroth_uses_authored {
                     Some(true) => !callback.key.starts_with(EROTH_LEGACY),
                     Some(false) => !callback.key.starts_with(EROTH_AUTHORED),
                     None => true,
                 });
+            // Crystal handles the report menu before commission requests.
+            if topic.number == 1 {
+                let report_names: &[&str] = match context.2.as_str() {
+                    "oteryn:npc.gnomilly" => &["pacifiers", "release", "tracking", "killing"],
+                    "oteryn:npc.gnombold" => &["charges", "fertilisation", "nests", "killing"],
+                    "oteryn:npc.gnomargery" => &["delivery", "undercover", "temperature", "kill"],
+                    _ => &[],
+                };
+                if !report_names.is_empty()
+                    && offers.clone().any(|offer| {
+                        offer.matches_npc(&context.2)
+                            && offer.cooldown.is_some()
+                            && offer.matches_keyword(&text)
+                    })
+                    && !report_names.iter().any(|name| crystal_keyword(&text, name))
+                {
+                    return Some(Choice {
+                        transition: None,
+                        next_topic: Some(Topic::from(0)),
+                        reply: vec!["That's not a valid mission name.".into()],
+                    });
+                }
+            }
             let offers = offers.filter(|offer| {
                 eroth_uses_authored != Some(true)
-                    || offer.npc != context.2
+                    || !offer.matches_npc(&context.2)
                     || !offer
                         .storage
                         .iter()
@@ -463,8 +522,12 @@ pub(super) fn prepare(
                 (offer_topic::CYCLOPS, 9..=12, "yes") | ("oteryn:npc.yeo", 1, "yes") => Some(0),
                 _ => None,
             };
-            let meets_level = |minimum: Option<u32>| {
-                minimum.is_none_or(|minimum| inventory.is_some_and(|facts| facts.level >= minimum))
+            let meets_level = |minimum: Option<u32>, maximum: Option<u32>| {
+                (minimum.is_none() && maximum.is_none())
+                    || inventory.is_some_and(|facts| {
+                        (minimum.unwrap_or_default()..=maximum.unwrap_or(u32::MAX))
+                            .contains(&facts.level)
+                    })
             };
             let mut refusal = |lines: &[String], next_topic: Option<u16>| {
                 refused = !lines.is_empty();
@@ -520,7 +583,7 @@ pub(super) fn prepare(
                         && account_matches(offer)
                 });
                 if let Some(offer) = earlier {
-                    if !meets_level(offer.minimum_level) {
+                    if !meets_level(offer.minimum_level, offer.maximum_level) {
                         return refusal(
                             &offer.failure_reply,
                             offer.failure_topic.or(failure_topic),
@@ -572,9 +635,9 @@ pub(super) fn prepare(
                 };
                 let mut choice = (|| {
                     let meets_requirements = |c: &reward_callbacks::RewardCallback| {
-                        c.requires.iter().all(|r| r.holds(catalogue, tracks))
+                        c.meets_track_requirements(catalogue, tracks)
                     };
-                    let matching_stage = callbacks.filter(|c| {
+                    let matching_stage = callbacks.clone().filter(|c| {
                         c.carried_item.is_none()
                             && (c.quest != TWENTY_MILES || placement)
                             && c.npc == context.2
@@ -627,7 +690,7 @@ pub(super) fn prepare(
                         if !callback.accepts_npc_match(selected.next().is_some()) {
                             return None;
                         }
-                        if !meets_level(callback.minimum_level)
+                        if !meets_level(callback.minimum_level, callback.maximum_level)
                             && let Some(mut choice) = refusal(
                                 &callback.failure_reply,
                                 callback.failure_topic.or(failure_topic),
@@ -647,10 +710,41 @@ pub(super) fn prepare(
                         if callback.consumes_fish_stack() {
                             selected_fish = Some(inventory?.first_fish.as_ref()?.0);
                         }
+                        if callback
+                            .key
+                            .starts_with("oteryn:quest-reward/l2-cael-tome-")
+                            || callback.key
+                                == "oteryn:quest-reward/oramond/native-roots-report-food"
+                        {
+                            failure_topic = Some(0);
+                        }
                         return Some(Choice {
                             transition: Some(callback.key.clone()),
                             next_topic: Some(Topic::from(callback.next_topic)),
-                            reply: callback.reply.clone(),
+                            reply: if callback.npc == "oteryn:npc.gnome_trooper"
+                                && callback
+                                    .key
+                                    .starts_with("oteryn:quest-reward/l12-spike-parcel-")
+                            {
+                                failure_reply = vec!["But you don't have it...".into()];
+                                failure_topic = Some(0);
+                                let phase = track_value(
+                                    "oteryn:quest-progress/spike/lower/parcel/progress",
+                                )?;
+                                let lines = [
+                                    "It's a pipe! What can be more relaxing for a gnome than to smoke his pipe after a day of duty at the front. At least it's a chance to do something really dangerous after all!",
+                                    "Ah, a letter from home! Oh - I had no idea she felt that way! This is most interesting!",
+                                    "It's a model of the gnomebase Alpha! For self-assembly! With toothpicks...! Yeeaah...! I guess.",
+                                    "A medal of honour! At last they saw my true worth!",
+                                ];
+                                vec![
+                                    lines
+                                        .get(usize::try_from(phase.checked_sub(1)?).ok()?)?
+                                        .to_string(),
+                                ]
+                            } else {
+                                callback.reply.clone()
+                            },
                         });
                     }
                     // Crystal storkus.lua:121-141 displays 20 minus the saved counter
@@ -680,7 +774,12 @@ pub(super) fn prepare(
                             callback.failure_topic.or(failure_topic),
                         )
                     {
-                        if choice.next_topic.is_none() {
+                        if callback
+                            .key
+                            .starts_with("oteryn:quest-reward/l2-cael-tome-")
+                        {
+                            choice.next_topic = Some(Topic::default());
+                        } else if choice.next_topic.is_none() {
                             choice.next_topic = refusal_topic(callback);
                         }
                         return Some(choice);
@@ -695,7 +794,9 @@ pub(super) fn prepare(
                         choice = Some(offer.choice());
                     }
                 }
-                return choice;
+                if choice.is_some() || !spike_commission {
+                    return choice;
+                }
             }
             if context.2 == oteryn_gameplay_quests::quest::classic_talk::ROTTIN {
                 return rottin_dialogue(topic, &text, tracks, |lines| refusal(lines, None));
@@ -716,8 +817,57 @@ pub(super) fn prepare(
                     && carried_matches(c)
                     && account_matches(c)
             }) {
-                if !meets_level(offer.minimum_level) {
+                let cave_purchase = offer.npc == "oteryn:npc.gnommander" && offer.topic == 20;
+                if let Some(cooldown) = &offer.cooldown {
+                    let reported = track_value(&cooldown.track)?;
+                    let now = crate::gameplay_transport::unix_seconds()?;
+                    let remaining =
+                        i64::from(cooldown.seconds).saturating_sub(now.saturating_sub(reported));
+                    if remaining > 0 {
+                        return refusal(
+                            &[format!(
+                                "Sorry, you have to wait {} seconds before this task gets available again.",
+                                remaining - 1
+                            )],
+                            None,
+                        );
+                    }
+                }
+                if !meets_level(offer.minimum_level, offer.maximum_level) {
+                    if cave_purchase {
+                        return refusal(&["You do not have enough level yet.".into()], Some(0));
+                    }
+                    if offer.cooldown.is_some()
+                        && let Some(level) = offer.minimum_level
+                    {
+                        let line = match offer.maximum_level {
+                            Some(max) => format!(
+                                "Sorry, you are not on the required range of levels [{level}-{max}]."
+                            ),
+                            None => format!(
+                                "Sorry, you are not on the required minimum level [{level}]."
+                            ),
+                        };
+                        return refusal(&[line], None);
+                    }
                     return refusal(&offer.failure_reply, offer.failure_topic.or(failure_topic));
+                }
+                // An active commission refusal leaves any pending offer in place.
+                if offer.cooldown.is_some() && offer.next_topic == 0 {
+                    return refusal(&offer.reply, None);
+                }
+                if cave_purchase {
+                    let owned = inventory?.cave_explorer_addons;
+                    let reason = match (offer.next_topic, owned) {
+                        (21, Some(_)) => Some("You already have that outfit."),
+                        (22 | 23, None) => Some("You do not have the Cave Explorer outfit."),
+                        (22, Some(bits)) if bits & 1 != 0 => Some("You already have that addon."),
+                        (23, Some(bits)) if bits & 2 != 0 => Some("You already have that addon."),
+                        _ => None,
+                    };
+                    if let Some(reason) = reason {
+                        return refusal(&[reason.into()], Some(0));
+                    }
                 }
                 if let Some(key) = &offer.transition {
                     // Keep the original callback, value plan and saved-definition pin.
@@ -740,6 +890,9 @@ pub(super) fn prepare(
                 }
                 return Some(choice);
             }
+            if phase != Phase::Offers {
+                return None;
+            }
             // Earlier stages may share the terminal reward's keyword. Grizzly's
             // dedicated native dialogue and admitted programmes retain those stages;
             // the locked reward writer still proves every source predicate.
@@ -759,7 +912,7 @@ pub(super) fn prepare(
             // A source-owned offer may explain why a mission prerequisite is
             // missing. Select an unambiguous stage before falling back to lore.
             let mut blocked = offers.filter(|offer| {
-                offer.npc == context.2
+                offer.matches_npc(&context.2)
                     && offer.matches_topic(topic.number)
                     && offer.matches_keyword(&text)
                     && eligible(&offer.storage)
@@ -815,7 +968,7 @@ pub(super) fn prepare(
                 }
                 return None;
             }
-            if (!meets_level(callback.minimum_level)
+            if (!meets_level(callback.minimum_level, callback.maximum_level)
                 || !callback
                     .inventory
                     .iter()
@@ -1128,6 +1281,7 @@ pub(super) fn unhandled_confirmation(
                 && (callback.quest != TWENTY_MILES || placement)
                 && (callback.topic == topic
                     || requested
+                    || (callback.npc == "oteryn:npc.gnommander" && crystal_keyword(&text, "yes"))
                     // The forge requires a specific offer before it accepts yes.
                     || callback.key == "oteryn:quest-reward/qc-obsidian-draconian-steel")
                 && matches_reward_keyword(callback, &text)
@@ -1155,7 +1309,15 @@ fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> 
         return keywords.iter().any(|word| crystal_keyword(text, word));
     }
     keywords.iter().any(|word| {
-        word == text || (npc == JORGE && word == "souvenir" && message_contains(text, word))
+        word == text
+            || (matches!(
+                (npc, word.as_str()),
+                (
+                    "oteryn:npc.gnomargery",
+                    "deliver" | "delivery" | "temperature" | "report"
+                ) | ("oteryn:npc.gnomilly", "track" | "tracking" | "report")
+            ) && message_contains(text, word))
+            || (npc == JORGE && word == "souvenir" && message_contains(text, word))
     })
 }
 
@@ -1174,6 +1336,54 @@ fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &st
     if callback.npc == "oteryn:npc.skjaar" {
         return matches_menu_or_exact_keyword(&callback.npc, &callback.keywords, text);
     }
+    if callback.quest == "oteryn:quest.spike_task"
+        && matches!(
+            callback.npc.as_str(),
+            "oteryn:npc.gnomilly" | "oteryn:npc.gnombold" | "oteryn:npc.gnomargery"
+        )
+    {
+        return callback
+            .keywords
+            .iter()
+            .any(|word| crystal_keyword(text, word));
+    }
+    if callback.keywords.iter().any(|word| {
+        let donor_keyword = match callback.npc.as_str() {
+            "oteryn:npc.cael" => {
+                word == "yes"
+                    && callback
+                        .key
+                        .starts_with("oteryn:quest-reward/l2-cael-tome-")
+            }
+            "oteryn:npc.gnommander" => {
+                word == "yes"
+                    && callback
+                        .key
+                        .starts_with("oteryn:quest-reward/l12-cave-explorer-")
+            }
+            "oteryn:npc.chavis" => matches!(word.as_str(), "food" | "yes"),
+            "oteryn:npc.curos" => word == "mission",
+            "oteryn:npc.zalamon" => {
+                callback.quest == "oteryn:quest.children_of_the_revolution_quest"
+                    && text != "wrath mission"
+                    && matches!(word.as_str(), "mission" | "yes")
+            }
+            _ => false,
+        };
+        donor_keyword && crystal_keyword(text, word)
+    }) {
+        return true;
+    }
+    if callback.npc == "oteryn:npc.gnome_trooper"
+        && callback
+            .key
+            .starts_with("oteryn:quest-reward/l12-spike-parcel-")
+    {
+        return callback
+            .keywords
+            .iter()
+            .any(|word| message_contains(text, word));
+    }
     if callback.npc == JORGE
         && callback.quest == "oteryn:quest.hunting_for_tokens"
         && matches!(callback.topic, 1 | 101)
@@ -1190,6 +1400,61 @@ fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &st
         || (callback.npc == JORGE
             && callback.exclude_keywords.is_empty()
             && matches_menu_or_exact_keyword(&callback.npc, &callback.keywords, text))
+}
+
+#[cfg(test)]
+#[test]
+fn donor_mission_and_root_keywords_match_in_speech() -> Result<(), String> {
+    let callbacks = reward_callbacks::load()?;
+    for (suffix, speech, unrelated) in [
+        ("/native-roots-start", "i brought food", "seafood"),
+        ("/native-roots-report-food", "yes please", "eyes"),
+        ("/l2-cael-tome-1", "yes please", "eyes"),
+        ("/l2-cael-tome-13", "yes please", "eyes"),
+        ("/l12-cave-explorer-base", "yes please", "eyes"),
+        ("/l2-alliance-start", "my mission", "permission"),
+        ("/l2-zalamon-symbols", "yes please", "eyes"),
+        ("/l2-zalamon-poison-report", "my mission", "wrath mission"),
+    ] {
+        let row = callbacks
+            .iter()
+            .find(|row| row.key.ends_with(suffix))
+            .ok_or(suffix)?;
+        assert!(matches_reward_keyword(row, speech), "{suffix}");
+        assert!(!matches_reward_keyword(row, unrelated), "{suffix}");
+    }
+    let offers = offers::embedded().ok_or("source offers")?;
+    for (npc, topic, next, speech, unrelated) in [
+        ("oteryn:npc.zalamon", 0, 1, "my mission", "wrath mission"),
+        ("oteryn:npc.zalamon", 1, 2, "yes please", "eyes"),
+        ("oteryn:npc.cael", 0, 1, "i found a tome", "customer"),
+        ("oteryn:npc.gnommander", 20, 22, "first addon", "headfirst"),
+    ] {
+        let offer = offers
+            .offers
+            .iter()
+            .find(|o| o.npc == npc && o.topic == topic && o.next_topic == next)
+            .ok_or(npc)?;
+        assert!(offer.matches_keyword(speech));
+        assert!(!offer.matches_keyword(unrelated));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn fifth_outpost_accepts_a_delivery_sentence() -> Result<(), String> {
+    let callbacks = reward_callbacks::load()?;
+    let outpost = callbacks
+        .iter()
+        .find(|c| c.key.ends_with("l12-spike-parcel-32157-32521-15"))
+        .ok_or("fifth outpost")?;
+    assert!(matches_reward_keyword(
+        outpost,
+        "i have something to deliver"
+    ));
+    assert!(!matches_reward_keyword(outpost, "handsomething"));
+    Ok(())
 }
 
 #[cfg(test)]

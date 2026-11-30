@@ -656,8 +656,8 @@ mod main_native_contract {
         for stage in arena.stages {
             track(&stage.track, &arena.quest, stage.goal)?;
         }
-        // Package C adds three Skull of Ratha claim markers and one Legion Helmet marker.
-        assert_eq!(additions.len(), 71);
+        // The claims include three Devil Helmet markers and one Dragon Corpse marker.
+        assert_eq!(additions.len(), 75);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -670,8 +670,8 @@ mod main_native_contract {
         assert_eq!(baseline.counts(), explicit.counts());
         let before = baseline.catalogue();
         let after = explicit.catalogue();
-        // The expanded native programme and route inventory includes 59 tracks from train 7a.
-        assert_eq!(before.tracks.len(), 2_321 + 59);
+        // The complete lowered source includes both trains before explicit admission.
+        assert_eq!(before.tracks.len(), 2_417);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

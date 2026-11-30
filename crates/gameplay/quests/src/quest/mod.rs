@@ -383,6 +383,8 @@ pub struct QuestTransition {
 pub enum QuestRefusal {
     /// A `from` comparison does not hold on the locked value.
     StageMismatch,
+    /// Cael is still reading the last delivered tome.
+    TomeDeliveryCooldown,
     /// A source entrance proved absence of its carried offering.
     SourceOfferingMissing,
     /// A carried source offering exists, but current Premium admission denied entry.
@@ -405,6 +407,7 @@ impl QuestRefusal {
     pub const fn code(self) -> &'static str {
         match self {
             Self::StageMismatch
+            | Self::TomeDeliveryCooldown
             | Self::SourceOfferingMissing
             | Self::RewardInventoryFull
             | Self::RewardTooHeavy
@@ -828,6 +831,9 @@ impl QuestStateCatalogue {
         {
             return Err(QuestRefusal::NotSupported);
         }
+        if reward_callbacks::spike_commission_wait(&transition.key, stored, now).is_some() {
+            return Err(QuestRefusal::StageMismatch);
+        }
         if let Some(nightmare) = world_callbacks::tower_nightmare_rank(&transition.key) {
             let qualifies = [world_callbacks::TOWER_BROTHERHOOD_RANK, nightmare]
                 .into_iter()
@@ -851,6 +857,12 @@ impl QuestStateCatalogue {
                 .from
                 .holds(spike_visits::observed(&effect.track, value), now)
             {
+                if effect.track
+                    == "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery"
+                    && matches!(effect.from, QuestComparison::ElapsedAtLeast(_))
+                {
+                    return Err(QuestRefusal::TomeDeliveryCooldown);
+                }
                 return Err(QuestRefusal::StageMismatch);
             }
             current.push((track, value));

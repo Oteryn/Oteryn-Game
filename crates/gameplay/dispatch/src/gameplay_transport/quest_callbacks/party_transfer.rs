@@ -34,14 +34,25 @@ impl<P> Plan<P> {
         initiator: GameSessionId,
         callback: &Callback,
         runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
         fences: Vec<CurrentCharacterGameplayFence>,
     ) -> Option<Vec<QuestWorldPartyMember>> {
+        if fences.len() != self.members.len() {
+            return None;
+        }
         let mut result = Vec::new();
         for (member, fence) in self.members.iter().zip(fences) {
             if runtime.read_actor_position(member.actor) != Ok(member.expected)
                 || !runtime
                     .player_control_facts(member.actor, member.session)
                     .is_ok_and(|facts| facts.control_loss.is_none())
+                || !states.current_cooldown_transport(
+                    member.actor,
+                    member.session,
+                    fence.connection_generation.get(),
+                )
+                || fence.runtime_scope != runtime.binding().runtime_scope()
+                || fence.scope_ownership_generation != runtime.binding().scope_generation()
                 || !owner.paid_callback_can_start(member.session, initiator, |pending| {
                     pending.callback == callback.key
                         && pending.participants.contains(&member.session)

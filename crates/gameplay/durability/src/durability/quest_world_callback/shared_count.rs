@@ -12,11 +12,14 @@ use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 pub struct Request {
     pub gate: String,
     pub context: QuestWorldContext,
+    pub retry_step: Option<crate::foundation::CommandRef>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observation {
     pub count: u16,
     pub personal_completion: bool,
+    pub committed_step: bool,
+    pub statement_started: std::time::Instant,
     pub observed_at_unix_ms: i64,
     pub next_change_unix_ms: Option<i64>,
 }
@@ -68,7 +71,26 @@ impl DurabilityRoot {
                     if !super::context_is_current(&mut tx, permit, fence, &request.context).await? {
                         return Ok(None);
                     }
-                    let result = observe(&mut tx, fence, gate, &request.context).await?;
+                    let mut result = observe(&mut tx, fence, gate, &request.context).await?;
+                    if let Some(step) = request.retry_step {
+                        if step.game_session_id() != fence.game_session_id
+                            || gate.progress.is_none()
+                        {
+                            return Ok(None);
+                        }
+                        result.committed_step = sqlx::query_scalar(
+                            "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts
+                             WHERE character_id=encode($1,'hex')::uuid AND cause_kind='step'
+                             AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric
+                             AND transition_key=$4)",
+                        )
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .bind(step.game_session_id().as_bytes().as_slice())
+                        .bind(step.command_id().get().to_string())
+                        .bind(&request.gate)
+                        .fetch_one(&mut **tx)
+                        .await?;
+                    }
                     if !super::context_is_current(&mut tx, permit, fence, &request.context).await? {
                         return Ok(None);
                     }
@@ -90,6 +112,7 @@ pub(in crate::durability) async fn observe(
     let recipe = oteryn_gameplay_quests::quest::shared_switches::recipe(gate.counter_recipe)
         .ok_or(DurabilityError::InvalidStoredState)?;
     let world_id = fence.runtime_scope.world_id();
+    let statement_started = std::time::Instant::now();
     let (now, count, next, personal_completion): (i64, i64, Option<i64>, bool) = sqlx::query_as(
         "WITH clock AS (SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS now)
          SELECT clock.now, game_shared_switch_count(encode($1,'hex')::uuid,$2,$3::text::numeric,$4,clock.now),
@@ -117,6 +140,8 @@ pub(in crate::durability) async fn observe(
     }
     Ok(Observation {
         personal_completion,
+        committed_step: false,
+        statement_started,
         count: count
             .try_into()
             .map_err(|_| DurabilityError::InvalidStoredState)?,

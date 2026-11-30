@@ -185,6 +185,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             result => result.ok(),
         }
     }
+    pub(super) async fn survey_allows_use(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        survey: Option<&oteryn_gameplay_quests::quest::reward_callbacks::Survey>,
+    ) -> Result<bool, ()> {
+        let Some(survey) = survey else {
+            return Ok(true);
+        };
+        let character = command.item_fence.ok_or(())?.character_id;
+        let position = self
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(|_| ())?
+            .position();
+        let reported_at = self
+            .states
+            .quest_sessions
+            .lock()
+            .map_err(|_| ())?
+            .get(&command.game_session_id)
+            .and_then(|session| session.copy.as_ref())
+            .ok_or(())?
+            .tracks()
+            .get("oteryn:quest-progress/spike/tracking/reported_at")
+            .copied()
+            .unwrap_or(0);
+        if let Some(clue) = survey.clue(
+            character.as_bytes(),
+            reported_at,
+            oteryn_gameplay_world_change::daily::draw_for_epoch(
+                self.world_id.as_bytes(),
+                self.reset_epoch,
+                "spike.hottest_pool",
+            ),
+            position.x,
+            position.y,
+            position.floor,
+        ) {
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, &clue);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
     /// Ordinary carried quest tools borrow the same fenced quest/value owner as
     /// NPC exchanges. The selected instance and ingress remain in its input proof.
     pub(super) async fn use_carried_quest_item(
@@ -445,6 +494,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if fence.item_fence() != item_fence {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
+        if !self
+            .survey_allows_use(actor, command, callback.survey.as_ref())
+            .await?
+        {
+            return Ok(Some(outcome(UseDisposition::Committed)));
+        }
         let peer = if callback.peer_requires.is_some() {
             match self.quest_peer_use(actor, command, intent).await {
                 Ok(peer) => peer,
@@ -515,6 +570,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?;
         CreatureTurn::finish(creature, &result, capture_key).await?;
         drop(revision);
+        if matches!(result, QuestTransitionOutcome::Committed(_)) && callback.survey.is_some() {
+            let session = command.game_session_id;
+            for line in &callback.reply {
+                self.states.chat.push_quest_feedback(session, line);
+            }
+            if callback.carried_item.as_deref() == Some("oteryn:item.tibia.i19206") {
+                self.states.chat.push_quest_feedback(session, "Whew! That was that hot, it melted the thermometer! At least you've found the hot spot!");
+                let runtime = self.runtime.lock().await;
+                if let Some(map) = self.bundle_map()
+                    && let Ok(position) = runtime.read_actor_position(actor)
+                    && let Some(tile) = super::quest_callbacks::native(position.position())
+                {
+                    map.facts.emit_movement_effect(tile, 16);
+                }
+            } else if !callback.take.is_empty() {
+                self.states
+                    .chat
+                    .push_quest_feedback(session, "Report the task to Gnomilly.");
+            }
+        }
         drop(permit);
         let disposition = if matches!(
             result,

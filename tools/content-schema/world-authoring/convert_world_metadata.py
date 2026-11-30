@@ -72,6 +72,9 @@ MAX_FLOOR = 15
 UNSET = (0, 0, 0)
 CATALOGUES = ("content/world/objects", "content/world/terrain")
 GENERATOR = "tools/content-schema/world-authoring/convert_world_metadata.py"
+CLASSIC_QUEST_CAPTURE = (
+    "tools/content-schema/world-authoring/samples/classic-quest-placements.json"
+)
 
 FAMILIES = {
     "Area.HuntingPlace": {
@@ -378,6 +381,124 @@ def shard_files(
     return out
 
 
+def classic_quest_teleports(
+    raw: bytes, records: list[dict], summary: dict, catalogue: dict, items: dict
+) -> dict[str, bytes]:
+    """Reconcile the same Crystal startup destinations as the B3 placement overlay."""
+    capture = json.loads(raw)
+
+    def xyz(value):
+        return value["x"], value["y"], value["floor"]
+
+    positions = {xyz(row["declaration"]["from"]): row for row in records}
+    for row in capture["placements"]:
+        target = row.get("attributes", {}).get("teleport")
+        if target is None:
+            continue
+        x, y, z = row["position"]
+        key = f"oteryn:transition.teleport.x{x}_y{y}_z{z}"
+        item = row["appearance"]
+        declaration = {
+            "from": position(x, y, z),
+            "identity": {"key": key, "revision": REVISION},
+            "kind": "Transition",
+            "object": object_reference(item, catalogue, items),
+            "to": position(*target),
+            "transition_kind": "teleport",
+        }
+        previous = positions.get((x, y, z))
+        if previous is not None:
+            if previous["declaration"] != declaration:
+                raise ConvertError(f"classic quest teleport disagrees at {(x, y, z)}")
+            continue
+        exact = binding("Transition", key, MAP_NAMESPACE, f"{x},{y},{z}:{item}")
+        exact["source_revision"] = capture["revision"]
+        record = {"declaration": declaration, "source_bindings": [exact]}
+        records.append(record)
+        positions[(x, y, z)] = record
+    family = "Transition.Teleport"
+    unique(records, family)
+    summary["families"][family] = len(records)
+    summary["classic_quest_teleports"] = {
+        "path": CLASSIC_QUEST_CAPTURE,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "revision": capture["revision"],
+    }
+    counts = {"Item": 0, "Terrain": 0, "WorldObject": 0}
+    for record in records:
+        counts[record["declaration"]["object"]["family"]] += 1
+    summary["teleport_object_families"] = counts
+    out = shard_files(family, records, summary["source"])
+    out[str(SUMMARY.relative_to(ROOT))] = canonical(summary)
+    return out
+
+
+def retained_portal_tiles(root, positions):
+    import world_region_codec as codec
+
+    if not positions:
+        return set()
+    directory = Path("content/world/placements")
+    index = json.loads((root / directory / "index.json").read_bytes())
+    published = {row["path"] for row in index["regions"]}
+    regions = {}
+    for x, y, z in positions:
+        regions.setdefault((z, x // 256, y // 256), set()).add((x, y, z))
+    present = set()
+    for region, wanted in regions.items():
+        path = directory / codec.region_name(*region)
+        if path.as_posix() in published:
+            z, rx, ry, sectors = codec.decode_region((root / path).read_bytes())
+            if (z, rx, ry) != region:
+                raise ConvertError(f"startup teleport region mismatch at {path}")
+            present.update(
+                (x, y, z)
+                for _, tiles in sectors
+                for x, y, *_ in tiles
+                if (x, y, z) in wanted
+            )
+    missing = positions - present
+    if missing:
+        raise ConvertError(f"startup teleport has no tile at {sorted(missing)}")
+    return present
+
+
+def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
+    from crystal_traversal import donor_transitions
+
+    metadata = json.loads((root / "content/world/transitions/index.json").read_bytes())
+    summary = json.loads((root / SUMMARY.relative_to(ROOT)).read_bytes())
+    previous_revision = summary.get("classic_quest_teleports", {}).get("revision")
+    if previous_revision == metadata["source"]["revision"]:
+        raise ConvertError("ambiguous retained portal provenance; rebuild from Crystal")
+    traversal = donor_transitions()
+    records = [
+        record
+        for shard in metadata["shards"]
+        for record in json.loads((root / shard).read_bytes())["records"]
+        if record == traversal.get(record["declaration"]["identity"]["key"])
+        or not any(
+            row["identity_namespace"] == MAP_NAMESPACE
+            and row["source_revision"] == previous_revision
+            for row in record["source_bindings"]
+        )
+    ]
+    capture = (root / CLASSIC_QUEST_CAPTURE).read_bytes()
+    positions = set()
+    for row in json.loads(capture)["placements"]:
+        target = row.get("attributes", {}).get("teleport")
+        if target is not None:
+            positions.update((tuple(row["position"]), tuple(target)))
+    retained_portal_tiles(root, positions)
+    return classic_quest_teleports(
+        capture,
+        records,
+        summary,
+        catalogue_keys(root),
+        item_keys(root),
+    )
+
+
 def read_source(crystal_root: Path) -> dict[str, bytes]:
     blobs = {}
     for row in SOURCE["files"]:
@@ -402,10 +523,34 @@ def build(
     # a script destination replaces the unset attribute of its tile
     rejected["unset_destination"] -= len(scripted)
     probe = {tp["to"] for tp in candidates + scripted}
-    present = otbm_reader.read(otbm, probe=probe).present
+    from quest_chest_bindings import CAPTURES, return_transition_rows, selections
+
+    returns = {}
+    if (root / CAPTURES).is_dir():
+        selected, _, _ = selections(root)
+        returns = selected["teleport"]
+    overlay_tiles = set(returns)
+    overlay_tiles.update(row["teleport"] for row in returns.values())
+    capture_path = root / CLASSIC_QUEST_CAPTURE
+    capture = capture_path.read_bytes() if capture_path.is_file() else None
+    if capture is not None:
+        for row in json.loads(capture)["placements"]:
+            target = row.get("attributes", {}).get("teleport")
+            if target is not None:
+                overlay_tiles.update((tuple(row["position"]), tuple(target)))
+    if any(not in_map(facts, *tile) for tile in overlay_tiles):
+        raise ConvertError("startup teleport outside the map")
+    present = otbm_reader.read(otbm, probe=probe | overlay_tiles).present
+    missing = overlay_tiles - present
+    if missing:
+        raise ConvertError(f"startup teleport has no tile at {sorted(missing)}")
+    items, catalogue = item_keys(root), catalogue_keys(root)
     tp_records, object_families = teleports(
-        candidates + scripted, present, item_keys(root), rejected, catalogue_keys(root)
+        candidates + scripted, present, items, rejected, catalogue
     )
+    for record in return_transition_rows(returns, items, catalogue, present):
+        tp_records.append(record)
+        object_families[record["declaration"]["object"]["family"]] += 1
     summary = {
         "families": {"Transition.Teleport": len(tp_records)},
         "map": {
@@ -429,7 +574,9 @@ def build(
 
         tp_records = crystal_traversal.patch_transitions(tp_records)
         crystal_traversal.transition_capture(summary, tp_records)
-    out = shard_files("Transition.Teleport", tp_records, source_of(scripts))
+    if capture is not None:
+        return classic_quest_teleports(capture, tp_records, summary, catalogue, items)
+    out = shard_files("Transition.Teleport", tp_records, summary["source"])
     out[str(SUMMARY.relative_to(ROOT))] = canonical(summary)
     return out
 
@@ -488,11 +635,17 @@ def apply(out: dict[str, bytes], check: bool, root: Path = ROOT) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--crystal-root", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--crystal-root", type=Path)
+    source.add_argument("--classic-quest-overlay", action="store_true")
     parser.add_argument("--check", action="store_true", help="fail instead of writing")
     args = parser.parse_args()
     try:
-        out = build(read_source(args.crystal_root))
+        out = (
+            retained_classic_quest_teleports(ROOT)
+            if args.classic_quest_overlay
+            else build(read_source(args.crystal_root))
+        )
     except (ConvertError, otbm_reader.OtbmError, OSError) as error:
         print(f"FAIL {error}", file=sys.stderr)
         return 1
