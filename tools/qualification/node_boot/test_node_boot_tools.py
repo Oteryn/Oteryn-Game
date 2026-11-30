@@ -559,6 +559,25 @@ WORK=.
         self.assertEqual(args[3], '01934f10-7c00-7000-8000-00000000002d')
         self.assertEqual(args[4:].count(args[3]), 1)
 
+    def test_platform_seed_persists_row_login_fixtures(self):
+        seed_code = RUN_TEXT.split("<<'PY_MP_SEED'\n", 1)[1].split("\nPY_MP_SEED", 1)[0]
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / 'portal/secrets').mkdir(parents=True)
+            (work / 'portal/secrets/env.json').write_text('{}')
+            (work / 'identity.json').write_text(json.dumps({'portal_binary': '/usr/bin/true'}))
+            accounts = ['01934f10-7c00-7000-8000-000000000016',
+                        '01934f10-7c00-7000-8000-00000000001c',
+                        '01934f10-7c00-7000-8000-00000000001d']
+            p06 = '01934f10-7c00-7000-8000-00000000002d'
+            result = subprocess.run(
+                [sys.executable, '-c', seed_code, temp, 'world', p06, *accounts, p06],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(set(json.loads((work / 'row-accounts.json').read_text())), set(accounts))
+
+
 
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)
