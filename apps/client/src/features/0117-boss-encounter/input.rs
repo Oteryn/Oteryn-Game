@@ -36,6 +36,8 @@ impl PlayLink {
     }
     #[cfg(bevy_shell)]
     pub(crate) fn tracked_boss_continue(&self) {
+        use oteryn_client_runtime::boss_difficulty::Reply;
+
         let mut guard = lock(&self.mailbox);
         let mailbox = &mut *guard;
         let panel = &mut mailbox.boss_encounter;
@@ -54,8 +56,21 @@ impl PlayLink {
         let difficulty = &mut mailbox.boss_difficulty;
         let room_name = difficulty.boss_key.strip_prefix("oteryn:boss.");
         let same_boss = key == &difficulty.boss_key
-            || key.strip_prefix("oteryn:creature.").is_some_and(|name| Some(name) == room_name);
-        if !same_boss {
+            || key
+                .strip_prefix("oteryn:creature.")
+                .is_some_and(|name| Some(name) == room_name);
+        // Remember an automatic attempt until a fresh selection or refresh.
+        let attempted = difficulty.browsing && same_boss;
+        let settled = match &difficulty.reply {
+            Some(Reply::Window {
+                boss_key,
+                boss_creature_key,
+                ..
+            }) => key == boss_key || key == boss_creature_key,
+            Some(Reply::Closed { .. } | Reply::Refused { context: Some(_), .. }) => same_boss,
+            _ => false,
+        };
+        if !attempted && !settled {
             request_pity(difficulty, &self.commands, key);
         }
     }
@@ -233,7 +248,7 @@ fn request_pity(
             .strip_prefix("oteryn:creature.")
             .map_or_else(|| key.to_owned(), |name| format!("oteryn:boss.{name}"));
         send_difficulty(difficulty, commands, Open);
-        difficulty.browsing = difficulty.pending;
+        difficulty.browsing = true;
     }
 }
 

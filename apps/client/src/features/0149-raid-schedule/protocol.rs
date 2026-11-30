@@ -3,7 +3,10 @@ use oteryn_client_runtime::{
     raid_schedule as wire,
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
-use oteryn_client_ui::raid_schedule::{Intent, Panel};
+use oteryn_client_ui::{
+    localization::{Language, current},
+    raid_schedule::{Intent, Panel},
+};
 pub(in crate::play) fn command(_: &Panel, _: Intent) -> Result<FeatureCommand, String> {
     let payload = Vec::new();
     wire::decode_raid_schedule_query(&payload).map_err(|_| tr!("Invalid raid query"))?;
@@ -32,7 +35,15 @@ pub(in crate::play) fn apply(
     };
     // Refresh reports the latest firing and carries no upcoming schedule data.
     panel.summary = if state.raid_key.is_empty() {
-        tr!("No raid scheduled").into()
+        let text = match current() {
+            Language::En => "No recorded raid firing",
+            Language::De => "Kein Raid-Start aufgezeichnet",
+            Language::Es => "No se ha registrado ningún inicio de incursión",
+            Language::Pl => "Nie odnotowano rozpoczęcia najazdu",
+            Language::Pt => "Nenhum início de incursão registrado",
+            Language::Sv => "Ingen raidstart har registrerats",
+        };
+        text.into()
     } else {
         lfmt!(
             "{} | {}\r\nCommitted steps: {} | Active creatures: {}",
