@@ -150,7 +150,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let record = self.states.player_trades.0.lock().ok()?.record(session);
         if let Some(mut record) = record {
             if record.request.is_some() {
-                let _permit = self.spell_lane_permit().await?;
+                self.resolve_player_trade(session).await.ok()?;
             } else {
                 let now = self.owner_now().get() / 1000;
                 record.lifecycle.observe(now).ok()?;
@@ -182,7 +182,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let Ok(runtime) = self.runtime.try_lock() else {
                         return Some(());
                     };
-                    if self.validate_trade_observation(&runtime, &read, &lives).is_err() {
+                    if self.validate_trade_read(&runtime, &read, &lives).is_err() {
                         return Some(());
                     }
                     let check = check.and_then(|()| {

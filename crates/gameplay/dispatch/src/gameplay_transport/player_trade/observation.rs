@@ -11,12 +11,11 @@ pub(super) struct TradeGeometry {
     pub digest: [u8; 32],
     activation: u64,
     pub positions: [MovementLocalPosition; 2],
-    tiles: Vec<(PreparedProjectileTileRead, bool)>,
+    pub tiles: Vec<(PreparedProjectileTileRead, bool)>,
 }
 
 pub(super) struct TradeRead {
     pub geometry: TradeGeometry,
-    sequence: u64,
 }
 
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
@@ -220,13 +219,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         lives: &[Live; 2],
         record: Option<&Record>,
     ) -> Result<TradeRead, CheckError> {
-        let sequence = self.spell_lane.idle_sequence().ok_or(CheckError::Changed)?;
         if record.is_some_and(|record| record.binding != runtime.binding()
             || record.digest != runtime.content_pin().server_artifact_digest())
         {
             return Err(ResultCode::Stale.into());
         }
-        Ok(TradeRead { geometry: self.trade_geometry(runtime, lives)?, sequence })
+        Ok(TradeRead { geometry: self.trade_geometry(runtime, lives)? })
     }
 
     pub(super) async fn read_trade_sight(
@@ -251,33 +249,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         read: &TradeRead,
         lives: &[Live; 2],
     ) -> Result<(SpellLanePermit, tokio::sync::MutexGuard<'_, ChannelRuntimeV1>), CheckError> {
-        // An intervening lane holder could have changed custody or a projectile
-        // tile after the detached read. Retry the preflight before publishing.
-        if self.spell_lane.idle_sequence() != Some(read.sequence) {
-            return Err(CheckError::Changed);
-        }
         let permit = self.spell_lane_permit().await.ok_or(CheckError::Unavailable)?;
-        if permit.sequence() != read.sequence.wrapping_add(1) {
-            return Err(CheckError::Changed);
-        }
         let runtime = self.runtime.lock().await;
         self.validate_trade_read(&runtime, read, lives)?;
         Ok((permit, runtime))
     }
 
-    pub(super) fn validate_trade_observation(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        read: &TradeRead,
-        lives: &[Live; 2],
-    ) -> Result<(), CheckError> {
-        if self.spell_lane.idle_sequence() != Some(read.sequence) {
-            return Err(CheckError::Changed);
-        }
-        self.validate_trade_read(runtime, read, lives)
-    }
-
-    fn validate_trade_read(
+    // Only the participants and their qualified path can invalidate the local snapshot.
+    // The callers also compare the trade record and admitted sessions under the book lock.
+    pub(super) fn validate_trade_read(
         &self,
         runtime: &ChannelRuntimeV1,
         read: &TradeRead,

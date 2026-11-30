@@ -138,34 +138,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     #[cfg(test)]
-    async fn load_with_test_trade_contention(
+    async fn load_with_test_holder_contention(
         &self,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         load: impl std::future::Future<Output = Result<(), DurabilityError>>,
     ) -> Result<(), DurabilityError> {
         use std::sync::atomic::Ordering;
         if !self
             .states
-            .test_daily_boost_parked_trade
+            .test_daily_boost_held_root
             .swap(false, Ordering::Relaxed)
         {
             return load.await;
         }
-        // Enter after command ingress has read its own fences. The reservation
-        // now belongs specifically to the lane reconciliation this query calls.
-        let binding = self.runtime.lock().await.binding();
+        // Occupy the holder after command ingress has read its own fences.
         super::monk_save::postgres_tests::maintain_authority_ready(self).await;
         let holder = self
             .root
             .try_issue_semantic_pass()
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.states
-            .player_trades
-            .retain_test_request(binding, fence)?;
         let result = load.await;
-        self.states
-            .player_trades
-            .remove_test_request(fence.game_session_id)?;
         drop(holder);
         result
     }
@@ -194,7 +185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let load = self.load_daily_boost(true);
         #[cfg(test)]
-        let load = self.load_with_test_trade_contention(fence, load);
+        let load = self.load_with_test_holder_contention(load);
         match load.await {
             Ok(()) => {}
             // The root refused checkout before this query could read or write.

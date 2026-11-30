@@ -337,7 +337,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             if permit.has_unresolved() {
                 return Err(DurabilityError::Unavailable);
             }
-            self.resolve_player_trades(&permit).await?;
             if !self.resolve_primal_pod_steps(&permit).await
                 || !self.resolve_cloak_blood_steps(&permit).await
                 || !self.resolve_spite_steps(&permit).await

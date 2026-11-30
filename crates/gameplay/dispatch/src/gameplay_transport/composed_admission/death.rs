@@ -99,7 +99,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         death: actor_spell::PlayerDeath,
         releasing: bool,
     ) -> (SessionDeath, Option<CommittedCharacterDeath>) {
-        if self.states.player_trades.transitioning(session) {
+        if self.resolve_player_trade(session).await.is_err()
+            || self.states.player_trades.transitioning(session)
+        {
             return (SessionDeath::Retry, None);
         }
         self.states.player_trades.cancel(session);

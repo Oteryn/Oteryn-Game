@@ -191,47 +191,67 @@ impl crate::durability::DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let store = FreshAdmissionStore::from_root(self.clone());
         let mut context = (node, room, tiles);
-        self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, ctx| {
-            Box::pin(async move {
-                let (node, room, tiles) = *ctx;
-                let mut tx = db::begin_observation_transaction(holder, deadline).await?;
-                observe_recovery_fence(&mut tx, &recovery).await?;
-                for fence in &fences {
-                    let current = store.current_session_in_transaction(&mut tx, fence.game_session_id).await?;
-                    if current.session_state() != crate::foundation::GameSessionState::Active
-                        || current.current_game_session_id() != fence.game_session_id
-                        || current.commit().character_id().as_bytes() != fence.character_id.as_bytes()
-                        || current.current_connection_generation() != fence.connection_generation
-                        || current.current_character_lease().generation() != fence.character_lease_generation
-                        || current.current_runtime_scope() != fence.runtime_scope
-                        || current.current_scope_generation() != fence.scope_ownership_generation
-                        || observe_item_only_fence(&mut tx, fence, node).await?.is_err()
-                    {
-                        db::commit_semantic_read(tx, deadline).await?;
-                        return Ok(None);
+        self.try_issue_semantic_pass()?
+            .run_with_context(&mut context, move |holder, deadline, ctx| {
+                Box::pin(async move {
+                    let (node, room, tiles) = *ctx;
+                    let mut tx = db::begin_observation_transaction(holder, deadline).await?;
+                    observe_recovery_fence(&mut tx, &recovery).await?;
+                    for fence in &fences {
+                        let current = store
+                            .current_session_in_transaction(&mut tx, fence.game_session_id)
+                            .await?;
+                        if current.session_state() != crate::foundation::GameSessionState::Active
+                            || current.current_game_session_id() != fence.game_session_id
+                            || current.commit().character_id().as_bytes()
+                                != fence.character_id.as_bytes()
+                            || current.current_connection_generation()
+                                != fence.connection_generation
+                            || current.current_character_lease().generation()
+                                != fence.character_lease_generation
+                            || current.current_runtime_scope() != fence.runtime_scope
+                            || current.current_scope_generation()
+                                != fence.scope_ownership_generation
+                            || observe_item_only_fence(&mut tx, fence, node)
+                                .await?
+                                .is_err()
+                        {
+                            db::commit_semantic_read(tx, deadline).await?;
+                            return Ok(None);
+                        }
                     }
-                }
-                for (tile, exempt) in tiles {
-                    if fences.iter().any(|fence| {
-                        fence.runtime_scope != tile.binding.runtime_scope()
-                            || fence.scope_ownership_generation != tile.binding.scope_generation()
-                    }) {
-                        db::commit_semantic_read(tx, deadline).await?;
-                        return Ok(None);
-                    }
-                    let clear = tile.read(&mut tx, room).await.map_err(|error| match error {
-                        NativeWorldReadError::Items(crate::durability::spell_item_transaction::SpellItemError::Database(error)) => error.into(),
-                        NativeWorldReadError::Items(crate::durability::spell_item_transaction::SpellItemError::Durability(error)) => error,
-                        _ => DurabilityError::Unavailable,
-                    })?;
-                    if !clear.is_some_and(|blocked| *exempt || !blocked) {
-                        db::commit_semantic_read(tx, deadline).await?;
-                        return Ok(Some(false));
-                    }
-                }
-                db::commit_semantic_read(tx, deadline).await?;
-                Ok(Some(true))
+                    let result = read_trade_tiles(&mut tx, &fences, room, tiles).await?;
+                    db::commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
             })
-        }).await
+            .await
     }
+}
+
+/// Reused by the exchange writer after its live fences and before it moves custody.
+pub(in crate::durability) async fn read_trade_tiles(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fences: &[crate::durability::item_transfer::CurrentCharacterItemFence; 2],
+    room: &crate::content::QualifiedNativeEntryRoom,
+    tiles: &[(PreparedProjectileTileRead, bool)],
+) -> Result<Option<bool>, crate::durability::DurabilityError> {
+    use crate::durability::{DurabilityError, spell_item_transaction::SpellItemError};
+    for (tile, exempt) in tiles {
+        if fences.iter().any(|fence| {
+            fence.runtime_scope != tile.binding.runtime_scope()
+                || fence.scope_ownership_generation != tile.binding.scope_generation()
+        }) {
+            return Ok(None);
+        }
+        let blocks = tile.read(tx, room).await.map_err(|error| match error {
+            NativeWorldReadError::Items(SpellItemError::Database(error)) => error.into(),
+            NativeWorldReadError::Items(SpellItemError::Durability(error)) => error,
+            _ => DurabilityError::Unavailable,
+        })?;
+        if !blocks.is_some_and(|blocked| *exempt || !blocked) {
+            return Ok(Some(false));
+        }
+    }
+    Ok(Some(true))
 }

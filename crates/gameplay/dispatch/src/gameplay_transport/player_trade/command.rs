@@ -1,6 +1,5 @@
 use super::super::item_ref_admission::NativeItemWeights;
 use super::*;
-use crate::durability::spell_owner_commit::SpellLanePermit;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn trade_command(
@@ -451,6 +450,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 accept_lock: Default::default(),
                 staged: None,
                 request: None,
+                frozen_sight: None,
             }
         };
         if updating {
@@ -575,9 +575,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(CheckError::Changed);
                 }
             }
-            Ok((checked, record, lives, guards))
+            Ok((checked, record, lives, read.geometry, guards))
         }).await;
-        let (checked, mut record, lives, (permit, runtime)) = match preflight {
+        let (checked, mut record, lives, geometry, (permit, runtime)) = match preflight {
             Ok(value) => value,
             Err(reason) => return Some(reason),
         };
@@ -652,6 +652,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     record.accepts[side] = Some(request.participants[1].clone());
                     record.request = Some(request.clone());
+                    record.frozen_sight = Some(std::sync::Arc::new(geometry));
                     if !book.update(&record)? {
                         return Some(ResultCode::Stale.into());
                     }
@@ -669,6 +670,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             fences,
             &NativeItemWeights(native).with_wheel(self.premium_coordinator),
             request,
+            (self.rooms().gate_attack_target()?, &record.frozen_sight.as_ref()?.tiles),
         ).await.ok()?;
         let outcome = match &verdict {
             Err(reason) => CommandOutcome::from(*reason),
@@ -695,25 +697,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Some(result)
     }
 
-    /// Every physical lane acquisition reconciles a parked trade before new work.
-    pub(in crate::gameplay_transport) async fn resolve_player_trades(
+    /// Only a participant's refresh or lifecycle needs to wait for this exchange.
+    pub(in crate::gameplay_transport) async fn resolve_player_trade(
         &self,
-        permit: &SpellLanePermit,
+        session: GameSessionId,
     ) -> Result<(), crate::durability::DurabilityError> {
         use crate::durability::DurabilityError;
 
-        let record = {
-            let Ok(book) = self.states.player_trades.0.lock() else {
-                return Err(DurabilityError::Unavailable);
-            };
-            book.records.values().find(|r| r.request.is_some()).cloned()
-        };
+        let record = self
+            .states
+            .player_trades
+            .0
+            .lock()
+            .map_err(|_| DurabilityError::Unavailable)?
+            .record(session);
         let Some(record) = record else {
             return Ok(());
         };
         let Some(request) = record.request.clone() else {
-            return Err(DurabilityError::Unavailable);
+            return Ok(());
         };
+        // The original Accept and both peers' recovery polls share this lock.
+        let Ok(_attempt) = record.accept_lock.try_lock() else {
+            return Ok(());
+        };
+        let still_frozen = self
+            .states
+            .player_trades
+            .0
+            .lock()
+            .map_err(|_| DurabilityError::Unavailable)?
+            .matches_record(&record);
+        if !still_frozen {
+            return Ok(());
+        }
+        let permit;
         let verdict = match self
             .root
             .reconcile_player_trade(self.character, request.clone())
@@ -734,14 +752,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         *fence = current;
                     }
                 }
+                let sight = record
+                    .frozen_sight
+                    .as_ref()
+                    .ok_or(DurabilityError::Unavailable)?;
+                let room = self.rooms().gate_attack_target().ok_or(DurabilityError::Unavailable)?;
+                // Only a retry that can write needs the Channel lane. Keep it
+                // until the durable verdict has been installed below.
+                permit = self.try_spell_lane_permit().await?;
                 self.root
                     .exchange_player_trade(
-                        permit,
+                        &permit,
                         self.character,
                         self.holder,
                         fences,
                         &NativeItemWeights(native).with_wheel(self.premium_coordinator),
                         request,
+                        (room, &sight.tiles),
                     )
                     .await
             }

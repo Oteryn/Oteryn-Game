@@ -38,6 +38,33 @@ pub(super) fn run_scenario_with_read_priority(
     contents: bool,
     check_capacity: bool,
 ) -> TestResult {
+    run_trade_scenario(
+        inspection,
+        offer_contention,
+        read_priority.then_some(TradeReadCase::Priority),
+        contents,
+        check_capacity,
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum TradeReadCase {
+    Priority,
+    UnrelatedCancel,
+    FrozenReceipt,
+}
+
+pub(super) fn run_trade_read_case(case: TradeReadCase) -> TestResult {
+    run_trade_scenario(false, false, Some(case), false, false)
+}
+
+fn run_trade_scenario(
+    inspection: bool,
+    offer_contention: bool,
+    read_priority: Option<TradeReadCase>,
+    contents: bool,
+    check_capacity: bool,
+) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
@@ -99,7 +126,7 @@ async fn scenario(
     h: &Harness,
     inspection: bool,
     offer_contention: bool,
-    read_priority: bool,
+    read_priority: Option<TradeReadCase>,
     contents: bool,
     check_capacity: bool,
 ) -> TestResult {
@@ -109,7 +136,14 @@ async fn scenario(
             .fetch_one(&h.pool)
             .await?;
     let mut currents = Vec::new();
-    for (character, account, session) in [(60, 63, 70), (61, 64, 71)] {
+    let mut players = vec![(60, 63, 70), (61, 64, 71)];
+    if matches!(read_priority, Some(TradeReadCase::UnrelatedCancel | TradeReadCase::FrozenReceipt)) {
+        players.push((62, 65, 72));
+    }
+    if matches!(read_priority, Some(TradeReadCase::UnrelatedCancel)) {
+        players.push((68, 66, 73));
+    }
+    for (character, account, session) in players {
         currents.push(
             crate::world_party_runtime_postgres_cases::committed_fresh_player(
                 h, character, account, session, now,
@@ -176,6 +210,19 @@ async fn scenario(
         sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,0,'oteryn:imbuement.strike',$2,3,72000000,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
             .bind(id(115).as_slice()).bind(oteryn_gameplay_items::imbuement::IMBUEMENT_CATALOGUE_REVISION).bind(id(116).as_slice()).bind(id(117).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
+    }
+    if matches!(read_priority, Some(TradeReadCase::UnrelatedCancel)) {
+        for (current, bag, leaf) in [(&currents[2], 94, 95), (&currents[3], 96, 97)] {
+            seed_trade_backpack(
+                &h.pool,
+                *current.commit().character_id().as_bytes(),
+                bag,
+                leaf,
+                "oteryn:item.tibia.i3607",
+                1,
+            )
+            .await?;
+        }
     }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let recovery = h
@@ -343,7 +390,7 @@ async fn scenario(
     };
     assert!(initialized, "real source-map initialization");
     let check_container_preview =
-        !contents && !check_capacity && !inspection && !offer_contention && !read_priority;
+        !contents && !check_capacity && !inspection && !offer_contention && read_priority.is_none();
     for a in &mut admitted {
         owner.admit_loop_training(a).await;
         assert_eq!(a.first_entry, FirstEntryOutcome::Positioned);
@@ -372,8 +419,8 @@ async fn scenario(
         }
     }
 
-    if read_priority {
-        return read_priority_case(h, &owner, &admitted, &targets).await;
+    if let Some(case) = read_priority {
+        return read_priority_case(h, &owner, &admitted, &targets, case).await;
     }
 
     let (mut server_a, client_a) = tokio::io::duplex(1 << 20);
@@ -1210,6 +1257,7 @@ async fn read_priority_case(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &[AdmittedSession],
     targets: &[EntityRef],
+    case: TradeReadCase,
 ) -> TestResult {
     use crate::gameplay_transport::session_ingress::SessionCommandStream;
     for session in admitted {
@@ -1236,6 +1284,36 @@ async fn read_priority_case(
         SessionCommandStream::open(Some(&owner.states.command_ingress), &admitted[1])
             .ok_or("second command stream")?,
     ];
+    if matches!(case, TradeReadCase::UnrelatedCancel) {
+        let mut stream =
+            SessionCommandStream::open(Some(&owner.states.command_ingress), &admitted[2])
+                .ok_or("unrelated command stream")?;
+        assert_eq!(
+            reserved_trade_command(
+                owner, admitted[2], &mut stream, 1,
+                Intent::Offer { partner: targets[3], item: 2 }, Some(id(95)),
+            ).await?,
+            ResultCode::Offered,
+        );
+        let mut blocker = lock_trade_table(h, "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE").await?;
+        let offer = reserved_trade_command(
+            owner, admitted[0], &mut streams[0], 1,
+            Intent::Offer { partner: targets[1], item: 2 }, Some(id(91)),
+        );
+        let mut offer = std::pin::pin!(offer);
+        wait_for_trade_read(h, &mut blocker, offer.as_mut()).await?;
+        assert_eq!(
+            reserved_trade_command(owner, admitted[2], &mut stream, 2, Intent::Cancel, None).await?,
+            ResultCode::Cancelled,
+        );
+        // Cross the command retry budget while staying inside the database deadline.
+        tokio::time::sleep(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW + std::time::Duration::from_millis(100),
+        ).await;
+        blocker.rollback().await?;
+        assert_eq!(offer.await?, ResultCode::Offered);
+        return Ok(());
+    }
     assert_eq!(
         trade_read_without_channel_locks(
             h, owner,
@@ -1319,21 +1397,72 @@ async fn read_priority_case(
         .await?,
         ResultCode::Accepted,
     );
-    assert_eq!(
-        trade_command_handoff(
-            &h.root,
-            reserved_trade_command(
-                owner,
-                admitted[1],
-                &mut streams[1],
-                2,
-                Intent::Accept { trade_id },
-                None,
+    if matches!(case, TradeReadCase::FrozenReceipt) {
+        use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
+
+        let mut blocker = lock_trade_table(h, "LOCK TABLE game_player_trades IN ACCESS EXCLUSIVE MODE").await?;
+        let accept = reserved_trade_command(
+            owner,
+            admitted[1],
+            &mut streams[1],
+            2,
+            Intent::Accept { trade_id },
+            None,
+        );
+        let mut accept = std::pin::pin!(accept);
+        let pid = wait_for_trade_read(h, &mut blocker, accept.as_mut()).await?;
+        assert!(sqlx::query_scalar::<_, bool>("SELECT pg_cancel_backend($1)")
+            .bind(pid).fetch_one(&h.pool).await?);
+        assert!(accept.await.is_err(), "settlement must finish without a verdict");
+        assert!(owner.states.player_trades.transitioning(admitted[1].game_session_id));
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while !h.root.is_ready() {
+                h.root.maintain_ready_once().await?;
+                tokio::task::yield_now().await;
+            }
+            Ok::<(), crate::durability::DurabilityError>(())
+        }).await??;
+
+        let actor = admitted[2].runtime_actor.ok_or("unrelated actor")?;
+        let destination = {
+            let runtime = owner.runtime.lock().await;
+            let position = runtime.read_actor_position(actor).map_err(debug)?.position();
+            owner.wire_position_frame(&runtime)
+                .and_then(|frame| frame.project(position))
+                .ok_or("unrelated actor position")?
+        };
+        let refresh = owner.trade_observation(admitted[0].game_session_id);
+        let mut refresh = std::pin::pin!(refresh);
+        wait_for_trade_read(h, &mut blocker, refresh.as_mut()).await?;
+        let push = tokio::time::timeout(
+            std::time::Duration::from_millis(300),
+            owner.push_creature_now(actor, admitted[2].game_session_id, CreaturePushIntent {
+                target: targets[2],
+                destination,
+            }),
+        ).await;
+        assert!(matches!(push, Ok(CreaturePushDisposition::NotPossible)),
+            "self-push must reach its normal refusal while the receipt read is blocked: {push:?}");
+        blocker.rollback().await?;
+        let (_, settled, inventory_changed) = refresh.await.ok_or("reconciled trade")?;
+        assert_eq!((settled.phase, settled.reason, inventory_changed), (4, 1, true));
+    } else {
+        assert_eq!(
+            trade_command_handoff(
+                &h.root,
+                reserved_trade_command(
+                    owner,
+                    admitted[1],
+                    &mut streams[1],
+                    2,
+                    Intent::Accept { trade_id },
+                    None,
+                )
             )
-        )
-        .await?,
-        ResultCode::Completed,
-    );
+            .await?,
+            ResultCode::Completed,
+        );
+    }
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
             .fetch_one(&h.pool)
@@ -1350,28 +1479,9 @@ async fn trade_read_without_channel_locks<T>(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     read: impl std::future::Future<Output = T>,
 ) -> TestResult<T> {
-    let mut blocker = h.pool.begin().await?;
-    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *blocker).await?;
-    sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE")
-        .execute(&mut *blocker).await?;
-    let blocked = async {
-        loop {
-            let waiting: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
-            ).bind(blocker_pid).fetch_one(&h.pool).await?;
-            if waiting {
-                return Ok::<(), sqlx::Error>(());
-            }
-            tokio::task::yield_now().await;
-        }
-    };
+    let mut blocker = lock_trade_table(h, "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE").await?;
     let mut read = std::pin::pin!(read);
-    tokio::select! {
-        biased;
-        status = tokio::time::timeout(std::time::Duration::from_secs(3), blocked) => status??,
-        _ = &mut read => return Err("trade read completed before reaching the blocked relation".into()),
-    }
+    wait_for_trade_read(h, &mut blocker, read.as_mut()).await?;
     assert!(owner.runtime.try_lock().is_ok(), "trade read held the channel runtime");
     assert!(
         owner.spell_lane.idle_sequence().is_some(),
@@ -1379,6 +1489,41 @@ async fn trade_read_without_channel_locks<T>(
     );
     blocker.rollback().await?;
     Ok(read.await)
+}
+
+async fn lock_trade_table<'a>(
+    h: &'a Harness,
+    lock: &'static str,
+) -> TestResult<sqlx::Transaction<'a, sqlx::Postgres>> {
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query(lock)
+        .execute(&mut *blocker).await?;
+    Ok(blocker)
+}
+
+async fn wait_for_trade_read<T>(
+    h: &Harness,
+    blocker: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    read: std::pin::Pin<&mut impl std::future::Future<Output = T>>,
+) -> TestResult<i32> {
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut **blocker).await?;
+    let blocked = async {
+        loop {
+            let waiting: Option<i32> = sqlx::query_scalar(
+                "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) LIMIT 1",
+            ).bind(blocker_pid).fetch_optional(&h.pool).await?;
+            if let Some(pid) = waiting {
+                return Ok::<i32, sqlx::Error>(pid);
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::select! {
+        biased;
+        status = tokio::time::timeout(std::time::Duration::from_secs(3), blocked) => Ok(status??),
+        _ = read => Err("trade read completed before reaching the blocked relation".into()),
+    }
 }
 
 async fn reserved_trade_command(

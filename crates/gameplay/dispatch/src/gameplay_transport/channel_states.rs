@@ -124,7 +124,7 @@ pub struct ChannelSessionStates {
     #[cfg(test)]
     pub(super) test_owner_time: std::sync::atomic::AtomicU64,
     #[cfg(test)]
-    pub(super) test_daily_boost_parked_trade: std::sync::atomic::AtomicBool,
+    pub(super) test_daily_boost_held_root: std::sync::atomic::AtomicBool,
     pub(super) tibiadrome: super::tibiadrome::Drome,
     pub(super) timed_items: super::timed_item::TimedRuntime,
     /// PAR-P12a: Characters whose level, tracked kill or boss kill may have changed a title

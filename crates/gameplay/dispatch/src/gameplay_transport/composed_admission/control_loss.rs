@@ -23,9 +23,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         hold: &mut FenceHold,
         logout: bool,
     ) -> FenceStep {
-        if self.states.player_trades.transitioning(hold.session)
-            && self.spell_lane_permit().await.is_none()
-        {
+        if self.resolve_player_trade(hold.session).await.is_err() {
             return FenceStep::Wait;
         }
         let mut runtime = self.runtime.lock().await;

@@ -8,7 +8,7 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAut
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_boost::*;
 
-async fn assert_parked_trade_query(
+async fn assert_busy_holder_query(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
     expected: &[u8],
@@ -61,7 +61,7 @@ async fn assert_parked_trade_query(
         }
         owner
             .states
-            .test_daily_boost_parked_trade
+            .test_daily_boost_held_root
             .store(true, std::sync::atomic::Ordering::Relaxed);
         let generation = before.continuity.connection_generation;
         let rejected = query(&mut client, generation, 5).await;
@@ -465,7 +465,7 @@ fn scenario(preadmission: bool) -> TestResult {
             .0,
             CommandStatus::Rejected
         );
-        assert_parked_trade_query(&owner, &mut admitted, &first).await?;
+        assert_busy_holder_query(&owner, &mut admitted, &first).await?;
         let mut reset_tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *reset_tx)

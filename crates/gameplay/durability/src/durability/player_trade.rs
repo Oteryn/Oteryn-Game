@@ -247,6 +247,11 @@ impl PlayerTradeRequest {
     }
 }
 
+type TradeSight<'a> = (
+    &'a crate::content::QualifiedNativeEntryRoom,
+    &'a [(super::native_world_read::PreparedProjectileTileRead, bool)],
+);
+
 impl DurabilityRoot {
     /// Capture the first offer under its actual session, Content and Character root fence.
     pub async fn observe_player_trade_offer(
@@ -398,6 +403,7 @@ impl DurabilityRoot {
         current: [CurrentCharacterItemFence; 2],
         content: &C,
         request: PlayerTradeRequest,
+        sight: TradeSight<'_>,
     ) -> Pass<TradeReceipt> {
         if !request.valid() {
             return Ok(Err(Refusal::Rejected));
@@ -407,7 +413,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        let mut context = (permit, content);
+        let mut context = (content, sight);
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
@@ -424,7 +430,7 @@ impl DurabilityRoot {
                         result => return Ok(result),
                     }
                     let result = storage::apply(
-                        &mut tx, &record, &node, &current, context.1, &request, &intent,
+                        &mut tx, &record, &node, &current, context.0, &request, &intent, context.1,
                     )
                     .await?;
                     if result.is_ok() {

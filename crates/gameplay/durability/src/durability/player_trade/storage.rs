@@ -67,6 +67,7 @@ pub(super) async fn apply<C: PlayerTradeContent>(
     content: &C,
     request: &PlayerTradeRequest,
     intent: &[u8],
+    (room, tiles): TradeSight<'_>,
 ) -> Pass<TradeReceipt> {
     let fact = node.fact();
     if fact.node_id().as_bytes() != &request.node_id
@@ -89,6 +90,11 @@ pub(super) async fn apply<C: PlayerTradeContent>(
     let commands = request.participants.each_ref().map(|p| p.command);
     if !snapshot::fence_pair(tx, record, node, current, &commands, request.content_digest).await? {
         return Ok(Err(Refusal::Rejected));
+    }
+    match super::super::native_world_read::read_trade_tiles(tx, current, room, tiles).await? {
+        Some(true) => {}
+        Some(false) => return Ok(Err(Refusal::TooFar)),
+        None => return Ok(Err(Refusal::Stale)),
     }
     let conflicting: bool=sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_player_trades WHERE transaction_id=encode($1,'hex')::uuid \

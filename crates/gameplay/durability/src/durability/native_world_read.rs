@@ -2,6 +2,7 @@
 mod prepared;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
+pub(super) use prepared::read_trade_tiles;
 pub use prepared::{
     PreparedCreatureTileRead, PreparedProjectileTileRead, ReadCreatureTile,
     prepare_creature_tile_read, read_prepared_creature_tile_in_transaction,
