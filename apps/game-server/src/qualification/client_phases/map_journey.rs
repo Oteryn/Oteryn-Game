@@ -72,10 +72,11 @@ async fn walk_map_route(
     path: &[StepDirection],
     bounds: TilePos,
 ) -> TestResult {
+    let world = BundleWorld::clone(world);
     walk_with_landing_budget(
         client,
         path,
-        |at, direction| destination(world, at, direction),
+        move |at, direction| destination(&world, at, direction),
         None,
         Some(bounds),
     )
@@ -154,7 +155,7 @@ async fn check(
     let Some((path, at, direction, landing)) = approaches.first() else {
         return Ok(Some("no_reachable_approach_within_160_tile_2_floor_budget"));
     };
-    walk_map_route(client, model.world, path, bounds).await?;
+    walk_map_route(client, &model.world, path, bounds).await?;
     if tile(client.world_spatial().actor_position)? != *at {
         return Err("map approach did not end at predicted position".into());
     }

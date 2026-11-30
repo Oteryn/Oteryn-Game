@@ -443,7 +443,7 @@ pub(super) async fn timed_npc_loop(
                     Err(_) => event("event=cake_brutus_projection state=retry"),
                 }
                 match contacts {
-                    Ok(Some(active)) => timed_npcs.set_event_contacts_active(&active),
+                    Ok(Some(active)) => timed_npcs.set_event_contacts_active(Vec::as_slice(&active)),
                     Ok(None) => {}
                     Err(_) => event("event=npc_event_presence state=retry"),
                 }

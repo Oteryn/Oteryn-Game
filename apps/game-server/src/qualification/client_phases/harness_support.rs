@@ -324,6 +324,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -509,7 +518,7 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::qualification) struct DamageKey {
     pub target: EntityRef,
-    pub command_id: u64,
+    pub command_id: Option<std::num::NonZeroU64>,
     pub server_sequence: u64,
 }
 
@@ -537,8 +546,8 @@ pub(in crate::qualification) fn server_damage_oracle(
     asserted: DamageValue,
     evidence: &[ServerDamageEvidence],
 ) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    if key.server_sequence == 0 {
+        return Err("damage evidence requires a nonzero server sequence".into());
     }
     let mut matching = evidence.iter().filter(|record| record.key == key);
     let record = matching

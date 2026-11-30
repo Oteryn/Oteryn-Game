@@ -586,7 +586,7 @@ fn damage_oracle_requires_exact_correlation_and_value_integrated() -> TestResult
             identity: [4; 16],
             generation: 3,
         },
-        command_id: 18,
+        command_id: std::num::NonZeroU64::new(18),
         server_sequence: 40,
     };
     let value = DamageValue::Hp {
@@ -599,7 +599,7 @@ fn damage_oracle_requires_exact_correlation_and_value_integrated() -> TestResult
     assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
     for wrong in [
         DamageKey {
-            command_id: 19,
+            command_id: std::num::NonZeroU64::new(19),
             ..key
         },
         DamageKey {

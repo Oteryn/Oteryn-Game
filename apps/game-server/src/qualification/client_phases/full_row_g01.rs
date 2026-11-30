@@ -261,7 +261,7 @@ pub(super) async fn prepare_owned_house(
         request_fixture_control(
             uuid_text(prepared.join_snapshot().game_session_id.as_bytes()),
             "--profile",
-            "house-g01".into(),
+            "house-g01".to_owned(),
         )
         .await?;
         catalogue(&mut prepared, &mut panel).await?;

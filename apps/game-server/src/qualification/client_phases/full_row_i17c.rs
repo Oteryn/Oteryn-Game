@@ -309,7 +309,7 @@ async fn funded_character(clients: &SeamClients<'_>) -> TestResult<DevClientSess
     let session = uuid_text(original_session.as_bytes());
     // Top up the 50 starter gold using the existing bounded item profiles.
     for profile in ["item-3035-13", "item-3031-20", "item-3031-15", "item-3031-10"] {
-        request_fixture_control(session.clone(), "--profile", profile.into()).await
+        request_fixture_control(session.clone(), "--profile", profile.to_owned()).await
             .map_err(|error| format!("I17c funding fixture {profile}: {error}"))?;
     }
     let client = relog(&mut client, clients, 0xe3).await?;
