@@ -31,10 +31,8 @@ use crate::combat::{
 };
 use crate::content::character_progression_content::CHARACTER_EXPERIENCE_TABLE_LEVELS;
 use crate::content::creature_reward::{CreatureRewardRow, CreatureRewardTable};
-use crate::crystal_death_composition::DeathOutfitGrant;
-use crate::durability::account_achievement::{
-    BossDeathAchievementRecipient, BossDeathAchievementWork, BossDeathAchievements,
-};
+use crate::crystal_death_composition::{DeathOutfitGrant, capture_present_damagers};
+use crate::durability::account_achievement::{BossDeathAchievementWork, BossDeathAchievements};
 use crate::durability::bestiary_progress::{BestiaryKillOutcome, BestiaryProgressError};
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::cyclopedia_tracker::TrackerKind;
@@ -3785,29 +3783,6 @@ fn boss_xp_settled(
     )
 }
 
-fn capture_present_damagers(
-    runtime: &ChannelRuntimeV1,
-    target: ExactActorRef,
-) -> Vec<BossDeathAchievementRecipient> {
-    runtime
-        .all_source_player_damage_shares(target)
-        .into_iter()
-        .flatten()
-        .filter_map(|share| {
-            let (session, lease) = runtime.present_player_lease(share.actor).ok()?;
-            if share.total == 0 || lease.character_id() != share.character {
-                return None;
-            }
-            Some(BossDeathAchievementRecipient {
-                character_id: crate::domain::CharacterId::from_bytes(*share.character.as_bytes())
-                    .ok()?,
-                lease_generation: lease.generation(),
-                session,
-            })
-        })
-        .collect()
-}
-
 /// Crystal's killingLibrary event reads Player IDs from the physical damage map.
 fn capture_boss_achievements(
     runtime: &ChannelRuntimeV1,
@@ -3815,7 +3790,7 @@ fn capture_boss_achievements(
     creature: &str,
 ) -> Option<Arc<BossAchievementSettlement>> {
     let boss = BossDeathAchievements::for_creature(creature)?;
-    let recipients = capture_present_damagers(runtime, target);
+    let recipients = capture_present_damagers(runtime, target).ok()?;
     (!recipients.is_empty()).then(|| {
         Arc::new(BossAchievementSettlement {
             work: BossDeathAchievementWork { boss, recipients },
@@ -4186,7 +4161,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     admission.root,
                     admission.character,
                     admission.holder,
-                    admission.active_generation.and_then(|generation| generation.native_gameplay()),
+                    admission
+                        .active_generation
+                        .and_then(|generation| generation.native_gameplay()),
                 )
                 .await;
             if let Err(error) = result {
@@ -5410,13 +5387,20 @@ mod party_loot_tests {
 fn native_death_outfit_binds_magma_bubble_to_the_existing_base() {
     use oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward;
 
-    assert_eq!(crate::crystal_death_composition::death_outfit_key("oteryn:boss.magma_bubble"), None);
-    assert_eq!(crate::crystal_death_composition::death_outfit_key("oteryn:creature.the_primal_menace"), None);
-    let reward = crate::crystal_death_composition::death_outfit_key("oteryn:creature.magma_bubble").map(|outfit| OutfitReward {
-        outfit: outfit.into(),
-        addons: 0,
-        sex: None,
-    });
+    assert_eq!(
+        crate::crystal_death_composition::death_outfit_key("oteryn:boss.magma_bubble"),
+        None
+    );
+    assert_eq!(
+        crate::crystal_death_composition::death_outfit_key("oteryn:creature.the_primal_menace"),
+        None
+    );
+    let reward = crate::crystal_death_composition::death_outfit_key("oteryn:creature.magma_bubble")
+        .map(|outfit| OutfitReward {
+            outfit: outfit.into(),
+            addons: 0,
+            sex: None,
+        });
     assert_eq!(
         reward.map(|reward| reward.grant_key(0)).as_deref(),
         Some("oteryn:outfit.fire_fighter/quest-grant/0")

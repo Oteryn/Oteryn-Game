@@ -1146,11 +1146,15 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cradle-encounter.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
             include_str!("../../../../../content/quests/world-callbacks/insectoid-outfits.json"),
+            include_str!("../../../../../content/quests/world-callbacks/isle-of-evil.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-lion-offerings.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-machinery-burn.json"),
@@ -1176,6 +1180,9 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/royal-bounacean-advisor.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(
@@ -1340,6 +1347,8 @@ mod tests {
             "rottin-wood/place-net",
             "srv7-reliable-ram",
             "uneasy-alliance-crystal",
+            "worldchg-m31/down_the_drain/egress",
+            "worldchg-m31/down_the_drain/entry",
             "worldchg-m31/fire_from_the_earth/volcano",
             "worldchg-m31/fury_gates/dungeon",
             "worldchg-m31/fury_gates/egress",
@@ -1356,7 +1365,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81);
+        assert_eq!(expected.len() - before_qmech_native, 83);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",
@@ -1398,12 +1407,13 @@ mod tests {
         ))? {
             assert!(expected.insert(callback.key));
         }
-        assert_eq!(
-            callbacks
-                .into_iter()
-                .map(|callback| callback.key)
-                .collect::<std::collections::BTreeSet<_>>(),
-            expected
+        let actual: std::collections::BTreeSet<_> =
+            callbacks.into_iter().map(|callback| callback.key).collect();
+        assert!(
+            actual == expected,
+            "unexpected: {:?}, missing: {:?}",
+            actual.difference(&expected).collect::<Vec<_>>(),
+            expected.difference(&actual).collect::<Vec<_>>(),
         );
         Ok(())
     }

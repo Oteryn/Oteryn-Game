@@ -136,6 +136,18 @@ impl SourceDeathContext {
     }
 }
 
+pub(super) async fn grant_prepare_reward(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    rule: &oteryn_gameplay_quests::quest::source_deaths::PrepareDeathReward,
+    occurrence: &[u8],
+) -> StoredResult<()> {
+    super::super::character_appearance::quest_grants::grant_quest_outfit_mapping(
+        tx, character, occurrence, rule.outfit_grant, rule.outfit_provenance,
+    ).await?;
+    grant_prepare_achievement(tx, character, rule, occurrence).await
+}
+
 pub(super) async fn grant_prepare_achievement(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,

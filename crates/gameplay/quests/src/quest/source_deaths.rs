@@ -82,6 +82,13 @@ pub struct Rule {
     pub quest: String,
 }
 impl Rule {
+    pub fn room_reward(&self) -> Option<&'static PrepareDeathReward> {
+        prepare_death_reward(&self.creature).filter(|reward| {
+            self.base_outfit.as_deref() == Some(reward.outfit_grant)
+                && self.achievement.as_deref() == Some(reward.achievement)
+        })
+    }
+
     /// False requires an admitted protected encounter victory, either outcome.
     /// True requires all of the exact protected actors to survive that victory.
     pub fn admits_protected_survivors(&self, observed: Option<bool>) -> bool {
@@ -453,18 +460,8 @@ pub fn rules() -> Result<&'static [Rule], &'static str> {
                         || rule.encounter_source.as_ref().is_some_and(|source| {
                             rule.room.is_none() || !source.starts_with("oteryn:quest-callback/")
                         })
-                        || rule.base_outfit.as_ref().is_some_and(|key| {
-                            rule.encounter_source.is_none()
-                                || !key.strip_suffix("/quest-grant/0").is_some_and(|outfit| {
-                                    outfit.starts_with("oteryn:outfit.")
-                                        && super::valid_quest_key(outfit)
-                                })
-                        })
-                        || rule.achievement.as_ref().is_some_and(|key| {
-                            rule.encounter_source.is_none()
-                                || !key.starts_with("oteryn:achievement/")
-                                || !super::valid_quest_key(key)
-                        })
+                        || ((rule.base_outfit.is_some() || rule.achievement.is_some())
+                            && (rule.encounter_source.is_none() || rule.room_reward().is_none()))
                         || (rule.top_damage_party && (rule.top_damage_only || rule.room.is_some()))
                         || rule.effects.iter().any(|e| e.from.comparison().is_err())
                         || rules.iter().any(|r: &Rule| r.transition == rule.transition)
@@ -823,7 +820,7 @@ fn q115_feaster_admits_generated_room_rules_and_poltergeist_base() -> Result<(),
         assert_eq!(encounter.monsters[0].creature, rule.creature);
         assert!(loaded.catalogue().transition(&rule.transition).is_some());
         if let Some(base) = &rule.base_outfit {
-            assert_eq!(base, "oteryn:outfit.poltergeist/quest-grant/0");
+            assert_eq!(base, "oteryn:item-grant.outfit.1270-1271.base");
             assert!(rule.recipient([33805, 31504, -14], false));
             assert!(!rule.recipient([33805, 31504, -13], true));
             assert!(!rule.recipient([33817, 31504, -14], true));

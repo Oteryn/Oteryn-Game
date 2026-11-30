@@ -213,7 +213,6 @@ impl NativeQuestDeath {
                             .is_some_and(|rule| rule.matches_creature(&self.creature)
                                 && rule.encounter_source.as_deref() == Some(callback.as_str()))
                 }
-                }
                 NativeDeathSource::PrepareReward(_) => self
                     .prepare_reward()
                     .is_some_and(|rule| rule.valid_transition(catalogue)),

@@ -10,8 +10,8 @@ pub mod arbaziloth;
 pub mod court_warlock;
 pub mod cults;
 pub mod gates;
-pub mod staged_damage;
 pub mod interactions;
+pub mod staged_damage;
 #[cfg(test)]
 mod tests;
 pub mod timed;

@@ -770,7 +770,7 @@ fn storage_owner_preserves_order_and_rejects_unowned_effects() -> Result<(), Npc
 
 // The accepted source cohorts from both parents retain these exact predecessors.
 // Draconia has no historical definition; Stag and schema2 have separate owners.
-const EXPECTED_LEGACY_QUESTS: [&str; 29] = [
+const EXPECTED_LEGACY_QUESTS: [&str; 30] = [
     "oteryn:quest.a_father_s_burden_quest",
     "oteryn:quest.a_pirates_tail",
     "oteryn:quest.bigfoot_s_burden_quest",
@@ -794,6 +794,7 @@ const EXPECTED_LEGACY_QUESTS: [&str; 29] = [
     "oteryn:quest.the_first_dragon_quest",
     "oteryn:quest.the_hidden_city_of_beregar_quest",
     "oteryn:quest.the_inquisition_quest",
+    super::super::isle_of_evil::QUEST,
     "oteryn:quest.the_paradox_tower_quest",
     "oteryn:quest.the_postman_missions_quest",
     "oteryn:quest.the_white_raven_monastery_quest",
@@ -929,6 +930,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.the_first_dragon_quest",
         "oteryn:quest.the_hidden_city_of_beregar_quest",
         "oteryn:quest.the_inquisition_quest",
+        super::super::isle_of_evil::QUEST,
         "oteryn:quest.the_order_of_the_stag_quest",
         "oteryn:quest.the_paradox_tower_quest",
         "oteryn:quest.the_postman_missions_quest",
@@ -960,8 +962,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         std::collections::BTreeSet::from([None, Some(questpc2_gnomus_source::PROGRAM)])
     );
     // The distinct quest set counts Gnomus once; its second source programme
-    // and the two separately checked authored programmes each add a runtime owner.
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 3);
+    // Kilmaresh has two programmes, and the schema-2 owners below add three more.
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 5);
     assert_eq!(
         runtime
             .programs()
@@ -972,6 +974,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         std::collections::BTreeSet::from([
             "oteryn:quest.authored.measuring_tibia_quest",
             "oteryn:quest.authored.mystery_of_the_valley_quest",
+            "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
         ])
     );
     assert!(

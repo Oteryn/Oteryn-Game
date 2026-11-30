@@ -149,7 +149,11 @@ impl HeraldDeathContext<'_, '_, '_> {
             None
         };
         let outfits = if let Ok(CrystalDeathApplied::OutfitGrant(grant)) = &projected.callback {
-            Some(grant.commit(self.root, self.character, self.holder, None).await)
+            Some(
+                grant
+                    .commit(self.root, self.character, self.holder, None)
+                    .await,
+            )
         } else {
             None
         };

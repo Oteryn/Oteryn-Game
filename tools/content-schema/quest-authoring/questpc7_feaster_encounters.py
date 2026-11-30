@@ -136,7 +136,7 @@ def build(root):
             room = [33794, 31493, 33816, 31515, -14]
         rules.append(death_rule(key, boss['creature_key'], room, sources))
         if key == 'pale-worm':
-            rules[-1]['base_outfit'] = 'oteryn:outfit.poltergeist/quest-grant/0'
+            rules[-1]['base_outfit'] = 'oteryn:item-grant.outfit.1270-1271.base'
             rules[-1]['achievement'] = 'oteryn:achievement/beyonder'
 
     solo_rooms(worlds, rules, anchors)

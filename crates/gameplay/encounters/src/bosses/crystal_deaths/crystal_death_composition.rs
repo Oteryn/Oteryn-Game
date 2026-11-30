@@ -4,8 +4,8 @@ use crate::bosses::rum_barrel::native_death::{
     RumBarrelCarrierExt, RumBarrelDeathLedger, RumBarrelDeathResult,
 };
 use crate::content::{ProjectV2AuthoringProfile, ProjectV2SourceIdentityBinding, WorldProject};
-use crate::durability::DurabilityRoot;
 use crate::durability::DurabilityError;
+use crate::durability::DurabilityRoot;
 use crate::durability::account_achievement::BossDeathAchievementRecipient;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
@@ -16,12 +16,12 @@ use oteryn_gameplay_encounters::bosses::herald_of_fire::crystal_herald_quest::He
 use oteryn_gameplay_entities::ChannelRuntimeV1;
 #[cfg(test)]
 use oteryn_gameplay_foundation::foundation::ChannelId;
+use oteryn_gameplay_foundation::foundation::ExactActorRef;
 use oteryn_gameplay_foundation::foundation::GameSessionId;
 use oteryn_gameplay_foundation::foundation::RuntimeScopeRefV1;
 use oteryn_gameplay_foundation::foundation::RuntimeWorkStamp;
 use oteryn_gameplay_foundation::foundation::ScopeOwnershipGeneration;
 use oteryn_gameplay_foundation::foundation::ScopeRuntimeFence;
-use oteryn_gameplay_foundation::foundation::ExactActorRef;
 pub mod speech {
     include!("crystal_death_composition/speech.rs");
 }
@@ -76,6 +76,29 @@ pub fn death_outfit_key(creature: &str) -> Option<&'static str> {
     }
 }
 
+/// Freeze the live player leases represented in the physical damage ledger.
+pub fn capture_present_damagers(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+) -> Result<Vec<BossDeathAchievementRecipient>, CarrierError> {
+    Ok(runtime
+        .all_source_player_damage_shares(actor)?
+        .into_iter()
+        .filter_map(|share| {
+            let (session, lease) = runtime.present_player_lease(share.actor).ok()?;
+            if share.total == 0 || lease.character_id() != share.character {
+                return None;
+            }
+            Some(BossDeathAchievementRecipient {
+                character_id: crate::domain::CharacterId::from_bytes(*share.character.as_bytes())
+                    .ok()?,
+                session,
+                lease_generation: lease.generation(),
+            })
+        })
+        .collect())
+}
+
 impl DeathOutfitGrant {
     /// Capture the authored callback and direct Player damage from the physical owner
     /// while the projected actor and the contributing sessions are still present.
@@ -84,25 +107,14 @@ impl DeathOutfitGrant {
         actor: ExactActorRef,
     ) -> Result<Option<Self>, CarrierError> {
         let view = runtime.borrow_combat_death();
-        let Some(outfit) = std::str::from_utf8(view.creature_target_identity(actor)?).ok().and_then(death_outfit_key) else {
+        let Some(outfit) = std::str::from_utf8(view.creature_target_identity(actor)?)
+            .ok()
+            .and_then(death_outfit_key)
+        else {
             return Ok(None);
         };
         let (death, _) = view.projected_death(actor)?;
-        let recipients = runtime
-            .all_source_player_damage_shares(actor)?
-            .into_iter()
-            .filter_map(|share| {
-                let (session, lease) = runtime.present_player_lease(share.actor).ok()?;
-                if share.total == 0 || lease.character_id() != share.character {
-                    return None;
-                }
-                Some(BossDeathAchievementRecipient {
-                    character_id: crate::domain::CharacterId::from_bytes(*share.character.as_bytes()).ok()?,
-                    session,
-                    lease_generation: lease.generation(),
-                })
-            })
-            .collect();
+        let recipients = capture_present_damagers(runtime, actor)?;
         Ok(Some(Self {
             death,
             outfit,
@@ -117,7 +129,15 @@ impl DeathOutfitGrant {
         node: &NodeIncarnationProof,
         native: Option<&crate::content::native_gameplay::NativeGameplayState>,
     ) -> Result<(), DurabilityError> {
-        root.grant_native_death_outfit(authority, node, self.death, self.outfit, &self.recipients, native).await
+        root.grant_native_death_outfit(
+            authority,
+            node,
+            self.death,
+            self.outfit,
+            &self.recipients,
+            native,
+        )
+        .await
     }
 }
 
@@ -291,14 +311,12 @@ impl QualifiedCrystalDeaths {
                 .publish(runtime, actor, listeners)
                 .map(|recipient_lines| CrystalDeathApplied::WeakSpotSpeech { recipient_lines })
                 .map_err(CrystalDeathCompositionError::Speech),
-            "oteryn:creature.lord_retro" => {
-                DeathOutfitGrant::capture(runtime, actor)
-                    .map_err(CrystalDeathCompositionError::Owner)?
-                    .map(CrystalDeathApplied::OutfitGrant)
-                    .ok_or(CrystalDeathCompositionError::Source(
-                        "outfit callback source changed",
-                    ))
-            }
+            "oteryn:creature.lord_retro" => DeathOutfitGrant::capture(runtime, actor)
+                .map_err(CrystalDeathCompositionError::Owner)?
+                .map(CrystalDeathApplied::OutfitGrant)
+                .ok_or(CrystalDeathCompositionError::Source(
+                    "outfit callback source changed",
+                )),
             "oteryn:creature.herald_of_fire" => Ok(CrystalDeathApplied::DurableOwnerRequired(
                 "QuestState writer and qualified permanent-portal Map binding",
             )),

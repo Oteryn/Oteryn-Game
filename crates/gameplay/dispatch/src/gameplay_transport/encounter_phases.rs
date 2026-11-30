@@ -187,7 +187,13 @@ impl Registry {
             if !phase.fight.is_current(runtime) {
                 return !phase.clear_terrain();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::Cradle(_) | Fight::RoomDeaths(_) | Fight::WardWaves(_)) {
+            if matches!(
+                phase.fight,
+                Fight::CourtWarlock(_)
+                    | Fight::Cradle(_)
+                    | Fight::RoomDeaths(_)
+                    | Fight::WardWaves(_)
+            ) {
                 return true;
             }
             match phase.fight.victors(runtime) {
@@ -619,11 +625,12 @@ pub(super) fn bind(
     }
     if let Some(phase) = encounter
         .phase
+        .as_ref()
         .filter(|phase| podzilla::room(*phase).is_some())
     {
         let (mut prerequisites, mut protected) = (Vec::new(), Vec::new());
         for (&actor, definition) in actors.iter().zip(&encounter.monsters) {
-            if phase == EncounterPhase::PodzillaRootkraken
+            if *phase == EncounterPhase::PodzillaRootkraken
                 && matches!(
                     definition.creature.as_str(),
                     podzilla::ROOTKRAKEN_ACTOR | podzilla::MARROW
@@ -635,12 +642,12 @@ pub(super) fn bind(
             }
         }
         if actors.len() != encounter.monsters.len()
-            || (phase == EncounterPhase::PodzillaRootkraken && protected.len() != 2)
+            || (*phase == EncounterPhase::PodzillaRootkraken && protected.len() != 2)
         {
             return Err(CarrierError::PlanConflict);
         }
         let rules = Rules {
-            cuts: if phase == EncounterPhase::PodzillaRoots {
+            cuts: if *phase == EncounterPhase::PodzillaRoots {
                 13
             } else {
                 0
@@ -652,12 +659,12 @@ pub(super) fn bind(
             },
             window_us: 45_000_000,
             cut_interval_us: 3_000_000,
-            duration_us: if phase == EncounterPhase::PodzillaRootkraken {
+            duration_us: if *phase == EncounterPhase::PodzillaRootkraken {
                 900_000_000
             } else {
                 600_000_000
             },
-            charge_required: phase == EncounterPhase::PodzillaRootkraken,
+            charge_required: *phase == EncounterPhase::PodzillaRootkraken,
         };
         let fight =
             InteractionEncounter::bind(runtime, players, prerequisites, protected, rules, now_us)?;
@@ -1172,16 +1179,21 @@ fn eject(
     cells: &crate::content::NativeEntryMovementCells,
     players: Vec<(
         ExactActorRef,
-        crate::foundation::MovementPositionSnapshot,
+        MovementPositionSnapshot,
         Option<GameSessionId>,
     )>,
     exit: oteryn_gameplay_quests::quest::world_callbacks::Position,
 ) -> Result<(), CarrierError> {
-    eject_room(runtime, cells, players, MovementLocalPosition {
-        x: i32::from(exit.x),
-        y: i32::from(exit.y),
-        floor: -i16::from(exit.floor),
-    })
+    eject_room(
+        runtime,
+        cells,
+        players,
+        MovementLocalPosition {
+            x: i32::from(exit.x),
+            y: i32::from(exit.y),
+            floor: -i16::from(exit.floor),
+        },
+    )
 }
 
 fn eject_room(
@@ -1189,7 +1201,7 @@ fn eject_room(
     cells: &crate::content::NativeEntryMovementCells,
     players: Vec<(
         ExactActorRef,
-        crate::foundation::MovementPositionSnapshot,
+        MovementPositionSnapshot,
         Option<GameSessionId>,
     )>,
     destination: MovementLocalPosition,
@@ -1241,7 +1253,7 @@ impl Registry {
         &self,
         runtime: &mut ChannelRuntimeV1,
         player: (ExactActorRef, GameSessionId),
-        interaction: (EncounterPhase, Action),
+        interaction: &(EncounterPhase, Action),
         now: u64,
         publish: bool,
     ) -> bool {
@@ -1255,7 +1267,7 @@ impl Registry {
             let Fight::Interactions(fight) = &mut phase.fight else {
                 return false;
             };
-            phase.room.phase == Some(interaction.0)
+            phase.room.phase.as_ref() == Some(&interaction.0)
                 && super::quest_callbacks::room_contains(&phase.room, at.position())
                 && fight.allows(runtime, player, interaction.1, now)
                 && (!publish || fight.apply(runtime, player, interaction.1, now).is_ok())
@@ -1275,8 +1287,11 @@ fn tick_interaction_room(
         .filter_map(|&(actor, session)| {
             runtime.player_control_facts(actor, session).ok()?;
             let at = runtime.read_actor_position(actor).ok()?;
-            super::quest_callbacks::room_contains(&phase.room, at.position())
-                .then_some((actor, at, Some(session)))
+            super::quest_callbacks::room_contains(&phase.room, at.position()).then_some((
+                actor,
+                at,
+                Some(session),
+            ))
         })
         .collect();
     if !players.is_empty() && !fight.finished(runtime, now) {
@@ -1285,6 +1300,7 @@ fn tick_interaction_room(
     let (_, exit) = phase
         .room
         .phase
+        .as_ref()
         .and_then(podzilla::room)
         .ok_or(CarrierError::PlanConflict)?;
     eject(runtime, &phase.cells, players, exit)?;

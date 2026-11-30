@@ -240,7 +240,6 @@ fn outfit_effect_owned(effect: &NpcRuleEffect) -> bool {
         | NpcRuleEffect::Achievement { .. }
         | NpcRuleEffect::Outfit { .. }
         | NpcRuleEffect::OutfitAddon { .. }
-        | NpcRuleEffect::Achievement { .. }
         | NpcRuleEffect::TakeItem {
             count: 1..=100,
             subtype: None,

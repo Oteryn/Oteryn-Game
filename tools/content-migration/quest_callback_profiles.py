@@ -459,7 +459,10 @@ def _requested_inputs(root, extra_keys=()):
     quest_content = [
         callback
         for callback in callbacks["callbacks"]
-        if callback["quest"] == EXPLORER_QUEST
+        if callback["quest"] in (
+            EXPLORER_QUEST,
+            "oteryn:quest.the_gravedigger_of_drefia_quest",
+        )
         or callback["key"] == OUTLAW_TREASURE
         or isinstance(callback.get("effects"), dict)
         and callback["effects"].get("mount_filtered_rewards")
@@ -477,6 +480,7 @@ def _requested_inputs(root, extra_keys=()):
     for relative in (
         "authored-world-callbacks.json",
         "chosen-reward-callbacks.json",
+        "npc-callbacks/gravedigger-of-drefia.json",
         "npc-callbacks/quest-contacts.json",
         "npc-callbacks/too-hot-finale.json",
         "world-callbacks/quest-contacts.json",

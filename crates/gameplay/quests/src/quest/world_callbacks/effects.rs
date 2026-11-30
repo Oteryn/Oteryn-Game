@@ -588,7 +588,6 @@ impl WardWaves {
             && (1..=25).contains(&self.curse_damage_percent)
             && (1..=10).contains(&self.curse_ticks)
     }
-
 }
 
 impl Encounter {
@@ -602,7 +601,6 @@ impl Encounter {
             _ => None,
         }
     }
-
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -751,7 +749,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
-        encounter.phase.is_some_and(|phase| {
+        encounter.phase.as_ref().is_some_and(|phase| {
             super::super::podzilla::room(phase).is_some()
                 && callback.key == super::super::podzilla::entry(phase)
                 && callback.quest == super::super::podzilla::QUEST
@@ -1308,7 +1306,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
         && !callback.has_state()
         && callback.selector.position.is_some()
         && matches!(
-            effects.encounter.as_ref().and_then(|room| room.phase),
+            effects
+                .encounter
+                .as_ref()
+                .and_then(|room| room.phase.as_ref()),
             Some(EncounterPhase::RoomDeaths { .. })
         );
     let personal_encounter = effects.encounter.as_ref().is_some_and(|encounter| {
@@ -1490,11 +1491,12 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let foreign_podzilla = !podzilla_room
             && encounter
                 .phase
+                .as_ref()
                 .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
         if foreign_podzilla
             || matches!(&encounter.phase, Some(EncounterPhase::WardWaves(waves))
                 if callback.trigger != Trigger::Use || !waves.valid(encounter, in_room))
-             || matches!(encounter.phase, Some(EncounterPhase::RoomDeaths {
+            || matches!(encounter.phase, Some(EncounterPhase::RoomDeaths {
             timeout_ms, after_kill_ms, exit, ..
         }) if !(1..=3_600_000).contains(&timeout_ms) || after_kill_ms > timeout_ms || !pos(exit) || in_room(exit)
             || encounter.delayed_link_ms().is_some_and(|delay| delay >= timeout_ms))

@@ -120,7 +120,7 @@
           "set": 1
         }
       ],
-      "base_outfit": "oteryn:outfit.poltergeist/quest-grant/0",
+      "base_outfit": "oteryn:item-grant.outfit.1270-1271.base",
       "achievement": "oteryn:achievement/beyonder"
     },
     {

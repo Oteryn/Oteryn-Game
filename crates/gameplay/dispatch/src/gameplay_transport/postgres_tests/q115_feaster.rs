@@ -312,7 +312,7 @@ fn room_scenario(name: &'static str) -> TestResult {
             let outfits: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key=$1",
             )
-            .bind("oteryn:outfit.poltergeist/quest-grant/0")
+            .bind("oteryn:item-grant.outfit.1270-1271.base")
             .fetch_one(&h.pool)
             .await?;
             assert_eq!(outfits, i64::from(name == "pale-worm"));

@@ -9,7 +9,6 @@ use oteryn_gameplay_entities::carrier::encounter_access::{
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{ClearedEncounterWave, EncounterDeployment};
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
@@ -51,6 +50,8 @@ pub(super) struct EncounterVisit {
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
     lease: Option<RoomLease>,
+    follow_up: Option<ClearedEncounterWave>,
+    defeated: Vec<ExactActorRef>,
 }
 
 #[derive(Clone, Copy)]
@@ -59,8 +60,6 @@ struct RoomLease {
     deadline: u64,
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     content: [u8; 32],
-    follow_up: Option<ClearedEncounterWave>,
-    defeated: Vec<ExactActorRef>,
 }
 
 impl EncounterVisit {
@@ -694,13 +693,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let has_phase =
             encounter.phase.is_some() || group.is_some_and(|group| !group.boss_forms.is_empty());
         let personal_entry = callback.personal_room_entry().map(local);
-        if group.is_none() && census.iter().any(|(who, pos, occupant_session)| {
-            occupant_session.is_some()
-                && room_contains(encounter, pos.position())
-                && !((in_place || Some(pos.position()) == personal_entry)
-                    && *who == actor
-                    && *occupant_session == Some(session))
-        }) {
+        if group.is_none()
+            && census.iter().any(|(who, pos, occupant_session)| {
+                occupant_session.is_some()
+                    && room_contains(encounter, pos.position())
+                    && !((in_place || Some(pos.position()) == personal_entry)
+                        && *who == actor
+                        && *occupant_session == Some(session))
+            })
+        {
             return UseDisposition::Occupied;
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
@@ -737,7 +738,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             members.extend(census.iter().filter_map(|&(who, position, session)| {
                 let session = session?;
                 let at = native(position.position())?;
-                group.contains(Position { x: at.x, y: at.y, floor: at.floor })
+                group
+                    .contains(Position {
+                        x: at.x,
+                        y: at.y,
+                        floor: at.floor,
+                    })
                     .then_some((who, position, session, Some(group.arrival)))
             }));
         } else {
@@ -818,6 +824,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             if let Some((stage, _)) = encounter
                 .phase
+                .as_ref()
                 .and_then(oteryn_gameplay_quests::quest::podzilla::room)
                 && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
                     sessions

@@ -69,7 +69,9 @@ impl ChannelRuntimeV1 {
                 spell_combat,
                 ..
             } if (0..=*health).contains(&floor) && *health > 0 => {
-                spell_combat.encounter_damage_rule = (floor > 0).then_some(super::encounter_damage::EncounterDamageRule::HealthFloor(floor));
+                spell_combat.encounter_damage_rule = (floor > 0).then_some(
+                    super::encounter_damage::EncounterDamageRule::HealthFloor(floor),
+                );
                 Ok(())
             }
             _ => Err(CarrierError::PlanConflict),

@@ -2104,10 +2104,7 @@ impl DurabilityRoot {
                         { tx.rollback().await?; return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
                     }
                     if let Some((rule, occurrence)) = prepare_reward {
-                        super::super::character_appearance::quest_grants::grant_quest_outfit_mapping(
-                            &mut tx, character, occurrence.as_bytes(), rule.outfit_grant, rule.outfit_provenance,
-                        ).await?;
-                        super::source_deaths::grant_prepare_achievement(
+                        super::source_deaths::grant_prepare_reward(
                             &mut tx, character, rule, occurrence.as_bytes(),
                         ).await?;
                     }
@@ -2123,25 +2120,14 @@ impl DurabilityRoot {
                         ).await?;
                     }
                     if let Some(Death(death)) = &native
-                        && let super::native_kills::NativeDeathSource::EncounterRoom { death: occurrence, .. } = &death.source
-                        && let Some(rule) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+                        && matches!(&death.source, super::native_kills::NativeDeathSource::EncounterRoom { .. })
+                        && let QuestCause::CreatureDeath(occurrence) = request.cause
+                        && let Some(reward) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+                            .and_then(|rule| rule.room_reward())
                     {
-                        let event = occurrence.native_bytes();
-                        if let Some(grant) = &rule.base_outfit {
-                            use super::super::character_appearance::{QuestOutfitGrant, grant_quest_outfit};
-                            grant_quest_outfit(
-                                &mut tx, fence.character_id, &event, QuestOutfitGrant::EncounterBase(grant),
-                            ).await?;
-                        }
-                        if let Some(achievement) = &rule.achievement {
-                            let event = sha2::Sha256::new()
-                                .chain_update(&event)
-                                .chain_update(fence.character_id.as_bytes())
-                                .finalize();
-                            super::super::account_achievement::grant_missing(
-                                &mut tx, fence.character_id, &[achievement], "oteryn:quest-encounter-death", &event,
-                            ).await?;
-                        }
+                        super::source_deaths::grant_prepare_reward(
+                            &mut tx, character, reward, occurrence.as_bytes(),
+                        ).await?;
                     }
                     if let Some(world) = &callback
                         && let Some(reward) = &world.effects.outfit_reward

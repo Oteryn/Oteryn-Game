@@ -905,6 +905,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233"),
         NEW_FRONTIER_AUTHORED_PIN,
     ),
+    (
+        "oteryn:quest.too_hot_to_handle_quest",
+        hash(b"f61af94ff30ae403c700fe861ecc1282bd6eaeb5dd7e0bf9af0e596a0edd295d"),
+        hash(b"c627413423f62a744b8e64eb1b46b4789b123683cb7247e3c1689157c0002be0"),
+    ),
 ];
 
 fn is_content_train_successor(
@@ -1264,7 +1269,8 @@ mod tests {
             assert_ne!(loaded.catalogue().definition_hash(quest), Some(saved));
             assert!(
                 npc_rules::legacy_defaults(loaded.catalogue(), quest, &saved).is_some(),
-                "{quest}"
+                "{quest}: {:?}",
+                loaded.catalogue().definition_hash(quest)
             );
         }
         Ok(())

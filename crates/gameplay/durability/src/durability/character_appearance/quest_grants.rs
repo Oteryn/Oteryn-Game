@@ -198,20 +198,18 @@ impl crate::durability::DurabilityRoot {
 /// entering this transaction. All selected bits and the base share the quest receipt.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QuestOutfitGrant<'a> {
+pub(crate) enum QuestOutfitGrant {
     /// Crystal 201189f data-global/npc/flickering_soul.lua:122-138.
     Revenant,
     /// PR2784 answer6547536027: base only; no unverified addon.
     DecayingDefender,
     /// Crystal 201189f8 arbaziloth_death.lua:35-39.
     FiendSlayer,
-    EncounterBase(&'a str),
 }
 
-impl<'a> QuestOutfitGrant<'a> {
-    fn key(self) -> &'a str {
+impl QuestOutfitGrant {
+    fn key(self) -> &'static str {
         match self {
-            Self::EncounterBase(key) => key,
             Self::FiendSlayer => "oteryn:outfit.fiend_slayer/quest-grant/0",
             Self::Revenant => "oteryn:appearance-grant/quest/soul-war/revenant-base",
             Self::DecayingDefender => {
@@ -222,7 +220,7 @@ impl<'a> QuestOutfitGrant<'a> {
 
     fn provenance(self) -> &'static str {
         match self {
-            Self::FiendSlayer | Self::EncounterBase(_) => PROVENANCE,
+            Self::FiendSlayer => PROVENANCE,
             Self::Revenant => "crystal-201189f-soul-war-revenant-v1",
             Self::DecayingDefender => "owner-pr2784-decaying-defender-base-v1",
         }
@@ -258,7 +256,7 @@ pub(crate) async fn grant_quest_outfit(
     tx: &mut Transaction<'_, Postgres>,
     character: CharacterId,
     occurrence: &[u8],
-    grant: QuestOutfitGrant<'_>,
+    grant: QuestOutfitGrant,
 ) -> Result<bool, DurabilityError> {
     grant_quest_outfit_mapping(tx, character, occurrence, grant.key(), grant.provenance()).await
 }
