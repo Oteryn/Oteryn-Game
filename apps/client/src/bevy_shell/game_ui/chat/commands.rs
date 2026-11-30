@@ -25,16 +25,6 @@ pub(super) fn submit(
 pub(super) fn select(link: &PlayLink, tab: &Tab) {
     match tab {
         Tab::Fixed(tab) => link.chat_console_tab(*tab),
-        Tab::Channel(target) => {
-            let panel = link.chat_panel();
-            if let Some(index) = panel.console.channels.iter().position(|tab| tab == target) {
-                let count = panel.console.tab_count();
-                // Opened channels follow the fixed tabs.
-                let target = index + count - panel.console.channels.len();
-                for _ in 0..(target + count - panel.console.tab_index()) % count {
-                    link.chat_channel_cycle(true);
-                }
-            }
-        }
+        Tab::Channel(target) => link.chat_select_channel(target),
     }
 }

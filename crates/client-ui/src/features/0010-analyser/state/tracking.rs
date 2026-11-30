@@ -1,15 +1,39 @@
 //! Local tracker selection over confirmed drop facts; recent entries have bounded retention.
 use super::Panel;
-use std::fmt::Write;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    fmt::Write,
+    num::NonZeroU32,
+    time::Duration,
+};
 pub const MAX_TRACKED: usize = 128;
 pub const MAX_RECENT: usize = 1024;
+const TRACKED_DROP_LIFETIME: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drop {
     pub item: u32,
-    pub race: Option<std::num::NonZeroU32>,
+    pub race: Option<NonZeroU32>,
     pub count: u64,
     pub seconds: u64,
+    receipt: u64,
+    expires_at: Option<Duration>,
 }
+#[derive(Debug, Clone, Copy)]
+pub struct DropAlert {
+    pub item: u32,
+    pub race: Option<NonZeroU32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingDropGroup {
+    pub(super) receipt: u64,
+    pub(super) received_at: Duration,
+    pub(super) race: Option<NonZeroU32>,
+    pub(super) items: Vec<u32>,
+    // The screenshot counter tracks corpses, including those with more than one tracked item.
+    pub(super) counted: bool,
+}
+
 pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
     let Some(item) = value.trim().parse::<u32>().ok().filter(|id| *id != 0) else {
         panel.feedback = Some(tr!("Enter an item number to track"));
@@ -25,7 +49,12 @@ pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
         ));
         return false;
     }
-    panel.pending_drop_values.remove(&item);
+    if panel.pending_drop_values.remove(&item).is_some() {
+        panel.pending_drop_groups.retain_mut(|group| {
+            group.items.retain(|id| *id != item);
+            !group.items.is_empty()
+        });
+    }
     panel.auto_tracked.remove(&item);
     select_confirmed(panel, item, tracked)
 }
@@ -58,7 +87,7 @@ pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) {
         let value = if info.coin_worth > 0 {
             Some(info.coin_worth)
         } else {
-            panel.loot_prices.get(&item).copied()
+            panel.loot_unit_value(item)
         };
         if value.is_some_and(|value| value >= threshold) {
             panel.loot_tracked.insert(item);
@@ -73,12 +102,54 @@ pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) {
     }
 }
 
+pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Option<NonZeroU32>) {
+    if alerts.len() == MAX_TRACKED {
+        alerts.pop_front();
+    }
+    alerts.push_back(DropAlert { item, race });
+}
+
+pub(super) fn resolve_pending(panel: &mut Panel) {
+    let mut deadlines = BTreeMap::new();
+    panel.pending_drop_groups.retain_mut(|group| {
+        group.items.retain(|&item| {
+            if panel.auto_tracked.contains(&item) {
+                if !group.counted {
+                    panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
+                    group.counted = true;
+                }
+                queue_alert(&mut panel.pending_drop_alerts, item, group.race);
+                deadlines.insert(
+                    (group.receipt, item),
+                    group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
+                );
+                return false;
+            }
+            panel.pending_drop_values.contains_key(&item)
+        });
+        !group.items.is_empty()
+    });
+    if deadlines.is_empty() {
+        return;
+    }
+    let reports = panel
+        .reports
+        .values_mut()
+        .flat_map(|report| &mut report.loot_drops);
+    for drop in panel.loot_drops.iter_mut().chain(reports) {
+        if let Some(&deadline) = deadlines.get(&(drop.receipt, drop.item)) {
+            drop.expires_at = Some(deadline);
+        }
+    }
+}
+
 pub(super) fn record(
     panel: &mut Panel,
     item: u32,
     count: u64,
-    seconds: u64,
-    race: Option<std::num::NonZeroU32>,
+    now: Duration,
+    race: Option<NonZeroU32>,
+    receipt: u64,
 ) {
     if panel.loot_drops.len() == MAX_RECENT {
         panel.loot_drops.pop_front();
@@ -88,10 +159,17 @@ pub(super) fn record(
         item,
         race,
         count,
-        seconds,
+        seconds: now.as_secs(),
+        receipt,
+        // Observed history predates tracking and remains available for later selection.
+        expires_at: panel
+            .loot_tracked
+            .contains(&item)
+            .then(|| now.saturating_add(TRACKED_DROP_LIFETIME)),
     });
 }
-pub fn text(panel: &Panel, seconds: u64) -> String {
+pub fn text(panel: &Panel, now: Duration) -> String {
+    let seconds = now.as_secs();
     let mut text = lfmt!(
         "Loot Tracker\r\nShowing {} · {} selected item types\r\nUse the item number field to track or untrack an item.\r\n",
         if panel.loot_only_tracked {
@@ -143,6 +221,7 @@ pub fn text(panel: &Panel, seconds: u64) -> String {
         .loot_drops
         .iter()
         .rev()
+        .filter(|drop| drop.expires_at.is_none_or(|expiry| now < expiry))
         .filter(|drop| !panel.loot_only_tracked || panel.loot_tracked.contains(&drop.item))
     {
         visible_drops = true;
@@ -164,7 +243,7 @@ pub fn text(panel: &Panel, seconds: u64) -> String {
     if panel.loot_drops.is_empty() {
         text.push_str(tr!("No drops received yet\r\n"));
     } else if !visible_drops {
-        text.push_str("No recent drops match the tracked item selection\r\n");
+        text.push_str(tr!("No recent drops match the tracked item selection\r\n"));
     }
     if panel.omitted_drops != 0 {
         let _ = lwrite!(

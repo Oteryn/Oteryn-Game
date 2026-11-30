@@ -17,8 +17,11 @@ use super::capabilities::SelectedCapabilities;
 use super::connection::{EarnedNotice, FreshAdmissionAuthority, UseCommand, UseOutcome};
 use super::item_view::{ItemKey, SessionItemView};
 use super::world_spatial::SessionVisibility;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
 use crate::spell::SpellDefinition;
+use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{
+    direct_rune, player_support_rune, selects_player_for_damage,
+};
 use oteryn_protocol_oteryn::actor_spell::{
     SpellCastDisposition, SpellCastIntent, SpellTarget, SpellTargetPosition,
 };
@@ -65,6 +68,20 @@ pub struct LegacyRuneUse {
 }
 
 impl LegacyRuneUse {
+    pub(super) fn targets_player(&self, runtime: &ChannelRuntimeV1, selected: u64) -> bool {
+        self.original
+            .use_with
+            .zip(self.creature)
+            .is_some_and(|(wanted, resolved)| {
+                wanted == resolved
+                    && runtime.visible_entities().players.iter().any(|player| {
+                        u64::from(player.actor.actor_local_id()) == selected
+                            && player.actor.placement_identity() == resolved.identity
+                            && player.generation == resolved.generation
+                    })
+            })
+    }
+
     pub(super) fn binding(
         &self,
     ) -> Result<Vec<u8>, oteryn_protocol_oteryn::world_object::WorldObjectError> {
@@ -134,6 +151,7 @@ fn target(
     original: UseIntent,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     frame: super::wire_position::WirePositionFrame,
+    visible_actor: impl Fn(ExactActorRef) -> bool,
 ) -> Result<(SpellTarget, LegacyRuneUse), UseDisposition> {
     // docs/reference/spells/utility-runes-2026-10-29.md:10: a creature
     // target must not turn into the movable item underneath that creature.
@@ -178,6 +196,8 @@ fn target(
         spell.carrier,
         crate::spell::Carrier::Rune { item: 3152, .. }
     );
+    let heals_player = original.use_with.is_some() && player_support_rune(spell);
+    let damage_to_player = selects_player_for_damage(spell);
     let entity = |a: ExactActorRef| {
         entities
             .creatures
@@ -191,7 +211,9 @@ fn target(
                 (matches!(
                     spell.carrier,
                     crate::spell::Carrier::Rune { item: 3165, .. }
-                ) || (intense_healing && a == actor))
+                ) || heals_player
+                    || (intense_healing && a == actor)
+                    || (damage_to_player && a != actor))
                     .then(|| entities.players.iter().find(|p| p.actor == a))
                     .flatten()
                     .map(|p| EntityRef {
@@ -208,6 +230,31 @@ fn target(
             entity(found.ok_or(UseDisposition::TargetIllegal)?.0)
                 .ok_or(UseDisposition::TargetIllegal)?,
         )
+    } else if damage_to_player {
+        let selected = if let Some(p) = position {
+            let at = MovementLocalPosition {
+                x: p.x,
+                y: p.y,
+                floor: p.floor,
+            };
+            if !super::attack::sees(caster.position(), at) {
+                return Err(UseDisposition::NoTarget);
+            }
+            runtime
+                .current_top_actor_on_cell_matching(at, |a| {
+                    visible_actor(a)
+                        && (a == actor
+                            || entity(a).is_some()
+                            || entities.npcs.iter().any(|npc| npc.actor == a))
+                })
+                .map_err(|_| UseDisposition::Rejected)?
+        } else {
+            Some(actor)
+        };
+        selected.map(|a| EntityRef {
+            identity: a.placement_identity(),
+            generation: a.actor_local_generation(),
+        })
     } else if spell.needs_target
         && let Some(p) = position
     {
@@ -426,8 +473,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let spell = policy
                 .and_then(|p| p.record().production_binding.external_id.parse().ok())
                 .and_then(|id| self.spells.rune(id));
+            let entity_healing =
+                intent.use_with.is_some() && spell.is_some_and(player_support_rune);
             let Some(spell) = spell.filter(|s| {
-                oteryn_gameplay_spell_rules::dispatch_plans::rune_use::direct_rune(s)
+                direct_rune(s)
+                    || entity_healing
                     || matches!(
                         s.carrier,
                         crate::spell::Carrier::Rune {
@@ -449,10 +499,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(outcome(UseDisposition::NothingToUse));
             };
             if !field_runes
+                && !entity_healing
+                && !selects_player_for_damage(spell)
                 && !matches!(
                     spell.carrier,
                     crate::spell::Carrier::Rune {
-                        item: 3152 | 3155 | 3165 | 3174 | 3177 | 3178 | 3188 | 3197 | 17512,
+                        item: 3152 | 3155 | 3165 | 3177 | 3178 | 3188 | 3197,
                         ..
                     }
                 )
@@ -474,7 +526,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none() {
                 return Some(UseOutcome::rejected());
             }
-            if let Err(gate) = crate::spell::cast::condition_gate(state, spell, self.owner_now()) {
+            let now = self.owner_now();
+            if let Some(gate) = super::actor_spell::cast_condition_gate(
+                &runtime,
+                actor,
+                command.game_session_id,
+                state,
+                spell,
+                now,
+            ) {
                 super::operator_event(&format!(
                     "event=rune_use_condition_gated gate={}",
                     gate.key()
@@ -485,7 +545,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && state
                     .cooldowns
                     .group_ready_at(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY)
-                    .is_some_and(|until| self.owner_now() < until)
+                    .is_some_and(|until| now < until)
             {
                 return Some(outcome(UseDisposition::Exhausted));
             }
@@ -495,10 +555,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(frame) = self.wire_position_frame(&runtime) else {
                 return Some(outcome(UseDisposition::Rejected));
             };
-            let (mapped, legacy) = match target(&runtime, actor, spell, intent, fence, frame) {
-                Ok(value) => value,
-                Err(reason) => return Some(outcome(reason)),
+            let now = self.owner_now();
+            let show_ghosts = self.states.staff_world.group(actor) >= 4;
+            let visible_actor = |target| {
+                !states.player_hidden_from(&runtime, actor, target, now)
+                    && (target == actor
+                        || show_ghosts
+                        || !runtime
+                            .actor_staff_visibility(target)
+                            .is_ok_and(|flags| flags.0))
             };
+            let (mapped, legacy) =
+                match target(&runtime, actor, spell, intent, fence, frame, visible_actor) {
+                    Ok(value) => value,
+                    Err(reason) => return Some(outcome(reason)),
+                };
             (
                 ItemSpellCastIntent {
                     intent: SpellCastIntent {

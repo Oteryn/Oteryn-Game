@@ -1,6 +1,6 @@
 //! Event presence projects the existing committed world-change owner; no calendar is inferred.
 use super::{NpcBoot, NpcPlacementError};
-use crate::foundation::{ChannelRuntimeV1, MovementFacing, NpcPlacement, WorldId};
+use crate::foundation::{ChannelRuntimeV1, MovementFacing, NpcPlacement};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_entities::ConditionalNpcActor;
 
@@ -81,15 +81,16 @@ impl EventContacts {
         self.contacts.is_empty()
     }
 
-    pub(super) async fn refresh(
-        &mut self,
-        root: &crate::durability::DurabilityRoot,
-        world: WorldId,
-    ) -> Result<(), crate::durability::DurabilityError> {
+    pub(super) fn events(&self) -> Vec<&'static str> {
+        self.contacts.iter().map(|contact| contact.event).collect()
+    }
+
+    pub(super) fn set_active(&mut self, event: &str, active: bool) {
         for contact in &mut self.contacts {
-            contact.active = root.world_change_active(world, contact.event).await?;
+            if contact.event == event {
+                contact.active = active;
+            }
         }
-        Ok(())
     }
 
     pub(super) fn tick(&mut self, runtime: &mut ChannelRuntimeV1) -> Result<(), NpcPlacementError> {

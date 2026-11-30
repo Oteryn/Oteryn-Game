@@ -1419,6 +1419,9 @@ pub(super) async fn move_loop_item_with_house_capacity(
             },
         },
     };
+    let weights = NativeItemWeights(native)
+        .for_pickup(admission, fence.game_session_id)
+        .await;
     let committed = match seed_result {
         Ok(Some(result)) => Ok(result),
         Ok(None) if assembly_target.is_some() => {
@@ -1451,7 +1454,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                         admission.holder,
                         &fence,
                         CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                        &weights,
                         loop_request,
                         slot,
                     )
@@ -1466,7 +1469,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                         admission.holder,
                         &fence,
                         CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                        &weights,
                         loop_request,
                     )
                     .await

@@ -127,6 +127,9 @@ pub struct ChannelSessionStates {
     /// Per-owner simulation clock control for native timer scenarios, never SQL time.
     #[cfg(test)]
     pub(super) test_owner_time: std::sync::atomic::AtomicU64,
+    /// Advance the test clock once STEP has sampled its preflight time.
+    #[cfg(test)]
+    pub(super) test_step_commit_time: std::sync::atomic::AtomicU64,
     #[cfg(test)]
     pub(super) test_daily_boost_parked_trade: std::sync::atomic::AtomicBool,
     pub(super) tibiadrome: super::tibiadrome::Drome,

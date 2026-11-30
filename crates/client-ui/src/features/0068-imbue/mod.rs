@@ -25,6 +25,10 @@ pub enum Intent {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ImbuePanel {
     pub details_selected: bool,
+    pub affordability_selected: bool,
+    /// Gold coverage in the order of the current material quotes.
+    pub details_affordable: Vec<bool>,
+    pub protection_pending: Option<ItemHandle>,
     /// Capability 491 is selected: offers carry their success percentage.
     pub success_selected: bool,
     /// The success percentage of each offer of `window`, in offer order.
@@ -53,6 +57,7 @@ impl ImbuePanel {
         *self = Self {
             selected: self.selected,
             details_selected: self.details_selected,
+            affordability_selected: self.affordability_selected,
             success_selected: self.success_selected,
             open: self.open,
             tracker_open: self.tracker_open,
@@ -71,6 +76,7 @@ impl ImbuePanel {
         self.window = None;
         self.success.clear();
         self.details = None;
+        self.details_affordable.clear();
         self.details_pending = None;
         self.details_attempted = false;
         self.details_feedback = None;
@@ -106,6 +112,14 @@ impl ImbuePanel {
         true
     }
     pub fn can_apply(&self) -> bool {
+        self.apply_offer_available() && details::gold_affordable(self, self.offer) != Some(false)
+    }
+
+    pub fn can_request_protection(&self) -> bool {
+        self.affordability_selected && self.apply_offer_available()
+    }
+
+    fn apply_offer_available(&self) -> bool {
         self.selected
             && self.item.is_some()
             && !self.pending

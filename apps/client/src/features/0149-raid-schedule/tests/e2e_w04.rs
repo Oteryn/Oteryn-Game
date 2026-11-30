@@ -66,11 +66,7 @@ fn e2e_w04_replays_raid_schedule_state_and_refusal() -> Result<(), Error> {
     } else {
         format!(
             "{key} | {}\r\nCommitted steps: {} | Active creatures: {}",
-            if value(&expected, "running")? == "true" {
-                "Running"
-            } else {
-                "Scheduled"
-            },
+            if value(&expected, "running")? == "true" { "Running" } else { "Completed" },
             value(&expected, "steps")?,
             value(&expected, "creatures")?
         )

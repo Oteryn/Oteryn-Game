@@ -30,10 +30,10 @@
       }
     },
     {
-      "name": "Double XP and Double Skill Event (news 8924)",
+      "name": "Double XP and Double Skill Event (September 2026)",
       "startdate": "09/04/2026",
       "enddate": "09/07/2026",
-      "starthour": "04:00",
+      "starthour": "04:00:00",
       "endhour": "03:59:59",
       "ingame": {
         "exprate": 200,
@@ -41,10 +41,10 @@
       }
     },
     {
-      "name": "Double XP and Double Skill Event (news 9050)",
+      "name": "Double XP and Double Skill Event (November 2026)",
       "startdate": "11/20/2026",
       "enddate": "11/23/2026",
-      "starthour": "05:00",
+      "starthour": "05:00:00",
       "endhour": "04:59:59",
       "ingame": {
         "exprate": 200,

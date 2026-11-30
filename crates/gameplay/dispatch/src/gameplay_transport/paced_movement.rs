@@ -294,9 +294,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     super::soul_war_callbacks::qualifies_source(&runtime, native)
                 });
         let origin = runtime.read_actor_position(actor).ok();
+        // Crystal swimming.lua:26-30 sends a ghost back before applying the outfit.
+        if let (Some(map), Some(origin)) = (self.bundle_map(), origin)
+            && runtime
+                .actor_staff_visibility(actor)
+                .is_ok_and(|(ghost, _, _)| ghost)
+            && crate::map::floor::prepare_bundle_step(
+                &runtime,
+                self.movement_cells(),
+                actor,
+                session,
+                origin,
+                cardinal,
+                false,
+                blocking,
+            )
+            .is_ok_and(|step| special_movement::swimming_at(map, step.destination()))
+        {
+            drop((states, runtime));
+            let _ = Self::return_unused_field_step_pass(field_pass).await;
+            return (
+                StepOutcome {
+                    disposition: StepDisposition::Blocked,
+                    moved_to: None,
+                },
+                None,
+            );
+        }
         let snow_origin = self.bundle_map().is_some_and(|map| {
             origin.is_some_and(|at| special_movement::snow_at(map, at.position()))
         });
+        #[cfg(test)]
+        {
+            use std::sync::atomic::Ordering::Relaxed;
+            let commit_time = self.states.test_step_commit_time.swap(0, Relaxed);
+            if commit_time != 0 {
+                self.states.test_owner_time.store(commit_time, Relaxed);
+            }
+        }
         let outcome = if self.bundle_map().is_some()
             && !native_blood_listener
             && !(field_step_room
@@ -335,6 +370,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 equipped_speed_delta,
                 None,
                 None,
+                &|| self.owner_now().get(),
             )
         } else {
             self.step_with_field_ingress(

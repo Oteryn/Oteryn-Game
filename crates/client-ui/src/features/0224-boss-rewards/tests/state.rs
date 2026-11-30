@@ -34,6 +34,9 @@ fn requests_encode_every_server_command_with_the_contract_layout() -> Result<(),
                 boss_rewards::encode_collect_all_request(&value)
                     .map_err(|error| format!("encode: {error:?}"))?,
             ),
+            BossRewardsCommand::CollectAllAndRefresh(_) => {
+                return Err("collect all from an unbrowsed panel requested a refresh".into());
+            }
         };
         assert_eq!(actual_kind, kind);
         assert_eq!(bytes[0], 1);
@@ -97,4 +100,20 @@ fn server_encoded_browse_and_collection_replies_reduce_into_panel_state() -> Res
             .is_some_and(|value| value.contains("backpack"))
     );
     Ok(())
+}
+
+#[test]
+fn partial_collection_counts_are_localized() {
+    let panel = BossRewardsPanel {
+        partial_collection: Some(boss_rewards::CollectReply {
+            status: boss_rewards::BossRewardStatus::Ok,
+            moved: 2,
+            remaining: 5,
+        }),
+        ..Default::default()
+    };
+    let text = crate::localization::with_language(crate::localization::Language::Es, || {
+        panel_text(&panel)
+    });
+    assert!(text.contains("Se movieron 2. Quedan 5."), "{text}");
 }

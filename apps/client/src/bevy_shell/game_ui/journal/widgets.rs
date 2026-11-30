@@ -232,7 +232,14 @@ pub(super) fn build(
             (Kind::Pin, "Pin / unpin selected quest"),
             (Kind::HideQuest, "Hide / restore selected quest"),
             (Kind::ShowHidden, "Toggle hidden quests"),
-            (Kind::CleanTracker, "Remove completed tracked quests"),
+            (
+                Kind::CleanTracker,
+                if quest.state.mission_tracking {
+                    "Remove completed tracked missions"
+                } else {
+                    "Remove completed tracked quests"
+                },
+            ),
             (Kind::ClearTracker, "Clear tracker"),
         ] {
             action(commands, skin, left, key, kind, label, 320.);
@@ -292,7 +299,11 @@ pub(super) fn build(
             controls,
             key,
             Kind::Track,
-            "Track / Untrack quest",
+            if quest.state.mission_tracking {
+                "Track / Untrack mission"
+            } else {
+                "Track / Untrack quest"
+            },
             150.,
         );
     } else {

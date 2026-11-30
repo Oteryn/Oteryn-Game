@@ -1,49 +1,78 @@
-use super::Panel;
+use super::{Panel, tracking};
 pub use oteryn_client_runtime::analyser::{AnalyserFact, AnalyserImpact};
+use std::time::Duration;
 /// Count kills only from Kill, never from loot fragments (analyser-emission-v1.md:7-13).
 pub fn apply(panel: &mut Panel, facts: &[AnalyserFact]) {
-    apply_at(panel, facts, panel.clock.seconds());
+    apply_timed(panel, facts, panel.clock.elapsed());
 }
 /// Shared reducer with an explicit monotonic time for deterministic replay.
 pub fn apply_at(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
+    apply_timed(panel, facts, Duration::from_secs(seconds));
+}
+
+fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
     if !panel.selected {
         return;
     }
-    let mut reports = std::mem::take(&mut panel.reports);
-    for report in reports.values_mut() {
-        report.swap(panel);
-        apply_facts(panel, facts, seconds);
-        report.swap(panel);
-    }
-    panel.reports = reports;
+    let mut receipt = panel.loot_receipt_sequence;
     for fact in facts {
-        if let AnalyserFact::KillLoot { corpse_items, .. } = fact {
+        if let AnalyserFact::KillLoot {
+            corpse_items, race, ..
+        } = fact
+        {
+            receipt = receipt.saturating_add(1);
             for item in corpse_items {
-                super::tracking::check_value(panel, item.item_type.get(), panel.auto_track_value);
+                tracking::check_value(panel, item.item_type.get(), panel.auto_track_value);
             }
-            if corpse_items
+            let mut tracked = corpse_items
                 .iter()
-                .any(|item| panel.loot_tracked.contains(&item.item_type.get()))
-            {
+                .map(|item| item.item_type.get())
+                .filter(|id| panel.loot_tracked.contains(id))
+                .peekable();
+            let counted = tracked.peek().is_some();
+            if counted {
                 panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
-            } else {
-                let unresolved: Vec<_> = corpse_items
-                    .iter()
-                    .map(|item| item.item_type.get())
-                    .filter(|id| panel.pending_drop_values.contains_key(id))
-                    .collect();
-                if !unresolved.is_empty() {
-                    if panel.pending_drop_groups.len() == super::tracking::MAX_RECENT {
-                        panel.pending_drop_groups.pop_front();
-                    }
-                    panel.pending_drop_groups.push_back(unresolved);
+                for item in tracked {
+                    tracking::queue_alert(&mut panel.pending_drop_alerts, item, *race);
                 }
+            }
+            let unresolved: Vec<_> = corpse_items
+                .iter()
+                .map(|item| item.item_type.get())
+                .filter(|id| {
+                    panel.pending_drop_values.contains_key(id) && !panel.loot_tracked.contains(id)
+                })
+                .collect();
+            if !unresolved.is_empty() {
+                if panel.pending_drop_groups.len() == tracking::MAX_RECENT {
+                    panel.pending_drop_groups.pop_front();
+                }
+                panel
+                    .pending_drop_groups
+                    .push_back(tracking::PendingDropGroup {
+                        receipt,
+                        received_at: now,
+                        race: *race,
+                        items: unresolved,
+                        counted,
+                    });
             }
         }
     }
-    apply_facts(panel, facts, seconds);
+    // Stamp every report with the same receipt IDs before advancing the sequence.
+    let mut reports = std::mem::take(&mut panel.reports);
+    for report in reports.values_mut() {
+        report.swap(panel);
+        apply_facts(panel, facts, now);
+        report.swap(panel);
+    }
+    panel.reports = reports;
+    apply_facts(panel, facts, now);
+    panel.loot_receipt_sequence = receipt;
 }
-fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
+fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
+    let seconds = now.as_secs();
+    let mut receipt = panel.loot_receipt_sequence;
     for fact in facts {
         match fact {
             AnalyserFact::Kill { race } => {
@@ -66,22 +95,32 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
                 gold,
                 race,
             } => {
+                receipt = receipt.saturating_add(1);
                 panel.gold = panel.gold.saturating_add(*gold);
                 panel.gold_chart.add(seconds, *gold);
+                if *gold != 0 {
+                    panel.loot_gold_window.add(seconds, *gold);
+                }
                 for item in corpse_items {
                     super::tracking::record(
                         panel,
                         item.item_type.get(),
                         u64::from(item.count.get()),
-                        seconds,
+                        now,
                         *race,
+                        receipt,
                     );
-                    if !super::state::items::record_item(
+                    if let Some(row) = super::state::items::record_item(
                         &mut panel.loot,
                         item.item_type.get(),
                         u64::from(item.count.get()),
                         seconds,
                     ) {
+                        row.loot_window.add(seconds, u64::from(item.count.get()));
+                    } else {
+                        panel
+                            .omitted_loot_window
+                            .add(seconds, u64::from(item.count.get()));
                         panel.omitted_items = panel
                             .omitted_items
                             .saturating_add(u64::from(item.count.get()));
@@ -92,12 +131,14 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
             AnalyserFact::SupplyUsed(item) => {
                 let count = u64::from(item.count.get());
                 panel.supplies = panel.supplies.saturating_add(count);
-                if !super::state::items::record_item(
+                if super::state::items::record_item(
                     &mut panel.supply,
                     item.item_type.get(),
                     count,
                     seconds,
-                ) {
+                )
+                .is_none()
+                {
                     panel.omitted_supplies = panel.omitted_supplies.saturating_add(count);
                 }
             }
@@ -151,6 +192,8 @@ pub fn reset(panel: &mut Panel) {
         tool: panel.tool,
         open_tools: panel.open_tools.clone(),
         // Party counters use server connection intervals, independent of this local reset.
+        capabilities: panel.capabilities,
+        party_interval: panel.party_interval,
         party: std::mem::take(&mut panel.party),
         party_adjustments: std::mem::take(&mut panel.party_adjustments),
         party_split_error: panel.party_split_error,
@@ -175,6 +218,8 @@ pub fn reset(panel: &mut Panel) {
         loot_prices: std::mem::take(&mut panel.loot_prices),
         supply_prices: std::mem::take(&mut panel.supply_prices),
         item_info: std::mem::take(&mut panel.item_info),
+        npc_prices: std::mem::take(&mut panel.npc_prices),
+        npc_prices_pending: std::mem::take(&mut panel.npc_prices_pending),
         price_input: std::mem::take(&mut panel.price_input),
         goal_xp: remaining,
         goal_input: remaining.map_or_else(String::new, |value| value.to_string()),
@@ -189,6 +234,7 @@ pub fn recover(panel: &mut Panel) {
     *panel = Panel {
         tool: panel.tool,
         open_tools: panel.open_tools.clone(),
+        capabilities: panel.capabilities,
         selected: panel.selected,
         open: panel.open,
         impact_high: panel.impact_high,
@@ -273,14 +319,7 @@ pub fn catalogue_result(
                 super::tracking::check_value(panel, item, threshold);
             }
         }
-        panel.pending_drop_groups.retain_mut(|items| {
-            if items.iter().any(|id| panel.auto_tracked.contains(id)) {
-                panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
-                return false;
-            }
-            items.retain(|id| panel.pending_drop_values.contains_key(id));
-            !items.is_empty()
-        });
+        tracking::resolve_pending(panel);
         panel.feedback = Some(tr!(
             "Item identities received; resolve again if more items remain"
         ));
@@ -289,6 +328,72 @@ pub fn catalogue_result(
     panel.feedback = Some(tr!(
         "Item identities unavailable; unresolved values remain excluded"
     ));
+    false
+}
+
+/// Read the next page of NPC buy quotes for resolved non-currency loot.
+pub fn npc_prices_request(
+    panel: &mut Panel,
+) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
+    use oteryn_client_runtime::analyser::{
+        CAPABILITY_ANALYSER_NPC_PRICES_V1, COMMAND_TYPE_ANALYSER_NPC_PRICES, MAX_ITEMS,
+        encode_request,
+    };
+    if !panel.selected || !panel.capabilities.npc_prices || !panel.npc_prices_pending.is_empty() {
+        return None;
+    }
+    let loot = panel
+        .reports
+        .get(super::Tool::Loot.key())
+        .map_or(&panel.loot, |report| &report.loot);
+    let ids: Vec<_> = loot
+        .keys()
+        .filter(|item| {
+            panel
+                .item_info
+                .get(item)
+                .is_some_and(|info| info.coin_worth == 0)
+                && !panel.npc_prices.contains_key(item)
+        })
+        .copied()
+        .take(MAX_ITEMS)
+        .collect();
+    if ids.is_empty() {
+        panel.feedback = Some(tr!("No resolved loot items need NPC prices"));
+        return None;
+    }
+    let payload = encode_request(&ids).ok()?;
+    panel.npc_prices_pending = ids;
+    panel.feedback = Some(tr!("Reading NPC mean buy prices"));
+    Some(oteryn_client_runtime::raw_feature::FeatureCommand {
+        capability: CAPABILITY_ANALYSER_NPC_PRICES_V1,
+        kind: COMMAND_TYPE_ANALYSER_NPC_PRICES,
+        payload,
+    })
+}
+
+pub fn npc_prices_result(
+    panel: &mut Panel,
+    result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+) -> bool {
+    use oteryn_client_runtime::{CommandStatus, analyser::decode_npc_prices};
+    let requested = std::mem::take(&mut panel.npc_prices_pending);
+    if requested.is_empty() {
+        return false;
+    }
+    if matches!(
+        result.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) && let Ok(rows) = decode_npc_prices(&result.payload)
+        && rows.iter().map(|row| row.0).eq(requested)
+    {
+        std::sync::Arc::make_mut(&mut panel.npc_prices).extend(rows);
+        panel.feedback = Some(tr!(
+            "NPC prices received. Request again if more items remain"
+        ));
+        return true;
+    }
+    panel.feedback = Some(tr!("NPC prices unavailable. Previous quotes retained"));
     false
 }
 

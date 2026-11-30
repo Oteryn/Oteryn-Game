@@ -46,7 +46,7 @@ impl PlayLink {
     pub fn character_info_open(&self) {
         lock(&self.mailbox).properties.character_info.open = true;
     }
-    pub(crate) fn outfit_request_own_title(&self) {
+    pub(crate) fn request_own_character_title(&self) {
         {
             let mut mailbox = lock(&self.mailbox);
             let panel = &mut mailbox.properties.character_info;
@@ -59,7 +59,7 @@ impl PlayLink {
         }
     }
     pub fn character_titles_open(&self) {
-        self.outfit_request_own_title();
+        self.request_own_character_title();
         lock(&self.mailbox).properties.character_info.titles_open = true;
     }
     pub fn character_info_input(&self, events: &[NormalizedInputEvent]) -> bool {

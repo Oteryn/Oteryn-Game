@@ -112,7 +112,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                 }
-                return encode_timed_item_result(result).ok();
+                return encode_timed_item_result_with_refusal_revision(result).ok();
             }
         }
         let Some(ItemKey::Instance(item)) = target else {
@@ -126,8 +126,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return refusal(TimedDisposition::Rejected);
         }
-        let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id).await else {
-            return None;
+        let fence = match self.current_quest_fence(command.game_session_id).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return None,
+            Err(()) => return refusal(TimedDisposition::Rejected),
         };
         if command.item_fence != Some(fence.item_fence()) {
             return refusal(TimedDisposition::Rejected);
@@ -178,11 +180,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Read only this Character's bounded carried tree. Item UUIDs and definitions never
         // come from the payload; the transaction revalidates ownership under its root lock.
-        let inventory = self
+        let Ok(inventory) = self
             .root
             .read_character_backpack(self.character, fence.character_id)
             .await
-            .ok()?;
+        else {
+            return refusal(TimedDisposition::Rejected);
+        };
         let equipment =
             super::equipment_move::read_current_equipment(self, command.game_session_id).await;
         let definition = inventory
@@ -250,6 +254,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         } else {
             let Some((full, target)) = facts(native, &definition) else {
+                if intent.action == TimedAction::Inspect {
+                    let revision = self
+                        .root
+                        .read_timed_row(self.character, self.holder, fence, item)
+                        .await
+                        .map(|row| row.map(|row| row.revision));
+                    return inspect_refusal(revision);
+                }
                 return refusal(TimedDisposition::Rejected);
             };
             (
@@ -287,11 +299,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             binding,
             item,
             expected_revision: if server_use {
-                self.root
+                let Ok(row) = self
+                    .root
                     .read_timed_row(self.character, self.holder, fence, item)
                     .await
-                    .ok()?
-                    .map_or(0, |row| row.revision)
+                else {
+                    return refusal(TimedDisposition::Rejected);
+                };
+                row.map_or(0, |row| row.revision)
             } else {
                 intent.expected_revision
             },
@@ -326,7 +341,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     clock.pending = None;
                 }
-                encode_timed_item_result(result).ok()
+                encode_timed_item_result_with_refusal_revision(result).ok()
             }
             Err(TimedWriteError::Unavailable(_)) => None,
             Err(error) => {
@@ -347,4 +362,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
     }
+}
+
+fn inspect_refusal<E>(revision: Result<Option<u64>, E>) -> Option<Vec<u8>> {
+    let revision = revision.ok().flatten().unwrap_or_default();
+    encode_timed_item_result_with_refusal_revision(TimedItemResult {
+        revision,
+        ..TimedItemResult::refused(TimedDisposition::Rejected)
+    })
+    .ok()
+}
+
+#[cfg(test)]
+#[test]
+fn inspect_refusal_returns_stored_revision_and_rejects_read_errors() -> Result<(), String> {
+    for (read, revision) in [(Ok(Some(23)), 23), (Ok(None), 0), (Err("read failed"), 0)] {
+        let bytes = inspect_refusal(read).ok_or("missing refusal")?;
+        let reply = decode_timed_item_result_with_refusal_revision(&bytes)
+            .map_err(|err| format!("{err:?}"))?;
+        assert_eq!(reply.disposition, TimedDisposition::Rejected);
+        assert_eq!(reply.revision, revision);
+    }
+    Ok(())
 }
