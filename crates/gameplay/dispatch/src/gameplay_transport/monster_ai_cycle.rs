@@ -805,7 +805,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ordinary.push(pair);
             }
         }
-        let mut logged_melee_refusal = false;
         for movement_retry in [false, true] {
             if movement_retry && runtime.has_pending_source_creature_deaths() {
                 continue;
@@ -1054,14 +1053,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // recorded dispatch without resolving a target again, so nothing runs twice.
                     // A prior bite may have killed the target in this batch. Refusals
                     // finish without writing to stderr while the owner locks are held.
-                    if let Err(error) | Ok(Dispatch::Bite(Err(error))) = dispatch
-                        && !logged_melee_refusal
-                    {
-                        super::operator_event(&format!(
-                            "monster melee refused creature={race_key} reason={error:?}"
-                        ));
-                        logged_melee_refusal = true;
-                    }
                     let (Some((player, session)), Ok(dispatch)) = (attacked.get(), dispatch) else {
                         continue;
                     };
