@@ -64,3 +64,31 @@ CWARLOCK local content validation (2026-11-17):
 | `validate_materialized_game_tree.py` | PASS: 97/97 materialized files, 10 World markers, 1,261 successor files |
 | `quest-authoring/run_checks.py --part checks` | PASS: complete offline checks runner |
 | `quest-authoring/run_checks.py --part unit-tests --jobs 2` | PASS: 182 modules, 1,464 tests; 8 existing skips |
+
+## Podzilla
+
+The shared interaction phase binds its participants, live actor incarnations,
+deadline, and ordered objectives at admission. The lethal queue unlocks the
+room from sealed deaths. The World USE caller checks exact placement and
+membership before the Quest writer, and publishes the room action after the
+map and receipt commit. Rootkraken's admitted roster supplies native kill
+credit. Two Lips consumes that victory through the authored reward callback.
+
+The pinned Crystal and Canary profiles provide Rootkraken and Doctor Marrow.
+The quest generator cites the pinned Wiki route and validates its selectors
+against the retained placement stacks. The playable Oteryn adaptation uses
+solo staging at the documented portals or their adjacent walkable landings.
+It uses the landward tile at (33848, 32060, 8) for the roots, the forcefield
+at (33848, 31986, 10) for Coin Toss, and the forcefield at (33855, 31984, 11)
+for Rootkraken. The adjacent retained vine, planks, and stairs supply the
+remaining interaction points.
+
+The chosen solo route uses direct ship passage, Rootthing Nutshell guards,
+retained beetle and tracker hunts, Heart uses, and Cocoon kills. The roots
+borrow the documented vortex's 45-second window and allow a cut every three
+seconds. One Quara in each of the last two rooms represents the Overload and
+Writhing Mass prerequisite. Coin Toss uses one weakened barrier and one
+coin. The finale uses two ordered, manually targeted vortex barriers and one
+coin. The 10- and 15-minute room limits and 45-second vortex charge follow
+the Wiki. The chosen quest recipe supplies the counts and Amber Crusher
+reward. Two Lips grants the base Rootwalker outfit alongside that reward.

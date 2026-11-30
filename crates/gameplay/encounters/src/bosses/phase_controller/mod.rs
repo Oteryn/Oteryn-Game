@@ -10,6 +10,7 @@ pub mod arbaziloth;
 pub mod court_warlock;
 pub mod cults;
 pub mod gates;
+pub mod interactions;
 #[cfg(test)]
 mod tests;
 pub mod timed;

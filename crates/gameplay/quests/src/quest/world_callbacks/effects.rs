@@ -392,6 +392,12 @@ pub enum EncounterPhase {
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
     Cults,
+    #[serde(rename = "podzilla_coin_toss")]
+    PodzillaCoinToss,
+    #[serde(rename = "podzilla_rootkraken")]
+    PodzillaRootkraken,
+    #[serde(rename = "podzilla_roots")]
+    PodzillaRoots,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -500,6 +506,16 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }
     let effects = &callback.effects;
     let exact_arbaziloth = super::arbaziloth::exact(callback);
+    let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
+        encounter.phase.is_some_and(|phase| {
+            super::super::podzilla::room(phase).is_some()
+                && callback.key == super::super::podzilla::entry(phase)
+                && callback.quest == super::super::podzilla::QUEST
+                && callback.trigger == Trigger::Use
+                && !callback.has_personal_state()
+                && encounter.players.len() == 1
+        })
+    });
     if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {
         return false;
     }
@@ -1016,6 +1032,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::personal_trial::admitted(callback)
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
+                && !podzilla_room
                 && !callback.starts_merchant_wave()
                 && (!lever
                     || (effects.scene.is_none()
@@ -1078,7 +1095,12 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
         let source_party = encounter.phase.is_some();
         let delayed = encounter.phase == Some(EncounterPhase::CourtWarlock);
-        if (delayed && !super::court_warlock::exact(callback))
+        let foreign_podzilla = !podzilla_room
+            && encounter
+                .phase
+                .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
+        if foreign_podzilla
+            || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {
