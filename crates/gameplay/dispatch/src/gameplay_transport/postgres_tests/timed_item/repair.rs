@@ -7,7 +7,7 @@ pub(super) async fn exercise(
     h: &Harness,
     deps: &Dependencies,
     admitted: AdmittedSession,
-) -> TestResult {
+) -> TestResult<EntityRef> {
     owner.clock_origin -= std::time::Duration::from_secs(1);
     let npc = {
         let mut runtime = deps.runtime.lock().await;
@@ -108,5 +108,5 @@ pub(super) async fn exercise(
         fee.cause.and_then(|c| c.cause),
         Some(crate::durability::item_fee_burn_audit::FeeBurnCauseV1::NpcRepair(_))
     ));
-    Ok(())
+    Ok(npc)
 }

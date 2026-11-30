@@ -42,7 +42,7 @@ pub(super) fn perform(
     owner: &HostOwner,
     state: &mut State,
     action: Action,
-    values: [String; 4],
+    values: [String; 5],
 ) -> bool {
     if owner.modal_active()
         || state.key != Some(action.key)
@@ -85,7 +85,7 @@ pub(super) fn perform(
                 return false;
             };
             if !owner.settings.preferences.confirm_store_purchase {
-                let [name, sex, identity, _] = &state.fields;
+                let [name, sex, identity, _, _] = &state.fields;
                 return link.store_confirm_purchase(&quote, name, sex, identity);
             }
             state.confirmation = Some(Confirmation {
@@ -101,7 +101,7 @@ pub(super) fn perform(
             if !buy_enabled(panel) || panel.catalogue.as_ref() != Some(&confirmation.quote) {
                 return false;
             }
-            let [name, sex, identity, _] = &confirmation.fields;
+            let [name, sex, identity, _, _] = &confirmation.fields;
             link.store_confirm_purchase(&confirmation.quote, name, sex, identity)
         }
         Kind::Category(index) => {
@@ -114,10 +114,33 @@ pub(super) fn perform(
                 return false;
             };
             state.fields[3] = panel.browser.search.clone();
-            link.store_browse(&category.key, &panel.browser.search, panel.browser.sort, 0);
+            if panel.home_supported && category.key == "featured" {
+                state.fields[3].clear();
+                link.store_home()
+            } else {
+                link.store_browse(&category.key, &panel.browser.search, panel.browser.sort, 0);
+                true
+            }
+        }
+        Kind::Product(index) => {
+            if index != panel.browser.selected {
+                state.fields[4].clear();
+            }
+            link.store_select_product(index)
+        }
+        Kind::Home => {
+            state.page = Page::Products;
+            state.fields = Default::default();
+            link.store_home()
+        }
+        Kind::NameChange => {
+            state.page = Page::NameChange;
             true
         }
-        Kind::Product(index) => link.store_select_product(index),
+        Kind::ValidateName => {
+            (state.page == Page::NameChange || store::is_name_change(panel))
+                && link.store_validate_name(&state.fields[4])
+        }
         Kind::Products => {
             state.page = Page::Products;
             state.fields = Default::default();
@@ -139,16 +162,24 @@ pub(super) fn perform(
                 Kind::Sort(sort) => sort,
                 _ => panel.browser.sort,
             };
-            link.store_browse(&panel.browser.category, &state.fields[3], sort, 0);
+            if panel.browser.recent {
+                link.store_browse_recent(&state.fields[3], sort, 0);
+            } else {
+                link.store_browse(&panel.browser.category, &state.fields[3], sort, 0);
+            }
             true
         }
         Kind::Page(step) => {
-            link.store_browse(
-                &panel.browser.category,
-                &panel.browser.search,
-                panel.browser.sort,
-                step,
-            );
+            if panel.browser.recent {
+                link.store_browse_recent(&panel.browser.search, panel.browser.sort, step);
+            } else {
+                link.store_browse(
+                    &panel.browser.category,
+                    &panel.browser.search,
+                    panel.browser.sort,
+                    step,
+                );
+            }
             true
         }
         Kind::Gift | Kind::Transfer => {
@@ -162,6 +193,7 @@ pub(super) fn perform(
                 panel.gift_fields[1].clone(),
                 String::new(),
                 panel.browser.search.clone(),
+                String::new(),
             ];
             link.store_gift_open();
             true

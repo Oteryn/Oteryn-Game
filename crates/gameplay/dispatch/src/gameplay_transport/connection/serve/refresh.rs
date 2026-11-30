@@ -85,23 +85,33 @@ where
             state.version(),
         )
         .await;
+    let progressed = state.progressed(&observation);
     let Ok(changed) = state.refresh(&mut session.admitted.continuity.quest_log, observation) else {
         return Err(ServeEnd::Disconnected);
     };
-    let Some(domain) = changed else {
-        return Ok(());
-    };
-    let Some((delta_sequence, frame)) =
-        quest_log_delta(session.generation, session.sequence, &domain)
-    else {
-        return Err(ServeEnd::Disconnected);
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &frame).await.is_err() {
-        return Err(ServeEnd::Disconnected);
+    if let Some(domain) = changed {
+        let (delta_sequence, frame) =
+            quest_log_delta(session.generation, session.sequence, &domain)
+                .ok_or(ServeEnd::Disconnected)?;
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
     }
-    Ok(())
+    if !progressed {
+        return Ok(());
+    }
+    zones_nologout_transport::emit_message(
+        stream,
+        &mut session.admitted,
+        &mut session.sequence,
+        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+            "Your questlog has been updated.".into(),
+        ),
+    )
+    .await
+    .ok_or(ServeEnd::Disconnected)
 }
 
 pub(super) async fn chat<S, A>(
@@ -621,10 +631,10 @@ where
 {
     sounds(stream, authority, session).await?;
     *step = "inventory_pending";
-    let inventory_refresh_pending = session
-        .item_view
-        .as_ref()
-        .is_some_and(|view| view.inventory_refresh_pending);
+    let item_deadline_epoch = authority.item_deadline_epoch();
+    let inventory_refresh_pending = session.item_view.as_ref().is_some_and(|view| {
+        view.inventory_refresh_pending || view.item_deadline_epoch != item_deadline_epoch
+    });
     super::native_cues::refresh(stream, authority, session).await?;
     if let Some(view) = session.item_view.as_mut()
         && inventory_refresh_pending
@@ -640,6 +650,8 @@ where
         )
         .await
         .ok_or(ServeEnd::Disconnected)?;
+        // The refresh retains its pending flag if the inventory projection is unavailable.
+        view.item_deadline_epoch = item_deadline_epoch;
     }
     *step = "newhaven_inventory";
     refresh_newhaven_inventory(

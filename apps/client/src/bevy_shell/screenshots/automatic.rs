@@ -1,6 +1,6 @@
 //! Readbacks are scoped to the current play session and share the ordered screenshot writer.
 use super::*;
-use crate::play::screenshot::{CaptureAction, ScreenshotBatch};
+use crate::play::screenshot::{CaptureAction, ScreenshotBatch, SituationCapture};
 use std::time::Instant;
 
 #[derive(Default)]
@@ -21,18 +21,34 @@ pub(super) struct Completed {
 enum AutomaticResult {
     Buffered(io::Result<Pixels>),
     Saved(io::Result<Vec<PathBuf>>, ScreenshotBatch, bool),
+    Situation(u64, io::Result<PathBuf>),
+}
+
+enum Readback {
+    Buffer,
+    Save(ScreenshotBatch, bool),
+    Situation(SituationCapture),
 }
 
 impl Completed {
     pub(super) fn apply(self, owner: &mut HostOwner) {
-        let current = current(owner, self.generation, self.game_only, self.readback_epoch)
-            && activity(owner) == self.activity;
-        if owner.generation() != self.generation || (!self.manual && !current) {
+        let same_activity = activity(owner) == self.activity;
+        let current =
+            current(owner, self.generation, self.game_only, self.readback_epoch) && same_activity;
+        let committed_situation =
+            same_activity && matches!(&self.result, AutomaticResult::Situation(..));
+        if owner.generation() != self.generation
+            || (!self.manual && !current && !committed_situation)
+        {
             return;
         }
         match self.result {
             AutomaticResult::Buffered(Ok(frame)) => {
                 owner.settings.buffer_screenshot(self.at, frame)
+            }
+            AutomaticResult::Situation(id, Ok(_)) => {
+                owner.settings.complete_pvp_situation(id);
+                owner.status = "Saved 1 screenshot(s)".into();
             }
             AutomaticResult::Saved(Ok(paths), _, _) => {
                 owner.status = format!("Saved {} screenshot(s)", paths.len())
@@ -43,7 +59,7 @@ impl Completed {
                 }
                 owner.status = format!("Screenshot failed: {error}");
             }
-            AutomaticResult::Buffered(Err(error)) => {
+            AutomaticResult::Buffered(Err(error)) | AutomaticResult::Situation(_, Err(error)) => {
                 owner.status = format!("Screenshot failed: {error}");
             }
         }
@@ -81,7 +97,7 @@ pub(in crate::bevy_shell) fn observe(
     state: &mut State,
     occupied: bool,
     clock: &Time<Real>,
-    writes: &Writes,
+    writes: &mut Writes,
     manual: Option<&PlayerCapture>,
 ) -> Option<Entity> {
     let generation = owner.play.as_ref().map(|_| owner.generation());
@@ -103,9 +119,28 @@ pub(in crate::bevy_shell) fn observe(
     let game_only = owner.settings.preferences.screenshots.effective().game_only;
     let captured_activity = activity(owner);
     let readback_epoch = owner.settings.screenshot_readback_epoch();
+    let completed = move |at, result, manual| {
+        Completion::Automatic(Completed {
+            generation,
+            game_only,
+            activity: captured_activity,
+            readback_epoch,
+            at,
+            result,
+            manual,
+        })
+    };
     let triggers = owner.settings.pending_screenshot_triggers();
     let crop = game_only.then_some(viewport);
     let directory = manual.map(|request| request.directory.clone());
+    let situation_id = if matches!(action, CaptureAction::PvpSituation) {
+        owner
+            .settings
+            .pvp_situation_capture()
+            .map(|capture| capture.id)
+    } else {
+        None
+    };
     if directory.is_some() {
         owner.status = "Capturing screenshot…".into();
     }
@@ -127,23 +162,31 @@ pub(in crate::bevy_shell) fn observe(
                     }
                     return;
                 }
+                let current_triggers = owner.settings.pending_screenshot_triggers();
                 if !manual
                     && (!same_crop
                         || (matches!(action, CaptureAction::Save)
-                            && !triggers
-                                .into_iter()
-                                .zip(owner.settings.pending_screenshot_triggers())
-                                .any(|(original, current)| {
-                                    original.is_some() && original == current
-                                })
+                            && !triggers.into_iter().zip(current_triggers).any(
+                                |(original, current)| original.is_some() && original == current,
+                            )
                             && !owner.settings.manual_capture_requested()))
                 {
                     return;
                 }
                 let at = clock.last_update().unwrap_or(clock.startup());
-                let batch = match action {
+                let readback = match action {
                     CaptureAction::Idle => return,
-                    CaptureAction::Buffer => None,
+                    CaptureAction::Buffer => Readback::Buffer,
+                    CaptureAction::PvpSituation => {
+                        let Some(capture) = owner
+                            .settings
+                            .pvp_situation_capture()
+                            .filter(|capture| Some(capture.id) == situation_id)
+                        else {
+                            return;
+                        };
+                        Readback::Situation(capture)
+                    }
                     CaptureAction::Save => {
                         if let Some(directory) = &directory {
                             if !same_crop {
@@ -154,41 +197,39 @@ pub(in crate::bevy_shell) fn observe(
                                 }));
                                 return;
                             }
-                            Some(
-                                owner
-                                    .settings
-                                    .manual_screenshot_batch(at, directory.clone()),
-                            )
+                            let (batch, consumed) = owner
+                                .settings
+                                .manual_screenshot_batch(at, directory.clone());
+                            Readback::Save(batch, consumed)
                         } else {
-                            Some((owner.settings.submit_screenshot(at), true))
+                            let pvp = triggers[3].is_some() && triggers[3] == current_triggers[3];
+                            Readback::Save(owner.settings.submit_screenshot(at, pvp), true)
                         }
                     }
                 };
                 let image = event.image.clone();
                 writes.automatic = true;
                 writes.queued.push_back(Box::new(move || {
-                    let pixels = pixels(image, crop);
-                    let result = if let Some((batch, consumed)) = batch {
-                        AutomaticResult::Saved(
-                            pixels.and_then(|pixels| batch.save(&pixels)),
+                    let result = match readback {
+                        Readback::Save(batch, consumed) => AutomaticResult::Saved(
+                            pixels(image, crop).and_then(|pixels| batch.save(&pixels)),
                             batch,
                             consumed,
-                        )
-                    } else {
-                        AutomaticResult::Buffered(pixels)
+                        ),
+                        Readback::Buffer => AutomaticResult::Buffered(pixels(image, crop)),
+                        Readback::Situation(capture) => AutomaticResult::Situation(
+                            capture.id,
+                            pixels(image, crop).and_then(|frame| capture.save(&frame)),
+                        ),
                     };
-                    Completion::Automatic(Completed {
-                        generation,
-                        game_only,
-                        activity: captured_activity,
-                        readback_epoch,
-                        at,
-                        result,
-                        manual,
-                    })
+                    completed(at, result, manual)
                 }));
             },
         )
         .id();
     Some(entity)
 }
+
+#[cfg(test)]
+#[path = "automatic/pvp_test.rs"]
+pub(super) mod pvp_test;

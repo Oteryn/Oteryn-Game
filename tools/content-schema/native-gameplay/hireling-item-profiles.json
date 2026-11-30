@@ -4,7 +4,7 @@
   "producer": "tools/content-schema/native-gameplay/build_hireling_item_profiles.py",
   "catalogue": {
     "path": "crates/gameplay/domain/src/domain/hireling/catalogue/generated.rs",
-    "sha256": "a1306cf949a4dd7a11eb81d1a6eb9de64861d60c0e162ad46d8e6392d4b58cdc",
+    "sha256": "b456e60fb0af972930e8f1ba0342e1268b2846c8253a702c248883193c0bb953",
     "trade_rows": 1675,
     "trader_items": 1409,
     "packages": 23,

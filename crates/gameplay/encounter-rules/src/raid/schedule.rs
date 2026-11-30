@@ -1,4 +1,6 @@
-use super::{CHECK_INTERVAL_MS, CalendarDay, RaidDefinition, RaidError, RaidPolicy};
+use super::{
+    AREA_WARNING_LEAD_MS, CHECK_INTERVAL_MS, CalendarDay, RaidDefinition, RaidError, RaidPolicy,
+};
 use oteryn_gameplay_content::content::ProductionKey;
 use oteryn_protocol_oteryn::WorldId;
 use oteryn_simulation_determinism::{
@@ -18,6 +20,7 @@ pub struct Firing {
     pub ordinal: u64,
     pub firing_id: [u8; 16],
     pub reset_epoch: u64,
+    /// Scheduled origin of the catalogue's announcement and wave offsets.
     pub fired_at_ms: i64,
     pub deadline_ms: i64,
     pub bundle_digest: [u8; 32],
@@ -31,6 +34,7 @@ pub struct RaidSchedule {
     pub check_ordinal: u64,
     pub next_firing_ordinal: u64,
     pub next_check_at_ms: i64,
+    /// Time the scheduler committed the selection, which can precede its start.
     pub last_fired_at_ms: Option<i64>,
     pub last_fixed_slot_ms: Option<i64>,
     pub retired: bool,
@@ -148,7 +152,10 @@ impl RaidSchedule {
                     || firing.reset_epoch > self.reset_epoch
                     || firing.fired_at_ms < 0
                     || firing.deadline_ms < firing.fired_at_ms
-                    || self.last_fired_at_ms != Some(firing.fired_at_ms)
+                    || self.last_fired_at_ms.is_none_or(|selected| {
+                        firing.fired_at_ms < selected
+                            || firing.fired_at_ms - selected > AREA_WARNING_LEAD_MS
+                    })
                     || (firing.state == FiringState::Running
                         && (firing.reset_epoch != self.reset_epoch || self.retired))
                     || WorldId::decode(&firing.firing_id).is_err() =>
@@ -217,7 +224,11 @@ impl RaidSchedule {
                             let won =
                                 random_selected(world, key, self.check_ordinal, mean_interval_s)?;
                             let gap_ok = self
-                                .last_fired_at_ms
+                                .latest_firing
+                                .as_ref()
+                                .filter(|firing| firing.state != FiringState::Cancelled)
+                                .map(|firing| firing.fired_at_ms)
+                                .or(self.last_fired_at_ms)
                                 .is_none_or(|last| now_ms - last >= i64::from(min_gap_s) * 1_000);
                             won && gap_ok
                         }
@@ -355,6 +366,39 @@ impl RaidSchedule {
             before: self.clone(),
             after,
         })
+    }
+
+    /// Publish the winning check before any wave is due. Keep the check clock
+    /// at selection time and retain all relative wave and announcement offsets.
+    pub fn plan_with_advance_warning(
+        &self,
+        world: WorldId,
+        key: &ProductionKey,
+        definition: &RaidDefinition,
+        action: RaidAction,
+    ) -> Result<RaidTransition, RaidError> {
+        let mut transition = self.plan(world, key, definition, action)?;
+        if transition.after.next_firing_ordinal != self.next_firing_ordinal {
+            let first_wave = definition
+                .waves
+                .iter()
+                .map(|wave| wave.delay_ms)
+                .min()
+                .ok_or(RaidError::InvalidDefinition)?;
+            let lead = (AREA_WARNING_LEAD_MS - i64::from(first_wave)).max(0);
+            let firing = transition
+                .after
+                .latest_firing
+                .as_mut()
+                .ok_or(RaidError::InvalidState)?;
+            firing.fired_at_ms = firing
+                .fired_at_ms
+                .checked_add(lead)
+                .ok_or(RaidError::Exhausted)?;
+            firing.deadline_ms = definition.deadline(firing.fired_at_ms)?;
+            transition.after.validate()?;
+        }
+        Ok(transition)
     }
 }
 
