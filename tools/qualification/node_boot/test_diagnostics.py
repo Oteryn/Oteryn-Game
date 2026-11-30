@@ -837,6 +837,8 @@ c20c_replay() { test -f "$1/seam.log"; }
 G35_ACCOUNT=g35
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
+# run.sh sets w11_rows before seam_stages; this fixture selects no W11 row.
+w11_rows=""
 sleep() { :; }
 """
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")

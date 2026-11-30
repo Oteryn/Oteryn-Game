@@ -229,6 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !tokio::time::timeout(std::time::Duration::from_secs(10), async {
             self.recover_pending_soul_war_source_use(actor, lost.game_session_id)
                 .await
+                && Box::pin(self.prepare_quest_dialogue_resume(lost.game_session_id)).await
                 && self.prepare_grizzly_npc_resume(&lost).await
                 && self
                     .reconcile_quest_callback_receipts(lost.game_session_id)
@@ -889,6 +890,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             resumed.item_fence = super::item_fence_of(current);
         }
+        self.states.npc_conversations.acknowledge_replies(
+            resumed.game_session_id,
+            attempt.last_applied_server_sequence,
+            true,
+        );
         Ok(resumed)
     }
 

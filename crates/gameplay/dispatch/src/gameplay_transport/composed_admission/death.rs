@@ -77,7 +77,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .get_mut(&runtime, actor, session)?
                         .rebase_after_death(&build.after);
                 }
-                states.respawn_with_level(&runtime, actor, session, death.occurrence, now, *level)
+                let vitals = states.respawn_with_level(&runtime, actor, session, death.occurrence, now, *level)?;
+                self.states
+                    .quest_callbacks
+                    .retire_respawned_koshei_visit(&runtime, actor, session);
+                Some(vitals)
             },
         )
         .await

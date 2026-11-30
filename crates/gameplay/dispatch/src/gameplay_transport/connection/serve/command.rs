@@ -69,10 +69,11 @@ where
             .await);
         }
         Ok(envelope) if envelope.message_type() == MessageType::LivenessAck => {
-            match envelope
-                .liveness_ack(session.generation)
-                .and_then(|ack| session.liveness.ack(ack.probe_id))
-            {
+            match envelope.liveness_ack(session.generation).and_then(|ack| {
+                session
+                    .liveness
+                    .ack_applied(authority, &session.admitted, ack)
+            }) {
                 Ok(()) => return Ok(()),
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
@@ -141,6 +142,12 @@ where
         }
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
+    }
+    if command.command_type == COMMAND_TYPE_CHAT_INTENT {
+        session
+            .commands
+            .mark_chat(command.command_id)
+            .ok_or(ServeEnd::Disconnected)?;
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let selected_hotkey = command.command_type == COMMAND_TYPE_HOTKEY_EQUIP

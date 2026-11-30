@@ -437,7 +437,7 @@ where
                 let generation = admitted.continuity.connection_generation;
                 send_join_unavailable(stream, generation).await;
                 return ServeEnd::Closed(FoundationProtocolError::SessionJoinUnavailable)
-                    .finish_with_phase(admitted, Some("held_unplayable"));
+                    .finish_with_command(admitted, Some("held_unplayable"), None);
             }
             return hold_refused(stream, admitted, policy).await;
         };
@@ -470,7 +470,7 @@ where
                     "event=join_refused phase=prepare error={error} command_id={}",
                     admitted.continuity.next_command_id,
                 ));
-                return end.finish_with_phase(admitted, Some("prepare"));
+                return end.finish_with_command(admitted, Some("prepare"), None);
             }
         };
         if let Some((frames, liveness, cadence)) = repaired_io {

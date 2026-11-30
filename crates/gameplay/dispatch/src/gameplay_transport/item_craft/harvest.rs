@@ -45,8 +45,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
-        if source
-            .is_some_and(|source| !matches!(source, ItemKey::MapBase { .. } | ItemKey::MapAdded(_)))
+        // An unresolved handle can replay a harvest receipt. A definition hotkey cannot.
+        if !matches!(intent.target, UseTarget::Item(_))
+            || source.is_some_and(|source| {
+                !matches!(source, ItemKey::MapBase { .. } | ItemKey::MapAdded(_))
+            })
             || intent.use_with.is_some()
             || intent.use_with_map_item.is_some()
             || intent.use_with_position.is_some()
@@ -144,19 +147,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(Some(outcome(result.disposition)));
         }
+        #[cfg(test)]
+        if let Ok(barrier) = HARVEST_OPERAND_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.wait().await;
+            barrier.wait().await;
+        }
         let operand = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states) = crate::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
             if !runtime
                 .player_control_facts(actor, command.game_session_id)
                 .is_ok_and(|facts| facts.control_loss.is_none())
                 || states.is_dead(actor)
-                || !states.spell_idle(&runtime, actor, command.game_session_id)
                 || pinned_index(&runtime, self.active_generation).is_none()
-                || !self
-                    .states
-                    .player_trades
-                    .physical(command.game_session_id, None)
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
@@ -231,9 +237,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Target::Handle(None) => return Ok(None),
             };
-            let Some(plan) = fishing::map_harvest(before.appearance_id, 1) else {
+            let plan = fishing::map_harvest(before.appearance_id, 1);
+            let watch = super::super::novelty_item_use::is_watch_id(before.appearance_id);
+            if plan.is_none() && !watch {
                 return Ok(None);
-            };
+            }
+            if !watch && !states.spell_idle(&runtime, actor, command.game_session_id) {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            // This route probes ordinary world USE before its actual owner.
+            // Only a matching harvest can invalidate an open Trade.
+            if !watch
+                && !self
+                    .states
+                    .player_trades
+                    .physical(command.game_session_id, None)
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            if watch {
+                // A static clock only publishes feedback. It has no harvest receipt.
+                self.mark_use_receipt(command, None);
+            }
             let actor_at = runtime
                 .read_actor_position(actor)
                 .map_err(|_| ())?
@@ -244,6 +269,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Ok(Some(outcome(UseDisposition::TooFar)));
             }
+            if watch {
+                return self.use_channel_watch(&runtime, actor, command, fence, intent);
+            }
+            let plan = plan.ok_or(())?;
             if facts.house_tile(pos) || before.bound || before.count != 1 || before.sub_type != 0 {
                 return Ok(Some(outcome(UseDisposition::NothingToUse)));
             }
