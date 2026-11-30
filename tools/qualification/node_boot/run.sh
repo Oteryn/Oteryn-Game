@@ -283,7 +283,7 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   # Packet journeys may move, loot or kill their Characters before the required core runs.
   BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G35_ACCOUNT" "$E03_CLIENT_ACCOUNT" "$I17C_ACCOUNT" "$I08_ACCOUNT")
   if [[ -n "${w11_rows:-}" ]]; then BOOTSTRAP_ACCOUNTS+=("$W11_ACCOUNT_ID"); fi
-  if python3 "$GAME_SOURCE/tools/qualification/node_boot/g10_replay.py" selected "${OTERYN_E2E_ROW_BATCH:-}"; then BOOTSTRAP_ACCOUNTS+=("$G10_ACCOUNT"); fi
+  if [[ -n "${OTERYN_E2E_ROW_BATCH:-}" ]] && python3 "$GAME_SOURCE/tools/qualification/node_boot/g10_replay.py" selected "${OTERYN_E2E_ROW_BATCH:-}"; then BOOTSTRAP_ACCOUNTS+=("$G10_ACCOUNT"); fi
 fi
 readonly BOOTSTRAP_ACCOUNTS
 source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
@@ -1747,6 +1747,9 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
     if [[ "$account" == "$W11_ACCOUNT_ID" ]]; then
       operation=01934f10-7c04-7028-805b-3b1122334428
       name="Boss Chain Knight"
+    elif [[ "$account" == "$G10_ACCOUNT" ]]; then
+      operation=01934f10-7c04-702d-805b-3b112233442d
+      name="Cyclopedia Tracker"
     else
       operation="${INTENT_OPERATIONS[$index]}"
       name="${INTENT_NAMES[$index]}"
@@ -1757,7 +1760,7 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       "$C16C_ACCOUNT_ID"|"$S13_ACCOUNT"|"$LIGHT_ACCOUNT_ID"|"$EXIVA_ACCOUNT_ID"|"$F5_C17A_ACCOUNT"|"$F5_C17C_ACCOUNT"|"$F5_C13_ACCOUNT"|"$F5_C18A_ACCOUNT") requested_vocation=Sorcerer ;;
       "$G35_ACCOUNT"|"$W10_ACCOUNT_ID"|"$W11_ACCOUNT_ID"|"$F5_C17D_ACCOUNT"|"$C11_UNASSIGNED_ACCOUNT"|"$C11_KNIGHT_ACCOUNT") requested_vocation=Knight ;;
       "$C12_MONK_ACCOUNT") requested_vocation=Monk ;;
-      "$C06_CASTER_ACCOUNT"|"$C10_FULL_ACCOUNT"|"$C10_CLIENT_ACCOUNT") requested_vocation=Sorcerer ;;
+      "$G10_ACCOUNT"|"$C06_CASTER_ACCOUNT"|"$C10_FULL_ACCOUNT"|"$C10_CLIENT_ACCOUNT") requested_vocation=Sorcerer ;;
     esac
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
