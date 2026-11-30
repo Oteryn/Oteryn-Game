@@ -7,7 +7,7 @@
 //!    say `Moved` and carry the matching world-spatial delta.
 //! 2. Observe exactly one NPC actor at today's destination, send native NPC
 //!    `hi` and `trade` commands, and require accepted command replies plus an
-//!    open conversation delta and a non-empty trade-window delta for that actor.
+//!    open conversation delta and the Global trade offers for that actor.
 //! 3. Walk out of interaction range and send `trade` to the formerly visible
 //!    actor; require the server's refusal and no newly opened trade window.
 //! 4. Log out, perform a fresh admission, walk to the same server-clock-owned
@@ -261,6 +261,68 @@ async fn talk(client: &mut DevClientSession, actor: EntityRef, text: &str) -> Te
     Ok(reply.server_sequence)
 }
 
+pub(super) fn rashid_window(
+    selected: &[u32],
+    payload: &[u8],
+    actor: EntityRef,
+) -> TestResult<npc::NpcTradeWindow> {
+    let window = npc::decode_npc_trade_window_for(
+        payload,
+        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1),
+    )
+    .map_err(|error| format!("Rashid trade window: {error:?}"))?;
+    if window.open.map(|open| open.0) != Some(actor) {
+        return Err("Rashid trade window did not open for the observed NPC".into());
+    }
+    check_rashid_offers(&window.offers, &super::provisioning::item_index()?)?;
+    Ok(window)
+}
+
+fn check_rashid_offers(
+    offers: &[npc::NpcOffer],
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult {
+    use sha2::{Digest, Sha256};
+    // TibiaWiki Rashid, Trade Details, snapshot 2026-01-14:
+    // https://web.archive.org/web/20260114110949id_/https://tibia.fandom.com/wiki/Rashid
+    // "This NPC does not sell anything." The 157 buy rows are joined by item
+    // name to the Global Cyclopedia capture and hashed as sorted big-endian
+    // (item ID, gold per unit) u32 pairs.
+    const GLOBAL_PRICES: [u8; 32] = [
+        0xe6, 0x4d, 0x36, 0xf8, 0x7e, 0xab, 0x37, 0x6f, 0x74, 0xdc, 0x44, 0xd7,
+        0xa1, 0x94, 0xc3, 0xe4, 0x63, 0x4b, 0xf6, 0x11, 0xf7, 0x07, 0xb0, 0xf1,
+        0xd4, 0x1e, 0x4d, 0xcb, 0x36, 0xe9, 0xb5, 0x16,
+    ];
+    let mut prices = BTreeMap::new();
+    for offer in offers {
+        let reference = std::num::NonZeroU32::new(offer.item_definition_ref)
+            .ok_or("Rashid quote omitted the item reference")?;
+        let (key, _) = index
+            .definition_at(reference)
+            .ok_or("Rashid quoted an unknown item")?;
+        let id: u32 = key
+            .strip_prefix("oteryn:item.tibia.i")
+            .ok_or("Rashid quoted a non-Global item")?
+            .parse()?;
+        if offer.side != npc::NpcTradeSide::Sell
+            || offer.count != 1
+            || prices.insert(id, offer.unit_price).is_some()
+        {
+            return Err(format!("unexpected Rashid quote for {key}: {offer:?}").into());
+        }
+    }
+    let mut digest = Sha256::new();
+    for (id, price) in &prices {
+        digest.update(id.to_be_bytes());
+        digest.update(price.to_be_bytes());
+    }
+    let observed: [u8; 32] = digest.finalize().into();
+    if observed != GLOBAL_PRICES {
+        return Err(format!("Rashid offers differ from Global: {prices:?}").into());
+    }
+    Ok(())
+}
+
 async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
     let greeting = talk(client, actor, "hi").await?;
     let delta = client
@@ -280,17 +342,10 @@ async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResu
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = npc::decode_npc_trade_window(&delta.payload)
-        .map_err(|error| format!("trade window delta: {error:?}"))?;
-    if delta.server_sequence <= trade
-        || window.open.map(|open| open.0) != Some(actor)
-        || window.offers.is_empty()
-    {
-        return Err(format!(
-            "step=talk-trade observed=window:{window:?} need=new-nonempty-Rashid-trade-window"
-        )
-        .into());
+    if delta.server_sequence <= trade {
+        return Err("step=talk-trade need=new-Rashid-trade-window".into());
     }
+    rashid_window(client.selected_capabilities(), &delta.payload, actor)?;
     Ok(())
 }
 
@@ -511,6 +566,70 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn w05c_rashid_catalogue_decodes_with_negotiated_quotes() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| -> Result<(), String> {
+                verify_rashid_catalogue().map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "Rashid catalogue test thread panicked")??;
+        Ok(())
+    }
+
+    fn verify_rashid_catalogue() -> TestResult {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+        use oteryn_gameplay_npc::{npc_command::project_offers, npc_talk::NpcTalkBook};
+        use oteryn_protocol_oteryn::trade_details::{CAPABILITY_TRADE_DETAILS_V1, NpcQuoteDetails};
+
+        let index = super::super::provisioning::item_index()?;
+        let catalogue = NpcDataCatalogue::load(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content"),
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )?;
+        let model = catalogue.service_model_for_project()?;
+        let book = NpcTalkBook::from_model(&model);
+        let shop = book
+            .get("oteryn:npc.rashid")
+            .ok_or("Rashid missing from the talk book")?;
+        let actor = EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        };
+        let offers = project_offers(shop.offers(), &index);
+        let details = offers
+            .iter()
+            .map(|offer| -> TestResult<NpcQuoteDetails> {
+                let reference = std::num::NonZeroU32::new(offer.item_definition_ref)
+                    .ok_or("Rashid item reference")?;
+                let (name, _) = index
+                    .definition_at(reference)
+                    .ok_or("Rashid item identity")?;
+                Ok(NpcQuoteDetails {
+                    name: name.into(),
+                    maximum_quantity: 1,
+                })
+            })
+            .collect::<TestResult<Vec<_>>>()?;
+        let window = npc::NpcTradeWindow {
+            open: Some((actor, book.catalogue_revision())),
+            offers,
+            details,
+        };
+        let extended = npc::encode_npc_trade_window_for(&window, true)
+            .map_err(|error| format!("encode negotiated Rashid catalogue: {error:?}"))?;
+        assert_eq!(
+            rashid_window(&[CAPABILITY_TRADE_DETAILS_V1], &extended, actor)?,
+            window
+        );
+        let legacy = npc::encode_npc_trade_window(&window)
+            .map_err(|error| format!("encode Rashid replay window: {error:?}"))?;
+        assert_eq!(rashid_window(&[], &legacy, actor)?.offers, window.offers);
+        Ok(())
+    }
 
     #[test]
     fn review_rashid_refusal_covers_the_whole_wander_area() {

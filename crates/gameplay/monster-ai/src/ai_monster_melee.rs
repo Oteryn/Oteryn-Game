@@ -18,6 +18,7 @@ use crate::ai_think::{
 use crate::creature_auto_attack::MeleeSource;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_domain::domain::truncated_normal_draw::truncated_normal_draw;
 use oteryn_simulation_determinism::deterministic_decision_u64;
 
 pub use oteryn_gameplay_domain::domain::melee_definition::MeleeDefinition;
@@ -281,9 +282,8 @@ impl MonsterMeleeOwner {
                     draw_index,
                 )
                 .map_err(|_| BiteRejection::InvalidPlan)?;
-                let width = u64::from(definition.maximum) - u64::from(definition.minimum) + 1;
-                let magnitude = definition.minimum
-                    + u32::try_from(draw % width).map_err(|_| BiteRejection::InvalidPlan)?;
+                let magnitude = truncated_normal_draw(draw, definition.minimum, definition.maximum)
+                    .ok_or(BiteRejection::InvalidPlan)?;
                 if magnitude == 0 {
                     // ZERO-BITE-BLOCK-1: a 0 bite still meets the player's block.
                     meet_zero_bite(

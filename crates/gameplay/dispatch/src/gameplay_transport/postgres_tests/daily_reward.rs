@@ -151,6 +151,101 @@ fn daily_reward_details_dispatch_reports_berlin_reset_boundary() -> TestResult {
     extended_daily_scenario(3)
 }
 
+#[test]
+fn shrine_without_requirement_returns_typed_refusal_keeps_session() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    extended_daily_scenario(5)
+}
+
+async fn shrine_refusal_while_holder_busy(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::foundation::{CommandStatus, MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use tokio::io::AsyncWriteExt;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+    let serving = async {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        owner.root.await_ready().await?;
+        let mut holder = owner.root.try_acquire_ready()?;
+        let command = |id, kind| {
+            oteryn_protocol_oteryn::encode_client_command(
+                admitted.continuity.connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: id,
+                    command_type: kind,
+                    payload: &[],
+                },
+            )
+            .map_err(debug)
+        };
+        eprintln!("PG_EXECUTED shrine_without_requirement_returns_typed_refusal_keeps_session");
+        write_frame(
+            &mut client,
+            &command(1, wire::COMMAND_TYPE_DAILY_REWARD_CLAIM)?,
+        )
+        .await?;
+        let claim = read_frame(&mut client).await?;
+        holder
+            .return_to_pool_observed_until(
+                std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+            )
+            .await;
+        owner.root.await_ready().await?;
+        let claim = decode_wire_envelope(&claim).map_err(debug)?;
+        assert_eq!(claim.message_type(), MessageType::CommandResult);
+        let claim =
+            oteryn_protocol_oteryn::decode_command_result(claim.payload()).map_err(debug)?;
+        assert_eq!(
+            (claim.command_id, claim.status, claim.payload),
+            (1, CommandStatus::Rejected, &[8, 4][..])
+        );
+
+        write_frame(
+            &mut client,
+            &command(2, wire::COMMAND_TYPE_DAILY_REWARD_QUERY)?,
+        )
+        .await?;
+        let query = read_frame(&mut client).await?;
+        let query = decode_wire_envelope(&query).map_err(debug)?;
+        assert_eq!(query.message_type(), MessageType::CommandResult);
+        let query =
+            oteryn_protocol_oteryn::decode_command_result(query.payload()).map_err(debug)?;
+        assert_eq!(
+            (query.command_id, query.status),
+            (2, CommandStatus::Accepted)
+        );
+        client.shutdown().await?;
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let (end, driven) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    driven?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(ended) if ended.continuity.next_command_id == 3)
+    );
+    Ok(())
+}
+
 fn extended_daily_scenario(mode: u8) -> TestResult {
     std::thread::Builder::new()
         .stack_size(256 << 20)
@@ -338,6 +433,15 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             );
         }
         epoch(&harness, 1).await?;
+        if mode == 5 {
+            let result = shrine_refusal_while_holder_busy(&owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
+
         if mode == 3 {
             epoch(&harness, 24).await?;
             let result = reset_boundary_case(&owner, &mut admitted).await;

@@ -12,8 +12,11 @@ pub const PORTAL_TTL_MS: u64 = 120_000;
 pub const CHILD_TTL_MS: u64 = 600_000;
 pub const SPAWN_CHANCE_NUM: u32 = 100;
 pub const SPAWN_CHANCE_DEN: u32 = 200_000;
-pub const WARDEN_ADDS_MIN: u8 = 7;
-pub const WARDEN_ADDS_MAX: u8 = 12;
+/// Tibia Global news 8996 (2026-10-06): four normal escorts per Warden raid.
+/// <https://www.tibia.com/news/?subtopic=newsarchive&id=8996>
+pub const WARDEN_ADDS: u8 = 4;
+/// Tibia Global news 8996: forge dust per eligible participant.
+pub const WARDEN_DUST: u32 = 50;
 pub const AURA_RANGE: u16 = 5;
 pub const AURA_INTERVAL_MS: u64 = 2_000;
 pub const SPAWN_STEP_MS: u64 = 400;
@@ -108,7 +111,7 @@ pub fn portal_timing(death_at_ms: u64) -> Option<EchoPortalTiming> {
     })
 }
 
-/// A checked draw for `echo_warden.lua:227-241`. All spawns use the portal's tile.
+/// The selected raid formation. All spawns use the portal's tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EchoRaidPlan {
     minion_count: u8,
@@ -123,12 +126,12 @@ pub enum EchoOutcome {
 }
 
 impl EchoRaidPlan {
-    pub fn new(minion_draw: u8) -> Result<Self, EchoWardenError> {
-        if !(WARDEN_ADDS_MIN..=WARDEN_ADDS_MAX).contains(&minion_draw) {
+    pub fn new(minion_count: u8) -> Result<Self, EchoWardenError> {
+        if minion_count != WARDEN_ADDS {
             return Err(EchoWardenError::InvalidDraw);
         }
         Ok(Self {
-            minion_count: minion_draw,
+            minion_count,
             outcome: EchoOutcome::Warden,
         })
     }
@@ -139,12 +142,12 @@ impl EchoRaidPlan {
         warden_roll: u8,
         completed_bestiary: bool,
         influenced: bool,
-        minion_draw: u8,
+        minion_count: u8,
     ) -> Result<Self, EchoWardenError> {
         if !(1..=100).contains(&warden_roll) {
             return Err(EchoWardenError::InvalidDraw);
         }
-        let mut plan = Self::new(minion_draw)?;
+        let mut plan = Self::new(minion_count)?;
         if warden_roll > if completed_bestiary { 20 } else { 10 } {
             plan.outcome = if influenced {
                 EchoOutcome::Influenced
@@ -243,12 +246,13 @@ impl EchoVariant {
         }
     }
 
-    /// `monster.cpp:2672-2680`, `echo_warden.lua:32-33,80-89`. Minions receive no attack boost.
+    /// The Warden's own scaling is from `monster.cpp:2672-2680`.
+    /// Tibia Global news 8996 gives its minions a 20% damage bonus.
     #[must_use]
     pub const fn attack_percent(self) -> u16 {
         match self {
             Self::Warden => 150,
-            Self::Minion => 100,
+            Self::Minion => 120,
         }
     }
 }

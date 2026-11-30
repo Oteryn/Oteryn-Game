@@ -89,23 +89,13 @@ async fn relog(
     tag: u8,
 ) -> TestResult<DevClientSession> {
     let session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let fresh = connect_character(clients, tag, 0).await?;
     if fresh.join_snapshot().game_session_id == session {
         return Err("enchanting relog reused the previous session".into());
     }
     Ok(fresh)
-}
-
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.status != CommandStatus::Accepted
-        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("enchanting logout refused: {reply:?}").into());
-    }
-    Ok(())
 }
 
 fn shrine_target(world: &BundleWorld, reference: NonZeroU32) -> TestResult<MapUseTarget> {
@@ -257,7 +247,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "i19-sorcerer".into(),
+        Some("i19-sorcerer".to_owned()),
     )
     .await?;
     evidence("FIXTURE row=I19.full profile=i19-sorcerer");
@@ -266,9 +256,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         evidence(&format!("FIXTURE row=I19.full item={item} count=1"));
     }
     let session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, scoped.url).await?;
     drop(client);
-    wait_character_released(&scoped, 0).await?;
     place_at_shrine(&scoped).await?;
     let mut client = connect_character(&scoped, 0xdf, 0).await?;
     if client.join_snapshot().game_session_id == session
