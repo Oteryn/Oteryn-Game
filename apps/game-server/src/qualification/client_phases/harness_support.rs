@@ -1,7 +1,7 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
-pub(super) use super::logout_once as logout_retrying_busy;
+use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{
     LogoutOutcome, Session, SessionError, SessionStream, read_frame,
 };
@@ -15,7 +15,9 @@ use oteryn_protocol_oteryn::npc_service::{
     STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
 };
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
-use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::world_spatial::{
+    STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, StepDirection, StepDisposition,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::{
     DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, EntityKind, EntityRef,
     WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
@@ -29,17 +31,38 @@ use tokio::io::AsyncRead;
 
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
+/// Indexed rows retain this entry point for mechanic assertions. Send one request.
+pub(super) async fn logout_retrying_busy(
+    client: &mut DevClientSession,
+) -> TestResult<MechanicLogoutReport> {
+    mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
+}
+
 /// Assert the first logout, read the release once, and finish the TLS exchange.
 pub(super) async fn asserted_logout(
-    session: &mut Session<impl SessionStream>,
+    client: &mut DevClientSession,
     url: &str,
 ) -> TestResult<MechanicLogoutReport> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
-    let session_id = session.join_snapshot().game_session_id;
+    asserted_logout_on(client, &mut database).await
+}
+
+pub(super) async fn asserted_logout_on(
+    client: &mut DevClientSession,
+    database: &mut sqlx::PgConnection,
+) -> TestResult<MechanicLogoutReport> {
+    asserted_session_logout(client.session_mut(), database).await
+}
+
+pub(super) async fn asserted_session_logout(
+    wire: &mut Session<impl SessionStream>,
+    database: &mut sqlx::PgConnection,
+) -> TestResult<MechanicLogoutReport> {
+    let session = wire.join_snapshot().game_session_id;
     mechanic_logout_once(async || {
-        let outcome = session.logout().await?;
-        let duplicates = session.take_duplicate_outcomes();
+        let outcome = wire.logout().await?;
+        let duplicates = wire.take_duplicate_outcomes();
         if !duplicates.is_empty() {
             return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
         }
@@ -51,18 +74,18 @@ pub(super) async fn asserted_logout(
              WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
                AND current_transport_ref IS NULL)",
         )
-        .bind(session_id.as_bytes().as_slice())
-        .fetch_one(&mut database)
+        .bind(session.as_bytes().as_slice())
+        .fetch_one(database)
         .await?;
         if !released {
-            return Err(format!("release absent at Accepted logout: session={session_id:?} {outcome:?}").into());
+            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
         }
-        session.drain_through_logout(outcome).await?;
-        super::evidence(&format!("ASSERTED_LOGOUT session={session_id:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
+        wire.drain_through_logout(outcome).await?;
+        super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
-            let session = super::uuid_text(session_id.as_bytes());
+            let session = super::uuid_text(session.as_bytes());
             while let Some(line) = lines.next_line().await? {
                 if let Some(trace) = logout_recovery_trace(&line, &session) {
                     super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
@@ -106,54 +129,9 @@ async fn mechanic_logout_once(
     Ok((outcome.result, detail, 1, false))
 }
 
-/// A decoded reply and the row's observation of whether it changed state.
-// Row migrations are separate from the shared harness lane.
-#[allow(dead_code)]
-pub(in crate::qualification) struct RetryAttempt<T> {
-    pub reply: T,
-    pub state_unchanged: bool,
-    pub server_ts: u64,
-}
-
-/// Runs at most five attempts, logging the server timestamp supplied with each reply.
-/// The closure owns command-specific decoding and any wait required before the next attempt.
-// Row migrations are separate from the shared harness lane.
-#[allow(dead_code)]
-pub(in crate::qualification) async fn retry_busy<T>(
-    step: &str,
-    is_busy: impl Fn(&T) -> bool,
-    attempt: impl AsyncFnMut() -> TestResult<RetryAttempt<T>>,
-) -> TestResult<T> {
-    retry_busy_observed(step, is_busy, attempt, |line| println!("{line}")).await
-}
-
-async fn retry_busy_observed<T>(
-    step: &str,
-    is_busy: impl Fn(&T) -> bool,
-    mut attempt: impl AsyncFnMut() -> TestResult<RetryAttempt<T>>,
-    mut log: impl FnMut(&str),
-) -> TestResult<T> {
-    const MAX_ATTEMPTS: usize = 5;
-    let mut number = 1;
-    loop {
-        let RetryAttempt {
-            reply,
-            state_unchanged,
-            server_ts,
-        } = attempt().await?;
-        log(&format!(
-            "RETRY step={step} attempt={number} server_ts={server_ts}"
-        ));
-        if !is_busy(&reply) || !state_unchanged || number == MAX_ATTEMPTS {
-            return Ok(reply);
-        }
-        number += 1;
-    }
-}
-
 /// A raw command result and the row's independent observation of collateral state.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
-pub(in crate::qualification) struct RetryFrameAttempt {
+pub(in crate::qualification) struct RetryAttempt {
     pub frame: Vec<u8>,
     pub state_unchanged: bool,
     pub server_ts: u64,
@@ -161,25 +139,25 @@ pub(in crate::qualification) struct RetryFrameAttempt {
 
 /// The sender must use the supplied command ID. The returned attempts are in wire order.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
-pub(in crate::qualification) async fn retry_busy_frames(
+pub(in crate::qualification) async fn retry_busy(
     step: &str,
     command_type: u32,
     first_command_id: u64,
-    send: impl AsyncFnMut(u64) -> TestResult<RetryFrameAttempt>,
-) -> TestResult<Vec<RetryFrameAttempt>> {
-    retry_busy_frames_observed(step, command_type, first_command_id, send, |line| {
+    send: impl AsyncFnMut(u64) -> TestResult<RetryAttempt>,
+) -> TestResult<Vec<RetryAttempt>> {
+    retry_busy_observed(step, command_type, first_command_id, send, |line| {
         println!("{line}")
     })
     .await
 }
 
-async fn retry_busy_frames_observed(
+async fn retry_busy_observed(
     step: &str,
     command_type: u32,
     first_command_id: u64,
-    mut send: impl AsyncFnMut(u64) -> TestResult<RetryFrameAttempt>,
+    mut send: impl AsyncFnMut(u64) -> TestResult<RetryAttempt>,
     mut log: impl FnMut(&str),
-) -> TestResult<Vec<RetryFrameAttempt>> {
+) -> TestResult<Vec<RetryAttempt>> {
     const MAX_ATTEMPTS: usize = 5;
     let mut attempts = Vec::with_capacity(MAX_ATTEMPTS);
     let mut command_id = first_command_id;
@@ -224,7 +202,6 @@ async fn retry_busy_frames_observed(
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.
-#[allow(dead_code)] // Route migrations are separate from the shared harness lane.
 pub(super) fn route_occupant(
     stationary: bool,
     occupants: impl IntoIterator<Item = EntityRef>,
@@ -352,6 +329,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -403,6 +389,23 @@ impl CapacityAssertions {
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
 pub(in crate::qualification) async fn drain_through_logout(
+    stream: &mut (impl AsyncRead + Unpin),
+    logout_command_id: u64,
+    allow: &[AllowedDelta<'_>],
+    capacity: &mut CapacityAssertions,
+    expected_capacity_change: Option<CapacityChange>,
+) -> TestResult<Vec<Vec<u8>>> {
+    drain_logout_frames(
+        stream,
+        logout_command_id,
+        allow,
+        Some(capacity),
+        expected_capacity_change,
+    )
+    .await
+}
+
+pub(super) async fn drain_logout_frames(
     stream: &mut (impl AsyncRead + Unpin),
     logout_command_id: u64,
     allow: &[AllowedDelta<'_>],
@@ -541,7 +544,7 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::qualification) struct DamageKey {
     pub target: EntityRef,
-    pub command_id: u64,
+    pub command_id: Option<std::num::NonZeroU64>,
     pub server_sequence: u64,
 }
 
@@ -569,8 +572,8 @@ pub(in crate::qualification) fn server_damage_oracle(
     asserted: DamageValue,
     evidence: &[ServerDamageEvidence],
 ) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    if key.server_sequence == 0 {
+        return Err("damage evidence requires a nonzero server sequence".into());
     }
     let mut matching = evidence.iter().filter(|record| record.key == key);
     let record = matching
@@ -629,4 +632,82 @@ pub(in crate::qualification) async fn replay_production_path<R>(
         return Err("production replay client commands differ from the capture".into());
     }
     Ok(rendered)
+}
+
+/// Send one route step and require its accepted spatial publication at the planned tile.
+pub(super) async fn route_step_expected(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<()> {
+    let from = super::tile(client.world_spatial().actor_position)?;
+    let wait = route_step_to(client, direction, from, expected).await?;
+    super::verdict::Harness::global().progress("asserted route step");
+    if wait != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(wait)))
+            .await?;
+    }
+    Ok(())
+}
+
+/// Observe the first reply for a planned route step. The exact route cannot detour.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    direction: StepDirection,
+) -> TestResult<u32> {
+    let from = super::tile(client.world_spatial().actor_position)?;
+    let expected =
+        super::destination(world, from, direction).ok_or("planned step has no landing")?;
+    route_step_to(client, direction, from, expected).await
+}
+
+async fn route_step_to(
+    client: &mut DevClientSession,
+    direction: StepDirection,
+    from: super::TilePos,
+    expected: super::TilePos,
+) -> TestResult<u32> {
+    let outcome = client.step(direction).await?;
+    let observed = super::tile(client.world_spatial().actor_position)?;
+    if outcome.status == CommandStatus::Accepted
+        && outcome.disposition == StepDisposition::Moved
+        && outcome.world_spatial_delta.is_some()
+        && observed == expected
+    {
+        return Ok(outcome.step_wait_ms);
+    }
+    super::evidence(&format!(
+        "ROUTE_STEP from={from:?} expected={expected:?} observed={observed:?} reply={outcome:?}"
+    ));
+    if outcome.disposition == StepDisposition::Blocked {
+        let entities = client
+            .world_entities()
+            .ok_or("blocked step has no entity view")?;
+        let occupants = entities.iter().filter(|entity| {
+            &entity.entity.identity != entities.own_identity()
+                && matches!(
+                    entity.kind,
+                    EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                )
+                && super::tile(entity.position).ok() == Some(expected)
+        });
+        let occupant = route_occupant(observed == from, occupants.map(|entity| entity.entity))?;
+        return Err(format!("planned step blocked by {occupant:?} at {expected:?}").into());
+    }
+    Err(format!(
+        "first planned step {direction:?} from={from:?} did not land at {expected:?}: {outcome:?}"
+    )
+    .into())
+}
+
+pub(in crate::qualification) async fn drain_through_logout_with_capacity(
+    stream: &mut (impl AsyncRead + Unpin),
+    logout_command_id: u64,
+    allow: &[AllowedDelta<'_>],
+    capacity: &mut CapacityAssertions,
+    change: Option<CapacityChange>,
+) -> TestResult<Vec<Vec<u8>>> {
+    drain_through_logout(stream, logout_command_id, allow, capacity, change).await
 }

@@ -30,9 +30,11 @@ class RowCommandRoutes(unittest.TestCase):
                 source = (PHASES / f"{name}.rs").read_text()
                 if name == "client_row_m06":
                     self.assertEqual(source.count("super::full_row_m06::key_journey("), count)
-                    self.assertNotIn(".world_context_use(", source)
-                else:
-                    self.assertEqual(source.count(".world_context_use("), count)
+                    self.assertRegex(
+                        source,
+                        r"async fn use_map\([^{}]+\{[\s\S]+?session\.world_context_use\(&payload\)",
+                    )
+                self.assertEqual(source.count(".world_context_use("), count)
                 self.assertNotRegex(source, r"gated_command\(\s*(?:\w+::)*CAPABILITY_ITEM_USE_V1")
 
     def test_both_bed_calls_use_capability_11(self):

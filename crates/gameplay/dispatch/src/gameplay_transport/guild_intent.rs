@@ -39,8 +39,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = admitted.item_fence else {
             return GuildReply::Rejected;
         };
-        // Keep Channel custody across the durable decision, as Guild chat does. The native writer
-        // independently checks recovery, admission, node, session generation, roots and Guild.
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
         if !admitted
@@ -62,6 +60,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return GuildReply::Rejected;
         }
+        // The transaction re-proves this exact fence after checkout.
+        drop(runtime);
         if command_type == wire::COMMAND_TYPE_GUILD_QUERY {
             let Ok(query) = wire::decode_guild_query(payload) else {
                 return GuildReply::Rejected;

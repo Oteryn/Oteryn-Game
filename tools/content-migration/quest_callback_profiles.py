@@ -63,6 +63,7 @@ EXPLORER_SAMPLE_WEIGHTS = {
         (4870, (1800, 2000)),
     )
 }
+MOLTEN_GOLD = "oteryn:item.tibia.i12804"
 ICE_SAMPLE = "oteryn:item.tibia.i4837"
 EXPLORER_TRACING_SHEETS = {"oteryn:item.tibia.i4842", "oteryn:item.tibia.i4843"}
 # Orc powder already uses the world-change Item owner, later in native composition.
@@ -450,6 +451,11 @@ def _requested_inputs(root, extra_keys=()):
     authored_keys.update(
         f"oteryn:item.tibia.i{number}" for number in (3452, 6093, 6105, 6119, 9843)
     )
+    # Crystal actions_old_desk.lua grants the old silver key used by the lantern.
+    authored_keys.add("oteryn:item.tibia.i23733")
+    authored_keys.add(MOLTEN_GOLD)
+    # Troubled Animals grants the notes, whelp fur, feathers, and Fae Talisman.
+    authored_keys.update(f"oteryn:item.tibia.i{number}" for number in (25238, 25242, 25244, 25295))
     keys.update(authored_keys)
     authored_callbacks = []
     explorer_npc = root / "content/quests/npc-callbacks/explorer-society.json"
@@ -529,7 +535,10 @@ def _requested_inputs(root, extra_keys=()):
     keys.add("oteryn:item.tibia.i21467")
     # Crystal201189f chest.lua:508-513: Fanfare's key3520 uses the already
     # admitted bone key2973. Its key-binding hold is separate from Item admission.
-    keys.add("oteryn:item.tibia.i2973")
+    keys.add('oteryn:item.tibia.i2973')
+    # Admit both Ghostsilver Lantern forms before the QC ground qualification.
+    # Existing characters can still own the unlit form from the old claim.
+    keys.update(("oteryn:item.tibia.i23734", "oteryn:item.tibia.i23738"))
     # Restored startup chest selectors must carry their exact ready reward into
     # the native provider too. Otherwise a correctly bound chest has nothing to
     # mint (notably Nightmare Teddy). This is the selected cohort, not a general
@@ -938,6 +947,35 @@ def admit(
                 definition, present.get(key)
             )
         identity = definition["identity"]
+        if key == MOLTEN_GOLD:
+            # The exchange starts the absolute deadline at mint, like the ice sample.
+            node = next(item for item in source_items if item.get("id") == "12804")
+            fields = {
+                attr.get("key"): attr.get("value") for attr in node.findall("attribute")
+            }
+            if (fields.get("duration"), fields.get("decayTo")) != ("36000", "0"):
+                raise ValueError("CYCLOPS_MOLTEN_GOLD_EXPIRY")
+            temporal = {
+                "state": "KNOWN",
+                "value": {
+                    "consumption_mode": writing.known("DURABLE_ABSOLUTE_DEADLINE"),
+                    "duration": writing.known(36000000),
+                    "stop_duration": writing.known(False),
+                    "decay_target": {"state": "NOT_APPLICABLE"},
+                },
+            }
+            if key in present:
+                record = present[key]
+                authored_quest_item_custody.reuse_existing(definition, record, bindings)
+                if record["semantics"]["temporal"] != temporal:
+                    raise ValueError("CYCLOPS_MOLTEN_GOLD_EXPIRY_DRIFT")
+                continue
+            profile = authored_quest_item_custody.qualify(
+                root, definition, raw, terminal_expiry=True, _inputs=custody_inputs
+            )
+            profile["semantics"]["temporal"] = temporal
+            document["records"].append(profile)
+            continue
         if key in authored_keys and key not in present:
             import authored_quest_timed_custody
 

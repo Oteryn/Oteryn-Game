@@ -320,11 +320,13 @@ pub(super) async fn asserted_logout_with_trace(
 ) -> TestResult {
     let command = session.next_command_id();
     let start = trace.lock()?.len();
-    harness_support::asserted_logout(session, url).await?;
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(url).await?;
+    harness_support::asserted_session_logout(session, &mut database).await?;
     // The expected tail has no late inventory, container, or quest publications.
     let frames = trace.lock()?[start..].to_vec();
     let mut tail = frames.as_slice();
-    harness_support::drain_through_logout(&mut tail, command, &[], None, None).await?;
+    harness_support::drain_logout_frames(&mut tail, command, &[], None, None).await?;
     assert!(tail.is_empty(), "M06 has bytes beyond the logout reply");
     Ok(())
 }
@@ -357,12 +359,10 @@ pub(super) async fn await_action_window(
     }
 }
 
-async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
+pub(super) fn write_capture(trace: &Trace, key: std::num::NonZeroU32) -> TestResult<String> {
     use sha2::{Digest as _, Sha256};
     let dir = required("E2E_ALL_CAPTURE_DIR")?;
     let run = required("NODE_BOOT_CAPTURE_RUN")?;
-    let world = world_for(clients)?;
-    let (trace, key) = super::full_row_m06::key_journey(clients, world, ACTOR).await?;
     let bytes = trace.lock()?.clone();
     std::fs::write(Path::new(&dir).join("m06-wire.bin"), &bytes)?;
     std::fs::write(Path::new(&dir).join("m06-run.txt"), &run)?;
@@ -370,9 +370,19 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
     Ok(format!("run={run} wire_sha256={hash} key_definition_ref={key}"))
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::observe(capture(clients)).await {
+pub(super) fn report_capture(result: TestResult<String>) {
+    match result {
         Ok(binding) => evidence(&format!("e2e_capture scenario=M06.client status=CAPTURED {binding}")),
-        Err(error) => evidence(&format!("e2e_all scenario=M06.client status=FAIL evidence={error}")),
+        Err(error) => evidence(&format!("e2e_all scenario=M06.client status=FAIL cause=server-failed root=M06.client/capture evidence={error}")),
     }
+}
+
+async fn capture(clients: &SeamClients<'_>) -> TestResult<String> {
+    let world = world_for(clients)?;
+    let (trace, key) = super::full_row_m06::key_journey(clients, world, ACTOR).await?;
+    write_capture(&trace, key)
+}
+
+pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    report_capture(verdict::observe(capture(clients)).await);
 }

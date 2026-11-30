@@ -19,7 +19,7 @@ Regions `(126,125)` and `(126,126)` cover Thais and its outskirts, and
 For M06, set `NODE_BOOT_WORLD_PROFILE=m06` and run the row batches
 `OTERYN_E2E_ROW_BATCH=82:1` (full journey) and `133:1` (client replay).
 The profile includes Fibula, Budrik, the Mining Helmet door and the Desert
-Dungeon level door, together with the default home region. The M06 replay
+Dungeon level door, together with the default home region. Each batch replays its own live key-door capture. The M06 replay
 checks the run's Game commit, capture marker, compiled bundle pin and the
 wire SHA-256 emitted by the live row.
 

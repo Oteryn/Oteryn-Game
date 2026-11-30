@@ -2,16 +2,25 @@
   {
     "mechanic": "0066-refusal-detail",
     "kind": "handlers",
-    "id": "0066-refusal-detail-unsupported",
-    "status": "unsupported",
-    "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+    "id": "0066-refusal-detail-handler",
+    "status": "supported",
     "commands": [],
+    "direction": "client_to_server",
+    "capability": 66,
+    "entry_owner": "native",
+    "entry": "play/refusal_details.rs::Outbox::action_feedback",
+    "test": "play/refusal_details/tests.rs::cgap_0066_refusal_detail",
+    "shared_commands": [
+      1,
+      2,
+      9
+    ],
     "not_applicable": {
-      "state": "Unsupported until the owning mechanic migration.",
-      "protocol": "Unsupported until the owning mechanic migration.",
-      "view": "Unsupported until the owning mechanic migration.",
-      "input": "Unsupported until the owning mechanic migration.",
-      "settings": "Unsupported until the owning mechanic migration."
+      "state": "Session retains the most recent negotiated refusal reason.",
+      "protocol": "Session decodes the refusal suffix on step, USE, and item-move results.",
+      "view": "Native action feedback displays the server refusal text.",
+      "input": "The same step, USE, and item-move controls can receive refusal details.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

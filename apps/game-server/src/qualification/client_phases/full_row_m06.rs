@@ -276,13 +276,18 @@ async fn talk(
         let busy = |reply: &GatedCommandResult| {
             reply.status == CommandStatus::Rejected && reply.payload == COMMAND_BUSY_REFUSAL
         };
-        let reply = harness_support::retry_busy(&format!("M06-{}-{text}", dialogue.name), busy, async || {
+        let first_command_id = session.next_command_id();
+        let attempts = harness_support::retry_busy(
+            &format!("M06-{}-{text}", dialogue.name),
+            npc::COMMAND_TYPE_NPC_TALK_INTENT,
+            first_command_id,
+            async |command_id| {
             let before = read_dialogue_tracks(clients, index, dialogue.tracks).await?;
             let inventory = session.inventory().cloned();
             let position = session.world_spatial().actor_position;
             session.take_events();
-            let command_id = session.next_command_id();
-            let reply = session.gated_command(
+            assert_eq!(session.next_command_id(), command_id);
+            let (reply, frame) = session.gated_command_with_frame(
                 npc::CAPABILITY_NPC_SERVICE_V1,
                 npc::COMMAND_TYPE_NPC_TALK_INTENT,
                 &payload,
@@ -306,8 +311,17 @@ async fn talk(
                 .ok_or("missing world clock for M06 NPC command")?;
             let server_ts = world_clock::decode_world_clock(&clock.payload)
                 .map_err(|error| format!("M06 server clock: {error:?}"))?.tibian_minute.into();
-            Ok(harness_support::RetryAttempt { reply, state_unchanged, server_ts })
+            Ok(harness_support::RetryAttempt { frame, state_unchanged, server_ts })
         }).await?;
+        let last = attempts.last().ok_or("M06 NPC command attempt missing")?;
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&last.frame)?;
+        let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+        let reply = GatedCommandResult {
+            command_id: result.command_id,
+            status: result.status,
+            server_sequence: envelope.server_sequence(),
+            payload: result.payload.to_vec(),
+        };
         let disposition = npc::decode_npc_intent_result(&reply.payload);
         if reply.status != CommandStatus::Accepted || disposition != Ok(npc::NpcIntentDisposition::Ok) {
             let reason = if busy(&reply) { "Busy".to_owned() } else { format!("{disposition:?}") };
@@ -485,11 +499,20 @@ pub(super) async fn key_journey(
     Ok((trace, definition))
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, capture_key: bool) -> TestResult {
     let world = world_for(clients)?;
     let level = verdict::observe(level_journey(clients, world)).await;
     let quest = verdict::observe(quest_journey(clients, world)).await;
-    let key = verdict::observe(key_journey(clients, world, LEVEL_CHARACTER)).await.map(|_| ());
+    let key = verdict::observe(key_journey(clients, world, LEVEL_CHARACTER)).await;
+    if capture_key && std::env::var_os("NODE_BOOT_CAPTURE_RUN").is_some() {
+        use super::client_row_m06::{report_capture, write_capture};
+        let capture = match &key {
+            Ok((trace, definition)) => write_capture(trace, *definition),
+            Err(error) => Err(error.to_string().into()),
+        };
+        report_capture(capture);
+    }
+    let key = key.map(|_| ());
     let mut failures = Vec::new();
     for (gate, result) in [("level", level), ("quest", quest), ("key", key)] {
         match result {
@@ -504,9 +527,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, capture_key: bool) {
     let started = std::time::Instant::now();
-    let result = verdict::observe(journey(clients)).await;
+    let result = verdict::observe(journey(clients, capture_key)).await;
     if let Err(error) = &result {
         evidence(&format!("M06_GAP {error}"));
     }

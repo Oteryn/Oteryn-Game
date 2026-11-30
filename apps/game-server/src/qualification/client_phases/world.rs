@@ -5,13 +5,23 @@ use crate::map::overlay::TilePos;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
+pub(super) mod harness_support;
+
+#[path = "character_prep.rs"]
+mod character_prep;
+
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
+
+#[path = "death_custody.rs"]
+mod death_custody;
+
+#[path = "full_e2ef6.rs"]
+mod full_e2ef6;
 
 #[path = "general_stats.rs"]
 mod general_stats;
 
-pub(super) mod harness_support;
 use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
@@ -331,8 +341,6 @@ include!("full_e2ef5_mount.rs");
 #[path = "map_journey.rs"]
 mod map_journey;
 include!("native_content.rs");
-#[path = "character_prep.rs"]
-mod character_prep;
 #[path = "full_e2ef1.rs"]
 mod provisioning;
 include!("quest_journal.rs");
@@ -461,6 +469,51 @@ fn tile(position: ActorPosition) -> TestResult<TilePos> {
         y: u16::try_from(position.y)?,
         floor: -i8::try_from(position.floor)?,
     })
+}
+
+/// Run map work while continuing to receive and answer server probes. Finish each
+/// liveness call so a cancellation at a frame boundary cannot lose its reply.
+async fn route_work<T: Send + 'static>(
+    client: &mut oteryn_dev_client::DevClientSession,
+    search: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> TestResult<T> {
+    let worker = tokio::task::spawn_blocking(search);
+    while !worker.is_finished() {
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+    Ok(worker.await??)
+}
+
+async fn route_live(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    goal: impl Fn(TilePos) -> bool + Send + 'static,
+) -> TestResult<Option<Vec<StepDirection>>> {
+    let start = tile(client.world_spatial().actor_position)?;
+    let world = world.clone();
+    route_work(client, move || Ok(route(&world, start, goal))).await
+}
+
+async fn npc_approach_path(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    npc: &oteryn_world_bundle::npc::Npc,
+) -> TestResult<Option<Vec<StepDirection>>> {
+    if npc.placements.is_empty() {
+        return Ok(None);
+    }
+    let placements = npc.placements.clone();
+    route_live(client, world, move |at| {
+        placements.iter().any(|placement| {
+            placement.floor == at.floor
+                && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
+        })
+    })
+    .await
+}
+
+pub(super) fn hunt_progress(phase: &'static str) {
+    verdict::Harness::global().progress(phase);
 }
 
 /// Plan from immutable production map facts; only replies to real STEP commands prove travel.
@@ -626,15 +679,6 @@ fn near_locker(world: &BundleWorld, at: TilePos) -> bool {
     })
 }
 
-fn town_route_retry_delay(
-    disposition: StepDisposition,
-    stationary: bool,
-    attempt: u8,
-) -> Option<Duration> {
-    (disposition == StepDisposition::Rejected && stationary && attempt <= 5)
-        .then_some(Duration::from_millis(500))
-}
-
 struct HuntDeath {
     actor: crate::foundation::ExactActorRef,
     stamina: u16,
@@ -766,8 +810,17 @@ pub(crate) async fn request_fixture_control(
     operation: &'static str,
     argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
+    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", session, operation, argument).await
+}
+
+async fn request_fixture_control_at(
+    socket_env: &str,
+    session: String,
+    operation: &'static str,
+    argument: impl Into<Option<String>>,
+) -> Result<String, String> {
     let argument = argument.into();
-    let socket = required("NODE_BOOT_CONTROL_SOCKET").map_err(|error| error.to_string())?;
+    let socket = required(socket_env).map_err(|error| error.to_string())?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");
     let output = tokio::task::spawn_blocking(move || {
@@ -810,8 +863,9 @@ async fn walk(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    walk_with_landings(client, path, |at, direction| {
-        destination(world, at, direction)
+    let world = world.clone();
+    walk_with_landings(client, path, move |at, direction| {
+        destination(&world, at, direction)
     })
     .await
 }
@@ -819,7 +873,7 @@ async fn walk(
 async fn walk_with_landings(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
-    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos> + Clone + Send + Sync + 'static,
 ) -> TestResult {
     walk_with_landing_budget(client, path, landing, None, None).await
 }
@@ -827,7 +881,7 @@ async fn walk_with_landings(
 async fn walk_with_landing_budget(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
-    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos> + Clone + Send + Sync + 'static,
     step_budget: Option<Duration>,
     detour_center: Option<TilePos>,
 ) -> TestResult {
@@ -835,31 +889,7 @@ async fn walk_with_landing_budget(
     let mut blocked = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {
         let before = client.world_spatial().actor_position;
-        let movement = async {
-            let mut outcome = client.step_retrying(direction).await?;
-            for attempt in 1..=6 {
-                if outcome.disposition != StepDisposition::Rejected
-                    || client.world_spatial().actor_position != before
-                {
-                    break;
-                }
-                evidence(&format!(
-                    "town_route step_rejected attempt={attempt} direction={direction:?} from={before:?} expected={:?} actual={:?}",
-                    landing(tile(before)?, direction),
-                    client.world_spatial().actor_position,
-                ));
-                let Some(delay) = town_route_retry_delay(
-                    outcome.disposition,
-                    client.world_spatial().actor_position == before,
-                    attempt,
-                ) else {
-                    break;
-                };
-                tokio::time::sleep(delay).await;
-                outcome = client.step_retrying(direction).await?;
-            }
-            TestResult::Ok(outcome)
-        };
+        let movement = async { TestResult::Ok(client.step(direction).await?) };
         let outcome = match step_budget {
             Some(budget) => tokio::time::timeout(budget, movement).await.map_err(|_| {
                 format!("town route step deadline direction={direction:?} from={before:?}")
@@ -868,13 +898,17 @@ async fn walk_with_landing_budget(
         }?;
         let from = tile(before)?;
         let expected = landing(from, direction);
+        if outcome.disposition != StepDisposition::Moved {
+            evidence(&format!(
+                "ROUTE_STEP from={before:?} expected={expected:?} reply={outcome:?}"
+            ));
+        }
         if outcome.disposition == StepDisposition::Blocked
-            && client.world_spatial().actor_position == before
             && let Some(occupied) = expected
             && let Some(entities) = client.world_entities()
         {
             use oteryn_dev_client::EntityKind;
-            let visible_blockers: std::collections::BTreeSet<_> = entities
+            let blockers = entities
                 .iter()
                 .filter(|entity| {
                     &entity.entity.identity != entities.own_identity()
@@ -883,10 +917,17 @@ async fn walk_with_landing_budget(
                             EntityKind::Creature | EntityKind::Npc | EntityKind::Player
                         )
                 })
-                .filter_map(|entity| tile(entity.position).ok())
-                .collect();
-            if visible_blockers.contains(&occupied)
-                && blocked.len() < 8
+                .filter_map(|entity| Some((tile(entity.position).ok()?, entity.entity)))
+                .collect::<Vec<_>>();
+            let occupant = harness_support::route_occupant(
+                client.world_spatial().actor_position == before,
+                blockers
+                    .iter()
+                    .filter_map(|&(at, id)| (at == occupied).then_some(id)),
+            )?;
+            let visible_blockers: std::collections::BTreeSet<_> =
+                blockers.into_iter().map(|(at, _)| at).collect();
+            if blocked.len() < 8
                 && blocked.insert(occupied)
                 && let Some(detour) = route_around_occupant(
                     from,
@@ -897,6 +938,9 @@ async fn walk_with_landing_budget(
                     &landing,
                 )
             {
+                evidence(&format!(
+                    "ROUTE_DETOUR occupant={occupant:?} tile={occupied:?}"
+                ));
                 path = detour.into();
                 continue;
             }
@@ -1170,6 +1214,16 @@ async fn extra_world_fixtures(
         .map_err(|_| "dedicated World fixture count".into())
 }
 
+fn m06_client_selected() -> bool {
+    const M06_CLIENT_INDEX: usize = 133;
+    e2e_row_selected(M06_CLIENT_INDEX)
+}
+
+async fn run_c20c(clients: &SeamClients<'_>) -> TestResult {
+    client_row_c20c::run_packet(clients).await;
+    release_row_characters(clients).await
+}
+
 pub(super) async fn journeys(
     clients: &SeamClients<'_>,
     packet_clients: &SeamClients<'_>,
@@ -1191,6 +1245,21 @@ pub(super) async fn journeys(
         started.elapsed().as_millis()
     ));
     let groups = verdict::Groups::from_env()?;
+    let batch = std::env::var("OTERYN_E2E_ROW_BATCH").ok();
+    if groups.only("rows") && e2e_row_batch(batch.as_deref()) == Some((111, 1)) {
+        // C20c admits its own two characters in the separate Open PvP World.
+        verdict::indexed("C20c.client", run_c20c(packet_clients)).await;
+        return Ok(());
+    }
+    if groups.only("rows") && e2e_row_batch(batch.as_deref()) == Some((306, 1)) {
+        verdict::indexed("C20c.client", run_c20c(packet_clients)).await;
+        verdict::indexed(
+            "C20c.full",
+            client_row_c20c::run_full(clients, world, &metadata),
+        )
+        .await;
+        return Ok(());
+    }
     // The required core keeps its ordinary pair; packet journeys own a separate pair.
     let mut client = connect_world(clients, 0x70).await?;
     let entered_at = tile(client.world_spatial().actor_position)?;
@@ -1794,7 +1863,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(82) {
                 verdict::indexed("M06.full", async {
-                    full_row_m06::run_packet(clients).await;
+                    full_row_m06::run_packet(clients, !m06_client_selected()).await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -1990,18 +2059,34 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            if e2e_row_selected(230) {
+                verdict::indexed("C20b.full", async {
+                    full_e2ef6::run_item_loss(clients, world, &metadata.spawns, &metadata.npcs)
+                        .await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
             if e2e_row_selected(110) {
                 verdict::indexed("C20b.client", async {
-                    client_row_c20b::run_packet(clients).await;
+                    client_row_c20b::run_packet(clients, world, &metadata.spawns, &metadata.npcs)
+                        .await;
                     release_row_characters(clients).await
                 })
                 .await;
             }
             if e2e_row_selected(111) {
-                verdict::indexed("C20c.client", async {
-                    client_row_c20c::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
+                verdict::indexed("C20c.client", run_c20c(clients)).await;
+            }
+            const C20C_CLIENT_INDEX: usize = 111;
+            if batch_selects_c20c_full(batch.as_deref()) && !e2e_row_selected(C20C_CLIENT_INDEX) {
+                verdict::indexed("C20c.client", run_c20c(clients)).await;
+            }
+            if e2e_row_selected(306) {
+                verdict::indexed(
+                    "C20c.full",
+                    client_row_c20c::run_full(clients, world, &metadata),
+                )
                 .await;
             }
             if e2e_row_selected(229) {
@@ -3347,6 +3432,13 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            if e2e_row_selected(307) {
+                verdict::indexed("NPCGREETING.full", async {
+                    full_e2ef20::greet_ten(clients, world, &metadata.npcs).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
         }
         for index in 0..clients.accounts.len() {
             wait_character_released(clients, index).await?;
@@ -3405,9 +3497,11 @@ pub(super) async fn journeys(
     evidence(&format!(
         "world_fixture role=core phase=return_to_town from={from:?} to={TOWN:?}"
     ));
-    let back = route(world, from, |at| at == TOWN).ok_or_else(|| {
-        format!("required core has no return route to town: from={from:?} to={TOWN:?}")
-    })?;
+    let back = route_live(&mut client, world, |at| at == TOWN)
+        .await?
+        .ok_or_else(|| {
+            format!("required core has no return route to town: from={from:?} to={TOWN:?}")
+        })?;
     walk(&mut client, world, &back).await?;
     client = character_core(client, clients, world).await?;
     client = include!("full_e2ef3_registration.rs");
@@ -3429,8 +3523,12 @@ pub(super) async fn journeys(
     client_hireling::hireling(&mut client).await?;
     client_browse_field::browse_field(&mut client).await?;
     client_daily_boost::daily_boost(&mut client).await?;
-    let path = route(world, TOWN, |at| near_locker(world, at))
-        .ok_or("town has no reachable authored depot locker")?;
+    let snapshot = world.clone();
+    let path = route_work(&mut client, move || {
+        Ok(route(&snapshot, TOWN, |at| near_locker(&snapshot, at)))
+    })
+    .await?
+    .ok_or("town has no reachable authored depot locker")?;
     walk(&mut client, world, &path).await?;
     client_depot_search::depot_search(&mut client).await?;
     client_stash::stash(&mut client).await?;
@@ -3515,22 +3613,25 @@ async fn profile_journey(
         Err("configured town start is not a bundle PZ".into())
     };
     let outside: TestResult = async {
-        let path = route(world, TOWN, |at| {
-            world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.protection_zone())
+        let snapshot = world.clone();
+        let path = route_work(&mut client, move || {
+            Ok(route(&snapshot, TOWN, |at| {
+                snapshot
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+            }))
         })
+        .await?
         .ok_or("no reachable outside-PZ comparison tile")?;
         walk(&mut client, world, &path).await?;
         client_spell_journey::protection_zone_probe(&mut client, false).await
     }
     .await;
     let pz = pz.and(outside);
-    let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("PZ comparison has no return route")?;
+    let back = route_live(&mut client, world, |at| at == TOWN)
+        .await?
+        .ok_or("PZ comparison has no return route")?;
     walk(&mut client, world, &back).await?;
     let map = map_journey::run(&mut client, world, &model).await;
     let combat = match travel_to_spawn(&mut client, world, spawns, "oteryn:creature.rat").await {
@@ -3566,10 +3667,9 @@ async fn profile_journey(
     }
     drop(client);
     client = connect_character(clients, 0x6f, 0).await?;
-    let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        at == TOWN
-    })
-    .ok_or("profile journey has no return route")?;
+    let back = route_live(&mut client, world, |at| at == TOWN)
+        .await?
+        .ok_or("profile journey has no return route")?;
     walk(&mut client, world, &back).await?;
     let (result, logout, attempts, busy_timed_out) =
         fixture_logout_retrying_busy(&mut client).await?;
@@ -3604,7 +3704,73 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_recording(clients, tag, index, None).await
+}
+
+async fn connect_character_recording(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    capture: Option<oteryn_dev_client::WireCapture>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
+    connect_released_character_recording(clients, tag, index, capture).await
+}
+
+pub(super) async fn connect_character_with_capabilities(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    supported_capabilities: &[u32],
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_character_with_admission_frames(clients, tag, index, supported_capabilities, None).await
+}
+
+pub(super) async fn connect_character_with_admission_frames(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    supported_capabilities: &[u32],
+    frames: Option<&mut Vec<Vec<u8>>>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    wait_character_released(clients, index).await?;
+    connect_released_character_with_options(
+        clients,
+        tag,
+        index,
+        supported_capabilities,
+        None,
+        frames,
+    )
+    .await
+}
+
+/// Use after asserted logout has verified the committed release and TLS close.
+async fn connect_released_character_recording(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    capture: Option<oteryn_dev_client::WireCapture>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_released_character_with_options(
+        clients,
+        tag,
+        index,
+        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+        capture,
+        None,
+    )
+    .await
+}
+
+async fn connect_released_character_with_options(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    supported_capabilities: &[u32],
+    capture: Option<oteryn_dev_client::WireCapture>,
+    frames: Option<&mut Vec<Vec<u8>>>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
     let (nonce, attempt) = fresh_grant_material(tag)?;
     let grant = Grant {
@@ -3620,7 +3786,7 @@ pub(super) async fn connect_character(
         attempt,
     };
     let token = sign_grant(&grant, now_seconds()?);
-    let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
+    let request = oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",
         root_certificate: clients.certificate,
@@ -3629,8 +3795,25 @@ pub(super) async fn connect_character(
         admission_material: token.as_bytes(),
         client_build_id: "oteryn-dev-client/world-qualification",
         deadline: Duration::from_secs(20),
-    })
-    .await?;
+    };
+    let client = match frames {
+        Some(frames) => {
+            oteryn_dev_client::connect_session_with_admission_frames(
+                request,
+                supported_capabilities,
+                frames,
+            )
+            .await?
+        }
+        None => {
+            oteryn_dev_client::connect_session_recording_with_capabilities(
+                request,
+                supported_capabilities,
+                capture,
+            )
+            .await?
+        }
+    };
     verdict::Harness::global().progress("admission");
     Ok(client)
 }
@@ -3652,16 +3835,21 @@ async fn travel_to_spawn(
                 .get(point.creature as usize)
                 .is_some_and(|entry| entry.key == creature)
         })
+        .map(|(floor, point)| (floor, point.x, point.y))
         .collect();
-    let path = route(world, from, |at| {
-        !world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_none_or(|tile| tile.protection_zone())
-            && points.iter().any(|(floor, point)| {
-                at.floor == *floor && at.x.abs_diff(point.x) <= 1 && at.y.abs_diff(point.y) <= 1
-            })
+    let snapshot = world.clone();
+    let path = route_work(client, move || {
+        Ok(route(&snapshot, from, |at| {
+            !snapshot
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_none_or(|tile| tile.protection_zone())
+                && points.iter().any(|&(floor, x, y)| {
+                    at.floor == floor && at.x.abs_diff(x) <= 1 && at.y.abs_diff(y) <= 1
+                })
+        }))
     })
+    .await?
     .ok_or_else(|| format!("no reachable {creature} spawn within town route budget"))?;
     walk(client, world, &path).await?;
     for _ in 0..32 {
@@ -3686,9 +3874,10 @@ async fn travel_to_spawn(
             .copied()
             .ok_or("spawn route has no visible creature")?;
         let target = tile(target.position)?;
-        let path = route(world, tile(here)?, |at| {
+        let path = route_live(client, world, move |at| {
             at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
         })
+        .await?
         .ok_or("visible creature unreachable")?;
         let Some(direction) = path.first() else {
             return Ok(());
@@ -3794,13 +3983,15 @@ async fn shop_journey(
         );
         return Ok(());
     };
-    let from = tile(client.world_spatial().actor_position)?;
-    let Some(path) = route(world, from, |at| {
-        npc.placements.iter().any(|placement| {
+    let placements = npc.placements.clone();
+    let Some(path) = route_live(client, world, move |at| {
+        placements.iter().any(|placement| {
             placement.floor == at.floor
                 && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
         })
-    }) else {
+    })
+    .await?
+    else {
         evidence(
             "mechanic=npc_shop skipped=no_route_to_authored_shop_within_town_budget content_id=oteryn:npc.sam source=apps/game-server/src/qualification/client_phases/world.rs:126",
         );
@@ -3917,27 +4108,6 @@ fn qualification_nbfix_fresh_grants_for_reconnects_and_colliding_tags() -> TestR
         assert_eq!(attempt[8] >> 6, 2);
     }
     Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn qualification_nbroute_retries_only_stationary_rejections_with_a_bound() {
-    for attempt in 1..=6 {
-        assert_eq!(
-            town_route_retry_delay(StepDisposition::Rejected, true, attempt),
-            (attempt <= 5).then_some(Duration::from_millis(500)),
-        );
-        for disposition in [StepDisposition::Moved, StepDisposition::Blocked] {
-            assert_eq!(town_route_retry_delay(disposition, true, attempt), None);
-        }
-        for disposition in [
-            StepDisposition::Moved,
-            StepDisposition::Blocked,
-            StepDisposition::Rejected,
-        ] {
-            assert_eq!(town_route_retry_delay(disposition, false, attempt), None);
-        }
-    }
 }
 
 #[cfg(test)]

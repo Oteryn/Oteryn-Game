@@ -21,6 +21,7 @@ client_status=0
     NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 bash tools/qualification/node_boot/run.sh
 ) 2>&1 | tee "$RUN/node.log" || node_status=$?
 
+# Node boot runs C20c's capture-only test before it emits the row verdict.
 replay_suite() {
     local test_list="$RUN/$2.tests" ignored="$RUN/$2.ignored" output="$RUN/$2.log"
     local -a tests

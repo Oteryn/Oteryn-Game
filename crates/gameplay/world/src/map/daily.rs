@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 pub struct DailyMap {
     pub seed: [u8; 32],
     pub fungus: bool,
+    pub lumberjack: bool,
     pub grimvale_full_moon: bool,
     /// Reset-selected map Items appended to existing non-House source tiles.
     pub items: Vec<(u16, (u16, u16, i8))>,
@@ -371,6 +372,28 @@ fn project(
                 tiles.insert((tile.y, tile.x), tile);
             }
             sector.tiles = tiles.into_values().collect();
+        }
+        // Crystal 201189f8 world.otbm: fell the firs and poplar immediately
+        // around Chip. Stump 7958 is present in this clearing in the base map.
+        if daily.lumberjack && sector.floor == -7 {
+            for tile in sector.tiles.iter_mut().filter(|tile| {
+                (32414..=32422).contains(&tile.x) && (31698..=31706).contains(&tile.y)
+            }) {
+                if tile.house != 0 {
+                    continue;
+                }
+                for item in &mut tile.items {
+                    if item.depth == 0
+                        && manifest
+                            .palette
+                            .get(item.palette as usize)
+                            .and_then(|p| palette_appearance(&p.key))
+                            .is_some_and(|id| matches!(id, 3682 | 3622))
+                    {
+                        item.palette = index(manifest, 7958)?;
+                    }
+                }
+            }
         }
         fungus(manifest, &mut sector, daily)?;
         for (appearance, (x, y, z)) in &daily.items {

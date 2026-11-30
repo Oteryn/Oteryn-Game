@@ -47,6 +47,19 @@ class IndexedVerdictTests(unittest.TestCase):
         wrapped = dict(re.findall(
             r'verdict::indexed\(\s*"([A-Z]\d\d[a-z]?\.(?:full|client))",\s*async \{\s*((?:full|client)_row_\w+)::run_packet', source
         ))
+        # C20c shares one helper across the full and client selections.
+        self.assertRegex(
+            source,
+            r"async fn run_c20c\([^{}]+\{\s*client_row_c20c::run_packet",
+        )
+        c20c_calls = re.findall(r"\brun_c20c\((?:packet_)?clients\)", source)
+        c20c_watched = re.findall(
+            r'verdict::indexed\("C20c\.client",\s*run_c20c\((?:packet_)?clients\)\)',
+            source,
+        )
+        self.assertTrue(c20c_watched)
+        self.assertEqual(len(c20c_calls), len(c20c_watched))
+        wrapped['C20c.client'] = 'client_row_c20c'
         self.assertEqual(calls, set(wrapped.values()))
         for scenario, module in wrapped.items():
             kind, _, row = module.partition('_row_')

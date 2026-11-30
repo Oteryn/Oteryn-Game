@@ -48,13 +48,13 @@ async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
 async fn busy_retry_uses_fresh_ids_and_retains_every_attempt() -> TestResult {
     let mut ids = Vec::new();
     let mut logs = Vec::new();
-    let attempts = retry_busy_frames_observed(
+    let attempts = retry_busy_observed(
         "cast",
         100,
         14,
         async |id| {
             ids.push(id);
-            Ok(RetryFrameAttempt {
+            Ok(RetryAttempt {
                 frame: encode_command_result(
                     1,
                     id + 10,
@@ -103,9 +103,9 @@ async fn busy_retry_stops_on_logout_collateral_or_nonbusy() -> TestResult {
         ),
         (100, CommandStatus::Accepted, &[][..], true),
     ] {
-        let attempts = retry_busy_frames("move", kind, 14, async |id| {
+        let attempts = retry_busy("move", kind, 14, async |id| {
             assert_eq!(id, 14);
-            Ok(RetryFrameAttempt {
+            Ok(RetryAttempt {
                 frame: encode_command_result(1, 27, id, status, payload)?,
                 state_unchanged: unchanged,
                 server_ts: 200,
@@ -119,8 +119,8 @@ async fn busy_retry_stops_on_logout_collateral_or_nonbusy() -> TestResult {
 
 #[tokio::test]
 async fn busy_retry_rejects_a_reply_reusing_the_previous_id() -> TestResult {
-    let result = retry_busy_frames("cast", 100, 14, async |_| {
-        Ok(RetryFrameAttempt {
+    let result = retry_busy("cast", 100, 14, async |_| {
+        Ok(RetryAttempt {
             frame: encode_command_result(1, 27, 14, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL)?,
             state_unchanged: true,
             server_ts: 200,
@@ -133,78 +133,6 @@ async fn busy_retry_rejects_a_reply_reusing_the_previous_id() -> TestResult {
             .ok_or("accepted stale command ID")?
             .to_string()
             .contains("expected command 15, got 14")
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn busy_retry_logs_each_attempt_and_stops_at_five() -> TestResult {
-    let mut attempts = 0;
-    let mut logs = Vec::new();
-    let reply = retry_busy_observed(
-        "cast",
-        |reply| *reply == LogoutResult::Busy,
-        async || {
-            attempts += 1;
-            Ok(RetryAttempt {
-                reply: LogoutResult::Busy,
-                state_unchanged: true,
-                server_ts: 100 + attempts,
-            })
-        },
-        |line| logs.push(line.to_owned()),
-    )
-    .await?;
-    assert_eq!(reply, LogoutResult::Busy);
-    assert_eq!(
-        logs,
-        (1..=5)
-            .map(|attempt| format!(
-                "RETRY step=cast attempt={attempt} server_ts={}",
-                100 + attempt
-            ))
-            .collect::<Vec<_>>()
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn busy_retry_returns_first_terminal_reply_or_error() -> TestResult {
-    let busy = |reply: &LogoutResult| *reply == LogoutResult::Busy;
-    let mut attempts = 0;
-    let reply = retry_busy("move", busy, async || {
-        attempts += 1;
-        Ok(RetryAttempt {
-            reply: if attempts == 1 {
-                LogoutResult::Busy
-            } else {
-                LogoutResult::Accepted
-            },
-            state_unchanged: true,
-            server_ts: 200,
-        })
-    })
-    .await?;
-    assert_eq!(reply, LogoutResult::Accepted);
-    assert_eq!(attempts, 2);
-
-    let mut attempts = 0;
-    let reply = retry_busy("move", busy, async || {
-        attempts += 1;
-        Ok(RetryAttempt {
-            reply: LogoutResult::Busy,
-            state_unchanged: false,
-            server_ts: 201,
-        })
-    })
-    .await?;
-    assert_eq!(reply, LogoutResult::Busy);
-    assert_eq!(attempts, 1);
-
-    let reply = retry_busy("move", busy, async || Err("transport closed".into())).await;
-    assert_eq!(
-        reply.err().map(|error| error.to_string()).as_deref(),
-        Some("transport closed")
     );
     Ok(())
 }
@@ -250,7 +178,7 @@ async fn drain_keeps_every_frame_through_logout() -> TestResult {
     write_frame(&mut framed_next, &next).await?;
     let mut stream = wire.as_slice();
     assert_eq!(
-        drain_through_logout(
+        drain_through_logout_with_capacity(
             &mut stream,
             9,
             &[AllowedDelta {
@@ -258,7 +186,7 @@ async fn drain_keeps_every_frame_through_logout() -> TestResult {
                 delta_type: 1,
                 payload: b"expected",
             }],
-            Some(&mut capacity_assertions(&[])?),
+            &mut capacity_assertions(&[])?,
             None,
         )
         .await?,
@@ -327,7 +255,7 @@ async fn drain_rejects_extra_deltas_late_replies_and_missing_logout() -> TestRes
             &mut wire.as_slice(),
             9,
             &allowed,
-            Some(&mut capacity_assertions(&[])?),
+            &mut capacity_assertions(&[])?,
             None,
         )
         .await;
@@ -425,21 +353,22 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
         write_frame(&mut wire, frame).await?;
     }
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
-    let error = drain_through_logout(&mut wire.as_slice(), 9, &[], Some(&mut capacity), None)
-        .await
-        .err()
-        .ok_or("accepted unexplained capacity change")?;
+    let error =
+        drain_through_logout_with_capacity(&mut wire.as_slice(), 9, &[], &mut capacity, None)
+            .await
+            .err()
+            .ok_or("accepted unexplained capacity change")?;
     assert!(error.to_string().contains("unexplained capacity change"));
 
     let accepted = encode_command_result(1, 3, 8, CommandStatus::Accepted, b"")?;
     let change = || CapacityChange::from_command(&accepted, 8, 100);
     let too_late = encode_command_result(1, 4, 8, CommandStatus::Accepted, b"")?;
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
-    let error = drain_through_logout(
+    let error = drain_through_logout_with_capacity(
         &mut wire.as_slice(),
         9,
         &[],
-        Some(&mut capacity),
+        &mut capacity,
         Some(CapacityChange::from_command(&too_late, 8, 100)?),
     )
     .await
@@ -448,11 +377,11 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
     assert!(error.to_string().contains("unexplained capacity change"));
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
     assert_eq!(
-        drain_through_logout(
+        drain_through_logout_with_capacity(
             &mut wire.as_slice(),
             9,
             &[],
-            Some(&mut capacity),
+            &mut capacity,
             Some(change()?)
         )
         .await?,
@@ -461,13 +390,11 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
 
     let mut wire = Vec::new();
     write_frame(&mut wire, &capacity_delta(2, 400)?).await?;
-    let error = drain_through_logout(
+    let error = drain_through_logout_with_capacity(
         &mut wire.as_slice(),
         9,
         &[],
-        Some(&mut capacity_assertions(&[
-            CAPABILITY_INVENTORY_CAPACITY_V1,
-        ])?),
+        &mut capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?,
         Some(change()?),
     )
     .await
@@ -523,17 +450,40 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn migrated_rows_keep_shared_logout_and_route_assertions() {
+    for (source, expected) in [
+        (include_str!("../full_row_g01.rs"), 2),
+        (include_str!("../full_row_g07.rs"), 1),
+        (include_str!("../full_row_g17.rs"), 1),
+        (include_str!("../full_row_g27.rs"), 2),
+        (include_str!("../client_row_w10.rs"), 1),
+    ] {
+        assert_eq!(
+            source.matches("harness_support::asserted_logout(").count(),
+            expected
+        );
+        assert!(!source.contains(".logout().await"));
+    }
+    let world = include_str!("../world.rs");
+    let walk = world
+        .split("async fn walk_with_landing_budget(")
+        .nth(1)
+        .and_then(|body| body.split("async fn ").next())
+        .unwrap_or_default();
+    assert!(walk.contains("harness_support::route_occupant("));
+    assert!(!walk.contains("step_retrying("));
+}
+
 #[tokio::test]
 async fn capacity_negotiation_requires_the_admission_frame() -> TestResult {
     let mut wire = Vec::new();
     oteryn_dev_client::native_session::write_frame(&mut wire, &logout_reply(2)?).await?;
-    let error = drain_through_logout(
+    let error = drain_through_logout_with_capacity(
         &mut wire.as_slice(),
         9,
         &[],
-        Some(&mut capacity_assertions(&[
-            CAPABILITY_INVENTORY_CAPACITY_V1,
-        ])?),
+        &mut capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?,
         None,
     )
     .await
@@ -565,7 +515,7 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
             identity: [4; 16],
             generation: 3,
         },
-        command_id: 18,
+        command_id: std::num::NonZeroU64::new(18),
         server_sequence: 40,
     };
     let value = DamageValue::Hp {
@@ -578,7 +528,7 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
     assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
     for wrong in [
         DamageKey {
-            command_id: 19,
+            command_id: std::num::NonZeroU64::new(19),
             ..key
         },
         DamageKey {
@@ -626,5 +576,45 @@ async fn production_replay_rejects_empty_or_malformed_capture_before_ui() -> Tes
         assert!(result.is_err());
     }
     assert_eq!(calls, 0);
+    Ok(())
+}
+
+#[test]
+fn damage_oracle_requires_exact_correlation_and_value_integrated() -> TestResult {
+    let key = DamageKey {
+        target: EntityRef {
+            identity: [4; 16],
+            generation: 3,
+        },
+        command_id: std::num::NonZeroU64::new(18),
+        server_sequence: 40,
+    };
+    let value = DamageValue::Hp {
+        before: 100,
+        after: 88,
+    };
+    let record = ServerDamageEvidence { key, value };
+    server_damage_oracle(key, value, &[record])?;
+    assert!(server_damage_oracle(key, value, &[record, record]).is_err());
+    assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
+    for wrong in [
+        DamageKey {
+            command_id: std::num::NonZeroU64::new(19),
+            ..key
+        },
+        DamageKey {
+            server_sequence: 41,
+            ..key
+        },
+        DamageKey {
+            target: EntityRef {
+                generation: 4,
+                ..key.target
+            },
+            ..key
+        },
+    ] {
+        assert!(server_damage_oracle(wrong, value, &[record]).is_err());
+    }
     Ok(())
 }

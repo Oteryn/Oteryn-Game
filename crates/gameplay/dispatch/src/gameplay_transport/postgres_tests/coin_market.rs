@@ -16,9 +16,29 @@ async fn call(owner:&crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '
 }
 #[test]fn coin_market_postgres_real_wire_reserve_partial_fill_replay_restart_and_gold_conservation()->TestResult{
  if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none(){return Ok(());}
- std::thread::Builder::new().stack_size(256<<20).spawn(||scenario(false).map_err(|e|e.to_string()))?.join().map_err(|_|"coin scenario panicked")??;Ok(())
+ std::thread::Builder::new().stack_size(256<<20).spawn(||scenario(Scenario::Market).map_err(|e|e.to_string()))?.join().map_err(|_|"coin scenario panicked")??;Ok(())
 }
-fn scenario(gift:bool)->TestResult{run(async |admin|{
+#[test]
+fn coin_market_sell_offer_fee_uses_2026_10_cap() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| scenario(Scenario::CappedFee).map_err(|e| e.to_string()))?
+        .join()
+        .map_err(|_| "coin fee scenario panicked")??;
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scenario {
+    Market,
+    Gift,
+    CappedFee,
+}
+
+fn scenario(case: Scenario)->TestResult{run(async |admin|{
  let harness=Harness::create_with_admission_seed(admin,"coin_market",true,false).await?;super::reset();prepare_current_session(&harness).await?;
  let seal=harness.recovery.seal_current().map_err(debug)?;let authority=harness.root.open_character_authority(&seal).await.map_err(debug)?;
         let mut deps = Dependencies::new()?;
@@ -148,17 +168,18 @@ fn scenario(gift:bool)->TestResult{run(async |admin|{
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
-        scenario_body(&harness,&authority,&mut owner,&deps,gift).await?;
+        scenario_body(&harness,&authority,&mut owner,&deps,case).await?;
         drop(owner);drop(authority);drop(seal);harness.cleanup().await
     })}
-async fn scenario_body(h:&Harness,authority:&crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,owner:&mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,deps:&Dependencies,gift:bool)->TestResult{
+async fn scenario_body(h:&Harness,authority:&crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,owner:&mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,deps:&Dependencies,case:Scenario)->TestResult{
  use crate::durability::guild_chat_fixture as chars;
  use crate::native_admission_source::store::StoreClient;
  use crate::gameplay_transport::coin_market::reconcile_coin_market;
  let buyer_account=chars::sid(90,2);let buyer_character=chars::sid(90,1);
  chars::historical_character(&h.pool,90,crate::domain::CharacterId::from_bytes(buyer_character).map_err(debug)?,buyer_account,id(42),"Coin Buyer").await?;
  let peer_fence=chars::historical_session(&h.pool,90,super::fixture::fence(1)?.item_fence()).await?;
- seed_gold(h,[(id(40),id(41),200),(buyer_account,buyer_character,220)]).await?;
+ let seller_gold = if case == Scenario::CappedFee { 3_000_000 } else { 10_000 };
+ seed_gold(h,[(id(40),id(41),200,seller_gold),(buyer_account,buyer_character,220,10_000)]).await?;
  let shared=std::sync::Arc::new(std::sync::Mutex::new(peer::State::default()));
  for a in [uuid(&id(40)),uuid(&buyer_account)]{shared.lock().map_err(|_|"coin peer")?.wallets.insert(a,peer::Wallet{transferable:100,non_transferable:5,reserved:0});}
  owner.store=Some(std::sync::Arc::new(tokio::sync::Mutex::new(StoreClient::new(Box::new(peer::NoStore),"platform-test".into()).with_coins(Some(peer::client(&shared))))));
@@ -167,6 +188,9 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let current=crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).current_session_at(admitted.game_session_id).await?.0;
  admitted.item_fence=crate::gameplay_transport::item_fence_of(current);admitted.first_entry=FirstEntryOutcome::Positioned;
  admitted.continuity.selected_capabilities=crate::gameplay_transport::capabilities::SelectedCapabilities::select(owner.offered_capabilities(),&[4,6,18,37,63,154]).ok_or("coin capabilities")?;
+ if case == Scenario::CappedFee {
+     return check_capped_fee(h, owner, &mut admitted).await;
+ }
  let fence=admitted.item_fence.ok_or("coin fence")?;let world=admitted.world_id;
  let buyer=h.root.coin_owner(authority,&h.node,world,Some(peer_fence))?;
  let worker=h.root.coin_owner(authority,&h.node,world,None)?;
@@ -175,8 +199,8 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  assert_eq!((b["transferable"].as_str(),b["non_transferable"].as_str()),(Some("100"),Some("5")));
  let sell=Request{action:3,amount:30,price:100,operation:id(101),..Default::default()};
  let placed=call(owner,&mut admitted,2,sell.clone()).await?;assert_eq!(placed["pending"],false);assert_eq!(placed["receipt"]["receipt"]["kind"],"reserve");
- assert_eq!(bank(h,id(40)).await?,9940);
- let replay=call(owner,&mut admitted,3,sell).await?;assert_eq!(replay["operation"],uuid(&id(101)));assert_eq!(bank(h,id(40)).await?,9940);
+ assert_eq!(bank(h,id(40)).await?,9925);
+ let replay=call(owner,&mut admitted,3,sell).await?;assert_eq!(replay["operation"],uuid(&id(101)));assert_eq!(bank(h,id(40)).await?,9925);
  assert_eq!(shared.lock().map_err(|_|"coin peer")?.mutations,1);
  let book=call(owner,&mut admitted,4,Request::default()).await?;assert_eq!(book["offers"][0]["remaining"],30);
  let history=call(owner,&mut admitted,5,Request{action:7,..Default::default()}).await?;assert_eq!(history["history"][0]["kind"],"reserve");assert!(history.to_string().find("account_id").is_none());
@@ -185,13 +209,13 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  assert_eq!(buyer.prepare(take.clone()).await?["pending"],true);assert_eq!(bank(h,buyer_account).await?,9000);
  shared.lock().map_err(|_|"coin peer")?.dropped_ack=true;
  assert!(reconcile_coin_market(&worker,&mut worker_client).await);
- assert_eq!(bank(h,id(40)).await?,9940,"lost Platform acknowledgement cannot pay seller yet");
+ assert_eq!(bank(h,id(40)).await?,9925,"lost Platform acknowledgement cannot pay seller yet");
  assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&buyer_account)).ok_or("buyer")?.transferable,110);
  // Restart the client/worker and retry the same durable intent after its retry deadline.
  sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp()").execute(&h.pool).await?;
  let mut restarted=peer::client(&shared);let restarted_owner=h.root.coin_owner(authority,&h.node,world,None)?;
  assert!(reconcile_coin_market(&restarted_owner,&mut restarted).await);
- assert_eq!((bank(h,id(40)).await?,bank(h,buyer_account).await?),(10940,9000));
+ assert_eq!((bank(h,id(40)).await?,bank(h,buyer_account).await?),(10925,9000));
  assert_eq!(shared.lock().map_err(|_|"coin peer")?.mutations,2);
  let buyer_detail=buyer.detail(uuid(&id(102))).await?;assert!(buyer_detail["receipt"]["receipt"].get("transferable_after").is_none(),"counterparties cannot inspect the seller wallet");
  assert_eq!(buyer.prepare(take).await?["pending"],false);assert_eq!(bank(h,buyer_account).await?,9000);
@@ -199,47 +223,80 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let stale=h.root.coin_owner(authority,&h.node,world,Some(crate::durability::item_transfer::CurrentCharacterItemFence{character_lease_generation:fence.character_lease_generation+1,..fence}))?;
  assert!(stale.prepare(Request{action:4,amount:1,price:1,operation:id(104),..Default::default()}).await.is_err());
  let cancel=call(owner,&mut admitted,8,Request{action:6,offer:id(101),operation:id(105),..Default::default()}).await?;assert_eq!(cancel["pending"],false);assert_eq!(cancel["receipt"]["receipt"]["amount"],"20");
- assert_eq!(bank(h,id(40)).await?,10940,"opening fee is not refunded");
- let buy=call(owner,&mut admitted,9,Request{action:4,amount:25,price:90,operation:id(106),..Default::default()}).await?;assert_eq!(buy["pending"],false);assert_eq!(bank(h,id(40)).await?,8645);
+ assert_eq!(bank(h,id(40)).await?,10925,"opening fee is not refunded");
+ let buy=call(owner,&mut admitted,9,Request{action:4,amount:25,price:90,operation:id(106),..Default::default()}).await?;assert_eq!(buy["pending"],false);assert_eq!(bank(h,id(40)).await?,8619);
  let accepted=buyer.prepare(Request{action:5,amount:5,offer:id(106),operation:id(107),..Default::default()}).await?;assert_eq!(accepted["pending"],true);
  assert!(reconcile_coin_market(&worker,&mut restarted).await);assert!(reconcile_coin_market(&worker,&mut restarted).await);
  assert_eq!(bank(h,buyer_account).await?,9450);
- let cancel_buy=call(owner,&mut admitted,10,Request{action:6,offer:id(106),operation:id(108),..Default::default()}).await?;assert_eq!(cancel_buy["pending"],false);assert_eq!(bank(h,id(40)).await?,10445);
+ let cancel_buy=call(owner,&mut admitted,10,Request{action:6,offer:id(106),operation:id(108),..Default::default()}).await?;assert_eq!(cancel_buy["pending"],false);assert_eq!(bank(h,id(40)).await?,10419);
  let sell=call(owner,&mut admitted,11,Request{action:3,amount:10,price:100,operation:id(109),..Default::default()}).await?;assert_eq!(sell["pending"],false);
  buyer.prepare(Request{action:4,amount:10,price:120,operation:id(110),..Default::default()}).await?;
  assert!(reconcile_coin_market(&worker,&mut restarted).await);
- assert_eq!((bank(h,id(40)).await?,bank(h,buyer_account).await?),(11425,8426),"maker price and buyer price improvement");
+ assert_eq!((bank(h,id(40)).await?,bank(h,buyer_account).await?),(11394,8420),"maker price and buyer price improvement");
  let expired=call(owner,&mut admitted,12,Request{action:4,amount:1,price:1,operation:id(111),..Default::default()}).await?;assert_eq!(expired["pending"],false);
  sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&id(111))).execute(&h.pool).await?;
- assert!(reconcile_coin_market(&worker,&mut restarted).await);assert_eq!(bank(h,id(40)).await?,11405);
+ assert!(reconcile_coin_market(&worker,&mut restarted).await);assert_eq!(bank(h,id(40)).await?,11374);
  {
   let mut state=shared.lock().map_err(|_|"coin peer")?;let wallet=state.wallets.get_mut(&uuid(&id(40))).ok_or("seller wallet")?;wallet.transferable=0;wallet.non_transferable=100;
  }
  let refused=call(owner,&mut admitted,13,Request{action:3,amount:25,price:100,operation:id(112),..Default::default()}).await?;
- assert_eq!(refused["pending"],true);assert_eq!(refused["error"],"insufficient_transferable");assert_eq!(bank(h,id(40)).await?,11355);
+ assert_eq!(refused["pending"],true);assert_eq!(refused["error"],"insufficient_transferable");assert_eq!(bank(h,id(40)).await?,11312);
  assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.non_transferable,100);
  // A delayed reserve cannot open an already expired offer or consume its opening fee.
  sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&id(112))).execute(&h.pool).await?;
  shared.lock().map_err(|_|"coin peer")?.wallets.get_mut(&uuid(&id(40))).ok_or("wallet")?.transferable=25;
  sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp()").execute(&h.pool).await?;
  assert!(reconcile_coin_market(&worker,&mut restarted).await);assert!(reconcile_coin_market(&worker,&mut restarted).await);
- assert_eq!(bank(h,id(40)).await?,11405);
+ assert_eq!(bank(h,id(40)).await?,11374);
  let conflict=call(owner,&mut admitted,14,Request{action:3,amount:31,price:100,operation:id(101),..Default::default()}).await?;assert_eq!(conflict["result"],"idempotency_conflict");
  let sum:i64=sqlx::query_scalar("SELECT coalesce(sum(bank_delta+escrow_delta+burn),0)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(sum,0);
- let fee:i64=sqlx::query_scalar("SELECT sum(burn)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(fee,169);
+ let fee:i64=sqlx::query_scalar("SELECT sum(burn)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(fee,206);
  assert_eq!(bank(h,id(40)).await?+bank(h,buyer_account).await?,20000-fee);
- if gift { gifts::exercise(h,authority,owner,&mut admitted).await?; }
+ if case == Scenario::Gift { gifts::exercise(h,authority,owner,&mut admitted).await?; }
  Ok(())
 }
+async fn check_capped_fee(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    let operation = id(101);
+    let before = bank(h, id(40)).await?;
+    let placed = call(
+        owner,
+        admitted,
+        1,
+        Request {
+            action: 3,
+            amount: 40,
+            price: 2_500_001,
+            operation,
+            ..Default::default()
+        },
+    )
+    .await?;
+    assert_eq!(placed["result"], "ok");
+    assert_eq!(placed["pending"], false);
+
+    let fee: i64 =
+        sqlx::query_scalar("SELECT fee FROM game_coin_operations WHERE operation_id=$1::uuid")
+            .bind(uuid(&operation))
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(fee, 2_500_000);
+    assert_eq!(before - bank(h, id(40)).await?, 2_500_000);
+    Ok(())
+}
+
 async fn bank(h:&Harness,account:[u8;16])->TestResult<i64>{Ok(sqlx::query_scalar("SELECT balance FROM game_account_bank_balances WHERE account_id=$1::uuid AND world_id=$2::uuid").bind(uuid(&account)).bind(uuid(&id(42))).fetch_one(&h.pool).await?)}
-async fn seed_gold(h:&Harness,accounts:impl IntoIterator<Item=([u8;16],[u8;16],u8)>)->TestResult{
+async fn seed_gold(h:&Harness,accounts:impl IntoIterator<Item=([u8;16],[u8;16],u8,i64)>)->TestResult{
  let mut seed=h.pool.begin().await?;sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
- for(account,character,tag)in accounts {
- sqlx::query("INSERT INTO game_account_bank_operations(operation_occurrence_id,transaction_id,event_id,kind,request_binding,acting_character_id,account_id,world_id,channel_id,runtime_scope_ownership_generation,amount,outcome,occurred_at,envelope_sha256,committed_at,planned_platinum_item_instance_id,planned_gold_item_instance_id,backpack_item_instance_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,sha256('coin-seed'),encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,1,10000,0,1,sha256('coin-seed'),0,encode($8,'hex')::uuid,encode($9,'hex')::uuid,encode($10,'hex')::uuid)")
- .bind(id(tag).as_slice()).bind(id(tag+1).as_slice()).bind(id(tag+2).as_slice()).bind(character.as_slice()).bind(account.as_slice()).bind(id(42).as_slice()).bind(id(43).as_slice()).bind(id(tag+3).as_slice()).bind(id(tag+4).as_slice()).bind(id(tag+6).as_slice()).execute(&mut *seed).await?;
- sqlx::query("INSERT INTO game_account_bank_entries(entry_id,transaction_id,account_id,world_id,kind,amount,balance_before,balance_after,acting_character_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,1,10000,0,10000,encode($5,'hex')::uuid)")
- .bind(id(tag+5).as_slice()).bind(id(tag+1).as_slice()).bind(account.as_slice()).bind(id(42).as_slice()).bind(character.as_slice()).execute(&mut *seed).await?;
- sqlx::query("INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,10000,encode($3,'hex')::uuid)").bind(account.as_slice()).bind(id(42).as_slice()).bind(id(tag+5).as_slice()).execute(&mut *seed).await?;
+ for(account,character,tag,amount)in accounts {
+ sqlx::query("INSERT INTO game_account_bank_operations(operation_occurrence_id,transaction_id,event_id,kind,request_binding,acting_character_id,account_id,world_id,channel_id,runtime_scope_ownership_generation,amount,outcome,occurred_at,envelope_sha256,committed_at,planned_platinum_item_instance_id,planned_gold_item_instance_id,backpack_item_instance_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,sha256('coin-seed'),encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,1,$11,0,1,sha256('coin-seed'),0,encode($8,'hex')::uuid,encode($9,'hex')::uuid,encode($10,'hex')::uuid)")
+ .bind(id(tag).as_slice()).bind(id(tag+1).as_slice()).bind(id(tag+2).as_slice()).bind(character.as_slice()).bind(account.as_slice()).bind(id(42).as_slice()).bind(id(43).as_slice()).bind(id(tag+3).as_slice()).bind(id(tag+4).as_slice()).bind(id(tag+6).as_slice()).bind(amount).execute(&mut *seed).await?;
+ sqlx::query("INSERT INTO game_account_bank_entries(entry_id,transaction_id,account_id,world_id,kind,amount,balance_before,balance_after,acting_character_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,1,$6,0,$6,encode($5,'hex')::uuid)")
+ .bind(id(tag+5).as_slice()).bind(id(tag+1).as_slice()).bind(account.as_slice()).bind(id(42).as_slice()).bind(character.as_slice()).bind(amount).execute(&mut *seed).await?;
+ sqlx::query("INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4,encode($3,'hex')::uuid)").bind(account.as_slice()).bind(id(42).as_slice()).bind(id(tag+5).as_slice()).bind(amount).execute(&mut *seed).await?;
  }
  seed.commit().await?;Ok(())
 }
@@ -247,5 +304,5 @@ async fn seed_gold(h:&Harness,accounts:impl IntoIterator<Item=([u8;16],[u8;16],u
 #[path="coin_market/gift.rs"]mod gifts;
 #[test]fn coin_transfer_postgres_real_caller_quote_fence_cross_world_lost_ack_and_replay()->TestResult{
  if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none(){return Ok(());}
- std::thread::Builder::new().stack_size(256<<20).spawn(||scenario(true).map_err(|e|e.to_string()))?.join().map_err(|_|"gift scenario panicked")??;Ok(())
+ std::thread::Builder::new().stack_size(256<<20).spawn(||scenario(Scenario::Gift).map_err(|e|e.to_string()))?.join().map_err(|_|"gift scenario panicked")??;Ok(())
 }

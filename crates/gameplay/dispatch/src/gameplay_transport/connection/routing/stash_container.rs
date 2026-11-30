@@ -1,6 +1,9 @@
 use super::super::{AdmittedSession, FreshAdmissionAuthority, SessionItemView};
 use super::Dispatch;
-use crate::durability::character_stash::container::{Quote, Request, Target};
+use crate::durability::{
+    DurabilityError,
+    character_stash::container::{Quote, Request, Target},
+};
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_protocol_oteryn::{ClientCommandView, container_batch::Request as WireRequest};
 use std::num::NonZeroU64;
@@ -37,20 +40,35 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         }
         _ => return Some(Dispatch::Unregistered),
     };
-    let may_write = matches!(&request, Request::Confirm { quote: Some(_), .. });
-    match authority
+    let result = authority
         .stash_container(admitted, command.command_id, request)
-        .await
+        .await;
+    if result.is_err()
+        && let Request::Confirm { preview, .. } = request
     {
+        // A quote-less confirmation can only read the original receipt. An
+        // unavailable or missing receipt after an error leaves the command outstanding.
+        let receipt = authority
+            .stash_container(
+                admitted,
+                command.command_id,
+                Request::Confirm { preview, quote: None },
+            )
+            .await
+            .ok()
+            .flatten()?;
+        return Some(Dispatch::CarriedBatch(receipt.reply));
+    }
+    match result {
         Ok(Some(result)) => {
             if let Some(quote) = result.quote {
                 *pending = Some((NonZeroU64::new(command.command_id)?, quote));
             }
             Some(Dispatch::CarriedBatch(result.reply))
         }
-        // A confirmation with a quote may have sent COMMIT. The authority
-        // currently erases the error, so preserve replay for that confirmation.
-        Err(()) if may_write => None,
-        Ok(None) | Err(()) => Some(Dispatch::Unregistered),
+        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout) => {
+            None
+        }
+        Ok(None) | Err(_) => Some(Dispatch::Unregistered),
     }
 }
