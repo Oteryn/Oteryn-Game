@@ -94,7 +94,9 @@ def equip_expiry_updates(root, records, pairs=EQUIP_EXPIRY_PAIRS):
         if edge['target'] != known({'key': target['key'], 'revision': target['revision']}):
             raise ValueError(f'TIMED_EQUIP_EXPIRY_EDGE:{item_id}:{kind}')
         if semantics.get('use_transform', {}).get('state') != 'KNOWN':
-            semantics['use_transform'] = known({'targets': []})
+            # Native admission requires the complete ordered set of transform slots.
+            semantics['use_transform'] = copy.deepcopy(definition)
+            return
         targets = semantics['use_transform']['value']['targets']
         for position, current in enumerate(targets):
             if current['kind'] == kind:
@@ -102,7 +104,7 @@ def equip_expiry_updates(root, records, pairs=EQUIP_EXPIRY_PAIRS):
                     raise ValueError(f'TIMED_EQUIP_EXPIRY_EDGE_CONFLICT:{item_id}:{kind}')
                 targets[position] = copy.deepcopy(edge)
                 return
-        targets.append(copy.deepcopy(edge))
+        raise ValueError(f'TIMED_EQUIP_EXPIRY_MISSING_EDGE:{item_id}:{kind}')
 
     projected = {}
     for base_id, worn_id in pairs.items():

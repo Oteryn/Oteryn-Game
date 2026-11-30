@@ -17,7 +17,7 @@ use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, I
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use crate::map::overlay::TilePos;
 use crate::map::view::{self, MapEntryKey, MapFacts};
-use oteryn_protocol_oteryn::world_map::MapDefinition;
+use oteryn_protocol_oteryn::world_map::{MAP_TARGET_BYTES, MapDefinition};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
@@ -59,6 +59,38 @@ impl WorldTamingTarget {
         identity.copy_from_slice(&digest[..16]);
         identity
     }
+}
+
+// Classify the base placement even if a replay has an old revision or
+// its carried tool handle has disappeared. Fresh admission validates both.
+fn is_world_machine(
+    index: &ItemDefinitionIndex,
+    overlay: &crate::map::overlay::ChannelOverlay,
+    facts: &impl MapFacts,
+    target: &WorldObjectTarget,
+) -> Option<()> {
+    let placement: &[u8; MAP_TARGET_BYTES] = target.placement.as_slice().try_into().ok()?;
+    let key = u64::from_be_bytes(placement[32..].try_into().ok()?);
+    let (pos, ordinal) = view::placement_of(key)?;
+    let tile = overlay.base().tile(pos.x, pos.y, pos.floor)?;
+    let (&id, _) = tile
+        .ids()
+        .iter()
+        .zip(tile.depths())
+        .filter(|(_, depth)| **depth == 0)
+        .nth(usize::from(ordinal))?;
+    let entry = facts.base_entry(pos, ordinal, id)?;
+    let MapDefinition::Item(reference) = entry.definition else {
+        return None;
+    };
+    let (key, _) = index.definition_at(reference)?;
+    (!entry.pickupable
+        && rules().iter().any(|rule| {
+            rule.single_item_use()
+                && rule.item_key != key
+                && rule.target_item_key.as_deref() == Some(key)
+        }))
+    .then_some(())
 }
 
 pub(super) fn world_item_rule(
@@ -146,28 +178,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         item_target: Option<ItemKey>,
         visible: bool,
     ) -> Result<Option<UseOutcome>, ()> {
-        // Object targets did not take the handle route. Preserve their
-        // receipt-first replay even when the selected tool was consumed.
-        if matches!(
-            intent.use_with_map_item,
-            Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
-                _
-            ))
-        ) && let Some(result) = self
-            .use_carried_quest_item(actor, command, &intent, source, None, None)
-            .await?
-        {
-            return Ok(Some(result));
-        }
-        if let Some(result) = self
-            .use_quest_tool_object(actor, command, &intent, source)
-            .await?
-        {
-            return Ok(Some(result));
-        }
         let world_object = matches!(intent.use_with_map_item, Some(MapUseTarget::Object(_)));
+        let world_machine = if let Some(MapUseTarget::Object(target)) = &intent.use_with_map_item
+            && let Some(map) = self.bundle_map()
+            && let Some(index) = self
+                .active_generation
+                .and_then(crate::content::ActiveGeneration::native_gameplay)
+                .and_then(|native| native.item_index())
+        {
+            is_world_machine(index, &map.overlay, &map.facts.pinned(), target).is_some()
+        } else {
+            false
+        };
+        // Machine receipts have their own durable owner. Reconcile them before
+        // quest work or fresh input admission, including after tool consumption.
+        if !world_machine {
+            if world_object
+                && let Some(result) = self
+                    .use_carried_quest_item(actor, command, &intent, source, None, None)
+                    .await?
+            {
+                return Ok(Some(result));
+            }
+            if let Some(result) = self
+                .use_quest_tool_object(actor, command, &intent, source)
+                .await?
+            {
+                return Ok(Some(result));
+            }
+        }
         match self
-            .tame(actor, command, intent, source, item_target, visible)
+            .tame(
+                actor,
+                command,
+                intent,
+                (source, item_target),
+                visible,
+                world_machine,
+            )
             .await
         {
             Ok(value) => Ok(value.map(outcome)),
@@ -175,7 +223,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // The USE router maps a returned world-object error to a final refusal.
             // On an unavailable taming receipt or write, leave the command pending
             // for the router's deadline. The attempt has released its owner guards.
-            Err(None) if world_object => std::future::pending().await,
+            Err(None) if world_machine => std::future::pending().await,
             Err(None) => Err(()),
         }
     }
@@ -332,10 +380,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         intent: UseIntent,
-        source: Option<ItemKey>,
-        item_target: Option<ItemKey>,
+        items: (Option<ItemKey>, Option<ItemKey>),
         visible: bool,
+        world_machine: bool,
     ) -> Result<Option<UseDisposition>, Option<UseDisposition>> {
+        let (source, item_target) = items;
         let reject = Some(UseDisposition::Rejected);
         let Some(native) = self
             .active_generation
@@ -387,17 +436,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let binding: [u8; 32] =
             Sha256::digest(encode_item_use_intent(&intent).map_err(|_| reject)?).into();
-        let _permit = self.spell_lane_permit().await.ok_or(reject)?;
-        match self
-            .root
-            .read_mount_taming_receipt(self.character, fence, command_ref, binding)
-            .await
-        {
-            Ok(Some(_)) => return Ok(Some(UseDisposition::Committed)),
-            Ok(None) => {}
-            Err(ItemUseError::Unavailable(_)) => return Err(None),
-            Err(_) => return Err(reject),
-        }
+        let mut permit = if world_machine {
+            None
+        } else {
+            Some(self.spell_lane_permit().await.ok_or(reject)?)
+        };
+        let _permit = loop {
+            match self
+                .root
+                .read_mount_taming_receipt(self.character, fence, command_ref, binding)
+                .await
+            {
+                Ok(Some(_)) => return Ok(Some(UseDisposition::Committed)),
+                Ok(None) => {}
+                Err(ItemUseError::Unavailable(_)) => return Err(None),
+                Err(_) => return Err(reject),
+            }
+            if let Some(permit) = permit {
+                break permit;
+            }
+            // A prior machine attempt can commit while this replay waits for
+            // the lane. Check again before interpreting its missing tool.
+            permit = Some(self.spell_lane_permit().await.ok_or(None)?);
+        };
         let inventory = match self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
@@ -494,7 +555,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if intent.use_with.is_some() && !visible {
             return Err(Some(UseDisposition::NoTarget));
         }
-        let mut runtime = self.runtime.lock().await;
+        let (mut runtime, world_states) = loop {
+            let runtime = self.runtime.lock().await;
+            if !world_machine {
+                break (runtime, None);
+            }
+            if let Ok(states) = self.states.spell_states.try_lock() {
+                break (runtime, Some(states));
+            }
+            // Preserve runtime-before-spell-state acquisition without holding
+            // the runtime while another operation finishes with spell state.
+            drop(runtime);
+            drop(self.states.spell_states.lock().await);
+        };
         let creature_target = intent.use_with.and_then(|wanted| {
             runtime
                 .visible_entities()
@@ -507,7 +580,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|c| (wanted, c.actor))
         });
         let source_key = &entry.item.definition.production_key;
-        let world_target = if let Some(MapUseTarget::Object(target)) = &intent.use_with_map_item
+        let world_target = if world_machine
+            && let Some(MapUseTarget::Object(target)) = &intent.use_with_map_item
             && let Some(map) = self.bundle_map()
             && item_target.is_none()
         {
@@ -564,7 +638,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(reject);
         }
-        let states = self.states.spell_states.lock().await;
+        let states = match world_states {
+            Some(states) => states,
+            None => self.states.spell_states.lock().await,
+        };
         if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id) {
             return Err(reject);
         }
@@ -658,9 +735,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             draw,
             achievements,
         };
-        let mut guard = CommitGuard {
-            runtime: &mut runtime,
-            uncertain: true,
+        let mut guard = if world_target.is_some() {
+            // The machine remains in place. Only the fenced durable transaction
+            // can change the tool or grant, so no runtime recovery is needed.
+            drop(runtime);
+            None
+        } else {
+            Some(CommitGuard {
+                runtime: &mut runtime,
+                uncertain: true,
+            })
         };
         match self
             .root
@@ -669,25 +753,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(receipt)) => {
                 let (_, remove, text) = rule.effects(receipt.outcome).ok_or(reject)?;
-                if remove && let Some((_, target)) = creature_target {
+                if remove
+                    && let Some((_, target)) = creature_target
+                    && let Some(guard) = &mut guard
+                {
                     guard
                         .runtime
                         .remove_mount_taming_subject(target, &rule.creature_key)
                         .map_err(|_| None)?;
                 }
-                guard.uncertain = false;
+                if let Some(guard) = &mut guard {
+                    guard.uncertain = false;
+                }
                 self.states
                     .chat
                     .push_party_spell_feedback(command.game_session_id, text);
                 Ok(Some(UseDisposition::Committed))
             }
             Ok(None) => {
-                guard.uncertain = false;
+                if let Some(guard) = &mut guard {
+                    guard.uncertain = false;
+                }
                 Err(Some(UseDisposition::RequirementNotMet))
             }
             Err(ItemUseError::Unavailable(_)) => Err(None),
             Err(error) => {
-                guard.uncertain = false;
+                if let Some(guard) = &mut guard {
+                    guard.uncertain = false;
+                }
                 Err(Some(if matches!(error, ItemUseError::StaleState) {
                     UseDisposition::StaleState
                 } else {
