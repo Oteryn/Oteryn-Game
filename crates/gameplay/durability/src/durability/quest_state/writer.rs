@@ -1085,6 +1085,10 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        let scenario_binding = super::super::world_event::scenario::binding(&request.transition_key)?;
+        if scenario_binding.is_some() && context.is_none() && reward_admission.is_none() {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
         let lionheart = super::hero_of_bounac::prepare(&request)
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
         let wayfarer = super::wrath_sleeping_dragon::prepare(&request)
@@ -1524,7 +1528,19 @@ impl DurabilityRoot {
                     // The existing ledger scopes non-counter event receipts to
                     // the World/server save. Capture that scope before its active
                     // gate and fence publication against a concurrent save switch.
-                    let save_event_epoch = if transition.world_change.as_deref().is_some_and(|change|
+                    let scenario_progress = if let Some(binding) = &scenario_binding {
+                        if !binding.matches(&transition.quest, transition.completes, transition.world_change.as_deref()) {
+                            return Err(DurabilityError::InvalidStoredState);
+                        }
+                        let progress = binding.admit(&mut tx, fence.runtime_scope.world_id(), id).await?;
+                        let Some(progress) = progress else {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        };
+                        Some(progress)
+                    } else { None };
+                    let save_event_epoch = if let Some(progress) = &scenario_progress {
+                        Some(progress.epoch.clone())
+                    } else if transition.world_change.as_deref().is_some_and(|change|
                         oteryn_gameplay_world_change::counter::CounterKind::from_key(change).is_none()) {
                         let epoch: Option<String> = sqlx::query_scalar("SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid")
                             .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
@@ -1533,7 +1549,7 @@ impl DurabilityRoot {
                         };
                         Some(epoch)
                     } else { None };
-                    if let Some(change) = transition.world_change.as_deref() {
+                    if scenario_progress.is_none() && let Some(change) = transition.world_change.as_deref() {
                         let active = if change.starts_with("raid:") {
                             super::super::raid_runner::quest_raid_is_active(&mut tx, &fence, change).await?
                         } else if change == oteryn_gameplay_quests::quest::shared_world_progress::PERSONAL_SERVER_SAVE_SCOPE {
@@ -2290,7 +2306,7 @@ impl DurabilityRoot {
                     // The same native receipt that owns shared Hive/Deeplings credit
                     // also owns personal progress in this World occurrence. Historical
                     // replay returned earlier, so it cannot attach to a later save.
-                    if transition.world_change.is_some()
+                    if save_event_epoch.is_some() || transition.world_change.is_some()
                         || oteryn_gameplay_quests::quest::shared_world_progress::records_counter_progress(transition)
                     {
                         let projected = sqlx::query("INSERT INTO game_character_event_quest_progress(character_id,world_id,reset_epoch,committed_character_revision,quest_key,transition_key,completes,track_keys,values_after) SELECT r.character_id,a.world_id,a.reset_epoch,r.committed_character_revision,r.quest_key,r.transition_key,r.completes,r.track_keys,r.values_after FROM game_character_quest_receipts r JOIN game_world_reset_active a ON a.world_id=encode($3,'hex')::uuid WHERE r.character_id=encode($1,'hex')::uuid AND r.committed_character_revision=$2::text::numeric AND ($4::text IS NULL OR a.reset_epoch=$4::text::numeric)")
@@ -2300,6 +2316,9 @@ impl DurabilityRoot {
                             tx.rollback().await?;
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
+                    }
+                    if let Some(progress) = &scenario_progress {
+                        progress.write(&mut tx, fence.runtime_scope.world_id()).await?;
                     }
                     if let Some(input)=&flame {
                         super::rotten_flame::record(&mut tx,fence,input,&binding).await?;

@@ -6,4 +6,5 @@ pub mod daily;
 pub mod decision;
 pub mod owner;
 pub mod rules;
+pub mod scenario;
 pub mod scheduled;

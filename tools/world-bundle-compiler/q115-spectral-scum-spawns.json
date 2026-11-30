@@ -1,0 +1,76 @@
+{
+  "family": "Spawn.Source",
+  "coordinate_frame": "global-target-2026-09-27",
+  "records": [
+    {
+      "declaration": {
+        "identity": {
+          "key": "oteryn:spawn-source/pirate-lighthouse-spectral-scum",
+          "revision": "definition-r1"
+        },
+        "centre": {
+          "x": 32225,
+          "y": 32295,
+          "floor": 7
+        },
+        "points": [
+          {
+            "cell": {
+              "x": 32225,
+              "y": 32295,
+              "floor": 7
+            },
+            "creature": "oteryn:creature.spectral_scum",
+            "direction": "north",
+            "respawn_ms": 7200000
+          },
+          {
+            "cell": {
+              "x": 32227,
+              "y": 32295,
+              "floor": 7
+            },
+            "creature": "oteryn:creature.spectral_scum",
+            "direction": "north",
+            "respawn_ms": 7200000
+          },
+          {
+            "cell": {
+              "x": 32225,
+              "y": 32297,
+              "floor": 7
+            },
+            "creature": "oteryn:creature.spectral_scum",
+            "direction": "north",
+            "respawn_ms": 7200000
+          },
+          {
+            "cell": {
+              "x": 32226,
+              "y": 32298,
+              "floor": 7
+            },
+            "creature": "oteryn:creature.spectral_scum",
+            "direction": "north",
+            "respawn_ms": 7200000
+          },
+          {
+            "cell": {
+              "x": 32229,
+              "y": 32299,
+              "floor": 7
+            },
+            "creature": "oteryn:creature.spectral_scum",
+            "direction": "north",
+            "respawn_ms": 7200000
+          }
+        ]
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/event_creatures/spectral_scum.lua",
+        "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+        "CHOSEN_OTERYN_APPROXIMATION: 2-hour home respawn on open ground near the lighthouse instead of city raids."
+      ]
+    }
+  ]
+}

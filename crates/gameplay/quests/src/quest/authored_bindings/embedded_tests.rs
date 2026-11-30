@@ -788,3 +788,55 @@ mod main_native_contract {
         Ok(())
     }
 }
+
+#[test]
+fn q115_pirate_scenario_lowers_npc_capture_and_terrain_to_native_transitions() -> Result<(), String>
+{
+    use crate::quest::{QuestEffectKind, loader, reward_callbacks};
+    let loaded =
+        loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let quest = catalogue
+        .authored_bindings()
+        .ok_or("authored bindings")?
+        .quests
+        .iter()
+        .find(|quest| quest.quest == "oteryn:quest.authored.a_pirate_s_death_to_me")
+        .ok_or("pirate quest")?;
+    let capture = quest
+        .stages
+        .iter()
+        .find_map(|stage| match &stage.trigger {
+            super::super::Trigger::CarriedUse { callback } => Some(callback),
+            _ => None,
+        })
+        .ok_or("carried capture")?;
+    assert!(capture.capture_creature);
+    assert_eq!(
+        capture.creature_target.as_deref(),
+        Some("oteryn:creature.spectral_scum")
+    );
+    let counter = capture.counter.as_ref().ok_or("capture counter")?;
+    assert!(reward_callbacks::primary_transition(capture)?.effects.iter().any(|effect|
+        effect.track == counter.track && effect.effect == QuestEffectKind::Add(1)));
+    for stage in &quest.stages {
+        let transition = stage.transition(&quest.quest)?;
+        assert_eq!(catalogue.transition(&transition.key), Some(&transition));
+    }
+    let reward = quest
+        .stages
+        .iter()
+        .find_map(|stage| match &stage.trigger {
+            super::super::Trigger::NpcDialogue { callback, .. } if stage.completes => {
+                Some(callback)
+            }
+            _ => None,
+        })
+        .ok_or("Smaralda reward")?;
+    assert!(reward.per_occurrence_mint);
+    assert_eq!(
+        reward.give.as_ref().map(|give| give.item.as_str()),
+        Some("oteryn:item.tibia.i5927")
+    );
+    Ok(())
+}
