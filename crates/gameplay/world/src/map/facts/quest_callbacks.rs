@@ -719,9 +719,7 @@ impl CallbackStates {
 /// A reservation owns one map revision without holding a mutex across a durable pass.
 pub struct SourceBossLeverProjection {
     callbacks: Arc<Mutex<Arc<CallbackStates>>>,
-    key: u64,
-    next: u64,
-    after: EntryFacts,
+    changes: Vec<(u64, u64, EntryFacts)>,
     reserved: bool,
 }
 
@@ -732,8 +730,10 @@ impl SourceBossLeverProjection {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let states = Arc::make_mut(&mut states);
-        states.reserved.remove(&self.key);
-        states.changed.insert(self.key, (self.next, self.after));
+        for &(key, next, after) in &self.changes {
+            states.reserved.remove(&key);
+            states.changed.insert(key, (next, after));
+        }
         self.reserved = false;
     }
 }
@@ -745,7 +745,10 @@ impl Drop for SourceBossLeverProjection {
                 .callbacks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            Arc::make_mut(&mut states).reserved.remove(&self.key);
+            let states = Arc::make_mut(&mut states);
+            for &(key, _, _) in &self.changes {
+                states.reserved.remove(&key);
+            }
         }
     }
 }
@@ -2059,21 +2062,39 @@ impl BundleFacts {
         expected: u64,
         after: EntryFacts,
     ) -> Option<SourceBossLeverProjection> {
-        let next = expected.checked_add(1)?;
-        let mut states = self.callbacks.lock().ok()?;
-        let current = states.changed.get(&key).map_or_else(
-            || states.phase_revision(key).unwrap_or(0),
-            |(revision, _)| *revision,
-        );
-        if current != expected || states.key_reserved(key) || !states.has_capacity(1) {
+        self.reserve_encounter_objects((key, expected, after), None)
+    }
+
+    /// Reserve the exact callback source and optional remote prop as one publication.
+    pub fn reserve_encounter_objects(
+        &self,
+        source: (u64, u64, EntryFacts),
+        target: Option<(u64, u64, EntryFacts)>,
+    ) -> Option<SourceBossLeverProjection> {
+        if target.is_some_and(|(key, _, _)| key == source.0) {
             return None;
         }
-        Arc::make_mut(&mut states).reserved.insert(key);
+        let mut states = self.callbacks.lock().ok()?;
+        let count = 1 + usize::from(target.is_some());
+        if !states.has_capacity(count) {
+            return None;
+        }
+        let mut changes = Vec::with_capacity(count);
+        for (key, expected, after) in std::iter::once(source).chain(target) {
+            let current = states.changed.get(&key).map_or_else(
+                || states.phase_revision(key).unwrap_or(0),
+                |(revision, _)| *revision,
+            );
+            if current != expected || states.key_reserved(key) {
+                return None;
+            }
+            changes.push((key, expected.checked_add(1)?, after));
+        }
+        let reserved = &mut Arc::make_mut(&mut states).reserved;
+        reserved.extend(changes.iter().map(|(key, _, _)| *key));
         Some(SourceBossLeverProjection {
             callbacks: Arc::clone(&self.callbacks),
-            key,
-            next,
-            after,
+            changes,
             reserved: true,
         })
     }

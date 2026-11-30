@@ -67,6 +67,7 @@ fn scenario_case(
         "questpc7-grave-completed-scarlett" => "questpc7-grave",
         other => other,
     };
+    let blood_brothers = name.starts_with("blood-brothers-");
     let sidec_npc = name.starts_with("sidec-");
     let name = name.strip_prefix("sidec-").unwrap_or(name);
     let koshei = name == super::super::koshei_the_deathless_journey_fixtures::NAME;
@@ -810,7 +811,9 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if ghost_cliff {
+    let world = if blood_brothers {
+        super::super::blood_brothers::world(&callback, trigger)?
+    } else if ghost_cliff {
         let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
         world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
     } else if hunter_hymn {
@@ -1102,7 +1105,8 @@ fn scenario_case(
         world(&callback, trigger)?
     };
     run(async |admin| {
-        let h = if shared_rewards
+        let h = if blood_brothers
+            || shared_rewards
             || qengine_reward
             || outfit_world
             || matches!(
@@ -3790,6 +3794,10 @@ fn scenario_case(
                 },
             ))
             .await?;
+        } else if blood_brothers {
+            Box::pin(super::super::blood_brothers::exercise(
+                &mut owner, &mut admitted, &h, &callback, trigger,
+            )).await?;
         } else if callback.item_on_target.is_some()
             || name == "outlaw-camp-door"
             || name == "travelling-trader-delivery"

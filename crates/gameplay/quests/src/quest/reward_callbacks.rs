@@ -474,9 +474,13 @@ impl RewardCallback {
             }
             (None, Some(_)) => false,
             (Some(source), None) => {
-                matches!(self.take.as_slice(), [input]
-                if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
-                    && (self.give.is_none() || self.creature_target.is_some())
+                (matches!(self.take.as_slice(), [input]
+                    if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
+                    && (self.give.is_none() || self.creature_target.is_some()))
+                    || (self.corpse_target.is_some()
+                        && self.take.is_empty()
+                        && matches!(self.present.as_slice(), [tool]
+                            if tool.item == *source && tool.count == 1 && tool.fluid_subtype.is_none()))
             }
             (None, None) => true,
         }
@@ -3485,7 +3489,7 @@ mod tests {
             .map(|callback| callback.key.as_str())
             .collect::<BTreeSet<_>>();
         assert_eq!(actual_wayland_exchanges, wayland_exchanges);
-        assert_eq!(programmes.len() - actual_wayland_exchanges.len(), 168);
+        assert_eq!(programmes.len() - actual_wayland_exchanges.len(), 179);
         let published = published_markers::keys()?;
         for callback in &programmes {
             assert!(callback.key.starts_with("oteryn:quest-reward/questpc7-"));

@@ -386,7 +386,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(crate::map::facts::QuestCallbackProjection::TimedTargetTransform {
                 key, ..
             }) => Some(*key),
-            _ => None,
+            _ => callback.effects.encounter_deployment.as_ref().map(|_| key),
         };
         if let Some(target) =
             projection_target.or_else(|| callback.has_fenced_regrowth_reward().then_some(key))
@@ -1129,7 +1129,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        if durable && callback.effects.encounter.is_some() {
+        let deploy = callback.effects.encounter_deployment.is_some();
+        if durable && callback.effects.encounter.is_some() && !deploy {
             let preflight = self.execute_quest_encounter(
                 runtime,
                 states,
@@ -1180,7 +1181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-        if callback.effects.encounter.is_some() && callback.has_personal_state() {
+        if callback.effects.encounter.is_some() && callback.has_personal_state() && !deploy {
             let ready = self.preflight_personal_quest_encounter(
                 runtime,
                 states,
@@ -1386,6 +1387,65 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     None
                 };
+            let deployment = if deploy {
+                let target = match projection.as_ref() {
+                    Some(QuestCallbackProjection::TimedTargetTransform {
+                        key,
+                        expected,
+                        after,
+                        ..
+                    }) => Some((*key, *expected, *after)),
+                    None => None,
+                    _ => return UseDisposition::Rejected,
+                };
+                let Some(objects) = map
+                    .facts
+                    .reserve_encounter_objects((key, expected_revision, after), target)
+                else {
+                    self.states
+                        .quest_callbacks
+                        .release_unstaged_encounter(session);
+                    return UseDisposition::Rejected;
+                };
+                let Some(reservation) = personal_reservation.as_mut() else {
+                    return UseDisposition::Rejected;
+                };
+                let native = match self.stage_encounter_deployment(
+                    runtime,
+                    states,
+                    actor,
+                    session,
+                    map,
+                    callback,
+                    key,
+                    expected_revision,
+                    after,
+                    cause,
+                    reservation,
+                ) {
+                    Ok(native) => native,
+                    Err(disposition) => {
+                        self.states
+                            .quest_callbacks
+                            .release_unstaged_encounter(session);
+                        return disposition;
+                    }
+                };
+                let Ok(mut pending) = self.states.quest_callbacks.records.lock() else {
+                    return UseDisposition::Rejected;
+                };
+                let Some(record) = pending.get_mut(&session) else {
+                    return UseDisposition::Rejected;
+                };
+                let participants = native.participant_sessions().collect::<Vec<_>>();
+                if !record.participants.is_empty() && record.participants != participants {
+                    return UseDisposition::Rejected;
+                }
+                record.participants = participants;
+                Some((native, objects))
+            } else {
+                None
+            };
             let outcome = if let Some(input) = &flame {
                 slot.commit_rotten_flame_use(
                     self.root,
@@ -1417,6 +1477,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             };
+            if let Some((native, objects)) = deployment
+                && matches!(
+                    &outcome,
+                    Ok(QuestTransitionOutcome::Committed(_)
+                        | QuestTransitionOutcome::AlreadyCommitted(_))
+                )
+            {
+                #[cfg(test)]
+                if self
+                    .states
+                    .quest_callbacks
+                    .interrupt_after_commit
+                    .swap(false, std::sync::atomic::Ordering::AcqRel)
+                {
+                    return UseDisposition::Rejected;
+                }
+                self.publish_staged_encounter(
+                    native,
+                    states,
+                    map,
+                    objects,
+                    personal_reservation.as_mut(),
+                );
+            }
             if callback.key == oteryn_gameplay_quests::quest::dreamer_carrot::KEY
                 && matches!(&outcome,Ok(QuestTransitionOutcome::Refused(
                     oteryn_gameplay_quests::quest::QuestRefusal::SourceOfferingMissing
@@ -1489,6 +1573,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     self.apply_committed_quest_copy(session, fresh, committed);
                     if callback.effects.encounter.is_some()
+                        && !deploy
                         && !self.refresh_grizzly_kill_snapshot_in_turn(runtime, session)
                     {
                         self.schedule_quest_refresh(session);
@@ -1589,6 +1674,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                 )
                 .await;
+        }
+        if deploy {
+            if let Ok(mut pending) = self.states.quest_callbacks.records.lock() {
+                pending.remove(&session);
+            }
+            if let Some(message) = success_message {
+                self.states.chat.push_quest_feedback(session, &message);
+            }
+            return UseDisposition::Committed;
         }
         let merchant_projected = if callback.effects.encounter.is_some() && !close {
             let disposition = if let Some(kind) = coffin {

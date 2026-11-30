@@ -3475,6 +3475,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(entry) = taken.entry() else {
                 return DrainOutcome::Deferred;
             };
+            if !self
+                .settle_quest_encounter_death(entry.target, &entry.creature, entry.facts.corpse)
+                .await
+            {
+                taken.requeue();
+                return DrainOutcome::Deferred;
+            }
             let report = DurableKillSettle {
                 admission: self,
                 fence,

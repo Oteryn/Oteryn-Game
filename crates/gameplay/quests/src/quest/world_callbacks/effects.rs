@@ -113,6 +113,9 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_presence: Option<ItemPresence>,
     pub encounter: Option<Encounter>,
+    /// Stage an immediate native wave with the fenced source callback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encounter_deployment: Option<EncounterDeployment>,
 }
 
 /// The original wire shapes retain distinct owners: a child quest or the current quest.
@@ -323,6 +326,61 @@ pub struct Encounter {
     pub phase: Option<EncounterPhase>,
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EncounterDeployment {
+    InPlace {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sex: Option<EncounterSex>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_clear: Option<ClearedEncounterWave>,
+    },
+    Area {
+        minimum: Position,
+        maximum: Position,
+        destination: Position,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EncounterSex {
+    Female,
+    Male,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ClearedEncounterWave {
+    pub destination: Position,
+    pub monsters: Vec<EncounterMonster>,
+}
+
+impl EncounterDeployment {
+    pub fn sex(&self) -> Option<EncounterSex> {
+        match self {
+            Self::InPlace { sex, .. } => *sex,
+            Self::Area { .. } => None,
+        }
+    }
+
+    pub fn destination(&self, at: Position) -> Option<Position> {
+        match *self {
+            Self::Area {
+                minimum,
+                maximum,
+                destination,
+            } if at.floor == minimum.floor
+                && (minimum.x..=maximum.x).contains(&at.x)
+                && (minimum.y..=maximum.y).contains(&at.y) =>
+            {
+                Some(destination)
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
@@ -431,6 +489,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
     if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {
         return false;
     }
+    let deployment = effects.encounter_deployment.as_ref();
     let inputs = &effects.carried_inputs;
     let unique: BTreeSet<_> = inputs.iter().map(|input| &input.item).collect();
     if inputs.len() > 8
@@ -438,6 +497,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
         || inputs.iter().any(|input| {
             input.count == 0
                 || input.count > 100
+                || (input.fluid_subtype.is_some() && (deployment.is_none() || input.count != 1))
                 || !super::super::valid_quest_key(&input.item)
                 || callback
                     .item_on_target
@@ -445,12 +505,12 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     .is_some_and(|target| target.item == input.item)
         })
         || (!inputs.is_empty()
-            && (callback.trigger != Trigger::Use
+            && ((callback.trigger != Trigger::Use && deployment.is_none())
                 || !callback.has_state()
                 || callback.is_read_only()
                 || effects.scene.is_some()
                 || effects.portals.is_some()
-                || effects.encounter.is_some()
+                || (effects.encounter.is_some() && deployment.is_none())
                 || effects.item_cycle.is_some()))
     {
         return false;
@@ -749,11 +809,16 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || target.from == 0
                 || target.to == 0
                 || target.from == target.to
-                || !(1..=3_600_000).contains(&target.reset_after_ms)
+                || ((target.reset_after_ms == 0) != deployment.is_some())
+                || target.reset_after_ms > 3_600_000
                 || callback.actor_kind != ActorKind::Player
-                || (callback.trigger != Trigger::Use && !callback.has_fenced_step_reward())
+                || (callback.trigger != Trigger::Use
+                    && !callback.has_fenced_step_reward()
+                    && deployment.is_none())
                 || !callback.has_personal_state()
-                || (callback.item_on_target.is_none() && !callback.has_fenced_step_reward())
+                || (callback.item_on_target.is_none()
+                    && !callback.has_fenced_step_reward()
+                    && deployment.is_none())
                 || callback
                     .selector
                     .native
@@ -767,7 +832,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || effects.portals.is_some()
                 || effects.item_presence.is_some()
                 || effects.item_cycle.is_some()
-                || effects.encounter.is_some()
+                || (effects.encounter.is_some() && deployment.is_none())
         })
         || effects.transform == Some(0)
         || (effects.facing.is_some() && callback.teleport.is_none())
@@ -918,8 +983,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     && callback.offerings.iter().all(|offering| {
                         offering.item == "oteryn:item.tibia.i3083" && offering.count == 1
                     })))
-            && callback.item_on_target.is_none()
-            && encounter.players.len() == 1
+            && (callback.item_on_target.is_none() || deployment.is_some())
+            && (encounter.players.len() == 1 || deployment.is_some())
             && encounter.timing.is_none()
             && effects.item_reward.is_none()
             && effects.outfit_reward.is_none()
@@ -981,6 +1046,27 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    if deployment.is_some()
+        && !(effects.encounter.is_some()
+            && callback.requires_world_admission
+            && callback.has_state_writes()
+            && callback.actor_kind == ActorKind::Player
+            && matches!(callback.trigger, Trigger::Use | Trigger::StepIn)
+            && !callback.reversible
+            && !callback.opening_only
+            && callback.lever.is_none()
+            && callback.offerings.is_empty()
+            && callback.passages.is_empty()
+            && callback.teleport.is_none()
+            && callback.item_reward().is_none()
+            && effects.outfit_reward.is_none()
+            && effects.mount_reward.is_none()
+            && callback.item_on_target.as_ref().is_none_or(|item| {
+                item.selected_instance && !item.target_remove && item.target_replacement.is_none()
+            }))
+    {
+        return false;
+    }
     if let Some(encounter) = &effects.encounter {
         let in_room = |p: Position| {
             p.floor == encounter.room_min.floor
@@ -992,9 +1078,63 @@ pub(super) fn valid(callback: &Callback) -> bool {
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
         let source_party = encounter.phase.is_some();
         let delayed = encounter.phase == Some(EncounterPhase::CourtWarlock);
+        if let Some(deployment) = deployment {
+            if !encounter.players.is_empty() || encounter.timing.is_some() || source_party {
+                return false;
+            }
+            match *deployment {
+                EncounterDeployment::InPlace { ref on_clear, .. } => {
+                    if !callback.selector.position.is_some_and(in_room)
+                        || on_clear.as_ref().is_some_and(|wave| {
+                            !pos(wave.destination)
+                                || wave.destination.floor == encounter.room_min.floor
+                                || !(1..=8).contains(&wave.monsters.len())
+                                || wave
+                                    .monsters
+                                    .iter()
+                                    .map(|monster| monster.position)
+                                    .collect::<BTreeSet<_>>()
+                                    .len()
+                                    != wave.monsters.len()
+                                || wave.monsters.iter().any(|monster| {
+                                    let at = monster.position;
+                                    at == wave.destination
+                                        || at.floor != wave.destination.floor
+                                        || at.x.abs_diff(wave.destination.x) >= 32
+                                        || at.y.abs_diff(wave.destination.y) >= 32
+                                        || !super::super::valid_quest_key(&monster.creature)
+                                })
+                        })
+                    {
+                        return false;
+                    }
+                }
+                EncounterDeployment::Area {
+                    minimum,
+                    maximum,
+                    destination,
+                } => {
+                    if !pos(minimum)
+                        || minimum.floor != maximum.floor
+                        || minimum.x > maximum.x
+                        || minimum.y > maximum.y
+                        || maximum.x - minimum.x >= 32
+                        || maximum.y - minimum.y >= 32
+                        || !in_room(destination)
+                        || in_room(minimum)
+                        || unique_monsters.contains(&destination)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
         if (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
-            || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
+            || (encounter.minimum_level == 0
+                && !source_party
+                && deployment.is_none()
+                && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {
                 !encounter.players.is_empty()
                     || !callback.offerings.is_empty()
@@ -1012,8 +1152,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
                         * (u64::from(encounter.room_max.y.saturating_sub(encounter.room_min.y)) + 1)
                         > 4096
             } else {
-                !(1..=if encounter.phase.is_some() { 16 } else { 8 })
-                    .contains(&encounter.players.len())
+                deployment.is_none()
+                    && !(1..=if encounter.phase.is_some() { 16 } else { 8 })
+                        .contains(&encounter.players.len())
             }
             || !(usize::from(!delayed)..=if encounter.phase.is_some() { 16 } else { 8 })
                 .contains(&encounter.monsters.len())
@@ -1256,6 +1397,41 @@ mod phase_tests {
         }))?;
         let encoded = serde_json::to_value(encounter)?;
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod encounter_deployment_tests {
+    #[test]
+    fn blood_brothers_deployments_require_an_admitted_world_write() -> Result<(), String> {
+        let callbacks = super::super::load()?;
+        let mut checked = 0;
+        for row in callbacks.into_iter().filter(|callback| {
+            callback.key.contains("blood-brothers-")
+                && callback.effects.encounter_deployment.is_some()
+        }) {
+            let mut document = serde_json::json!({"schema": 1, "callbacks": [row]});
+            super::super::parse(&document.to_string())?;
+            document["callbacks"][0]["requires_world_admission"] = serde_json::json!(false);
+            assert!(super::super::parse(&document.to_string()).is_err());
+            checked += 1;
+        }
+        assert!(checked >= 2);
+        Ok(())
+    }
+
+    #[test]
+    fn blood_brothers_native_catalogue_has_the_ash_and_crest_transitions() -> Result<(), String> {
+        let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        for row in crate::quest::reward_callbacks::load_for(loaded.catalogue())?
+            .into_iter()
+            .filter(|row| row.key.contains("questpc7-blood-brothers-"))
+        {
+            let transition = loaded.catalogue().transition(&row.key).ok_or(&row.key)?;
+            assert_eq!(transition.completes, row.key.ends_with("report-10"));
+        }
         Ok(())
     }
 }
