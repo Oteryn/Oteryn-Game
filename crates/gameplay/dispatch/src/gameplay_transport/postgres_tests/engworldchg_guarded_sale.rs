@@ -181,7 +181,7 @@ fn engworldchg_guarded_wood_exchange_real_dispatch_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("engworldchg-guarded-sale", move || {
         let (entry_callback, catalogue) = fixture()?;
         let entry = entry_callback.selector.position.ok_or("entry")?;
-        let world = super::engworldchg_journals_fixtures::scene(&entry_callback, &entry_callback)?;
+        let world = super::engworldchg_journals_fixtures::scene(&entry_callback, &entry_callback, None)?;
         run(async move |admin| {
             let h = Harness::create_with_admission_seed(
                 admin,

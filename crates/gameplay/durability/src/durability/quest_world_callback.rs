@@ -548,15 +548,14 @@ pub(super) async fn consume(
     {
         return Ok(false);
     }
-    if oteryn_gameplay_quests::quest::hive_access::checkpoint_stage(&callback.key).is_some()
-        && !super::world_event::changes::callbacks::hive_gate_permitted(
-            tx,
-            world_id,
-            context.reset_epoch,
-            fence.character_id,
-            &callback.key,
-        )
-        .await?
+    if !super::world_event::changes::callbacks::hive_gate_permitted(
+        tx,
+        world_id,
+        context.reset_epoch,
+        fence.character_id,
+        &callback.key,
+    )
+    .await?
     {
         return Ok(false);
     }
