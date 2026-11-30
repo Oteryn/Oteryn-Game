@@ -134,6 +134,12 @@ def replay_targets():
                 targets.setdefault(row, []).append(
                     (f"oteryn-{Path(package).name}", test, capture_names(row, source))
                 )
+    w13 = PHASES / "client_row_w13.rs"
+    if "W13.client" in registered:
+        targets["w13"] = [(
+            "oteryn-game-server", registered["W13.client"],
+            capture_names("w13", w13.read_text()),
+        )]
     return targets
 
 
