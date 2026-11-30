@@ -206,7 +206,7 @@ impl LastPositionFlush {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// OPS-SAVE-2: the spell-training checkpoint of every tracked live actor, the forced
+    /// OPS-SAVE-2: the training checkpoint of every tracked live actor, the forced
     /// actor-end save run while the session is still Active (a terminal session is fenced out).
     /// Returns the number of unproven saves, which the caller retries; settled sessions are
     /// skipped. Familiar state is not flushed: its save is a logout save, valid only after the
@@ -236,6 +236,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         failed
     }
     async fn has_training_to_flush(&self, session: GameSessionId, actor: ExactActorRef) -> bool {
+        // Exercise can take the runtime lock while holding its session owner.
+        if self.has_exercise_run(session, actor).await {
+            return true;
+        }
         let runtime = self.runtime.lock().await;
         if runtime.player_control_facts(actor, session).is_ok() {
             // Proficiency progresses independently of spell training. Queued deaths may

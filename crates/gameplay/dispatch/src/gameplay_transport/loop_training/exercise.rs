@@ -56,10 +56,9 @@ impl Advance {
 
     fn after_commit_failure(
         error: &crate::durability::DurabilityError,
-        rate_boundary: bool,
         stop: bool,
     ) -> Option<Self> {
-        let progress = if rate_boundary && stop {
+        let progress = if stop {
             Self::StopDeferred
         } else {
             Self::Running
@@ -69,7 +68,16 @@ impl Advance {
 }
 
 #[cfg(test)]
+pub(in crate::gameplay_transport) struct ExerciseCommitBarrier {
+    pub reached: tokio::sync::Notify,
+    pub resume: tokio::sync::Notify,
+    pub release_before_reply: bool,
+}
+
+#[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static EXERCISE_COMMIT_BARRIER:
+        (std::cell::Cell<u32>, Arc<ExerciseCommitBarrier>);
     pub(in crate::gameplay_transport) static EXERCISE_READBACK_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
@@ -108,6 +116,21 @@ fn occurrence() -> Option<BuildOccurrence> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn has_exercise_run(
+        &self,
+        session: GameSessionId,
+        actor: ExactActorRef,
+    ) -> bool {
+        self.states
+            .training
+            .sessions
+            .lock()
+            .await
+            .get(&session)
+            .and_then(|state| state.exercise.as_ref())
+            .is_some_and(|run| run.actor == actor)
+    }
+
     /// Cadence and every actor-end save share the same pending checkpoint/reconciliation owner.
     pub(in crate::gameplay_transport) async fn training_before_save(
         &self,
@@ -118,13 +141,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // An actor-end save must settle both sides of a split checkpoint.
         self.training_before_save_bound(actor, session, stop, None)
             .await
-            .is_some_and(|advance| advance != Advance::StopDeferred)
+            .is_some_and(|advance| {
+                advance == Advance::Stopped || (!stop && advance == Advance::Running)
+            })
     }
     pub(in crate::gameplay_transport) async fn loop_training_activity(
         &self,
         admitted: AdmittedSession,
         kind: u32,
-    ) -> bool {
+    ) -> Option<bool> {
         use oteryn_protocol_oteryn::{
             actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
             loop_training::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS,
@@ -136,14 +161,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | COMMAND_TYPE_FOLLOW_STATE
                 | COMMAND_TYPE_MANA_SHIELD_REMAINING
         ) {
-            return true;
+            return Some(true);
         }
         // Exercise commands own their cadence and stop decisions after decoding.
         if kind == COMMAND_TYPE_EXERCISE_TRAINING {
-            return true;
+            return Some(true);
         }
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
-            return true;
+            return Some(true);
         };
         self.training_before_save_bound(
             actor,
@@ -152,7 +177,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(fence),
         )
         .await
-        .is_some()
+        .map(|advance| advance != Advance::StopDeferred)
     }
     async fn training_before_save_bound(
         &self,
@@ -359,6 +384,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let checkpoint_due = now.checked_add(60_000_000)?;
+        #[cfg(test)]
+        let commit_barrier = EXERCISE_COMMIT_BARRIER
+            .try_with(|(remaining, barrier)| {
+                let batch = remaining.get();
+                remaining.set(batch.saturating_sub(1));
+                (batch == 1).then(|| Arc::clone(barrier))
+            })
+            .ok()
+            .flatten();
+        #[cfg(test)]
+        if let Some(barrier) = &commit_barrier {
+            barrier.reached.notify_one();
+            barrier.resume.notified().await;
+        }
         let result = self
             .root
             .commit_exercise_training(
@@ -369,11 +408,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 request.clone(),
             )
             .await;
+        #[cfg(test)]
+        if let Some(barrier) = &commit_barrier
+            && barrier.release_before_reply
+            && result.is_err()
+        {
+            barrier.reached.notify_one();
+            barrier.resume.notified().await;
+        }
         slot.observe_loop_training();
         let committed = match result {
             Ok(committed) => committed,
             Err(error) => {
-                let advance = Advance::after_commit_failure(&error, run.rate_boundary, stop);
+                let advance = Advance::after_commit_failure(&error, stop);
                 let kind = match error {
                     crate::durability::DurabilityError::RootUnavailable => "holder_busy",
                     crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
@@ -723,12 +770,20 @@ mod nbrel2_tests {
     }
 
     #[test]
-    fn busy_rate_boundary_checkpoint_keeps_stop_and_use_retryable() {
-        assert_eq!(
-            Advance::after_commit_failure(&DurabilityError::RootUnavailable, true, true),
-            Some(Advance::StopDeferred),
-            "both explicit Stop and Use must retain control while stopping at a rate boundary"
-        );
+    fn busy_checkpoint_keeps_stop_retryable() {
+        for error in [
+            DurabilityError::RootUnavailable,
+            DurabilityError::RootPassDeadlineExceeded,
+        ] {
+            assert_eq!(
+                Advance::after_commit_failure(&error, true),
+                Some(Advance::StopDeferred)
+            );
+            assert_eq!(
+                Advance::after_commit_failure(&error, false),
+                Some(Advance::Running)
+            );
+        }
     }
 
     #[test]

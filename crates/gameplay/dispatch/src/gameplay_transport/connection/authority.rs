@@ -916,12 +916,14 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<oteryn_protocol_oteryn::loop_training::TrainingResult>> {
         async { Some(oteryn_protocol_oteryn::loop_training::TrainingResult::REFUSED) }
     }
+    /// `None` ends control when the exercise state is unproven. A deferred
+    /// exercise stop returns `Some(false)` and refuses only this command.
     fn training_activity(
         &self,
         _admitted: AdmittedSession,
         _kind: u32,
-    ) -> impl Future<Output = bool> {
-        async { true }
+    ) -> impl Future<Output = Option<bool>> {
+        async { Some(true) }
     }
     /// BED0 §9: choice from a live map-item handle. An authority without the
     /// house reservation/logout owner refuses; decoding never grants bed access.

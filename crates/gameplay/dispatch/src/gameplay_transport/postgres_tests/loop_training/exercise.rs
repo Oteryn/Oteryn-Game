@@ -48,6 +48,35 @@ fn loop_training_postgres_exercise_stop_banks_both_rates_at_server_save() -> Tes
 }
 
 #[test]
+fn loop_training_postgres_exercise_staff_release_retries_busy_second_batch() -> TestResult {
+    run_exercise_regression(ExerciseCase::BusySplitRelease)
+}
+
+#[test]
+fn loop_training_postgres_exercise_wire_stop_refuses_busy_second_batch() -> TestResult {
+    run_exercise_regression(ExerciseCase::BusySplitStop)
+}
+
+#[test]
+fn loop_training_postgres_exercise_wire_turn_refuses_busy_first_batch() -> TestResult {
+    run_exercise_regression(ExerciseCase::BusySplitTurn)
+}
+
+#[test]
+fn loop_training_postgres_exercise_shutdown_flushes_an_exercise_only_tick() -> TestResult {
+    run_exercise_regression(ExerciseCase::Shutdown)
+}
+
+fn run_exercise_regression(case: ExerciseCase) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || scenario(case, None).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "exercise regression PG panic")??;
+    Ok(())
+}
+
+#[test]
 fn loop_training_postgres_exercise_terminal_readback_never_rebases_live_state() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -495,10 +524,94 @@ async fn exercise_published_statue(
 #[derive(Clone, Copy)]
 enum ExerciseCase {
     AtomicStop,
+    BusySplitRelease,
+    BusySplitStop,
+    BusySplitTurn,
     NodeBoot,
     SecondStart,
+    Shutdown,
     SplitBoundary,
     TerminalReadback,
+}
+
+async fn with_busy_commit<F: std::future::Future>(
+    root: &crate::durability::DurabilityRoot,
+    batch: u32,
+    release_before_reply: bool,
+    work: F,
+) -> TestResult<F::Output> {
+    use crate::gameplay_transport::loop_training::{EXERCISE_COMMIT_BARRIER, ExerciseCommitBarrier};
+    let barrier = Arc::new(ExerciseCommitBarrier {
+        reached: tokio::sync::Notify::new(),
+        resume: tokio::sync::Notify::new(),
+        release_before_reply,
+    });
+    let scope = (std::cell::Cell::new(batch), Arc::clone(&barrier));
+    let mut work = std::pin::pin!(EXERCISE_COMMIT_BARRIER.scope(scope, work));
+    tokio::select! {
+        result = tokio::time::timeout(Duration::from_secs(15), barrier.reached.notified()) => result?,
+        _ = work.as_mut() => return Err(format!("exercise ended before batch {batch}").into()),
+    }
+    let held = root.try_issue_semantic_pass()?;
+    barrier.resume.notify_one();
+    if release_before_reply {
+        // Let the holder become available before the release tries its next write.
+        tokio::select! {
+            result = tokio::time::timeout(Duration::from_secs(15), barrier.reached.notified()) => result?,
+            _ = work.as_mut() => return Err(format!("exercise batch {batch} did not contend").into()),
+        }
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        barrier.resume.notify_one();
+        return Ok(tokio::time::timeout(Duration::from_secs(15), work).await?);
+    }
+    let result = tokio::time::timeout(Duration::from_secs(15), work).await;
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    Ok(result?)
+}
+
+async fn exercise_command_reply(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<(oteryn_protocol_oteryn::CommandStatus, Vec<u8>)> {
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_command_result, decode_wire_envelope,
+        encode_client_command,
+    };
+
+    let (mut server, mut client) = tokio::io::duplex(1024);
+    let reply = async {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let command_id = admitted.continuity.next_command_id;
+        let bytes = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue { command_id, command_type: kind, payload },
+        )?;
+        write_frame(&mut client, &bytes).await?;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload())?;
+                assert_eq!(result.command_id, command_id);
+                return Ok((result.status, result.payload.to_vec()));
+            }
+        }
+    };
+    // Capture the reply before connection teardown can wait for the held pass.
+    tokio::select! {
+        result = reply => result,
+        end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS) =>
+            Err(format!("exercise command ended before its reply: {end:?}").into()),
+    }
 }
 
 fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
@@ -508,7 +621,18 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let node_boot = matches!(case, ExerciseCase::NodeBoot);
         let terminal_readback = matches!(case, ExerciseCase::TerminalReadback);
         let second_start = matches!(case, ExerciseCase::SecondStart);
+        let split_boundary = matches!(
+            case,
+            ExerciseCase::SplitBoundary
+                | ExerciseCase::BusySplitRelease
+                | ExerciseCase::BusySplitStop
+                | ExerciseCase::BusySplitTurn
+        );
         let tag = match case {
+            ExerciseCase::BusySplitRelease => "exercise_busy_split_release",
+            ExerciseCase::BusySplitStop => "exercise_busy_split_stop",
+            ExerciseCase::BusySplitTurn => "exercise_busy_split_turn",
+            ExerciseCase::Shutdown => "exercise_shutdown",
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
             ExerciseCase::SecondStart => "exercise_second_start",
             ExerciseCase::SplitBoundary => "exercise_split_boundary",
@@ -902,12 +1026,13 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         );
         let exercise_event = matches!(case, ExerciseCase::AtomicStop);
         let boundary = match case {
-            ExerciseCase::AtomicStop | ExerciseCase::SplitBoundary => Some(1_788_494_400), // September opening
+            _ if split_boundary => Some(1_788_494_400), // September opening
+            ExerciseCase::AtomicStop => Some(1_788_494_400),
             ExerciseCase::TerminalReadback => Some(1_795_410_000), // November closing
             _ => None,
         };
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
-        let lead = if matches!(case, ExerciseCase::SplitBoundary) { 3 } else { 1 };
+        let lead = if split_boundary { 3 } else { 1 };
         let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
         let result = crate::gameplay_transport::loop_training::wire::dispatch(
             &owner,
@@ -922,23 +1047,96 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
         drop(exercise_clock);
-        if matches!(case, ExerciseCase::SplitBoundary) {
+        if split_boundary {
             let edge = boundary.ok_or("opening boundary")?;
             let _clock = test_clock::set(schedule.clone(), edge + 1);
             owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
-            let stopped = crate::gameplay_transport::loop_training::wire::dispatch(
-                &owner,
-                admitted,
-                UseCommand { command_id: 2, ..command },
-                COMMAND_TYPE_EXERCISE_TRAINING,
-                &[8, 3],
-                Some(&items),
-            ).await.ok_or("boundary stop")?;
-            assert_eq!((stopped.disposition, stopped.charges), (2, 498));
+            let stop = async |command_id| {
+                crate::gameplay_transport::loop_training::wire::dispatch(
+                    &owner,
+                    admitted,
+                    UseCommand { command_id, ..command },
+                    COMMAND_TYPE_EXERCISE_TRAINING,
+                    &[8, 3],
+                    Some(&items),
+                ).await
+            };
+            match case {
+                ExerciseCase::BusySplitRelease => {
+                    use crate::gameplay_transport::{GraceExpiryResult, TerminalRelease};
+                    let controller = admitted.controller.ok_or("controller")?;
+                    let release = owner.release_terminal(admitted, TerminalRelease::StaffKick(controller.transport));
+                    assert_eq!(with_busy_commit(owner.root, 2, true, release).await?, GraceExpiryResult::Released);
+                }
+                ExerciseCase::BusySplitStop => {
+                    use oteryn_protocol_oteryn::CommandStatus;
+                    assert_eq!(
+                        with_busy_commit(
+                            owner.root, 2, false,
+                            exercise_command_reply(&owner, admitted, COMMAND_TYPE_EXERCISE_TRAINING, &[8, 3]),
+                        ).await??,
+                        (CommandStatus::Rejected, encode_training_result(TrainingResult::REFUSED).map_err(debug)?),
+                        "wire Stop must reply while the holder is still busy"
+                    );
+                }
+                ExerciseCase::BusySplitTurn => {
+                    use oteryn_protocol_oteryn::{
+                        CommandStatus, target_move,
+                        world_spatial::{CAPABILITY_PACED_MOVEMENT_V1, StepDirection},
+                    };
+                    let mut wire = admitted;
+                    wire.continuity.selected_capabilities = SelectedCapabilities::select(
+                        owner.offered_capabilities(),
+                        &[4, 6, CAPABILITY_PACED_MOVEMENT_V1, 18, 21, 54, target_move::CAPABILITY_TARGET_MOVE_V1],
+                    ).ok_or("turn capability selection")?;
+                    assert!(wire.continuity.selected_capabilities.command_selected(target_move::COMMAND_TYPE_TARGET_MOVE_INTENT));
+                    let turn = target_move::encode_target_move_intent(
+                        target_move::TargetMoveIntent::Turn(StepDirection::West),
+                    ).map_err(debug)?;
+                    let (status, _) = with_busy_commit(
+                        owner.root, 1, false,
+                        exercise_command_reply(&owner, wire, target_move::COMMAND_TYPE_TARGET_MOVE_INTENT, &turn),
+                    ).await??;
+                    assert_eq!(status, CommandStatus::Rejected, "Turn must wait for exercise to stop");
+                }
+                _ => {}
+            }
+            if !matches!(case, ExerciseCase::BusySplitRelease) {
+                assert_eq!(owner.idle_training(admitted).await, Some(true));
+                let stopped = stop(3).await.ok_or("boundary stop")?;
+                assert_eq!((stopped.disposition, stopped.charges), (2, 498));
+            }
+            assert_eq!(owner.idle_training(admitted).await, Some(false));
             let receipts: Vec<(i32, i64)> = sqlx::query_as(
                 "SELECT charges_before - charges_after, gain FROM game_character_exercise_receipts ORDER BY committed_character_revision"
             ).fetch_all(&h.pool).await?;
             assert_eq!(receipts, [(1, 7), (1, 14)]);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        if matches!(case, ExerciseCase::Shutdown) {
+            use crate::gameplay_transport::last_position::AdmissionPosition;
+            owner.states.test_owner_time.fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
+            assert!(owner.training_before_save(deps.actor, admitted.game_session_id, false).await);
+            let receipts = || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_exercise_receipts")
+                .fetch_one(&h.pool);
+            assert_eq!(receipts().await?, 0, "the tick is still only in memory");
+            {
+                let runtime = owner.runtime.lock().await;
+                assert!(!owner.states.spell_states.lock().await.has_training_to_flush(
+                    &runtime, deps.actor, admitted.game_session_id,
+                ));
+            }
+            assert!(owner.track_restored(
+                admitted.game_session_id, deps.actor, &AdmissionPosition::FirstLogin, gameplay,
+            ));
+            let mut settled = std::collections::HashSet::new();
+            assert_eq!(owner.flush_spell_training(&mut settled).await, 0);
+            assert!(settled.contains(&admitted.game_session_id));
+            assert_eq!(receipts().await?, 1, "shutdown must checkpoint the exercise-only tick");
+            assert_eq!(owner.idle_training(admitted).await, Some(false));
             drop(owner);
             drop(authority);
             drop(seal);
@@ -983,8 +1181,9 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             // The initial Start exhaust has elapsed, with five charges due on the first run.
             let clock = &owner.states.test_owner_time;
             clock.fetch_add(10_000_000, std::sync::atomic::Ordering::Relaxed);
-            assert!(
-                owner.training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING).await
+            assert_eq!(
+                owner.training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING).await,
+                Some(true)
             );
             assert_eq!(send(2, &start).await, Some(TrainingResult::REFUSED));
             assert_eq!(
@@ -997,8 +1196,9 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
 
             // An overdue checkpoint must still wait for cadence or an explicit Status/Stop.
             clock.fetch_add(50_000_000, std::sync::atomic::Ordering::Relaxed);
-            assert!(
-                owner.training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING).await
+            assert_eq!(
+                owner.training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING).await,
+                Some(true)
             );
             assert_eq!(send(4, &start).await, Some(TrainingResult::REFUSED));
             assert_eq!(lease().await?, Some(original), "a due checkpoint must leave the lease intact on repeat Start");
@@ -1042,8 +1242,9 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             .expect("W02: isolated fixture state")
             .training
             .config = rates;
-        assert!(
-            !owner.training_activity(stale, 1).await,
+        assert_eq!(
+            owner.training_activity(stale, 1).await,
+            None,
             "stale connection cannot stop the current trainer"
         );
         assert_eq!(

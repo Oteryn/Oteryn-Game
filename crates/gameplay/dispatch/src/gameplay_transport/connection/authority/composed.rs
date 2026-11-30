@@ -2144,7 +2144,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Some((self.idle_training(admitted).await?, no_logout))
     }
 
-    async fn training_activity(&self, admitted: AdmittedSession, kind: u32) -> bool {
+    async fn training_activity(&self, admitted: AdmittedSession, kind: u32) -> Option<bool> {
         self.loop_training_activity(admitted, kind).await
     }
     async fn account_closure_check(&self, admitted: AdmittedSession) -> bool {

@@ -150,7 +150,7 @@ where
     let mut input_permit = authority
         .enter_input(session.admitted.game_session_id)
         .await;
-    let guard_deferred =
+    let mut guard_deferred =
         input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
@@ -231,14 +231,18 @@ where
             .selected_capabilities
             .command_selected(command.command_type)
             && decode_offline_training_skill(command.payload).is_ok());
-    if input_permit.is_some()
-        && !guard_deferred
-        && training_action
-        && !authority
+    if input_permit.is_some() && !guard_deferred && training_action {
+        match authority
             .training_activity(session.admitted, command.command_type)
             .await
-    {
-        return Err(ServeEnd::Disconnected);
+        {
+            Some(true) => {}
+            Some(false) => {
+                guard_deferred = true;
+                drop(input_permit.take());
+            }
+            None => return Err(ServeEnd::Disconnected),
+        }
     }
     let mut outcome = CommandOutcome {
         second_logout,
