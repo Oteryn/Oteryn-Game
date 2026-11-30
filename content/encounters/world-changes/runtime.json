@@ -3,18 +3,66 @@
   "changes": [
     {
       "key": "fury_gates",
-      "schedule": {"kind": "native_daily", "change": "fury_gates"},
-      "sources": ["oteryn:production/crates/gameplay/world-change/src/daily.rs#fury_gates"]
+      "schedule": {
+        "kind": "native_daily",
+        "change": "fury_gates"
+      },
+      "sources": [
+        "oteryn:production/crates/gameplay/world-change/src/daily.rs#fury_gates"
+      ]
     },
     {
       "key": "grimvale",
-      "schedule": {"kind": "native_daily", "change": "grimvale"},
-      "sources": ["oteryn:production/crates/gameplay/world-change/src/daily.rs#grimvale_full_moon"]
+      "schedule": {
+        "kind": "native_daily",
+        "change": "grimvale"
+      },
+      "sources": [
+        "oteryn:production/crates/gameplay/world-change/src/daily.rs#grimvale_full_moon"
+      ]
+    },
+    {
+      "key": "pirate_lighthouse",
+      "schedule": {
+        "kind": "cooperative",
+        "excluded_months": [
+          3,
+          9,
+          10
+        ],
+        "weekday": 5,
+        "first_day": 18,
+        "last_day": 23,
+        "scenario": {
+          "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+          "crew_size": 4,
+          "preparation": [
+            "oteryn:quest-reward/native-talk/a-pirates-death-to-me/supplies",
+            "oteryn:quest-reward/native-talk/a-pirates-death-to-me/capture"
+          ],
+          "enrollment": "oteryn:quest-callback/pirate-lighthouse/rendezvous",
+          "objectives": [
+            "oteryn:quest-callback/pirate-lighthouse/west-watch",
+            "oteryn:quest-callback/pirate-lighthouse/north-watch"
+          ],
+          "reward": "oteryn:quest-reward/native-talk/a-pirates-death-to-me/report"
+        }
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+        "content/world/placements/region-z07-x125-y126.b3: retained lighthouse approach",
+        "CHOSEN_OTERYN_APPROXIMATION: the crew patrols the lighthouse shore while the ship decks are unavailable."
+      ]
     },
     {
       "key": "their_masters_voice",
-      "schedule": {"kind": "native_daily", "change": "their_masters_voice"},
-      "sources": ["oteryn:production/crates/gameplay/world-change/src/daily.rs#their_masters_voice"]
+      "schedule": {
+        "kind": "native_daily",
+        "change": "their_masters_voice"
+      },
+      "sources": [
+        "oteryn:production/crates/gameplay/world-change/src/daily.rs#their_masters_voice"
+      ]
     }
   ]
 }
