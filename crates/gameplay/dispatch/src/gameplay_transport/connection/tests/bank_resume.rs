@@ -84,9 +84,11 @@ fn original_bank_command_precedes_replacement_text_npc_and_command_type()
                 scalar(&mut command, 1, 1);
                 scalar(&mut command, 2, u64::from(kind));
                 bytes(&mut command, 4, payload);
+                let mut admitted = resumed_positioned()?;
+                admitted.continuity.house_input_pending = Some(guard_deferred);
                 let (end, frames) = drive_session(
                     &authority,
-                    resumed_positioned()?,
+                    admitted,
                     &[envelope(7, RESUMED_GENERATION, &command)],
                 )
                 .await?;
@@ -225,7 +227,8 @@ fn deferred_step_reaches_session_as_typed_refusal() -> Result<(), Box<dyn Error>
     use oteryn_session::{Admission, Session};
 
     run(async {
-        let admitted = positioned()?;
+        let mut admitted = positioned()?;
+        admitted.continuity.house_input_pending = Some(true);
         let authority = RetainedBankOutcomeFixture {
             commands: RefCell::default(),
             replacement_steps: RefCell::default(),

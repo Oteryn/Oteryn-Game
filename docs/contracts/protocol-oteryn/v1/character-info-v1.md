@@ -21,9 +21,16 @@ little-endian `u16`, limits and title IDs are `u8`. The registered maximum is 20
 ## Result
 
 Replies are bounded to 32 KiB. They may contain base/progression statistics, native death and PvP
-history from the preceding 30 days, item counts grouped by inventory/depot/stash/inboxes, appearance
-and achievement summary counters, earned titles, and the currently qualified display title. The
-query reads those native owners and does not persist derived aggregate data.
+history from the preceding 30 and 70 days respectively, item counts grouped by
+inventory/depot/stash/inboxes, appearance and achievement summary counters, earned titles, and the
+currently qualified display title. The query reads those native owners and does not persist derived
+aggregate data.
+
+A foreign query or look without accepted visibility consent returns `REJECTED`.
+With capability 670 (`CHARACTER_INFO_REFUSAL_V1`, requires 97) selected, this
+reply has the one-byte payload `1` (`AUTHORIZATION_DENIED`). The same refusal
+covers an unknown target. Sessions without 670 and storage failures use the
+empty rejection payload. The S7 P12c qualification client negotiates 670.
 
 A Select for an unearned or expired title returns a Rejected status with the
 one-byte payload `01` (TitleNotEarned). Authority and storage failures retain
@@ -38,6 +45,20 @@ owner decision 2026-10-30). IDs 1–4 retain their meanings. Honouring the Shrin
 Eternity earns this permanent title in the same fenced quest transaction; the
 Character title owner supplies its ordinary query, unlock and selection behavior.
 The existing `u8` title fields and capability 97 are unchanged.
+
+### Title selection refusal (P12a)
+
+`Select` uses request bytes `03 <title_id:u8>` (`00` clears the selection).
+Its accepted result payload is `03 <revision:u64 little-endian>`.
+
+`TITLE_SELECTION_REFUSAL_V1` (668) requires `CHARACTER_INFO_V1` (97).
+With 668 selected, an unearned or expired requested title returns
+`CommandStatus::Rejected` with the one-byte payload `<title_id:u8>`.
+An expired title is one whose unlock condition no longer holds, for example a ranking-based title the character has dropped out of.
+Without 668, the same refusal has an empty payload. Authority failures
+return `CommandStatus::Rejected` with an empty payload in either case.
+In the `CommandResult` body, status is `10 02` and payload field 5 is
+`2a 00` for an empty refusal or `2a 01 <title_id>` for a typed refusal.
 
 ### Catalogue extension and automatic unlock (PAR-P12a)
 

@@ -9,7 +9,8 @@ const GRANT_NOT_YET_VALID: u32 = 1103;
 const ATTEMPT_RECONCILIATION_REQUIRED: u32 = 1106;
 const GRANT_SECURITY_EVIDENCE_STALE: u32 = 1108;
 const CAPACITY_EXCEEDED: u32 = 1115;
-/// Retries of the same grant on 1103/1108, and Gateway re-logins on 1106.
+const ROOT_UNAVAILABLE: u32 = 1119;
+/// Bounded retries of the same grant and, separately, bounded Gateway reconciliations.
 const MAX_GRANT_RETRIES: u32 = 3;
 
 /// Observable retry timing; it carries no invented queue position or grant material.
@@ -72,7 +73,7 @@ pub async fn enter<A: AdmissionAttempt>(
             CAPACITY_EXCEEDED if queue.is_some() => {
                 Duration::from_millis(u64::from(queue.map_or(0, |queue| queue.retry_after_ms)))
             }
-            GRANT_NOT_YET_VALID | GRANT_SECURITY_EVIDENCE_STALE
+            GRANT_NOT_YET_VALID | GRANT_SECURITY_EVIDENCE_STALE | ROOT_UNAVAILABLE
                 if grant_retries < MAX_GRANT_RETRIES =>
             {
                 grant_retries += 1;

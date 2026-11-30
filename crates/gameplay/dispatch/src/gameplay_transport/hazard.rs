@@ -23,13 +23,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self, admitted.game_session_id, false,
         )
         .await
-        .map_err(super::post_entry_checkout_refusal)?
+        .map_err(|error| {
+            super::operator_event(&format!(
+                "event=admission_prepare_failed phase=hazard_fence error={error:?} command_id={}",
+                admitted.continuity.next_command_id,
+            ));
+            super::post_entry_checkout_refusal(error)
+        })?
         .ok_or(Rejected)?;
         let (_, selected, _) = self
             .root
             .character_hazard(self.character, self.holder, fence, None)
             .await
-            .map_err(super::post_entry_progression_refusal)?
+            .map_err(|error| {
+                super::operator_event(&format!(
+                    "event=admission_prepare_failed phase=hazard error={error:?} command_id={}",
+                    admitted.continuity.next_command_id,
+                ));
+                super::post_entry_progression_refusal(error)
+            })?
             .ok_or(Rejected)?;
         let mut runtime = self.runtime.lock().await;
         let frame = qualified_source_frame(&runtime, self.movement_cells()).unwrap_or("");
@@ -150,7 +162,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-/// Both positions must belong to the qualified zone. Movement recomputes membership on use.
+/// Resolve current zone membership and source creature eligibility through the combat owner.
 pub(super) fn effects(
     runtime: &crate::foundation::ChannelRuntimeV1,
     actor: crate::foundation::ExactActorRef,

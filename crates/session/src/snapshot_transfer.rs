@@ -82,13 +82,12 @@ pub(super) async fn read_body_recording<S: SessionStream>(
 
     // The commit is accepted only once every declared chunk arrived, in order, and the
     // assembled length matched.
-    let commit_snapshot_id = read_snapshot_marker(
+    let (commit_snapshot_id, commit_frame) = read_snapshot_marker(
         stream,
         deadline,
         "SnapshotCommit",
         MessageType::SnapshotCommit,
         session_generation,
-        frames,
     )
     .await?;
     if commit_snapshot_id != begin.snapshot_id {
@@ -98,5 +97,8 @@ pub(super) async fn read_body_recording<S: SessionStream>(
         });
     }
 
+    if let Some(frames) = frames {
+        frames.push(commit_frame);
+    }
     Ok(assembled_body)
 }
