@@ -97,8 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .item_uses
             .gate(&runtime, actor, command.game_session_id)
             .ok_or(())?;
-        if gate.cube_pending.is_some()
-            || gate.last.is_some_and(|(id, _)| id >= command.command_id)
+        if gate.cube_pending.is_some() || gate.last.is_some_and(|(id, _)| id >= command.command_id)
         {
             return Err(());
         }
