@@ -171,7 +171,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if pending.is_some() {
                 return UseDisposition::Rejected;
             }
-            let staged = match self.stage_source_boss(runtime, states, actor, session, &source_use) {
+            let staged = match self.stage_source_boss(runtime, states, actor, session, &source_use)
+            {
                 Ok(staged) => staged,
                 Err(disposition) => return disposition,
             };
@@ -271,7 +272,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.source_boss_admission(&admission, SourceBossAdmission::Reconcile)
             })
             .await;
-        Some(self.finish_source_boss_payment(map, admission.id, paid).await)
+        Some(
+            self.finish_source_boss_payment(map, admission.id, paid)
+                .await,
+        )
     }
 
     async fn finish_source_boss_payment(
