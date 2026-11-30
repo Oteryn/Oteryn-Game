@@ -226,3 +226,232 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && (!scene.relocate_items_close
             || (!scene.evacuate_close.is_empty() && scene.evacuate_close.iter().all(|m| m.all)))
 }
+
+/// A movement-triggered scene operating on current Ground roots.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GroundScene {
+    Rotate { cells: Vec<Position> },
+    Solve { groups: Vec<GroundSceneGroup> },
+}
+
+/// Every cell in a group must hold the same one of the allowed appearances.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GroundSceneGroup {
+    pub cells: Vec<Position>,
+    pub appearances: Vec<u16>,
+}
+
+impl GroundScene {
+    /// The wrap is resolved first, followed by the remaining edges in reverse order.
+    pub fn rotation_edges(cells: &[Position]) -> impl Iterator<Item = (Position, Position)> + '_ {
+        cells.iter().copied().rev().zip(
+            cells
+                .first()
+                .copied()
+                .into_iter()
+                .chain(cells.iter().copied().skip(1).rev()),
+        )
+    }
+
+    /// The wrapped item can be selected again when the first cell was empty.
+    /// In that case retain its final destination in the atomic custody batch.
+    pub fn rotation_moves<T, E>(
+        cells: &[Position],
+        mut down_item: impl FnMut(Position) -> Result<Option<T>, E>,
+    ) -> Result<Vec<(Position, Position, T)>, E> {
+        let mut moves = Vec::new();
+        for (from, to) in Self::rotation_edges(cells) {
+            if let Some(item) = down_item(from)? {
+                moves.push((from, to, item));
+            } else if Some(&from) == cells.first()
+                && let Some((_, destination, _)) = moves.first_mut()
+                && *destination == from
+            {
+                *destination = to;
+            }
+        }
+        Ok(moves)
+    }
+
+    pub fn solved(
+        groups: &[GroundSceneGroup],
+        appearance: impl Fn(Position) -> Option<u16>,
+    ) -> bool {
+        groups.iter().all(|group| {
+            let first = group.cells.first().and_then(|pos| appearance(*pos));
+            first.is_some_and(|id| {
+                group.appearances.contains(&id)
+                    && group.cells.iter().all(|pos| appearance(*pos) == first)
+            })
+        })
+    }
+}
+
+pub(super) fn valid_ground_scene(callback: &Callback, scene: &GroundScene) -> bool {
+    let Some(source) = &callback.selector.native else {
+        return false;
+    };
+    let valid_cells = |cells: &[Position]| {
+        cells.iter().copied().collect::<BTreeSet<_>>().len() == cells.len()
+            && cells.iter().all(|cell| {
+                *cell != source.position
+                    && cell.floor == source.position.floor
+                    && cell.x.abs_diff(source.position.x) <= 32
+                    && cell.y.abs_diff(source.position.y) <= 32
+            })
+    };
+    let effects = &*callback.effects;
+    let allowed = super::effects::CallbackEffects {
+        ground_scene: Some(scene.clone()),
+        teleport_effect: effects.teleport_effect,
+        scripted_teleport: effects.scripted_teleport,
+        ..Default::default()
+    };
+    callback.actor_kind == ActorKind::Player
+        && callback.trigger == Trigger::StepIn
+        && !callback.has_personal_state()
+        && callback.disguise.is_none()
+        && callback.item_on_target.is_none()
+        && callback.item_reward().is_none()
+        && callback.offerings.is_empty()
+        && callback.experience.is_none()
+        && callback.monk_reward.is_none()
+        && callback.activation.is_none()
+        && callback.required_completed_quests.is_empty()
+        && callback.character_requirements.is_none()
+        && callback.achievements.is_empty()
+        && !callback.completes
+        && !callback.opening_only
+        && !callback.requires_world_admission
+        && !callback.requires_live_premium()
+        && callback.requirements.is_none()
+        && callback.world_change.is_none()
+        && callback.world_requirements.is_empty()
+        && callback.passages.is_empty()
+        && callback.lever.is_none()
+        && !callback.reversible
+        && callback.facing.is_none()
+        && callback.remote_teleport.is_none()
+        && callback.effects.iter().next().is_none()
+        && *effects == allowed
+        && match scene {
+            GroundScene::Rotate { cells } => {
+                (2..=8).contains(&cells.len())
+                    && valid_cells(cells)
+                    && effects.teleport_effect.is_none()
+                    && !effects.scripted_teleport
+                    && callback.teleport.is_none()
+                    && !callback.return_on_failure
+            }
+            GroundScene::Solve { groups } => {
+                let cells: Vec<_> = groups
+                    .iter()
+                    .flat_map(|group| group.cells.iter().copied())
+                    .collect();
+                (2..=36).contains(&cells.len())
+                    && valid_cells(&cells)
+                    && (2..=8).contains(&groups.len())
+                    && groups.iter().all(|group| {
+                        !group.cells.is_empty()
+                            && (1..=4).contains(&group.appearances.len())
+                            && !group.appearances.contains(&0)
+                    })
+                    && effects.teleport_effect != Some(0)
+                    && callback.teleport.is_some()
+                    && callback.return_on_failure
+            }
+        }
+}
+
+#[cfg(test)]
+mod ground_scene_tests {
+    use super::*;
+
+    const PREFIX: &str = "oteryn:quest-callback/m07/dreamer-riddle-";
+
+    #[test]
+    fn dreamer_ground_scene_preserves_wrap_order_with_an_empty_first_cell() -> Result<(), ()> {
+        let cells = [1, 2, 3].map(|x| Position { x, y: 1, floor: -9 });
+        let [first, middle, last] = cells;
+        let moves = GroundScene::rotation_moves(&cells, |pos| Ok((pos != first).then_some(pos.x)))?;
+        assert_eq!(moves, [(last, middle, 3), (middle, last, 2)]);
+        Ok(())
+    }
+
+    #[test]
+    fn dreamer_ground_scene_admits_both_axes_and_disjoint_exit_groups() -> Result<(), String> {
+        let state = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = load_for(state.catalogue())?;
+        let mut board = BTreeSet::new();
+        for axis in ["row", "column"] {
+            for index in 1..=6 {
+                let name = format!("{PREFIX}{axis}-{index}");
+                let press = callbacks
+                    .iter()
+                    .find(|c| c.key == format!("{name}-press"))
+                    .ok_or("pressure plate")?;
+                let Some(GroundScene::Rotate { cells }) = &press.effects.ground_scene else {
+                    return Err("rotation".into());
+                };
+                assert!(valid_ground_scene(
+                    press,
+                    press.effects.ground_scene.as_ref().ok_or("scene")?
+                ));
+                let edges: Vec<_> = GroundScene::rotation_edges(cells).collect();
+                assert_eq!(edges[0], (cells[5], cells[0]));
+                assert_eq!(edges[5], (cells[0], cells[1]));
+                board.extend(cells.iter().copied());
+            }
+        }
+        let exit = callbacks
+            .iter()
+            .find(|c| c.key == format!("{PREFIX}exit"))
+            .ok_or("exit")?;
+        let Some(GroundScene::Solve { groups }) = &exit.effects.ground_scene else {
+            return Err("solve scene".into());
+        };
+        assert_eq!(
+            board,
+            groups
+                .iter()
+                .flat_map(|group| group.cells.iter().copied())
+                .collect()
+        );
+        let appearance = |p| {
+            groups
+                .iter()
+                .find(|g| g.cells.contains(&p))
+                .map(|g| g.appearances[0])
+        };
+        assert!(GroundScene::solved(groups, appearance));
+        let alternate = groups
+            .iter()
+            .find(|group| group.appearances.len() > 1)
+            .ok_or("alternate yellow")?;
+        assert!(GroundScene::solved(groups, |p| {
+            if alternate.cells.contains(&p) {
+                Some(alternate.appearances[1])
+            } else {
+                appearance(p)
+            }
+        }));
+        assert!(!GroundScene::solved(groups, |p| {
+            if p == alternate.cells[0] {
+                Some(alternate.appearances[1])
+            } else {
+                appearance(p)
+            }
+        }));
+        assert!(!GroundScene::solved(groups, |p| {
+            if p == alternate.cells[0] {
+                None
+            } else {
+                appearance(p)
+            }
+        }));
+        Ok(())
+    }
+}

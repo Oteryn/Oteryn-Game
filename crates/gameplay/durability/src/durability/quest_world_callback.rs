@@ -107,7 +107,9 @@ impl super::DurabilityRoot {
             .into_iter()
             .find(|callback| {
                 callback.key == callback_key
-                    && (callback.is_read_only() || callback.effects.scene.is_some())
+                    && (callback.is_read_only()
+                        || callback.effects.scene.is_some()
+                        || callback.effects.ground_scene.is_some())
             })
             .ok_or(CharacterProgressionError::InvalidInput)?;
         let recovery = authority
