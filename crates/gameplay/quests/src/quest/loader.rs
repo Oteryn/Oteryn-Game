@@ -1328,6 +1328,27 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        // Rookie Guard Mission 02 registers three barn piles and the exact catapult parts.
+        for suffix in [
+            "load-academy-north-5609",
+            "load-academy-north-5611",
+            "load-academy-north-5612",
+            "load-academy-south-5609",
+            "load-academy-south-5611",
+            "load-bar-5597",
+            "load-bar-5598",
+            "load-bar-5599",
+            "load-bar-5600",
+            "load-shop-5597",
+            "load-shop-5598",
+            "load-shop-5599",
+            "load-shop-5600",
+            "stone-pile",
+            "stone-pile-east",
+            "stone-pile-west",
+        ] {
+            assert!(expected.insert(format!("oteryn:quest-callback/m09-rookie-{suffix}")));
+        }
         assert_eq!(
             callbacks
                 .into_iter()

@@ -184,6 +184,9 @@ pub(super) async fn move_item(
     let Ok(id) = crate::foundation::CommandId::new(command.command_id) else {
         return refused(LoopMoveRefusal::Rejected);
     };
+    let weights = super::super::item_ref_admission::NativeItemWeights(native)
+        .for_pickup(admission, fence.game_session_id)
+        .await;
     let result = admission
         .root
         .commit_house_item_loop_move_at(
@@ -192,8 +195,7 @@ pub(super) async fn move_item(
             admission.holder,
             &context,
             crate::foundation::CommandRef::new(command.game_session_id, id),
-            &super::super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(admission.premium_coordinator),
+            &weights,
             LoopMoveRequest {
                 item,
                 count: request.count,
