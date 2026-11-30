@@ -149,6 +149,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some((
                     callback.item_on_target.as_ref()?,
                     callback.effects.pour_fluid,
+                    callback.effects.weapon_destruction.is_some(),
                 ))
             })
             .collect::<Vec<_>>();
@@ -168,38 +169,68 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .flat_map(|bag| &bag.entries)
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
-            .find_map(|entry| {
-                let (required, _) = required_tools.iter().copied().find(|(required, fluid)| {
-                    quest_objects::is_required_tool(required, &entry.item.definition.production_key)
-                        && fluid.is_none_or(|subtype| {
-                            source == Some(entry.item.item_instance_id)
-                                && inventory.fluids.get(&entry.item.item_instance_id)
-                                    == Some(&subtype)
-                        })
-                })?;
+            .map(|entry| (&entry.item, false))
+            .chain(inventory.equipment.iter().map(|item| (item, true)))
+            .find_map(|(item, equipped)| {
+                let (required, _, roll) =
+                    required_tools.iter().copied().find(|(required, fluid, rolled)| {
+                        (!equipped || *rolled)
+                            && fluid.is_none_or(|subtype| source == Some(item.item_instance_id)
+                                && inventory.fluids.get(&item.item_instance_id) == Some(&subtype))
+                            && quest_objects::is_required_tool(
+                                required,
+                                &item.definition.production_key,
+                            )
+                    })?;
                 quest_objects::matches_source(
                     &intent.target,
                     source,
-                    entry.item.item_instance_id,
+                    item.item_instance_id,
                     self.active_generation
                         .and_then(crate::content::ActiveGeneration::native_gameplay)
                         .and_then(|native| native.item_index())
                         .and_then(|index| {
                             index.definition_ref(
-                                &entry.item.definition.family,
-                                &entry.item.definition.production_key,
-                                &entry.item.definition.revision_ref,
+                                &item.definition.family,
+                                &item.definition.production_key,
+                                &item.definition.revision_ref,
                             )
                         }),
                 )
-                .then_some((entry, required))
+                .then_some((item, required, roll))
             });
-        let Some((selected, required)) = selected else {
+        let Some((selected, required, roll)) = selected else {
             // A different liquid retains the ordinary map-fluid route.
             return Ok(required_tools
                 .iter()
-                .any(|(_, fluid)| fluid.is_none())
+                .any(|(_, fluid, _)| fluid.is_none())
                 .then(|| outcome(UseDisposition::NothingToUse)));
+        };
+        let weapon_attack = if roll {
+            let definition = &selected.definition;
+            let attack = super::house_destroy::item_id(definition)
+                .filter(|id| super::house_furnishing::is_destroy_weapon(*id))
+                .and_then(|_| {
+                    self.active_generation?
+                        .native_gameplay()?
+                        .item_policy(&definition.production_key, &definition.revision_ref)
+                })
+                .and_then(|policy| {
+                    use crate::content::ReferenceItemField::Known;
+                    let Known(weapon) = &policy.record().semantics.weapon else {
+                        return None;
+                    };
+                    let Known(attack) = weapon.attack else {
+                        return None;
+                    };
+                    Some(attack.0)
+                });
+            let Some(attack) = attack else {
+                return Ok(Some(outcome(UseDisposition::NothingToUse)));
+            };
+            Some(attack)
+        } else {
+            None
         };
         // The durable owner binds the selected vessel to the exact resolved base object.
         let intent = encode_item_use_intent(&UseIntent {
@@ -216,7 +247,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 target,
                 required
                     .selected_instance
-                    .then_some((selected.item.item_instance_id, intent)),
+                    .then_some((selected.item_instance_id, intent)),
+                weapon_attack,
+                None,
             )
             .await)
     }

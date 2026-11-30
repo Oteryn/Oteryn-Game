@@ -94,6 +94,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
+        if intent.use_with.is_none()
+            && intent.use_with_map_item.is_none()
+            && intent.use_with_position.is_none()
+            && let Some(outcome) = self
+                .use_direct_world_tool(
+                    actor,
+                    command,
+                    source,
+                    &item.definition.production_key,
+                    &encoded,
+                )
+                .await
+        {
+            return Ok(Some(outcome));
+        }
         let Some(catalogue) = self.quest_catalogue.as_deref() else {
             return Ok(None);
         };
@@ -323,5 +338,66 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             UseDisposition::Rejected
         };
         Ok(Some(outcome(disposition)))
+    }
+    async fn use_direct_world_tool(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        source: [u8; 16],
+        item: &str,
+        intent: &[u8],
+    ) -> Option<UseOutcome> {
+        use super::quest_callbacks::{native, tile};
+        use crate::map::view::MapFacts;
+        use oteryn_gameplay_quests::quest::world_callbacks::Position;
+        use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+
+        let map = self.bundle_map()?;
+        let at = native(
+            self.runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .ok()?
+                .position(),
+        )?;
+        let at = Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        };
+        let mut callbacks = self.callback_content().iter().filter(|callback| {
+            callback.admits_direct_use(at)
+                && callback
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|tool| tool.item == item)
+        });
+        let callback = callbacks.next()?;
+        if callbacks.next().is_some() {
+            return Some(UseOutcome::rejected());
+        }
+        let anchor = tile(callback.selector.position?);
+        let ordinal = u8::try_from(callback.selector.ordinal?).ok()?;
+        let key = crate::map::view::placement_key(anchor, ordinal)?;
+        let mut placement = map.overlay.base().digest().to_vec();
+        placement.extend_from_slice(&key.to_be_bytes());
+        let target = WorldObjectTarget {
+            placement,
+            expected_revision: map.facts.object_revision(key),
+        };
+        Some(
+            self.use_quest_callback_with_tool(
+                actor,
+                command,
+                map,
+                &target,
+                Some((source, intent.to_vec())),
+                None,
+                Some(&callback.key),
+            )
+            .await
+            .unwrap_or_else(UseOutcome::rejected),
+        )
     }
 }

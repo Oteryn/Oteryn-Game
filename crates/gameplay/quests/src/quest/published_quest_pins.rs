@@ -745,6 +745,11 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.tibia_tales",
+        TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
+        &[TIBIA_TALES_WITHOUT_ARITO_REFERRAL],
+    ),
+    (
+        "oteryn:quest.tibia_tales",
         TIBIA_TALES_WITH_ARITO_ENTRANCE,
         &[TIBIA_TALES_WITHOUT_ARITO_REFERRAL],
     ),
@@ -829,6 +834,9 @@ const TIBIA_TALES_TRAIN_SUCCESSOR: DefinitionHash =
     hash(b"08ddd97de427afb52741eacdef7781de95f438f5a86a88915d484b447e885db7");
 const TIBIA_TALES_WITHOUT_ARITO_REFERRAL: DefinitionHash =
     hash(b"3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f");
+// Captured from the production loader after adding Spider Cult and Jack.
+const TIBIA_TALES_WITH_PHYSICAL_JOURNEYS: DefinitionHash =
+    hash(b"ee6d7df9c7235fce3f2b97df303fd9b53e1ed46dc6585a437c93df8acc2256d7");
 
 // The production loader's Q115 definition adds one default-zero entrance track.
 const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
@@ -928,8 +936,8 @@ fn is_content_train_successor(
 fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionHash>) -> bool {
     active == Some(current)
         || (quest == "oteryn:quest.tibia_tales"
-            && current != TIBIA_TALES_WITH_ARITO_ENTRANCE
-            && (active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
+            && ((current != TIBIA_TALES_WITH_PHYSICAL_JOURNEYS && active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE))
+                || (current != TIBIA_TALES_WITH_ARITO_ENTRANCE && active == Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS))
                 || active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                 || (current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL
                     && active == Some(TIBIA_TALES_TRAIN_SUCCESSOR))))
@@ -1025,11 +1033,16 @@ mod tests {
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
             catalogue.definition_hash(quest),
-            Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
+            Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+        );
+        assert!(
+            npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
+                .is_some()
         );
         for (successor, accepted) in [
             (TIBIA_TALES_TRAIN_SUCCESSOR, true),
             (TIBIA_TALES_WITHOUT_ARITO_REFERRAL, true),
+            (TIBIA_TALES_WITH_PHYSICAL_JOURNEYS, true),
             (TIBIA_TALES_WITH_ARITO_ENTRANCE, true),
             ([0x5a; 32], false),
         ] {
@@ -1045,13 +1058,13 @@ mod tests {
                     .is_some(),
                 matches!(
                     successor,
-                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_ARITO_ENTRANCE
+                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_ARITO_ENTRANCE | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
                 )
             );
             assert_eq!(
                 npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                     .is_some(),
-                successor == TIBIA_TALES_WITH_ARITO_ENTRANCE
+                matches!(successor, TIBIA_TALES_WITH_ARITO_ENTRANCE | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
             );
         }
         Ok(())

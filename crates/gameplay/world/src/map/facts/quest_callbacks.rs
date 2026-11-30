@@ -2446,7 +2446,7 @@ impl BundleFacts {
         })
     }
 
-    /// Stage the exact scene projection before committing its durable item moves.
+    /// Stage a scene close or one direct placement before committing its durable item moves.
     /// The map reservation survives custody I/O. Publish only after revalidating
     /// the scene's actors under the exclusive Channel runtime.
     #[allow(
@@ -2494,38 +2494,45 @@ impl BundleFacts {
         projection: Option<&QuestCallbackProjection>,
         close: bool,
     ) -> Option<PreparedSceneClose> {
-        let Some(QuestCallbackProjection::Scene { mutations, .. }) = projection else {
-            return None;
-        };
         let mut keys = BTreeSet::from([key]);
         keys.extend(passages);
         keys.extend(replacements.iter().map(|(key, _, _)| *key));
         let mut positions = BTreeSet::new();
         let mut blockers = BTreeSet::new();
-        for edit in mutations {
-            match *edit {
-                QuestSceneMutation::Remove { key, .. }
-                | QuestSceneMutation::Replace { key, .. }
-                | QuestSceneMutation::Restore { key, .. } => {
-                    keys.insert(key);
-                }
-                QuestSceneMutation::RemoveCreated { position, .. } => {
-                    positions.insert(position);
-                }
-                QuestSceneMutation::Create {
-                    destination: Some(_),
-                    ..
-                } => return None,
-                QuestSceneMutation::Create {
-                    position, passable, ..
-                } => {
-                    positions.insert(position);
-                    if !passable {
-                        blockers.insert(position);
+        let (close, mutation_count) = match projection? {
+            QuestCallbackProjection::Scene { mutations, .. } => {
+                for edit in mutations {
+                    match *edit {
+                        QuestSceneMutation::Remove { key, .. }
+                        | QuestSceneMutation::Replace { key, .. }
+                        | QuestSceneMutation::Restore { key, .. } => {
+                            keys.insert(key);
+                        }
+                        QuestSceneMutation::RemoveCreated { position, .. } => {
+                            positions.insert(position);
+                        }
+                        QuestSceneMutation::Create {
+                            position, passable, ..
+                        } => {
+                            positions.insert(position);
+                            if !passable {
+                                blockers.insert(position);
+                            }
+                        }
                     }
                 }
+                (close, mutations.len())
             }
-        }
+            QuestCallbackProjection::MerchantTrap {
+                position,
+                barricade: None,
+                ..
+            } if passages.is_empty() && replacements.is_empty() => {
+                positions.insert(*position);
+                (false, 1)
+            }
+            _ => return None,
+        };
         let mut current = self.callbacks.lock().ok()?;
         if positions
             .iter()
@@ -2546,7 +2553,7 @@ impl BundleFacts {
         ) {
             return None;
         }
-        let footprint = mutations.len() * 3 + 1 + passages.len() + replacements.len();
+        let footprint = mutation_count * 3 + 1 + passages.len() + replacements.len();
         let reserved = keys.len() + positions.len();
         if !current.has_capacity(footprint.max(reserved)) {
             return None;
