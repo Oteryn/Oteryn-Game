@@ -30,6 +30,7 @@ pub(super) fn prepare_catalogue()
 }
 
 pub mod changes;
+pub(crate) mod rounds;
 pub mod creature_cycle;
 
 async fn seasonal_for_epoch(
@@ -473,6 +474,18 @@ impl DurabilityRoot {
                     state.announcement.push('.');
                     state.active = true;
                 }
+            }
+            if state.reset_epoch != 0
+                && let Some(message) = rounds::announcement(&mut tx, world).await?
+            {
+                if state.announcement.len() + 1 + message.len() >
+                    oteryn_protocol_oteryn::world_event::MAX_ANNOUNCEMENT_BYTES
+                {
+                    state.announcement.clear();
+                }
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str(&message);
+                state.active = true;
             }
             let bytes = encode_world_event_state(&state).map_err(|_| DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_world_event_query_receipts(game_session_id,command_id,character_id,world_id,result) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5)")

@@ -114,6 +114,669 @@
         },
         "item_reward_cycle": "oteryn:quest-progress/qready1-clock/qready1-threatened-raven-herb"
       }
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-8031",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 5
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i8031",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-5894",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i5894",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-10301",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i10301",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-11472",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 15
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i11472",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-18925",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 15
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i18925",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-9692",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 5
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9692",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-17461",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i17461",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-10315",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 15
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i10315",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-9651",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 10
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9651",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-11512",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 15
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i11512",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-10281",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 15
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i10281",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-11539",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 5
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i11539",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/bewitched/offer-11982",
+      "quest": "oteryn:quest.authored.bewitched",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32769,
+          "y": 32026,
+          "floor": -8
+        },
+        "appearance": 12023,
+        "unique": null,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32769,
+            "y": 32026,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 12023
+        }
+      },
+      "requires_world_admission": true,
+      "reversible": false,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/bewitched/favour",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i11982",
+        "count": 1,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": "There is no need for that ingredient right now.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+      ]
     }
   ]
 }

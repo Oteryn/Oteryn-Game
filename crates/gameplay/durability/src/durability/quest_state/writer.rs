@@ -2034,6 +2034,25 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
+                    if let Some(callback) = &callback {
+                        use oteryn_gameplay_quests::quest::bewitched;
+                        #[cfg(any(test, feature = "test-support"))]
+                        let event_clock = test_clock.as_ref().and_then(|clock| {
+                            let value = clock.load(std::sync::atomic::Ordering::Acquire);
+                            (value >= 0).then_some(value)
+                        });
+                        #[cfg(not(any(test, feature = "test-support")))]
+                        let event_clock = None;
+                        if callback.key == bewitched::LEGACY_DAILY
+                            || (bewitched::contribution(&callback.key)
+                                && !super::super::world_event::rounds::contribute(
+                                    &mut tx, fence.runtime_scope.world_id(), callback, event_clock,
+                                ).await?)
+                        {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                    }
                     if let (Some(callback), Some((permit, context, native))) = (&callback, &context)
                         && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, *native, (&recovery, &node)).await?
                     {
@@ -2046,6 +2065,16 @@ impl DurabilityRoot {
                             tx.rollback().await?;
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
+                    }
+                    if quest == oteryn_gameplay_quests::quest::bewitched::QUEST
+                        && let Some(redemption) = changes.iter().find(|change|
+                            change.track.starts_with("oteryn:quest-progress/bewitched/redeemed-"))
+                        && !super::super::world_event::rounds::first_redemption_this_year(
+                            &mut tx, now, redemption.before,
+                        ).await?
+                    {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
                     if let (Some(callback),Some(admission),Some(tuple))=(&reward_callback,*reward_admission,reward_tuple)
                         && !super::super::reward_claim_mint::quest::apply(&mut tx,tuple,(&reward_root,&recovery),&node,fence,&request,callback,admission,reward_achievement.as_ref(),&catalogue,stored_state.is_none()).await?

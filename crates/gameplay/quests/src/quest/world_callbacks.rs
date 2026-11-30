@@ -1074,8 +1074,19 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
         if !keys.insert(&callback.key) {
             return Err("duplicate callback across registries".into());
         }
+        let bewitched_item = callback
+            .item_on_target
+            .as_ref()
+            .filter(|item| {
+                callback.quest == super::bewitched::QUEST
+                    && super::bewitched::contribution(&callback.key)
+                    && item.selected_instance
+                    && item.alternatives.is_empty()
+            })
+            .map(|item| &item.item);
         let selector = serde_json::to_vec(&(
             callback.trigger,
+            bewitched_item,
             &callback.selector,
             super::children_puzzle::binding(&callback.key).map(|(_, solved)| solved),
         ))
@@ -1575,6 +1586,9 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                                 .is_some_and(|(program, _)| program == gate)
                         }))
                         || phase::authored_source(callback, source)
+                        || (source == super::bewitched::SOURCE
+                            && callback.quest == super::bewitched::QUEST
+                            && super::bewitched::contribution(&callback.key))
                         || (source == "oteryn:authored:bewitched/s4"
                             && callback.quest == "oteryn:quest.authored.bewitched"
                             && callback.key

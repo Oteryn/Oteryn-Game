@@ -2239,9 +2239,10 @@ pub fn record_creature_kill(
         return;
     };
     facts.bank_robbery = robbery;
-    facts.died_at_unix_ms =
-        u64::try_from(overlord_death_at.unwrap_or_else(super::npc_trade_command::unix_ms_now))
-            .unwrap_or(0);
+    facts.died_at_unix_ms = u64::try_from(overlord_death_at.unwrap_or_else(|| {
+        oteryn_gameplay_foundation::scheduled_events::current_unix_micros().div_euclid(1000)
+    }))
+    .unwrap_or(0);
     if untracked {
         // The lethal hit is the untracked principal's own clocked damage.
         facts.principal_last_damage_at_ms = Some(facts.death_at_ms);
@@ -2962,7 +2963,10 @@ fn record_soulpit_kill(
     else {
         return;
     };
-    facts.died_at_unix_ms = u64::try_from(super::npc_trade_command::unix_ms_now()).unwrap_or(0);
+    facts.died_at_unix_ms = u64::try_from(
+        oteryn_gameplay_foundation::scheduled_events::current_unix_micros().div_euclid(1000),
+    )
+    .unwrap_or(0);
     let Ok(shares) = death.reward_damage_shares(target) else {
         return;
     };
