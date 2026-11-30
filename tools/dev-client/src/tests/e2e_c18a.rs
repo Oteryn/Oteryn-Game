@@ -639,21 +639,13 @@ fn verify_capture_directory(root: &std::path::Path, proof: &Proof) -> Result<(),
         .file_name()
         .and_then(std::ffi::OsStr::to_str)
         .ok_or("C18a replay lacks a run directory name")?;
-    let parent = root
-        .parent()
-        .ok_or("C18a replay lacks a node-boot work directory")?;
     let binding = format!(
         "SEAM_EVIDENCE c18a_capture_binding directory={name} session={}",
         proof.game_session_id
     );
-    let work = if proof.scenario == "C18a.full" {
-        parent
-            .parent()
-            .ok_or("C18a full replay lacks a node-boot work directory")?
-    } else {
-        parent
-    };
-    let log = std::fs::read_to_string(work.join("stage-seam_stages.log"))?;
+    let stage_log = std::env::var_os("OTERYN_C18A_STAGE_LOG")
+        .ok_or("C18a replay lacks the current node-boot stage log")?;
+    let log = std::fs::read_to_string(stage_log)?;
     if !valid_run_log(&log, &binding, &proof.scenario) {
         return Err("C18a node-boot seam log lacks one eligible current capture".into());
     }

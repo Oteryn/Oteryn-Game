@@ -172,6 +172,7 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     environment = {**os.environ, "E2E_ALL_CAPTURE_DIR": str(captures)}
     test_filter = [test, "--", "--nocapture"]
     if row == "C18a":
+        environment["OTERYN_C18A_STAGE_LOG"] = str(log.resolve())
         test_filter = [f"e2e_c18a::{test}", "--", "--exact", "--ignored", "--nocapture"]
     if row == "C20b":
         if server not in ([("e2e_capture", "CAPTURED")], [("e2e_all", "CAPTURED")]):
@@ -207,6 +208,8 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     except OSError:
         return "replay-not-run"
     log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    if row == "C18a":
+        (captures / "c18a.replay.log").write_text(result.stdout)
     if row == "C20b":
         (captures / "c20b.replay.log").write_text(result.stdout)
         if any(f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
