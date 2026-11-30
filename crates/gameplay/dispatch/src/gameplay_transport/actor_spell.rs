@@ -1631,8 +1631,7 @@ impl ChannelSpellStates {
             public_cause,
             |state| {
                 let (next, damage) = stage(state)?;
-                let applied = state.vitals().health.saturating_sub(damage.health_after);
-                Some((next, damage, applied))
+                Some((next, damage, damage.applied))
             },
         )
     }
@@ -1668,7 +1667,6 @@ impl ChannelSpellStates {
             return None;
         }
         let state = self.get(runtime, target, target_session)?;
-        let health_before = state.vitals().health;
         let (next, damage, primary_applied) = stage(state)?;
         if next.revision() == state.revision() {
             return Some(CreatureHit {
@@ -1692,26 +1690,14 @@ impl ChannelSpellStates {
         if !self.commit(runtime, target, target_session, next) {
             return None;
         }
-        let applied = health_before.saturating_sub(damage.health_after);
-        let primary_applied = primary_applied.min(applied);
-        for (amount, kind) in [primary_applied, applied - primary_applied]
-            .into_iter()
-            .zip(kinds)
-        {
-            let Some(value) = std::num::NonZeroU32::new(amount) else {
-                continue;
-            };
-            self.analyser.push_hit(
-                target,
-                target_session,
-                oteryn_protocol_oteryn::analyser::AnalyserFact::DamageInput {
-                    value,
-                    element: super::analyser::element(kind),
-                    source: analyser_source.source,
-                },
-                analyser_source.attacker,
-            );
-        }
+        self.analyser.damage_input(
+            (target, target_session),
+            analyser_source,
+            [
+                (primary_applied, kinds[0]),
+                (damage.applied - primary_applied, kinds[1]),
+            ],
+        );
         if let Some(death) = death {
             self.deaths.push((target, target_session, death));
         }

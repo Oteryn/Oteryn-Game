@@ -5,6 +5,7 @@ use super::fixture::{Harness, debug, run};
 use super::{Dependencies, TestResult, reset};
 use crate::foundation::MovementLocalPosition;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use sqlx::ConnectOptions;
 
 #[test]
 fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres() -> TestResult {
@@ -21,21 +22,28 @@ fn srx3_auto_attack_ignores_fourth_taint_that_expires_while_waiting_for_spell_la
     run_auto_attack(AutoAttackCase::ExpiringTaints)
 }
 
+#[test]
+fn srx3_auto_attack_keeps_fourth_taint_when_database_samples_the_clock_late() -> TestResult {
+    run_auto_attack(AutoAttackCase::LateClockSample)
+}
+
 #[derive(Clone, Copy)]
 enum AutoAttackCase {
     Mirror,
     Reflection,
     ExpiringTaints,
+    LateClockSample,
 }
 
 fn run_auto_attack(case: AutoAttackCase) -> TestResult {
     let creature = match case {
         AutoAttackCase::Mirror => "oteryn:creature.mirror_image",
         AutoAttackCase::Reflection => "oteryn:creature.sand_vortex",
-        AutoAttackCase::ExpiringTaints => "oteryn:creature.bony_sea_devil",
+        AutoAttackCase::ExpiringTaints | AutoAttackCase::LateClockSample => "oteryn:creature.bony_sea_devil",
     };
     let mirror = matches!(case, AutoAttackCase::Mirror);
-    let expiring = matches!(case, AutoAttackCase::ExpiringTaints);
+    let late_sample = matches!(case, AutoAttackCase::LateClockSample);
+    let expiring = matches!(case, AutoAttackCase::ExpiringTaints | AutoAttackCase::LateClockSample);
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -68,8 +76,16 @@ fn run_auto_attack(case: AutoAttackCase) -> TestResult {
                 .native_gameplay()
                 .ok_or("actual full native gameplay")?;
             assert!(native.qualifies_soul_war_callbacks(native.source_digest()));
-            let h = Harness::create_with_admission_seed(admin, "srx3_mirror_auto", false, false)
+            let mut h = Harness::create_with_admission_seed(admin, "srx3_mirror_auto", false, false)
                 .await?;
+            if late_sample {
+                sqlx::raw_sql(DELAY_CLOCK_SAMPLE).execute(&h.pool).await?;
+                // Only new PostgreSQL sessions take the fixture database's search path.
+                h.root = crate::durability::DurabilityRoot::connect_test_runtime(
+                    h.pool.connect_options().to_url_lossy().as_str(),
+                )?;
+                assert!(h.root.maintain_ready_once().await?);
+            }
             let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
@@ -157,7 +173,11 @@ fn run_auto_attack(case: AutoAttackCase) -> TestResult {
                 oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
             );
             if expiring {
-                expire_during_swing(&h, &owner, player, admitted.game_session_id, image).await?;
+                if late_sample {
+                    late_clock_sample_swing(&h, &owner, player, admitted.game_session_id).await?;
+                } else {
+                    expire_during_swing(&h, &owner, player, admitted.game_session_id, image).await?;
+                }
                 drop(owner);
                 drop(authority);
                 drop(seal);
@@ -396,5 +416,84 @@ async fn expire_during_swing(
         !runtime.contains_live_creature(target),
         "the lethal swing killed the creature"
     );
+    Ok(())
+}
+
+// Only the taint read's standalone clock query waits. The real clock, scope
+// reads and swing publication keep running on their normal paths.
+const DELAY_CLOCK_SAMPLE: &str = "
+    CREATE SCHEMA auto_taint_clock;
+    CREATE TABLE auto_taint_clock.deadline (expiry timestamptz);
+    CREATE FUNCTION auto_taint_clock.clock_timestamp() RETURNS timestamptz
+    LANGUAGE plpgsql VOLATILE AS $clock$
+    BEGIN
+        IF current_query() LIKE 'SELECT floor(extract(epoch FROM clock_timestamp())%' THEN
+            PERFORM pg_sleep_until(expiry - interval '2 seconds') FROM auto_taint_clock.deadline;
+        END IF;
+        RETURN pg_catalog.clock_timestamp();
+    END
+    $clock$;
+    DO $setup$
+    BEGIN
+        EXECUTE format('ALTER DATABASE %I SET search_path = public, auto_taint_clock, pg_catalog',
+                       current_database());
+    END
+    $setup$;
+";
+
+async fn late_clock_sample_swing(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    player: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use oteryn_gameplay_quests::quest::soul_war::TAINT_DURATION_SECONDS;
+    use std::time::Duration;
+
+    let now = owner.owner_now().checked_add(3_000_000).map_err(debug)?;
+    owner.refresh_attack_weapon_at(player, session, now).await;
+    let mut historical = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *historical)
+        .await?;
+    let expiry: i64 = sqlx::query_scalar(
+        "INSERT INTO game_character_soul_war (character_id, teleport_access, defeated_bosses, first_taint_at, megalomania_completed, final_reward_claimed) \
+         VALUES (encode($1,'hex')::uuid, true, 15, floor(extract(epoch FROM pg_catalog.clock_timestamp()))::bigint + 7 - $2, false, false) \
+         RETURNING first_taint_at + $2",
+    )
+    .bind(super::fixture::id(41).as_slice())
+    .bind(TAINT_DURATION_SECONDS)
+    .fetch_one(&mut *historical)
+    .await?;
+    sqlx::query("INSERT INTO auto_taint_clock.deadline VALUES (to_timestamp($1::bigint::double precision))")
+        .bind(expiry)
+        .execute(&mut *historical)
+        .await?;
+    historical.commit().await?;
+
+    // The normal holder has a shorter SQL budget than this test's clock delay.
+    let _deadline = h.root.boot_pass_deadline(Duration::from_secs(10));
+    owner.drain_auto_attacks_at(now).await;
+    let current: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM pg_catalog.clock_timestamp()))::bigint",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(current >= expiry - 2, "the clock query sampled after the delay");
+    assert!(current < expiry, "the swing completed before the stored taint expiry");
+
+    let runtime = owner.runtime.lock().await;
+    let source = runtime
+        .current_soul_war_player_source(
+            player,
+            session,
+            Some(CommandRef::new(session, CommandId::new(947).map_err(debug)?)),
+            now.get(),
+        )
+        .map_err(debug)?
+        .ok_or("the real swing published its Soul War source")?;
+    assert!(source.realm.is_some(), "player is in the Soul War realm");
+    assert_eq!(source.taints, 4, "the fourth taint is still live");
     Ok(())
 }

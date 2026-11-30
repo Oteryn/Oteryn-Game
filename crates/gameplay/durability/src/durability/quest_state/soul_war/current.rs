@@ -8,7 +8,7 @@ use crate::durability::spell_item_transaction::{SpellItemScopeAuthority, check_s
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_quests::quest::soul_war::TAINT_DURATION_SECONDS;
 use sqlx::{Postgres, Row, Transaction};
-use std::time::{Duration, Instant};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A current read result, not admission, damage or Quest-transition authority.
 #[derive(Debug, Clone, Copy)]
@@ -21,17 +21,18 @@ pub struct CurrentSoulWarTaintFacts {
     pub defeated_bosses: u8,
     pub observed_at_seconds: i64,
     pub first_taint_at: Option<i64>,
-    taints_expire_at: Option<Instant>,
+    taints_expire_at_seconds: Option<i128>,
 }
 
 impl CurrentSoulWarTaintFacts {
-    /// Recheck the deadline when a detached read is used after waiting for the owner lane.
+    /// Compare the durable Unix deadline with the current wall clock at publication.
     pub fn count_at_use(self) -> u8 {
-        if self.taints_expire_at.is_some_and(|deadline| Instant::now() >= deadline) {
-            0
-        } else {
-            self.count
-        }
+        let expired = self.taints_expire_at_seconds.is_some_and(|expiry| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .is_ok_and(|now| i128::from(now.as_secs()) >= expiry)
+        });
+        if expired { 0 } else { self.count }
     }
 }
 
@@ -97,17 +98,14 @@ pub(in crate::durability) async fn read_current_soul_war_taints_for_observations
     if observations.is_empty() {
         return Ok(Vec::new());
     }
-    // Anchor the database clock to a monotonic deadline. Use the start of
-    // the clock query so its round trip cannot extend the taint window.
-    let clock_query_started = Instant::now();
-    let observed_micros: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+    let observed_at_seconds: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&mut **tx)
             .await?;
     let mut facts = Vec::with_capacity(observations.len());
     let mut characters = std::collections::BTreeSet::new();
     for page in observations.chunks(64) {
-        let rows = read_work_page(tx, root, scope, page, (clock_query_started, observed_micros)).await?;
+        let rows = read_work_page(tx, root, scope, page, observed_at_seconds).await?;
         if rows.iter().any(|row| !characters.insert(row.character)) {
             return Err(DurabilityError::Unavailable);
         }
@@ -124,7 +122,7 @@ async fn read_work_page(
     root: &DurabilityRoot,
     scope: &SpellItemScopeAuthority,
     observations: &[CurrentVisibleActorObservation],
-    (clock_query_started, observed_micros): (Instant, i64),
+    observed_at_seconds: i64,
 ) -> Result<Vec<CurrentSoulWarTaintFacts>, DurabilityError> {
     let refuse = || DurabilityError::Unavailable;
     let mut characters = Vec::with_capacity(observations.len());
@@ -147,7 +145,6 @@ async fn read_work_page(
         })
         .collect::<Vec<_>>();
     // Every bounded statement uses the enclosing owner pass's one database clock sample.
-    let observed_at_seconds = observed_micros.div_euclid(1_000_000);
     let rows = sqlx::query(
         "WITH requested AS (SELECT character,ordinal FROM unnest($1::text[]) WITH ORDINALITY AS p(character,ordinal)), \
          observed AS MATERIALIZED (SELECT $2::bigint AS seconds) \
@@ -186,10 +183,8 @@ async fn read_work_page(
             defeated_bosses: state.defeated_bosses,
             observed_at_seconds: observed,
             first_taint_at: state.first_taint_at,
-            taints_expire_at: state.first_taint_at.and_then(|first_taint| {
-                let expiry_micros = (i128::from(first_taint) + i128::from(TAINT_DURATION_SECONDS)) * 1_000_000;
-                let remaining = u64::try_from(expiry_micros - i128::from(observed_micros)).ok()?;
-                clock_query_started.checked_add(Duration::from_micros(remaining))
+            taints_expire_at_seconds: state.first_taint_at.map(|first_taint| {
+                i128::from(first_taint) + i128::from(TAINT_DURATION_SECONDS)
             }),
         });
     }

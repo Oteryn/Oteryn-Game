@@ -11,12 +11,21 @@ use oteryn_protocol_oteryn::boss_encounter as wire;
 
 #[test]
 fn srx3_malice_actual_source_entry_cage_and_retained_buff_postgres() -> TestResult {
+    malice_swing(false)
+}
+
+#[test]
+fn srx3_malice_swing_reports_both_recoil_elements_after_gift_of_life_postgres() -> TestResult {
+    malice_swing(true)
+}
+
+fn malice_swing(gift: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-malice-native", || {
-        run(async |admin| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-malice-native", move || {
+        run(async move |admin| {
             reset();
             // Crystal201189f lib/quests/soul_war.lua:332-354: literal first
             // waiting tile and its real source map; no seeded catalogue recipe.
@@ -220,7 +229,15 @@ fn srx3_malice_actual_source_entry_cage_and_retained_buff_postgres() -> TestResu
                 // 100 post-block damage. Drive the recoil cap deterministically.
                 state.facts.level = 8_000;
                 state.facts.max_health = 1_000;
-                state.restore_saved_vitals(1_000, state.facts.max_mana);
+                if gift {
+                    state.apply_owner_promotion_transition(true, true, Some(u64::MAX))
+                        .map_err(debug)?;
+                    let mut effects = oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
+                    effects.revelation_stages.insert("gift_of_life".into(), 1);
+                    state.install_wheel_effects(effects);
+                    state.restore_wheel_gift(0, 0);
+                }
+                state.restore_saved_vitals(if gift { 10 } else { 1_000 }, state.facts.max_mana);
                 (state.vitals().health, boss_before)
             };
             view.drain_auto_attacks().await;
@@ -228,9 +245,12 @@ fn srx3_malice_actual_source_entry_cage_and_retained_buff_postgres() -> TestResu
             let post_block = boss_before - runtime.companion_snapshot(boss).map_err(debug)?.health;
             assert!(post_block >= 200, "Malice swing must reach both recoil caps, landed {post_block}");
             let states = view.states.spell_states.lock().await;
+            let state = states.get(&runtime, actor, session).ok_or("Instance player vitals")?;
+            assert_eq!(state.wheel_gift_activation().is_some(), gift);
+            let healed = if gift { 200 } else { 0 };
             assert_eq!(
-                states.get(&runtime, actor, session).ok_or("Instance player vitals")?.vitals().health,
-                health_before - 20, "buffed Malice reflects both components of the committed swing"
+                state.vitals().health,
+                health_before + healed - 20, "buffed Malice reflects both components of the committed swing"
             );
             use oteryn_protocol_oteryn::analyser::{AnalyserFact, decode_analyser_facts};
             use oteryn_protocol_oteryn::damage_element::DamageElement;

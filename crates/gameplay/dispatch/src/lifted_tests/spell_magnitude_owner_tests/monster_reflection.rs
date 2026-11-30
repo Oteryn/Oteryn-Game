@@ -4,6 +4,8 @@ use crate::gameplay_transport::actor_spell::{
     ChannelSpellStates, commit_owner_batch, stage_player_batch_with_magnitude,
 };
 use crate::spell::combat_batch::{OwnerCombatBatch, SpellOccurrenceBinding};
+use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact, decode_analyser_facts};
+use oteryn_protocol_oteryn::damage_element::DamageElement;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 
 #[test]
@@ -266,6 +268,7 @@ fn spell_recoil_case(
             f.session,
             f.state.clone()
         ));
+        states.open_analyser_for_test(f.caster, f.session);
         let preflight = stage_player_batch_with_magnitude(
             &f.runtime,
             &states,
@@ -343,6 +346,10 @@ fn spell_recoil_case(
                 "{creature} {element:?} with {reduction}% Defense Prey"
             );
         }
+        let element = if split { DamageElement::Fire } else { magnitude.analyser_element() };
+        let applied = before.health - after.health;
+        let expected = if applied > 0 { vec![(element, applied)] } else { Vec::new() };
+        assert_eq!(recoil_input(&states, f.caster, f.session)?, expected);
         let replay = f
             .runtime
             .stage_spell_batch(&lowered.batch)
@@ -359,8 +366,30 @@ fn spell_recoil_case(
                 .vitals(),
             after
         );
+        assert!(recoil_input(&states, f.caster, f.session)?.is_empty());
     }
     Ok(())
+}
+
+fn recoil_input(
+    states: &ChannelSpellStates,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> Result<Vec<(DamageElement, u32)>, &'static str> {
+    let Some(update) = states.analyser_update_for_test(actor, session) else {
+        return Ok(Vec::new());
+    };
+    Ok(decode_analyser_facts(&update)
+        .map_err(|_| "decode analyser update")?
+        .into_iter()
+        .filter_map(|fact| match fact {
+            AnalyserFact::DamageInput { value, element, source } => {
+                assert!(matches!(source, AnalyserDamageSource::Creature(_)));
+                Some((element, value.get()))
+            }
+            _ => None,
+        })
+        .collect())
 }
 
 #[test]
@@ -371,6 +400,7 @@ fn attributed_periodic_recoil_uses_menacing_carnivor_post_block_damage()
         false,
         false,
         DotElement::Bleeding,
+        false,
     )
 }
 
@@ -382,6 +412,7 @@ fn attributed_periodic_recoil_uses_buffed_malice_post_block_damage()
         true,
         false,
         DotElement::Bleeding,
+        false,
     )
 }
 
@@ -393,6 +424,7 @@ fn lethal_periodic_recoil_disqualifies_outgoing_buff_for_next_due_tick()
         false,
         true,
         DotElement::Bleeding,
+        false,
     )
 }
 
@@ -404,6 +436,19 @@ fn encounter_profile_returns_attributed_drowning_damage() -> Result<(), Box<dyn 
         false,
         false,
         DotElement::Drown,
+        false,
+    )
+}
+
+#[test]
+fn attributed_periodic_recoil_reports_input_after_gift_of_life()
+-> Result<(), Box<dyn std::error::Error>> {
+    periodic_recoil(
+        "oteryn:creature.menacing_carnivor",
+        false,
+        false,
+        DotElement::Bleeding,
+        true,
     )
 }
 
@@ -412,6 +457,7 @@ fn periodic_recoil(
     malice: bool,
     two_ticks: bool,
     element: DotElement,
+    gift: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::foundation::{
         ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionValues,
@@ -517,6 +563,7 @@ fn periodic_recoil(
         .map_err(debug)?;
     let facts = crate::spell::cast::CharacterCastFacts {
         max_health: 4_000,
+        level: if gift { 500 } else { FACTS.level },
         ..FACTS
     };
     let mut states = ChannelSpellStates::default();
@@ -567,6 +614,20 @@ fn periodic_recoil(
             states.replace_owned_player_state_test_fixture(&f.runtime, f.caster, f.session, state,)
         );
     }
+    if gift {
+        let mut state = states
+            .read_owned_player_state_test_snapshot(&f.runtime, f.caster, f.session)
+            .ok_or("player predecessor")?
+            .clone();
+        state.apply_owner_promotion_transition(true, true, Some(u64::MAX)).map_err(|_| "current Premium")?;
+        let mut effects = oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
+        effects.revelation_stages.insert("gift_of_life".into(), 1);
+        state.install_wheel_effects(effects);
+        assert!(state.restore_wheel_gift(0, 0));
+        state.restore_saved_vitals(10, facts.max_mana);
+        assert!(states.replace_owned_player_state_test_fixture(&f.runtime, f.caster, f.session, state));
+        states.open_analyser_for_test(f.caster, f.session);
+    }
     let time = SemanticTimeMicros::from_micros(if two_ticks { 2_000_000 } else { 1_000_000 });
     let receipt = states
         .tick_source_creature_conditions(
@@ -593,8 +654,12 @@ fn periodic_recoil(
         .ok_or("player successor")?;
     assert_eq!(
         state.vitals().health,
-        if two_ticks { 0 } else { 3_960 },
+        if gift { 770 } else if two_ticks { 0 } else { 3_960 },
         "{creature} capped periodic recoil"
     );
+    if gift {
+        assert!(state.wheel_gift_activation().is_some());
+        assert_eq!(recoil_input(&states, f.caster, f.session)?, [(DamageElement::Physical, 40)]);
+    }
     Ok(())
 }

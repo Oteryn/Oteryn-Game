@@ -120,6 +120,28 @@ impl AnalyserStreams {
         self.push_hit(actor, session, fact, None);
     }
 
+    pub(super) fn damage_input(
+        &self,
+        (actor, session): (ExactActorRef, GameSessionId),
+        source: HitSource,
+        parts: [(u32, crate::player_lethal::PlayerHitKind); 2],
+    ) {
+        for (amount, kind) in parts {
+            if let Some(value) = NonZeroU32::new(amount) {
+                self.push_hit(
+                    actor,
+                    session,
+                    AnalyserFact::DamageInput {
+                        value,
+                        element: element(kind),
+                        source: source.source,
+                    },
+                    source.attacker,
+                );
+            }
+        }
+    }
+
     /// Capability 486: one own-character hit with its attacker, emitted from the committed
     /// damage path. Unselected sessions receive the original fact bytes.
     pub(super) fn push_hit(

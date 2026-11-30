@@ -6,7 +6,8 @@
 use super::{ChannelSpellStates, SpellCastDisposition};
 use crate::foundation::StagedSpellBatch;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
-use crate::gameplay_transport::monster_reflection;
+use crate::gameplay_transport::{analyser, monster_reflection};
+use crate::player_lethal::PlayerHitKind;
 use crate::spell::cast::PlayerSpellState;
 use crate::spell::combat_batch::{CombatBatchReceipt, Error, OwnerCombatBatch, OwnerCombatChange};
 use oteryn_protocol_oteryn::damage_element::DamageElement;
@@ -23,6 +24,12 @@ struct Replacement {
     next: PlayerSpellState,
 }
 
+#[derive(Debug)]
+struct ReflectionInput {
+    source: analyser::HitSource,
+    parts: [(u32, PlayerHitKind); 2],
+}
+
 /// Construction is private. Its retained values describe a prepared transaction; each
 /// installation must independently compare the actual current actors and player state.
 #[derive(Debug)]
@@ -31,6 +38,7 @@ pub struct PlayerBatchPreflight {
     analyser_element: oteryn_protocol_oteryn::damage_element::DamageElement,
     analyser_leech: u32,
     analyser_parts: Vec<DamageSplit>,
+    analyser_reflections: Vec<ReflectionInput>,
     replacements: Vec<Replacement>,
     wheel_shielding: Vec<(ExactActorRef, u32)>,
     preprocessed_caster: Option<(usize, ExactActorRef, GameSessionId, PlayerSpellState)>,
@@ -580,7 +588,6 @@ impl PlayerBatchPreflight {
         states: &ChannelSpellStates,
         splits: &[(u16, crate::spell::magnitude_owner::DamageComponents)],
     ) -> Result<(), SpellCastDisposition> {
-        use crate::player_lethal::PlayerHitKind;
         use oteryn_protocol_oteryn::damage_element::DamageElement as Element;
         enum ReturnHit {
             Native {
@@ -745,7 +752,7 @@ impl PlayerBatchPreflight {
                     prey,
                     reflector,
                 } => {
-                    let (next, damage, _) = monster_reflection::stage_hit(
+                    let (next, damage, primary) = monster_reflection::stage_hit(
                         runtime,
                         actor,
                         &replacement.next,
@@ -753,6 +760,15 @@ impl PlayerBatchPreflight {
                         now,
                         prey,
                     )?;
+                    if damage.applied > 0 {
+                        self.analyser_reflections.push(ReflectionInput {
+                            source: analyser::source(runtime, reflector),
+                            parts: [
+                                (primary, parts[0].1),
+                                (damage.applied - primary, parts[1].1),
+                            ],
+                        });
+                    }
                     ((next, damage), Some(reflector))
                 }
                 // Lua attacker:addHealth invokes the nil-caster HP path.
@@ -1116,6 +1132,7 @@ fn stage_player_batch_inner(
     let preflight = PlayerBatchPreflight {
         analyser_element,
         analyser_parts,
+        analyser_reflections: Vec::new(),
         analyser_leech: 0,
         batch: batch.clone(),
         replacements,
@@ -1226,10 +1243,18 @@ pub fn install_owner_batch(
         let element = preflight.analyser_element;
         let leech = preflight.analyser_leech;
         let split = std::mem::take(&mut preflight.analyser_parts);
+        let reflections = std::mem::take(&mut preflight.analyser_reflections);
         let batch = preflight.install(runtime, states);
         states.owner_wake.notify_one();
         // Advisory allocation follows both owner installations.
         states.analyser_batch(runtime, &batch, &receipt, element, &split);
+        for input in reflections {
+            states.analyser.damage_input(
+                (batch.caster, batch.command.game_session_id()),
+                input.source,
+                input.parts,
+            );
+        }
         states
             .analyser
             .impact(batch.caster, batch.command.game_session_id(), leech, None);
