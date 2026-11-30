@@ -889,6 +889,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/rottin-wood.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/sea-of-light.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/source-outfits.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1112,6 +1115,16 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                     || callback.native_rule.is_some()
                     || (!callback.world_requirements.is_empty()
                         && !callback.requires_world_admission)))
+            || callback.effects.success_percent.is_some_and(|percent| {
+                !(1..100).contains(&percent)
+                    || callback.trigger != Trigger::Use
+                    || callback.actor_kind != ActorKind::Player
+                    || !callback.requires_world_admission
+                    || callback.reversible
+                    || callback.selector.native.is_none()
+                    || !callback.has_state_writes()
+                    || !callback.item_on_target.as_ref().is_some_and(|tool| tool.selected_instance)
+            })
             || !super::valid_quest_key(&callback.key)
             || !super::valid_quest_key(&callback.quest)
             || !keys.insert(&callback.key)

@@ -1115,6 +1115,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
+            include_str!("../../../../../content/quests/world-callbacks/sea-of-light.json"),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(

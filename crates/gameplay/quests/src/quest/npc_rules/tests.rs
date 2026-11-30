@@ -1994,3 +1994,110 @@ fn beginning_carlos_outfit_branch_completes_the_tutorial() -> Result<(), NpcRule
     );
     Ok(())
 }
+
+#[test]
+fn sea_of_light_hand_in_requires_plans_and_stages_the_timer_with_xp() -> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let prefix = "oteryn:quest-progress/quest/u8_54/sea_of_light/";
+    let npc = "oteryn:npc.spectulus";
+    let mut facts = Facts::empty();
+    facts.tracks.insert(format!("{prefix}questline"), 2);
+    facts.tracks.insert(format!("{prefix}mission1"), 2);
+    let plan = catalogue
+        .plan_item_exchange(&facts.input(npc, "mission", 0))?
+        .ok_or_else(|| NpcRuleError::Invalid("missing plans reply".into()))?;
+    assert!(plan.track_changes.is_empty());
+    facts.inventory.items.insert(
+        NpcItemKey {
+            item: "oteryn:item.tibia.i9696".into(),
+            subtype: None,
+        },
+        1,
+    );
+    let input = facts.input(npc, "mission", 0);
+    let plan = catalogue
+        .plan_item_exchange(&input)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing plans hand-in".into()))?;
+    assert!(plan.effects.iter().any(|effect| matches!(effect,
+        NpcRuleEffect::TakeItem { item, count: 1, .. } if item == "oteryn:item.tibia.i9696")));
+    assert!(
+        plan.effects
+            .contains(&NpcRuleEffect::Experience { amount: 400 })
+    );
+    for (name, after) in [
+        ("questline", 3),
+        ("mission1", 3),
+        ("study_timer", input.now_epoch_seconds + 1800),
+    ] {
+        assert!(
+            plan.track_changes
+                .iter()
+                .any(|change| change.key == format!("{prefix}{name}") && change.after == after)
+        );
+        facts.tracks.insert(format!("{prefix}{name}"), after);
+    }
+    let mut input = facts.input(npc, "mission", 0);
+    input.now_epoch_seconds += 1800;
+    let plan = catalogue
+        .plan_item_exchange(&input)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing timer boundary reply".into()))?;
+    assert_eq!(plan.next_topic, 0);
+    input.now_epoch_seconds += 1;
+    let plan = catalogue
+        .plan_item_exchange(&input)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing expired timer reply".into()))?;
+    assert_eq!(plan.next_topic, 2);
+    Ok(())
+}
+
+#[test]
+fn sea_of_light_registers_npc_and_all_three_uses_in_the_live_catalogue() -> Result<(), String> {
+    use crate::quest::{loader, reward_callbacks, world_callbacks};
+
+    let loaded =
+        loader::load_embedded_quest_state("sea-of-light").map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let source = NpcRuleCatalog::runtime().map_err(|error| error.to_string())?;
+    for npc in ["oteryn:npc.spectulus", "oteryn:npc.shoddy_beggar"] {
+        assert!(
+            source
+                .admitted_for_npc(npc, catalogue)
+                .map_err(|error| error.to_string())?
+                .is_some()
+        );
+    }
+    let world = world_callbacks::load_for(catalogue)?;
+    let mine = world
+        .iter()
+        .find(|c| c.key == "oteryn:quest-callback/sea-of-light/mine")
+        .ok_or("missing mine callback")?;
+    assert_eq!(mine.effects.success_percent, Some(30));
+    assert!(
+        mine.item_on_target
+            .as_ref()
+            .is_some_and(|tool| tool.reusable && tool.selected_instance)
+    );
+    let well = world
+        .iter()
+        .find(|c| c.key == "oteryn:quest-callback/sea-of-light/well")
+        .ok_or("missing well callback")?;
+    assert!(well.teleport.is_some());
+    assert!(
+        well.item_on_target
+            .as_ref()
+            .is_some_and(|tool| !tool.reusable && tool.selected_instance)
+    );
+
+    let key = "oteryn:quest-reward/sea-of-light/pack-mirror-crystal";
+    assert!(catalogue.transition(key).is_some());
+    let reward = reward_callbacks::load_for(catalogue)?
+        .into_iter()
+        .find(|c| c.key == key)
+        .ok_or("missing collector callback")?;
+    assert_eq!(
+        reward.creature_target.as_deref(),
+        Some("oteryn:creature.the_collector")
+    );
+    assert!(reward.corpse_target.is_some());
+    Ok(())
+}

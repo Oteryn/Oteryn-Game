@@ -48,6 +48,34 @@ fn refresh_source_reset(projection: Option<&mut QuestCallbackProjection>, publis
     }
 }
 
+/// The command identity fixes the outcome across retries of the same ingress.
+fn roll_world_tool(runtime: &ChannelRuntimeV1, cause: &QuestCause, key: &str, percent: u8) -> bool {
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+    use sha2::{Digest, Sha256};
+
+    let QuestCause::Use(command) = cause else {
+        return false;
+    };
+    let digest = Sha256::new()
+        .chain_update(b"oteryn:quest-tool-success:v1")
+        .chain_update(command.game_session_id().as_bytes())
+        .chain_update(command.command_id().get().to_be_bytes())
+        .chain_update(key.as_bytes())
+        .finalize();
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&digest[..16]);
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    deterministic_decision_u64(
+        &root,
+        DecisionOccurrenceId::from_bytes(occurrence),
+        "quest.tool.success",
+        0,
+    )
+    .is_ok_and(|draw| crate::spell::uniform_draw(draw, 1, 100) <= i64::from(percent))
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn execute_quest_callback<'map>(
@@ -252,6 +280,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             callback,
             after.appearance_id,
         ) {
+            return UseDisposition::NothingToUse;
+        }
+        if let Some(percent) = callback.effects.success_percent
+            && (selected_tool.is_none()
+                || !roll_world_tool(runtime, &cause, &callback.key, percent))
+        {
+            if let Some(message) = &callback.failure_message {
+                self.states.chat.push_quest_feedback(session, message);
+            }
             return UseDisposition::NothingToUse;
         }
         if callback.effects.reward_door.is_some() {

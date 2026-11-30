@@ -448,6 +448,7 @@ fn scenario_case(
                 | "catalogue-npc-end"
                 | "catalogue-npc-calendar"
                 | "catalogue-npc-xp"
+                | "sea-of-light"
                 | "nx6-wayfarer"
                 | "npc-item-exchanges"
                 | "m42-hot-typed"
@@ -2951,6 +2952,10 @@ fn scenario_case(
                 &authority,
             ))
             .await?;
+        } else if name == "sea-of-light" {
+            Box::pin(super::super::sea_of_light_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &authority,
+            )).await?;
         } else if name == "catalogue-npc-xp" {
             Box::pin(super::super::npc_program_fixtures::exercise_xp(
                 &mut owner,

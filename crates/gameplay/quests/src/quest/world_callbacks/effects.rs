@@ -48,6 +48,9 @@ pub struct CallbackEffects {
     /// Distinct carried definitions consumed atomically by the Quest receipt owner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carried_inputs: Vec<super::super::reward_callbacks::ItemAmount>,
+    /// An exact carried-tool attempt can miss without spending input or advancing state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub success_percent: Option<u8>,
     /// Opt in to source-script displacement onto a present blocked pad.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scripted_teleport: bool,
