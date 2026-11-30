@@ -63,12 +63,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return Ok(result(ChatDisposition::ChatUnavailable));
         };
-        let fence = match self.current_quest_fence_durable(session).await {
+        use crate::durability::character_authority::CharacterAuthorityError;
+        let fence = match self
+            .root
+            .read_command_gameplay_fence(self.character, session)
+            .await
+        {
             Ok(Some(fence)) => fence,
-            Err(
+            Err(CharacterAuthorityError::Unavailable(
                 error @ (DurabilityError::RootUnavailable
                 | DurabilityError::RootPassDeadlineExceeded),
-            ) => return Err(error),
+            )) => return Err(error),
             _ => return Ok(result(ChatDisposition::Rejected)),
         };
         let Ok(command) = CommandId::new(command_id) else {
@@ -82,6 +87,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime_scope: fence.runtime_scope,
             scope_ownership_generation: fence.scope_ownership_generation,
         };
+        let pass = self.root.issue_command_semantic_pass().await?;
         let mut runtime = self.runtime.lock().await;
         if runtime.assert_actor_spell_unreserved(actor).is_err()
             || !runtime
@@ -114,7 +120,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         bytes.push(u8::from(enabled));
         let binding: [u8; 32] = Sha256::digest(bytes).into();
         let mut ctx = (self, &permit, &item_fence);
-        let pass = self.root.try_issue_semantic_pass()?;
         let applied = pass
             .run_with_context(&mut ctx, move |holder, deadline, ctx| {
                 Box::pin(async move {

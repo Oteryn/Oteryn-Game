@@ -148,6 +148,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
             text: String::new(),
             line: None,
             recipient: None,
+            npc: None,
             font_px: oteryn_client_ui::chat::ConsoleDisplay::default().font_px,
         },
     );
@@ -467,9 +468,16 @@ pub(super) struct RenderedRow {
     text: String,
     line: Option<oteryn_session::ChatLine>,
     recipient: Option<String>,
+    npc: Option<NpcKeywords>,
     /// The console font size in pixels; a change re-renders the transcript.
     font_px: u16,
 }
+#[derive(Clone, PartialEq)]
+struct NpcKeywords {
+    source: String,
+    spans: Vec<std::ops::Range<usize>>,
+}
+
 mod messages;
 mod transcript;
 pub(super) use messages::message_row;

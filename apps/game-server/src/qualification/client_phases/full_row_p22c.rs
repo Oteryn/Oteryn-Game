@@ -16,42 +16,17 @@ const RAT: &str = "oteryn:creature.rat";
 const CHARACTER_INDEX: usize = 1;
 
 async fn connect_tracker(clients: &SeamClients<'_>, tag: u8) -> TestResult<DevClientSession> {
-    let index = CHARACTER_INDEX;
-    let token = if requires_platform_grant(&clients.accounts[index]) {
-        platform_row_grant(clients, index).await?
-    } else {
-        let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
-        let (nonce, attempt) = fresh_grant_material(tag)?;
-        let grant = Grant {
-            signing: clients.signing,
-            key_id: clients.key_id,
-            account_id: &clients.accounts[index],
-            character_id: clients.characters[index],
-            world_id: clients.world,
-            channel_id: clients.channel,
-            security_generation: generation,
-            scope_generation: clients.scope_generation,
-            nonce,
-            attempt,
-        };
-        sign_grant(&grant, now_seconds()?)
-    };
     let mut capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
     capabilities.push(tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1);
     capabilities.sort_unstable();
     capabilities.dedup();
-    let client = oteryn_dev_client::connect_session_with_capabilities(
-        oteryn_dev_client::JoinRequest {
-            address: clients.address,
-            server_name: "localhost",
-            root_certificate: clients.certificate,
-            schema_revision: 1,
-            character_id: crate::foundation::CharacterId::decode(&clients.characters[index])?,
-            admission_material: token.as_bytes(),
-            client_build_id: "oteryn-dev-client/world-qualification",
-            deadline: Duration::from_secs(20),
-        },
+    let client = connect_released_character_with_options(
+        clients,
+        tag,
+        CHARACTER_INDEX,
         &capabilities,
+        None,
+        None,
     )
     .await?;
     verdict::Harness::global().progress("admission");

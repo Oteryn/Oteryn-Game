@@ -15,6 +15,7 @@ pub struct HouseManagementSummary {
     pub own_maximum: Option<u64>,
     pub auction_sort_end: i64,
 }
+#[derive(Clone)]
 pub struct HouseManagementPage {
     pub houses: Vec<QualifiedHouse>,
     pub cursor: Option<String>,
@@ -66,7 +67,8 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| HouseManagementError::Rejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;

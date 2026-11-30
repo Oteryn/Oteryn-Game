@@ -11,12 +11,12 @@ pub use protocol::{
     apply_result, catalogue, choose_payment, claim, command, confirmation_quote, history, purchase,
     request,
 };
-pub use state::{GiftDraft, StorePage, StorePanel, StoreSort};
+pub use state::{GiftDraft, NameInputStatus, StorePage, StorePanel, StoreSort};
 pub use view::{offer_preview, panel_text, token_purchase_disabled_reason, visible_offers};
 
 #[path = "state/browser.rs"]
 mod browser;
-pub use browser::{Browser, select_product};
+pub use browser::{Browser, browse_recent, select_product};
 pub use protocol::browse_request as browse;
 
 #[path = "state/gift.rs"]
@@ -25,3 +25,7 @@ pub use gift::{GiftPanel, gift_control, gift_result};
 #[cfg(test)]
 #[path = "tests/e2e_e10.rs"]
 mod e2e_e10;
+
+#[path = "protocol/extensions.rs"]
+mod extensions;
+pub use extensions::{home, is_name_change, name_input};
