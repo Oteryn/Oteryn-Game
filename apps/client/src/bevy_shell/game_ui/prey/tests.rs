@@ -1,4 +1,6 @@
 use super::*;
+
+mod reroll_wire;
 use bevy::ui::InteractionDisabled;
 #[test]
 fn prey_slot_state_labels() {
@@ -89,7 +91,7 @@ fn fixture_level(
     ),
     Box<dyn std::error::Error>,
 > {
-    use crate::play::{PlayView, play_channel};
+    use crate::play::play_channel;
     use oteryn_client_ui::prey::{CommandStatus, PreyResponse, prey};
     let (link, mut commands, outbox) = play_channel();
     if with_level {
@@ -103,7 +105,23 @@ fn fixture_level(
         commands.try_recv()?,
         crate::combat_input::PlayCommand::Prey(prey::Request::Query)
     ));
-    let reply = prey::Reply {
+    let bytes =
+        prey::encode_reply(&prey_reply(balance, free_reroll_at)).map_err(|e| format!("{e:?}"))?;
+    outbox.bevy_prey_result(&PreyResponse {
+        request: prey::Request::Query,
+        status: CommandStatus::Accepted,
+        payload: bytes,
+        current: None,
+    });
+    let mut app = prey_app(link)?;
+    app.insert_non_send(outbox);
+    app.update();
+    Ok((app, commands))
+}
+
+fn prey_reply(balance: u8, free_reroll_at: u64) -> oteryn_session::prey::Reply {
+    use oteryn_session::prey;
+    prey::Reply {
         status: 0,
         wildcard_balance: balance,
         list_size: 9,
@@ -141,38 +159,31 @@ fn fixture_level(
                 selection_epoch: 1,
             })
             .collect(),
-    };
-    let bytes = prey::encode_reply(&reply).map_err(|e| format!("{e:?}"))?;
-    outbox.bevy_prey_result(&PreyResponse {
-        request: prey::Request::Query,
-        status: CommandStatus::Accepted,
-        payload: bytes,
-        current: None,
-    });
+    }
+}
+
+fn prey_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
     let mut host = HostOwner::new(None)?;
     host.play = Some(crate::bevy_shell::owner::ActivePlay {
-        view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
         link,
     });
     let mut app = App::new();
-    app.insert_non_send(outbox)
-        .insert_non_send(host)
-        .insert_resource(Skins {
-            buttons: source::ButtonImages {
-                up: Handle::default(),
-                down: Handle::default(),
-            },
-            checked: Handle::default(),
-            unchecked: Handle::default(),
-            frame: Handle::default(),
-            inset: Handle::default(),
-            font: Handle::default(),
-        });
+    app.insert_non_send(host).insert_resource(Skins {
+        buttons: source::ButtonImages {
+            up: Handle::default(),
+            down: Handle::default(),
+        },
+        checked: Handle::default(),
+        unchecked: Handle::default(),
+        frame: Handle::default(),
+        inset: Handle::default(),
+        font: Handle::default(),
+    });
     install(&mut app);
-    app.update();
-    Ok((app, commands))
+    Ok(app)
 }
-fn click(app: &mut App, kind: Kind) -> TestResult {
+fn click(app: &mut App, kind: Kind) -> Result<(), &'static str> {
     let entity = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -510,6 +521,8 @@ fn prey_paid_reroll_warns_about_missing_gold_quote() -> TestResult {
         .as_secs()
         + 7200;
     let (mut app, mut commands) = fixture_details(5, future)?;
+    observe_server_time(&app, future - 7200)?;
+    app.update();
     assert!(
         app.world_mut()
             .query::<&Text>()
@@ -822,8 +835,11 @@ fn prey_open_confirmation_updates_when_actor_level_arrives() -> TestResult {
     Ok(())
 }
 #[test]
-fn prey_elapsed_local_deadline_still_discloses_possible_charge() -> TestResult {
+fn prey_pending_local_deadline_still_discloses_possible_charge() -> TestResult {
     let (mut app, mut commands) = fixture_level(5, 1, true)?;
+    let received_at = observe_server_time(&app, 0)?;
+    app.insert_resource(RerollClock(Box::new(move || received_at)));
+    app.update();
     click(&mut app, Kind::Reroll(2))?;
     app.update();
     assert!(
@@ -834,4 +850,147 @@ fn prey_elapsed_local_deadline_still_discloses_possible_charge() -> TestResult {
     );
     assert!(commands.try_recv().is_err());
     Ok(())
+}
+
+#[test]
+fn prey_clock_ahead_cannot_quote_a_nonzero_deadline_as_free() -> TestResult {
+    let (mut app, mut commands) = fixture_level(5, 100, true)?;
+    // The server's deadline is in the distant past according to this client's wall clock.
+    assert!(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs()
+            > 100
+    );
+    let received_at = observe_server_time(&app, 50)?;
+    app.insert_resource(RerollClock(Box::new(move || received_at)));
+    app.update();
+    click(&mut app, Kind::Reroll(2))?;
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0.contains("6000 gold"))
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+fn observe_server_time(app: &App, unix_seconds: u64) -> Result<Instant, &'static str> {
+    use oteryn_client_ui::mechanics_status::{MechanicsStatus, MechanicsStatusPanel};
+    let payload = MechanicsStatus {
+        observed_unix_ms: i64::try_from(unix_seconds * 1000).map_err(|_| "server time")?,
+        dust: 0,
+        dust_limit: 100,
+        deaths: vec![],
+        timers: vec![],
+        members: vec![],
+    }
+    .encode()
+    .ok_or("mechanics observation")?;
+    let mut panel = MechanicsStatusPanel::default();
+    assert!(panel.finish(true, &payload));
+    let received_at = panel.received_at.ok_or("observation receipt")?;
+    let owner = app.world().non_send::<HostOwner>();
+    owner.play.as_ref().ok_or("play")?.link.bevy_status_fixture(
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        panel,
+    );
+    Ok(received_at)
+}
+
+#[test]
+fn elapsed_free_reroll_deadline_is_free() -> Result<(), reroll_wire::Error> {
+    use crate::play::{play_channel, run_session};
+    use std::time::Duration;
+
+    const DEADLINE: u64 = 100;
+    const NEXT_DEADLINE: u64 = DEADLINE + 1 + 20 * 3600;
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+            runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(5), async {
+                    let (session, peer) = reroll_wire::admit(DEADLINE, NEXT_DEADLINE).await?;
+                    let (link, commands, outbox) = play_channel();
+                    let task = tokio::spawn(run_session(session, commands, outbox));
+                    while !link.prey_panel().selected {
+                        tokio::task::yield_now().await;
+                    }
+                    link.prey_set_open(true);
+                    link.prey_request(Intent::Refresh);
+                    while link.prey_panel().confirmed.is_none() {
+                        tokio::task::yield_now().await;
+                    }
+
+                    let mut app = prey_app(link).map_err(|error| error.to_string())?;
+                    let panel = |app: &App| {
+                        app.world()
+                            .non_send::<HostOwner>()
+                            .play
+                            .as_ref()
+                            .map(|play| play.link.prey_panel())
+                            .ok_or("missing active play")
+                    };
+                    let received_at = observe_server_time(&app, DEADLINE - 1)?;
+                    app.insert_resource(RerollClock(Box::new(move || received_at)));
+                    app.update();
+                    click(&mut app, Kind::Reroll(2))?;
+                    app.update();
+                    let mut texts = app.world_mut().query::<&Text>();
+                    assert!(
+                        texts
+                            .iter(app.world())
+                            .any(|text| text.0.contains("may charge gold"))
+                    );
+                    assert!(panel(&app)?.pending.is_none());
+
+                    // Reprice the open confirmation at expiry, then reopen it past expiry.
+                    app.insert_resource(RerollClock(Box::new(move || {
+                        received_at + Duration::from_secs(1)
+                    })));
+                    app.update();
+                    assert!(
+                        texts.iter(app.world()).any(|text| {
+                            text.0.starts_with(
+                                "Reroll the creature list in slot 2? Free list reroll available.",
+                            )
+                        }),
+                        "the open confirmation must be free at the deadline"
+                    );
+                    click(&mut app, Kind::Cancel)?;
+                    app.insert_resource(RerollClock(Box::new(move || {
+                        received_at + Duration::from_secs(2)
+                    })));
+                    app.update();
+                    click(&mut app, Kind::Reroll(2))?;
+                    app.update();
+                    assert!(texts.iter(app.world()).any(|text| {
+                        text.0.starts_with(
+                            "Reroll the creature list in slot 2? Free list reroll available.",
+                        )
+                    }));
+                    assert!(!texts.iter(app.world()).any(|text| text.0.contains("gold")));
+
+                    click(&mut app, Kind::Confirm)?;
+                    while !panel(&app)?
+                        .slot(2)
+                        .is_some_and(|slot| slot.free_reroll_at == NEXT_DEADLINE)
+                    {
+                        tokio::task::yield_now().await;
+                    }
+                    drop(app);
+                    task.await?;
+                    peer.await??;
+                    Ok::<(), reroll_wire::Error>(())
+                })
+                .await?
+            })?
+        })?
+        .join()
+        .map_err(|_| "prey reroll scenario panicked")?
 }

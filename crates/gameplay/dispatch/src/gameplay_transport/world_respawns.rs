@@ -1,8 +1,11 @@
 //! Wake/mutex composition for the World-owned, session-independent respawn job.
-use super::ComposedFreshAdmission;
+use super::{ComposedFreshAdmission, operator_event};
+use crate::foundation::RuntimeScopeRefV1;
 use crate::foundation::owner_timer::{OwnerClock, SemanticTimeMicros};
 use crate::monster_owner_cycle::respawn_job::{MonsterRespawnJob, RespawnExit};
 use oteryn_foundation::CancellationToken;
+use oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding;
+use sqlx::types::Uuid;
 
 #[path = "world_respawns/elemental.rs"]
 pub(super) mod elemental;
@@ -38,7 +41,10 @@ impl RespawnWake for MonotonicRespawnWake {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn run_world_respawns(&self, shutdown: &CancellationToken) -> RespawnExit {
+    pub(super) async fn run_world_respawns(
+        &self,
+        shutdown: &CancellationToken,
+    ) -> (&'static str, RespawnExit) {
         // A busy durability holder is transient; never stop the world's existing spawn loop.
         loop {
             let Some(initialized) = stopping_first(
@@ -50,7 +56,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             else {
-                return RespawnExit::Shutdown;
+                return ("unknown", RespawnExit::Shutdown);
             };
             if initialized.is_ok() {
                 break;
@@ -62,7 +68,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .is_none()
             {
-                return RespawnExit::Shutdown;
+                return ("unknown", RespawnExit::Shutdown);
             }
         }
         let ordinary = async {
@@ -83,19 +89,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let raids = self.run_raid_effects(shutdown);
         tokio::pin!(raids);
         std::future::poll_fn(|cx| {
-            if let std::task::Poll::Ready(exit) = raids.as_mut().poll(cx) {
-                return std::task::Poll::Ready(exit);
+            use std::task::Poll;
+            let (owner, exit) = if let Poll::Ready(exit) = raids.as_mut().poll(cx) {
+                ("raids", exit)
+            } else if let Poll::Ready(exit) = soulpits.as_mut().poll(cx) {
+                ("soulpits", exit)
+            } else if let Poll::Ready(exit) = echoes.as_mut().poll(cx) {
+                ("echo_wardens", exit)
+            } else if let Poll::Ready(exit) = bosses.as_mut().poll(cx) {
+                ("bosses", exit)
+            } else if let Poll::Ready(exit) = ordinary.as_mut().poll(cx) {
+                ("ordinary", exit)
+            } else {
+                return Poll::Pending;
+            };
+            // These two jobs log their exits where the failure details are still available.
+            if exit != RespawnExit::Shutdown && !matches!(owner, "ordinary" | "soulpits") {
+                log_respawn_owner_exit(
+                    owner,
+                    exit,
+                    RuntimeScopeRefV1::channel(self.world_id, self.channel_id),
+                    None,
+                    None,
+                    None,
+                );
             }
-            if let std::task::Poll::Ready(exit) = soulpits.as_mut().poll(cx) {
-                return std::task::Poll::Ready(exit);
-            }
-            if let std::task::Poll::Ready(exit) = echoes.as_mut().poll(cx) {
-                return std::task::Poll::Ready(exit);
-            }
-            if let std::task::Poll::Ready(exit) = bosses.as_mut().poll(cx) {
-                return std::task::Poll::Ready(exit);
-            }
-            ordinary.as_mut().poll(cx)
+            Poll::Ready((owner, exit))
         })
         .await
     }
@@ -258,25 +277,97 @@ pub(super) fn unchanged_boss_recheck(now: tokio::time::Instant) -> Option<tokio:
     now.checked_add(UNCHANGED_BOSS_RECHECK)
 }
 
+pub(super) fn log_scope(scope: RuntimeScopeRefV1) -> String {
+    let world = Uuid::from_bytes(*scope.world_id().as_bytes());
+    match scope {
+        RuntimeScopeRefV1::Channel { channel_id, .. } => {
+            format!(
+                "channel:{world}/{}",
+                Uuid::from_bytes(*channel_id.as_bytes())
+            )
+        }
+        RuntimeScopeRefV1::Instance { instance_id, .. } => {
+            format!("instance:{world}/{}", Uuid::from_bytes(instance_id))
+        }
+    }
+}
+
+fn binding_fields(
+    expected: Option<ScopeRuntimeAssignmentBinding>,
+    actual: Option<ScopeRuntimeAssignmentBinding>,
+) -> String {
+    let fields = |binding: Option<ScopeRuntimeAssignmentBinding>| {
+        binding.map_or_else(
+            || ("unknown".to_owned(), "unknown".to_owned()),
+            |binding| {
+                (
+                    binding.scope_generation().get().to_string(),
+                    Uuid::from_bytes(*binding.node_id().as_bytes()).to_string(),
+                )
+            },
+        )
+    };
+    let (expected_generation, expected_node) = fields(expected);
+    let (actual_generation, actual_node) = fields(actual);
+    format!(
+        "expected_generation={expected_generation} actual_generation={actual_generation} expected_node={expected_node} actual_node={actual_node}"
+    )
+}
+
+pub(super) fn log_respawn_owner_exit(
+    owner: &str,
+    reason: RespawnExit,
+    scope: RuntimeScopeRefV1,
+    expected: Option<ScopeRuntimeAssignmentBinding>,
+    actual: Option<ScopeRuntimeAssignmentBinding>,
+    cause: Option<&str>,
+) {
+    let scope = log_scope(scope);
+    let bindings = binding_fields(expected, actual);
+    let cause = cause.map_or_else(String::new, |cause| format!(" cause={cause}"));
+    operator_event(&format!(
+        "event=gameplay_respawn_owner_exit owner={owner} reason={reason:?} scope={scope} {bindings}{cause}"
+    ));
+}
+
 pub(super) async fn drive(
     runtime: &tokio::sync::Mutex<crate::foundation::ChannelRuntimeV1>,
     wake: &impl RespawnWake,
     shutdown: &CancellationToken,
 ) -> RespawnExit {
-    let mut job = None;
+    let mut installed: Option<(ScopeRuntimeAssignmentBinding, MonsterRespawnJob)> = None;
     loop {
         // Poll shutdown first, including while waiting for the runtime mutex.
+        let mut observed_binding = None;
         let pass = async {
             let mut runtime = runtime.lock().await;
             if shutdown.is_cancelled() {
                 return Err(RespawnExit::Shutdown);
             }
-            if job.is_none() {
-                job = Some(MonsterRespawnJob::new(&runtime)?);
-            }
-            let Some(job) = job.as_mut() else {
-                return Err(RespawnExit::StaleOwner);
+            let binding = runtime.binding();
+            observed_binding = Some(binding);
+            let (previous, job) = match installed {
+                Some(ref mut current) => current,
+                None => installed.insert((binding, MonsterRespawnJob::new(&runtime)?)),
             };
+            if *previous != binding {
+                // The replacement must have its own current fence for the same incarnation.
+                if previous.runtime_scope() != binding.runtime_scope()
+                    || previous.node_id() != binding.node_id()
+                    || previous.node_registration_revision() != binding.node_registration_revision()
+                    || previous.scope_generation() >= binding.scope_generation()
+                    || previous.source_revision() >= binding.source_revision()
+                {
+                    return Err(RespawnExit::StaleOwner);
+                }
+                *job = MonsterRespawnJob::new(&runtime)?;
+                let scope = log_scope(binding.runtime_scope());
+                let bindings = binding_fields(Some(*previous), Some(binding));
+                operator_event(&format!(
+                    "event=gameplay_respawn_owner_reacquired owner=ordinary reason=same_node_successor scope={scope} {bindings}"
+                ));
+                *previous = binding;
+            }
             let now = wake.now().get();
             job.pass(&mut runtime, now, wake.world_clock_utc_ms())?;
             job.next_owner_window(now)
@@ -287,7 +378,22 @@ pub(super) async fn drive(
         };
         let due = match result {
             Ok(due) => due,
-            Err(exit) => return exit,
+            Err(exit) => {
+                if exit != RespawnExit::Shutdown
+                    && let Some(binding) = observed_binding
+                {
+                    let expected = installed.as_ref().map(|(binding, _)| *binding);
+                    log_respawn_owner_exit(
+                        "ordinary",
+                        exit,
+                        expected.unwrap_or(binding).runtime_scope(),
+                        expected,
+                        Some(binding),
+                        None,
+                    );
+                }
+                return exit;
+            }
         };
         if stopping_first(
             wake.sleep_until(SemanticTimeMicros::from_micros(due)),

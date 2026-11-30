@@ -259,3 +259,120 @@ fn unified_hireling_configuration_binds_identity_and_quote_before_sending()
     }
     Ok(())
 }
+
+#[test]
+fn management_banker_and_dismiss_target_selected_hireling()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                use super::feature_0165_hireling::{native_form, wire_session};
+                use oteryn_client_ui::hireling_management::wire::{Entry, Refusal, Reply, Request};
+                use oteryn_session::CommandStatus::Accepted;
+
+                let mut placed = [1; 16];
+                placed[6] = 0x70;
+                placed[8] = 0x80;
+                let mut unplaced = placed;
+                unplaced[15] = 2;
+                let alice = Entry {
+                    hireling: placed,
+                    name: "Alice".into(),
+                    sex: 2,
+                    look_type: 1107,
+                    colors: [1, 2, 3, 4],
+                    skills: 1,
+                    outfits: 1,
+                    position: Some((7, 9, 1)),
+                };
+                let entries = Reply::State(vec![
+                    alice.clone(),
+                    Entry {
+                        hireling: unplaced,
+                        name: "Bella".into(),
+                        position: None,
+                        ..alice
+                    },
+                ])
+                .encode_wire()
+                .ok_or("owned hirelings")?;
+                let (link, task, peer) = wire_session(
+                    &[3, 51, 165, 250],
+                    vec![
+                        (470, Request::List.encode(), Accepted, entries.clone()),
+                        (470, Request::List.encode(), Accepted, entries.clone()),
+                        (
+                            470,
+                            Request::ReturnToLamp { hireling: unplaced }.encode(),
+                            Accepted,
+                            Reply::Refused(Refusal::NotActive)
+                                .encode_wire()
+                                .ok_or("refusal")?,
+                        ),
+                        (470, Request::List.encode(), Accepted, entries),
+                        (
+                            470,
+                            Request::ReturnToLamp { hireling: placed }.encode(),
+                            Accepted,
+                            Reply::Committed.encode_wire().ok_or("return receipt")?,
+                        ),
+                    ],
+                )
+                .await?;
+                let management = native_form(&link, "Hireling management")?;
+                let banker = native_form(&link, "Banker Hireling")?;
+                let ready = async |form| {
+                    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                        while link.feature_form_view(form).pending {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await
+                };
+                link.hireling_management_open();
+                ready(management).await?;
+                link.feature_form_submit(management, 0, vec!["2".into()]);
+                link.feature_form_submit(management, 12, Vec::new());
+                ready(banker).await?;
+                let shown = link.feature_form_view(banker);
+                assert!(shown.open && shown.text.contains("Bella"), "{}", shown.text);
+                let dismiss = shown
+                    .buttons
+                    .iter()
+                    .position(|button| *button == "Dismiss")
+                    .ok_or("Dismiss control")?;
+
+                // The open Banker window retains Bella even if management changes to Alice.
+                link.feature_form_submit(management, 0, vec!["1".into()]);
+                link.feature_form_submit(banker, dismiss, Vec::new());
+                ready(banker).await?;
+                assert!(
+                    link.feature_form_view(banker)
+                        .text
+                        .contains("Hireling is not placed")
+                );
+                let panel = link.hireling_management_panel();
+                assert_eq!(panel.identity, Some(placed));
+                assert_eq!(panel.entries[0].position, Some((7, 9, 1)));
+
+                link.feature_form_submit(management, 12, Vec::new());
+                ready(banker).await?;
+                assert!(link.feature_form_view(banker).text.contains("Alice"));
+                link.feature_form_submit(banker, dismiss, Vec::new());
+                ready(banker).await?;
+                assert_eq!(link.hireling_management_panel().entries[0].position, None);
+                assert!(
+                    link.feature_form_view(banker)
+                        .text
+                        .contains("Returned to lamp")
+                );
+                drop(link);
+                task.await?;
+                peer.await??;
+                Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "management banker test thread panicked")?
+}

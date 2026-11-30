@@ -408,6 +408,30 @@ fn w22a_intrinsically_oversized_plan_reserves_nothing_and_reaches_settle() {
 }
 
 #[test]
+fn orc_sam_backpack_reserves_only_one_mint_during_double_loot() {
+    use oteryn_gameplay_foundation::scheduled_events::EventRates;
+
+    let queue = KillSettlementQueue::default();
+    let mut entry = pending(2, 50, 3, 2);
+    entry.creature = "oteryn:creature.orc_sambackpack".into();
+    entry.source_drop_rates = Some(EventRates {
+        loot: 200,
+        ..EventRates::default()
+    });
+    let reward = Arc::make_mut(entry.row.as_mut().expect("reward row"));
+    reward.loot_table.entries[1].item.production_key = "oteryn:item.tibia.i3244".into();
+
+    queue.append(entry);
+    let held = taken(queue.take(session(50), 3));
+    assert_eq!(
+        queue.counts(),
+        (0, 1, 3),
+        "two ordinary rolls and one backpack"
+    );
+    held.finish();
+}
+
+#[test]
 fn take_reserves_planned_loot_mints_and_waits_for_capacity() {
     let queue = KillSettlementQueue::default();
     for channel in 2..7 {
