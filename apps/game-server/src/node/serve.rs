@@ -5226,6 +5226,7 @@ assignment_epoch = 1
         const SOURCES: usize = 51_078;
         const POINTS: usize = 82_673;
         let point = |creature, x, respawn_ms| Point {
+            weight: None,
             creature,
             x,
             y: 5,

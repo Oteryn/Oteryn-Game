@@ -7,9 +7,9 @@ creature definition `oteryn:creature.<slug(name)>` and placed at the centre plus
 The reconciliation packet supplies the reviewed same-floor corrections against the pinned
 Crystal map. Reconciliation keeps every source key, centre, creature and respawn policy.
 The source is OTS_HYPOTHESIS_ONLY migration evidence: only normalized facts are written. The
-groups listed in the import's `spawns/held-groups.json` stay out (they wait for their owning
-contract). Fails closed on a hash other than the pinned one, an unbound name, a point off its
-source's floor, or a position outside the u16 plane.
+held-group packet also identifies weighted cells released in a separate shard. The converter
+fails closed on a mismatched hash, an unbound name, a point off its source's floor, or a
+position outside the u16 plane.
 
     python convert_spawns.py [--xml world-monster.xml] [--check]
 """
@@ -35,6 +35,7 @@ HELD_SHA256 = "8a666c3d409edda5ac5996d6dec64cce24b30d5f43c75aa9a1175f1d07297c57"
 DELTA = IMPORT.parent / "spawn-delta-201189f8.json"
 DELTA_REMOVALS = DELTA.with_name("spawn-removals-201189f8.json")
 DELTA_SHARD = "spawns-crystal-201189f8.json"
+WEIGHTED_SHARD = "spawns-crystal-weighted.json"
 BOSSES = Path(__file__).with_name("boss-spawns.json")
 BOSS_CHANCES = Path(__file__).with_name("held-boss-chances.json")
 FIRST_RECONCILIATION = Path(__file__).with_name("spawn-reconciliation-1.json")
@@ -393,6 +394,69 @@ def reconcile_cells(records, evidence):
         raise ValueError(f"unmatched spawn reconciliation: {next(iter(moves))}")
 
 
+def weighted_rows(group):
+    cells = Counter((row["x"], row["y"]) for row in group)
+    return [row for row in group if "weight" in row or cells[row["x"], row["y"]] > 1]
+
+
+def weighted_spawns(held_records, known):
+    """Release only alternatives; the separately audited fixed rows stay held."""
+    records = []
+    for group in held_records:
+        if "SAME_CELL_SELECTION_REQUIRES_OWNING_CONTRACT" not in group["reasons"]:
+            continue
+        centre = group["raw_attributes"]
+        cx, cy, cz = (int(centre[key]) for key in ("centerx", "centery", "centerz"))
+        points = []
+        for row in weighted_rows(group["raw_points"]):
+            creature = f"oteryn:creature.{slug(row['name'])}"
+            x, y, z = cx + int(row["x"]), cy + int(row["y"]), int(row.get("z", cz))
+            weight = int(row.get("weight", 1))  # Crystal XML loader's default for absent weight.
+            if (
+                creature not in known
+                or z != cz
+                or not (0 <= x <= 0xFFFF and 0 <= y <= 0xFFFF)
+                or not 0 < weight <= 0xFFFFFFFF
+            ):
+                raise ValueError(f"invalid weighted spawn alternative: {group['key']} {row}")
+            points.append({
+                "cell": {"floor": z, "x": x, "y": y},
+                "creature": creature,
+                "direction": DIRECTIONS[row.get("direction")],
+                "respawn_ms": int(row["spawntime"]) * 1000,
+                "weight": weight,
+            })
+        records.append({"declaration": {
+            "centre": {"floor": cz, "x": cx, "y": cy},
+            "identity": {"key": group["key"] + ".weighted", "revision": "definition-r1"},
+            "points": points,
+        }})
+    return records
+
+
+def verify_weighted_xml(donor_xml):
+    """Cross-check exact weighted rows and their order against the 15.30 Crystal pin."""
+    held = json.loads(HELD.read_bytes())["records"]
+
+    def attributes_key(attributes):
+        return tuple(sorted(attributes.items()))
+
+    expected = {
+        attributes_key(row["raw_attributes"]): row
+        for row in held
+        if "SAME_CELL_SELECTION_REQUIRES_OWNING_CONTRACT" in row["reasons"]
+    }
+    for group in ET.fromstring(donor_xml):
+        key = attributes_key(group.attrib)
+        if key in expected:
+            actual = weighted_rows([point.attrib for point in group])
+            if actual == weighted_rows(expected[key]["raw_points"]):
+                del expected[key]
+    if expected:
+        missing = next(iter(expected.values()))["key"]
+        raise ValueError(f"weighted rows differ from pinned donor: {missing}")
+
+
 def convert(xml: bytes) -> dict[str, str]:
     if hashlib.sha256(xml).hexdigest() != SOURCE["files"][0]["sha256"]:
         sys.exit("the spawn XML is not the pinned file")
@@ -642,7 +706,12 @@ def convert(xml: bytes) -> dict[str, str]:
             "records": unsupported,
         }
     )
-    all_records = retained_records + bosses["records"] + delta
+    weighted = weighted_spawns(held_records, known)
+    files[WEIGHTED_SHARD] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": weighted}
+    )
+    shards.append(f"content/world/spawns/{WEIGHTED_SHARD}")
+    all_records = retained_records + bosses["records"] + delta + weighted
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,
@@ -717,7 +786,10 @@ def main() -> None:
     args = parser.parse_args()
     baseline = args.xml.read_bytes()
     if donor := args.verify_delta_xml or args.capture_delta_removals:
-        removed = compare_delta_capture(baseline, donor.read_bytes())
+        donor_xml = donor.read_bytes()
+        removed = compare_delta_capture(baseline, donor_xml)
+        if args.verify_delta_xml:
+            verify_weighted_xml(donor_xml)
         capture = json.loads(DELTA.read_bytes())
         packet = {
             "source": capture["source"],
