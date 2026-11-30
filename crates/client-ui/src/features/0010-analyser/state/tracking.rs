@@ -54,7 +54,7 @@ pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
         ));
         return false;
     }
-    if panel.pending_drop_values.remove(&item).is_some() {
+    if panel.pending_drop_values.remove(&item) {
         panel.pending_drop_groups.remove_item(item);
     }
     panel.auto_tracked.remove(&item);
@@ -106,7 +106,7 @@ pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) -> bool 
     if panel.loot_tracked.contains(&item) {
         return false;
     }
-    if panel.pending_drop_values.contains_key(&item) {
+    if panel.pending_drop_values.contains(&item) {
         return true;
     }
     if threshold == 0 || panel.loot_tracked.len() >= MAX_TRACKED {
@@ -119,14 +119,12 @@ pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) -> bool 
     if panel.pending_drop_values.len() >= super::state::items::MAX_ITEM_DETAILS {
         return false;
     }
-    panel.pending_drop_values.insert(item, None);
+    panel.pending_drop_values.insert(item);
     true
 }
 
 pub(super) fn queue_pending(panel: &mut Panel, group: PendingDropGroup) {
-    panel
-        .pending_drop_groups
-        .push(group, &mut panel.pending_drop_values);
+    panel.pending_drop_groups.receipts.push_back(group);
 }
 
 pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Option<NonZeroU32>) {
@@ -143,7 +141,7 @@ fn replay_items(
     mut qualifying: impl FnMut(&mut Panel, u32),
 ) {
     items.retain(|&item| {
-        if panel.pending_drop_values.contains_key(&item) {
+        if panel.pending_drop_values.contains(&item) {
             return true;
         }
         if panel.auto_tracked.contains(&item) || try_auto_track(panel, item, threshold) {
@@ -153,45 +151,35 @@ fn replay_items(
     });
 }
 
-fn count_corpses(panel: &mut Panel, counted: &mut bool, corpses: u64) {
-    if !*counted {
-        panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(corpses);
-        *counted = true;
-    }
-}
-
-pub(super) fn resolve_pending(panel: &mut Panel, fallback: Vec<(u32, u64)>) {
+pub(super) fn resolve_pending(panel: &mut Panel) {
     let mut groups = std::mem::take(&mut panel.pending_drop_groups);
-    groups.retain_overflow(|group, corpses| {
-        let mut qualifying = Vec::new();
-        replay_items(panel, &mut group.items, group.threshold, |_, item| {
-            qualifying.push(item);
-        });
-        if !qualifying.is_empty() {
-            count_corpses(panel, &mut group.counted, corpses);
-            // Complete copies of this alert sequence beyond the queue capacity cannot survive.
-            let retained = MAX_TRACKED.div_ceil(qualifying.len()) as u64;
-            for _ in 0..corpses.min(retained) {
-                for &item in &qualifying {
-                    queue_alert(&mut panel.pending_drop_alerts, item, group.race);
-                }
-            }
-        }
-        !group.items.is_empty()
-    });
-    for (item, threshold) in fallback {
-        try_auto_track(panel, item, threshold);
-    }
-
     let mut deadlines = BTreeMap::new();
-    groups.recent.retain_mut(|group| {
+    // Only receipts still present in a report can need a display expiry.
+    let oldest_displayed = panel
+        .loot_drops
+        .front()
+        .into_iter()
+        .chain(
+            panel
+                .reports
+                .values()
+                .filter_map(|report| report.loot_drops.front()),
+        )
+        .map(|drop| drop.receipt)
+        .min();
+    groups.receipts.retain_mut(|group| {
         replay_items(panel, &mut group.items, group.threshold, |panel, item| {
-            count_corpses(panel, &mut group.counted, 1);
+            if !group.counted {
+                panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
+                group.counted = true;
+            }
             queue_alert(&mut panel.pending_drop_alerts, item, group.race);
-            deadlines.insert(
-                (group.receipt, item),
-                group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
-            );
+            if oldest_displayed.is_some_and(|oldest| oldest <= group.receipt) {
+                deadlines.insert(
+                    (group.receipt, item),
+                    group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
+                );
+            }
         });
         !group.items.is_empty()
     });

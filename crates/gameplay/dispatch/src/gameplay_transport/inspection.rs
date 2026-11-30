@@ -1,5 +1,6 @@
 //! INSPECT-1 read-only composition. Handles, current custody and the content pin are
 //! revalidated after metadata I/O; instance identities never leave the server.
+use super::item_look::{ItemObservationError, observe_item};
 use super::item_ref_admission::{definition_ref, pinned_index};
 use super::{
     ComposedFreshAdmission,
@@ -66,10 +67,20 @@ pub(super) async fn inspect(
     {
         return inspect_once(owner, admitted, id, request, views, &mut retry).await;
     }
-    super::AdmissionRetryBudget::for_command(owner.root)
+    retry_inspection(&super::AdmissionRetryBudget::for_command(owner.root), async |retry| {
+        inspect_once(owner, admitted, id, request, views, retry).await
+    })
+    .await
+}
+
+async fn retry_inspection<T>(
+    budget: &super::AdmissionRetryBudget<'_>,
+    mut attempt: impl AsyncFnMut(&mut bool) -> Option<T>,
+) -> Option<T> {
+    budget
         .retry_unavailable(async || {
             let mut retry = false;
-            let reply = inspect_once(owner, admitted, id, request, views, &mut retry).await;
+            let reply = attempt(&mut retry).await;
             if retry {
                 Err(super::connection::AdmissionRefusal::Unavailable)
             } else {
@@ -78,6 +89,11 @@ pub(super) async fn inspect(
         })
         .await
         .ok()?
+}
+
+fn item_observation<T>(result: Result<T, ItemObservationError>, retry: &mut bool) -> Option<T> {
+    *retry |= matches!(result, Err(ItemObservationError::HolderBusy));
+    result.ok()
 }
 
 async fn inspect_once(
@@ -107,16 +123,13 @@ async fn inspect_once(
         Request::Item(handle) => {
             let read = InspectionRead::begin(owner, retry).await?;
             let views = views?;
-            let (definition, count, _) = super::item_look::observe_item(
-                owner,
-                actor,
-                admitted.game_session_id,
-                admitted.item_fence,
-                views,
-                handle,
-            )
-            .await
-            .ok()?;
+            #[cfg(test)]
+            pause_item_lookup(false).await;
+            let (definition, count, _) = item_observation(
+                observe_item(owner, actor, admitted.game_session_id, admitted.item_fence, views, handle)
+                    .await,
+                retry,
+            )?;
             let key = views.resolve(handle)?;
             let metadata = metadata(owner, admitted, key, &definition, count).await?;
             // Unmaterialized map entries have no durable instance attributes. Their
@@ -137,16 +150,13 @@ async fn inspect_once(
                 })
             });
 
-            let (after, after_count, _) = super::item_look::observe_item(
-                owner,
-                actor,
-                admitted.game_session_id,
-                admitted.item_fence,
-                views,
-                handle,
-            )
-            .await
-            .ok()?;
+            #[cfg(test)]
+            pause_item_lookup(true).await;
+            let (after, after_count, _) = item_observation(
+                observe_item(owner, actor, admitted.game_session_id, admitted.item_fence, views, handle)
+                    .await,
+                retry,
+            )?;
             if after != definition || after_count != count {
                 return None;
             }
@@ -320,7 +330,23 @@ type InspectionPause = (
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static PAUSE_ITEM_LOOKUP: std::cell::Cell<Option<(bool, InspectionPause)>>;
     pub(super) static PAUSE_PUBLICATION: std::cell::Cell<Option<InspectionPause>>;
+}
+
+#[cfg(test)]
+async fn pause_item_lookup(verification: bool) {
+    let pause = PAUSE_ITEM_LOOKUP.try_with(|slot| match slot.take() {
+        Some((after, pause)) if after == verification => Some(pause),
+        other => {
+            slot.set(other);
+            None
+        }
+    });
+    if let Ok(Some((entered, resume))) = pause {
+        entered.notify_one();
+        resume.notified().await;
+    }
 }
 
 impl InspectionRead {
@@ -1798,3 +1824,64 @@ mod catalogue_tests;
 #[cfg(test)]
 #[path = "inspection/sources_tests.rs"]
 mod sources_tests;
+
+#[cfg(test)]
+mod item_lookup_tests {
+    use super::*;
+    use crate::durability::{DurabilityError, item_transfer::ItemTransferError};
+
+    #[test]
+    fn inspection_retries_busy_item_observations() -> Result<(), Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let busy_errors: [fn() -> ItemObservationError; 2] = [
+                || ItemObservationError::carried_read(DurabilityError::RootUnavailable),
+                || ItemObservationError::corpse_read(DurabilityError::RootUnavailable.into()),
+            ];
+            let session = GameSessionId::decode(&[
+                1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1,
+            ])
+            .map_err(|error| format!("{error:?}"))?;
+            let mut outcomes = Vec::new();
+            for (lookup, busy) in ["carried item", "corpse entry"].into_iter().zip(busy_errors) {
+                for (failing_read, phase) in ["initial", "verification"].into_iter().enumerate() {
+                    let budget = super::super::AdmissionRetryBudget::new(&session);
+                    let mut attempts = 0;
+                    let reply = retry_inspection(&budget, async |retry| {
+                        attempts += 1;
+                        for read in 0..2 {
+                            let result = if attempts == 1 && read == failing_read {
+                                Err(busy())
+                            } else {
+                                Ok(())
+                            };
+                            item_observation(result, retry)?;
+                        }
+                        Some(())
+                    })
+                    .await;
+                    let status = if reply.is_some() { 1 } else { 2 };
+                    outcomes.push((lookup, phase, status, attempts));
+                }
+            }
+            assert_eq!(
+                outcomes,
+                [
+                    ("carried item", "initial", 1, 2),
+                    ("carried item", "verification", 1, 2),
+                    ("corpse entry", "initial", 1, 2),
+                    ("corpse entry", "verification", 1, 2),
+                ],
+            );
+
+            let mut retry = false;
+            let refusal = ItemObservationError::corpse_read(ItemTransferError::AuthorityRejected);
+            assert!(item_observation::<()>(Err(refusal), &mut retry).is_none());
+            assert!(!retry);
+            Ok(())
+        })
+    }
+}

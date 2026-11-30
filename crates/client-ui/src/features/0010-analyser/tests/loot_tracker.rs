@@ -547,3 +547,136 @@ fn auto_track_catalogue_keeps_incoming_platinum_at_capacity()
     assert_eq!((alert.item, alert.race), (platinum.get(), platinum_race));
     Ok(())
 }
+
+fn assert_deferred_loot_replay(
+    receipts: impl IntoIterator<Item = (u64, u32, &'static [u32])>,
+    tracked_slots: usize,
+    expected_count: u64,
+    expected_alerts: &[(u32, u32)],
+) -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, decode_request, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let info = |item_type| ItemInfo {
+        item_type,
+        name: format!("Coin {item_type}"),
+        coin_worth: match item_type {
+            3031 => 1,
+            3035 => 100,
+            3043 => 10_000,
+            _ => 0,
+        },
+    };
+    let mut delayed = Panel {
+        selected: true,
+        loot_tracked: (1..=tracked_slots as u32).collect(),
+        ..Default::default()
+    };
+    let mut cached = delayed.clone();
+    cached
+        .item_info
+        .extend([3031, 3035, 3043].into_iter().map(|id| (id, info(id))));
+
+    let filler = std::iter::repeat_n((50, 1, &[3031][..]), super::tracking::MAX_RECENT);
+    for (second, (threshold, race, items)) in receipts.into_iter().chain(filler).enumerate() {
+        let corpse_items = items
+            .iter()
+            .map(|&id| {
+                Ok(AnalyserItemCount {
+                    item_type: NonZeroU32::new(id).ok_or("item type")?,
+                    count: NonZeroU16::MIN,
+                })
+            })
+            .collect::<Result<_, &str>>()?;
+        let fact = AnalyserFact::KillLoot {
+            race: NonZeroU32::new(race),
+            corpse_items,
+            gold: items.iter().map(|&id| info(id).coin_worth).sum(),
+        };
+        for panel in [&mut cached, &mut delayed] {
+            panel.auto_track_value = threshold;
+            apply_at(panel, std::slice::from_ref(&fact), second as u64);
+        }
+    }
+
+    let query = super::protocol::catalogue_request(&mut delayed).ok_or("catalogue request")?;
+    let rows = decode_request(&query.payload)?
+        .into_iter()
+        .map(info)
+        .collect::<Vec<_>>();
+    assert!(super::protocol::catalogue_result(
+        &mut delayed,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 2,
+            status: CommandStatus::Accepted,
+            payload: encode_reply(&rows)?,
+        }
+    ));
+
+    let outcome = |panel: &Panel| {
+        (
+            panel.tracked_loot_receipts,
+            panel
+                .pending_drop_alerts
+                .iter()
+                .map(|alert| (alert.item, alert.race.map_or(0, NonZeroU32::get)))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let expected = outcome(&cached);
+    assert_eq!(expected, (expected_count, expected_alerts.to_vec()));
+    assert_eq!(outcome(&delayed), expected);
+    assert_eq!(delayed.loot_tracked, cached.loot_tracked);
+    Ok(())
+}
+
+#[test]
+fn deferred_loot_replays_interleaved_thresholds() -> Result<(), Box<dyn std::error::Error>> {
+    let platinum = &[3035][..];
+    assert_deferred_loot_replay(
+        [(200, 1, platinum), (50, 1, platinum), (200, 1, platinum)],
+        0,
+        2,
+        &[(3035, 1), (3035, 1)],
+    )
+}
+
+#[test]
+fn deferred_loot_replays_interleaved_races() -> Result<(), Box<dyn std::error::Error>> {
+    let platinum = &[3035][..];
+    assert_deferred_loot_replay(
+        [(50, 1, platinum), (50, 2, platinum), (50, 1, platinum)],
+        0,
+        3,
+        &[(3035, 1), (3035, 2), (3035, 1)],
+    )
+}
+
+#[test]
+fn deferred_loot_keeps_duplicate_items_in_a_receipt() -> Result<(), Box<dyn std::error::Error>> {
+    assert_deferred_loot_replay([(50, 1, &[3035, 3035][..])], 0, 1, &[(3035, 1), (3035, 1)])
+}
+
+#[test]
+fn deferred_loot_assigns_last_tracker_slot_in_item_order() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_deferred_loot_replay(
+        [(50, 1, &[3043, 3035][..])],
+        super::tracking::MAX_TRACKED - 1,
+        1,
+        &[(3043, 1)],
+    )
+}
+
+#[test]
+fn deferred_loot_keeps_qualifying_receipt_past_aggregate_cap()
+-> Result<(), Box<dyn std::error::Error>> {
+    let gold = (1..=16_384).map(|race| (50, race, &[3031][..]));
+    let receipts = gold.chain([(50, 1, &[3035][..])]);
+    assert_deferred_loot_replay(receipts, 0, 1, &[(3035, 1)])
+}
