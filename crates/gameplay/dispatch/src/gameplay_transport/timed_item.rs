@@ -126,8 +126,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return refusal(TimedDisposition::Rejected);
         }
-        let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id).await else {
-            return None;
+        let fence = match self.current_quest_fence(command.game_session_id).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return None,
+            Err(()) => return refusal(TimedDisposition::Rejected),
         };
         if command.item_fence != Some(fence.item_fence()) {
             return refusal(TimedDisposition::Rejected);
