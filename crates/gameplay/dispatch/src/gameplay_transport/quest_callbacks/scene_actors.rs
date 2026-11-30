@@ -78,6 +78,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &scene.evacuate_open
             })
             .iter()
+            .filter(|m| {
+                callback.trigger != Trigger::StepOut
+                    || !scene.close.iter().any(|edit| {
+                        edit.position == m.from
+                            && edit.create.is_some_and(|appearance| {
+                                super::scene::visible_scene_placement(map, tile(m.from), appearance)
+                            })
+                    })
+            })
             .map(|m| SceneEvacuation {
                 from: local(m.from),
                 players_to: local(m.players_to),

@@ -317,6 +317,18 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             input.died_at_unix_ms,
         )
         .await?;
+    let lightbearer_bonus = input.shared
+        && super::world_event::timed_objects::status(
+            tx,
+            scope.runtime_scope().world_id(),
+            oteryn_gameplay_quests::quest::lightbearer::EVENT,
+            Some(
+                i64::try_from(input.died_at_unix_ms)
+                    .map_err(|_| CharacterProgressionError::InvalidInput)?,
+            ),
+        )
+        .await?
+        .0 == oteryn_gameplay_world_change::timed_objects::Phase::Reward;
     let (event_xp_rate, neutral_shares) = event.unwrap_or((NEUTRAL_RATE, &[]));
     let mut awards = Vec::with_capacity(input.members.len());
     for (index, member) in input.members.into_iter().enumerate() {
@@ -397,7 +409,12 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
         use oteryn_gameplay_characters::hunting_experience::{
             hunting_experience, hunting_experience_for_shares,
         };
-        let world_bonus = if cake_applied { neutral / 2 } else { 0 };
+        let world_bonus = (if cake_applied { neutral / 2 } else { 0 })
+            + (if lightbearer_bonus && member.shared {
+                neutral / 10
+            } else {
+                0
+            });
         let amount = if event_xp_rate == NEUTRAL_RATE {
             hunting_experience(
                 raw.checked_add(world_bonus)

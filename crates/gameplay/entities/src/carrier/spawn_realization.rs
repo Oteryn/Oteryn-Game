@@ -831,6 +831,17 @@ impl ChannelRuntimeV1 {
         self.world_change_cycles.as_ref()
     }
 
+    /// Project the durable World success deadline through the Channel owner.
+    pub fn install_world_event_leech(&mut self, until_ms: i64) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        self.world_event_leech_until_ms = until_ms;
+        Ok(())
+    }
+
+    pub fn world_event_leech_active(&self, now_ms: i64) -> bool {
+        now_ms > 0 && now_ms < self.world_event_leech_until_ms
+    }
+
     /// Install the saved day's loot exclusion before native deaths are admitted.
     pub fn install_world_loot_exclusion(
         &mut self,

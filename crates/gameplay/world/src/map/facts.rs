@@ -45,8 +45,8 @@ mod source_containers;
 pub use source_containers::CapturedMapItem;
 
 mod creature_visuals;
-mod empty_amphora;
 mod feroxa_map_phases;
+mod flat_ground_push;
 pub use creature_visuals::{CreatureVisualCue, CreatureVisualKind};
 mod quest_callbacks;
 mod world_change_phases;
@@ -54,8 +54,8 @@ pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
     ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
-    PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation,
-    QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
+    PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove,
+    QuestSceneMutation, QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
@@ -417,6 +417,7 @@ impl BundleFacts {
             }
         }
         // 188: spent Botany spider web (Crystal actions_fire_bug.lua:125-129).
+        // 234, 2066 and the furniture: Tibia Tales destruction and construction outputs.
         // 430: occupied Lighthouse pressure plate (Crystal movement-stair.lua:6-16).
         // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
         // 4851, 4996: Ape City spent statue and jar (Crystal actions_mission9_snake_destroyer.lua).
@@ -425,18 +426,21 @@ impl BundleFacts {
         // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
         // 7845: the lava created by Crystal Brotherhood lever 3047.
+        // 7872: the temporary Thieves Guild Cathedral wall note.
+        // 9043: the seasonal Lightbringer's Basin.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
             188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5658, 5687, 5858,
-            6473, 6474, 7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938,
-            9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053,
-            14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 17678, 17680, 17939, 21804,
-            21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362,
+            6473, 6474, 7181, 7252, 7845, 7872, 8524, 9043, 9125, 9126, 9929, 9933, 9934, 9935,
+            9936, 9937, 9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018,
+            14020, 14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 17678, 17680,
+            17939, 21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362,
         ]
         .into_iter()
         .chain(6594..=6608)
+        .chain([234, 2066, 2374, 2904, 2979, 2998, 3485])
         .filter_map(|id| {
             let definition = item(&format!("oteryn:item.tibia.i{id}"))?;
             movement_solidities.insert(id, definition.solid.unwrap_or(true));
@@ -1419,7 +1423,7 @@ impl MapFacts for BundleFacts {
         depths: &[u8],
         definition: NonZeroU32,
     ) -> bool {
-        self.empty_amphora_pushable(pos, ordinal, id, depths, definition)
+        self.flat_ground_pushable(pos, ordinal, id, depths, definition)
     }
 
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {
@@ -1517,7 +1521,7 @@ impl MapFacts for PinnedFacts<'_> {
         definition: NonZeroU32,
     ) -> bool {
         self.facts
-            .empty_amphora_pushable(pos, ordinal, id, depths, definition)
+            .flat_ground_pushable(pos, ordinal, id, depths, definition)
     }
 
     fn phase_tile(&self, pos: TilePos) -> Result<Option<view::ComposedTile>, view::ViewError> {

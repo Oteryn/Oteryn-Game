@@ -22,7 +22,7 @@ pub struct Candidate {
     pub command: HouseDestroyCommand,
     pub decision_root: [u8; 32],
 }
-fn item_id(definition: &TypedDefinitionRef) -> Option<u32> {
+pub(super) fn item_id(definition: &TypedDefinitionRef) -> Option<u32> {
     (definition.family == "Item").then_some(())?;
     definition
         .production_key
@@ -104,7 +104,7 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
         .await
 }
 
-fn destroy_roll(root: [u8; 32], occurrence: [u8; 16], label: &str) -> Option<u8> {
+pub(super) fn destroy_roll(root: [u8; 32], occurrence: [u8; 16], label: &str) -> Option<u8> {
     // Rejection sampling removes the modulo bias of an eighty-way u64 draw.
     let root = GameplayDecisionRoot::from_bytes(root);
     let occurrence = DecisionOccurrenceId::from_bytes(occurrence);

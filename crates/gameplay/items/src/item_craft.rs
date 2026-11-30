@@ -122,6 +122,15 @@ pub fn fishing_conversion(
     })
 }
 
+/// Resolve a source tool-on-material recipe without consuming the tool.
+pub fn carried_tool_conversion(
+    native: &NativeGameplayState,
+    tool: &TypedDefinitionRef,
+    material: &TypedDefinitionRef,
+) -> Option<CookingConversion> {
+    quest_recipes::retained_tool(native, tool, material)
+}
+
 /// Resolve a fixed cooking row from server-owned data and this generation's exact item policies.
 /// Each conversion consumes one USED unit and mints every output with a fresh identity.
 pub fn cooking_conversion(
@@ -438,4 +447,38 @@ mod target_stack_tests {
         assert_eq!(carried_target_debit(&operand, 7), Some(1));
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn roshamuul_mortar_requires_the_selected_water_bucket() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_gameplay_content::content::native_gameplay::test_support;
+    let seed = test_support::activated_with_item_keys(None);
+    let world = seed.active().ok_or("seed")?.identity().world_id();
+    let (controller, _) = test_support::activated_with_loot_tables(world, None);
+    let native = controller
+        .active()
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    let item = |id| TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: format!("oteryn:item.tibia.i{id}"),
+        revision_ref: "definition-r1".into(),
+    };
+    for (used, target) in [(20053, 20054), (20054, 20053)] {
+        let mixture = carried_cooking_conversion(native, &item(used), &item(target))
+            .ok_or("gravel and chalk conversion")?;
+        assert_eq!(mixture.outputs, [(item(2873), 1), (item(20169), 1)]);
+    }
+    for subtype in [None, Some(0), Some(9)] {
+        assert!(
+            carried_cooking_conversion_with_sub_type(native, &item(20169), &item(2873), subtype)
+                .is_none()
+        );
+    }
+    let mortar =
+        carried_cooking_conversion_with_sub_type(native, &item(20169), &item(2873), Some(1))
+            .ok_or("water bucket conversion")?;
+    assert_eq!(mortar.outputs, [(item(2873), 1), (item(20170), 1)]);
+    Ok(())
 }

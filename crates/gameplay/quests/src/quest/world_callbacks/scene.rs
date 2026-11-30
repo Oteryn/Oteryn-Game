@@ -11,8 +11,19 @@ pub struct SceneEdit {
     pub create: Option<u16>,
     /// Collision of the resulting replacement or created immovable object.
     pub passable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<Position>,
     #[serde(default)]
     pub allow_missing: bool,
+}
+
+/// Move one matching portable Ground root on scene opening.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SceneGroundMove {
+    pub from: Position,
+    pub to: Position,
+    pub appearance: u16,
 }
 
 /// Bounded source occupants transported to one safe, shared landing.
@@ -51,6 +62,12 @@ pub struct SceneEvacuation {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SceneEdits {
+    /// Multiple unchanged controls can toggle the same scene by its physical object.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub toggle_by_presence: bool,
+    /// Each distinct position must be occupied by a live player when stepping in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub player_pads: Vec<Position>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relocations: Vec<SceneRelocation>,
     pub open: Vec<SceneEdit>,
@@ -67,20 +84,60 @@ pub struct SceneEdits {
     /// Move movable ground custody through the existing item-loop/MINT owners on close.
     #[serde(default, skip_serializing_if = "is_false")]
     pub relocate_items_close: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_move: Option<SceneGroundMove>,
+    /// Consume one Ground item and publish its immovable scene replacement.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ground_conversion: bool,
+}
+
+impl Callback {
+    /// A fenced scene uses the durable callback receipt and reserves native geometry
+    /// before the character transaction starts.
+    pub fn has_fenced_scene(&self) -> bool {
+        self.effects
+            .scene
+            .as_ref()
+            .is_some_and(|scene| !scene.toggle_by_presence)
+            && self.trigger == Trigger::Use
+            && self.lever.is_none()
+            && self.requires_world_admission
+            && self.has_state()
+            && !self.is_read_only()
+            && !self.reversible
+    }
 }
 
 pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
+    let fenced = callback.has_fenced_scene();
     let valid = |edits: &[SceneEdit]| {
         edits.len() <= MAX_SCENE_EDITS
             && edits
                 .iter()
-                .map(|edit| (edit.position, edit.remove))
+                .map(|edit| {
+                    let creation = if fenced && edit.remove.is_none() {
+                        edit.create
+                    } else {
+                        None
+                    };
+                    (edit.position, edit.remove, creation)
+                })
                 .collect::<BTreeSet<_>>()
                 .len()
                 == edits.len()
             && edits.iter().all(|edit| {
                 (-15..=0).contains(&edit.position.floor)
-                    && callback.selector.position != Some(edit.position)
+                    && (fenced
+                        || callback.selector.position.is_none()
+                        || !callback.selector.matches_position(edit.position))
+                    && edit.destination.is_none_or(|destination| {
+                        edit.create.is_some()
+                            && edit.remove.is_none()
+                            && edit.passable == Some(true)
+                            && !scene.relocate_items_close
+                            && (-15..=0).contains(&destination.floor)
+                            && destination != edit.position
+                    })
                     && (edit.remove.is_some() || edit.create.is_some())
                     && edit.remove != Some(0)
                     && edit.create != Some(0)
@@ -127,7 +184,7 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         (callback.offerings.as_slice(), scene.open.as_slice(), &callback.effects.magic),
         ([offering], [edit], Some(magic)) if offering.position == edit.position
             && offering.position == magic.position
-            && edit.remove.is_none() && edit.passable == Some(true)
+            && edit.remove.is_none() && edit.passable == Some(true) && edit.destination.is_none()
     ) && callback.requires_world_admission
         && !callback.reversible
         && callback.effects.reset_after_ms.is_some()
@@ -137,30 +194,137 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         })
         && scene.close.is_empty()
         && !scene.remove_self;
-    (!scene.portable_output
-        || (offering_scene
-            && matches!(callback.offerings.as_slice(), [offering] if offering.count == 1)
+    let ground_conversion = scene.ground_conversion
+        && matches!(callback.offerings.as_slice(), [offering] if offering.count == 1
+            && scene.open.iter().any(|edit| edit.position == offering.position
+                && edit.remove.is_none() && edit.passable == Some(true)))
+        && callback.requires_world_admission
+        && callback.has_personal_state()
+        && callback.actor_kind == ActorKind::Player
+        && callback
+            .world_requirements
+            .iter()
+            .any(|requirement| requirement.ground_stack.is_some())
+        && callback.offerings.iter().all(|offering| {
+            callback
+                .world_requirements
+                .iter()
+                .all(|requirement| requirement.position != offering.position)
+        })
+        && !callback.reversible
+        && scene.close.is_empty()
+        && scene.relocations.is_empty()
+        && scene.evacuate_open.is_empty()
+        && !scene.remove_self;
+    let valid_control = if scene.toggle_by_presence {
+        callback.reversible
+            && callback.lever.is_none()
             && callback.selector.native.is_some()
-            && scene.relocations.is_empty()
-            && scene.evacuate_open.is_empty()))
-        && callback.trigger == Trigger::Use
-        && callback.lever.is_some()
+            && matches!(
+                (scene.open.as_slice(), scene.close.as_slice()),
+                ([open], [close]) if open.position == close.position
+                    && open.remove.is_some() && open.remove == close.create
+                    && open.create.is_none() && close.remove.is_none()
+                    && !open.allow_missing && close.passable == Some(false)
+            )
+    } else {
+        callback.lever.is_some()
+            || (fenced
+                && scene.close.is_empty()
+                && scene.open.iter().all(|edit| !edit.allow_missing))
+    };
+    let movement_scene = !scene.toggle_by_presence
+        && callback.actor_kind == ActorKind::Player
+        && callback.selector.position.is_some()
+        && callback.selector.ordinal == Some(0)
+        && callback.lever.is_none()
+        && !callback.reversible
+        && !callback.has_state()
+        && !callback.return_on_failure
+        && !scene.remove_self
+        && !scene.relocate_items_close
+        && scene.relocations.is_empty()
+        && match callback.trigger {
+            Trigger::StepIn => {
+                !scene.open.is_empty()
+                    && scene.close.is_empty()
+                    && scene.open.iter().all(|edit| edit.create.is_none())
+            }
+            Trigger::StepOut => {
+                scene.open.is_empty()
+                    && !scene.close.is_empty()
+                    && scene
+                        .close
+                        .iter()
+                        .all(|edit| edit.remove.is_none() && edit.destination.is_none())
+            }
+            Trigger::Use => false,
+        };
+    let pads = &scene.player_pads;
+    let pads_valid = pads.is_empty()
+        || (movement_scene
+            && callback.trigger == Trigger::StepIn
+            && (2..=8).contains(&pads.len())
+            && pads.iter().collect::<BTreeSet<_>>().len() == pads.len()
+            && pads.iter().all(|pad| (-15..=0).contains(&pad.floor))
+            && callback
+                .selector
+                .position
+                .iter()
+                .chain(&callback.selector.position_aliases)
+                .all(|position| pads.contains(position)));
+    ((callback.trigger == Trigger::Use && valid_control) || movement_scene)
+        && pads_valid
+        && (!scene.ground_conversion
+            || (ground_conversion && callback.trigger == Trigger::Use && callback.lever.is_some()))
+        && scene.ground_move.as_ref().is_none_or(|movement| {
+            callback.trigger == Trigger::Use
+                && callback.lever.is_some()
+                && (-15..=0).contains(&movement.from.floor)
+                && (-15..=0).contains(&movement.to.floor)
+                && movement.from != movement.to
+                && movement.appearance != 0
+                && !edited.contains(&movement.from)
+                && !edited.contains(&movement.to)
+                && callback.actor_kind == ActorKind::Player
+                && !scene.ground_conversion
+                && !callback.has_personal_state()
+                && !scene.relocate_items_close
+                && scene.relocations.is_empty()
+                && scene.evacuate_open.is_empty()
+                && !scene.remove_self
+        })
+        && (!scene.portable_output
+            || (offering_scene
+                && matches!(callback.offerings.as_slice(), [offering] if offering.count == 1)
+                && callback.selector.native.is_some()
+                && scene.relocations.is_empty()
+                && scene.evacuate_open.is_empty()))
         && callback.passages.is_empty()
-        && callback.teleport.is_none()
-        && (callback.offerings.is_empty() || offering_scene)
-        && callback.item_on_target.is_none()
+        && (fenced || callback.teleport.is_none())
+        && (callback.offerings.is_empty() || offering_scene || ground_conversion)
+        && callback.item_on_target.as_ref().is_none_or(|tool| {
+            fenced && tool.selected_instance && tool.reusable && !tool.target_remove
+        })
         && callback.native_rule.is_none()
         && callback.experience.is_none()
         && callback.monk_reward.is_none()
         && callback.effects.transform.is_none()
-        && (callback.effects.magic.is_none() || offering_scene)
-        && (callback.effects.reset_after_ms.is_none() || offering_scene)
+        && (callback.effects.magic.is_none() || offering_scene || ground_conversion)
+        && (callback.effects.reset_after_ms.is_none() || offering_scene || ground_conversion)
         && callback.effects.facing.is_none()
         && callback.effects.item_reward.is_none()
         && callback.effects.outfit_reward.is_none()
         && !callback.completes
         && !callback.premium_required
-        && (!scene.open.is_empty() || scene.remove_self)
+        && (!scene.open.is_empty()
+            || scene.remove_self
+            || movement_scene
+            || (fenced
+                && callback
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|tool| tool.target_replacement.is_some())))
         && (!scene.remove_self || (!callback.reversible && scene.close.is_empty()))
         && (!callback.reversible || !scene.close.is_empty())
         && relocation_valid
@@ -172,4 +336,233 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && valid_evacuation(&scene.evacuate_close, &scene.close)
         && (!scene.relocate_items_close
             || (!scene.evacuate_close.is_empty() && scene.evacuate_close.iter().all(|m| m.all)))
+}
+
+/// A movement-triggered scene operating on current Ground roots.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GroundScene {
+    Rotate { cells: Vec<Position> },
+    Solve { groups: Vec<GroundSceneGroup> },
+}
+
+/// Every cell in a group must hold the same one of the allowed appearances.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GroundSceneGroup {
+    pub cells: Vec<Position>,
+    pub appearances: Vec<u16>,
+}
+
+impl GroundScene {
+    /// The wrap is resolved first, followed by the remaining edges in reverse order.
+    pub fn rotation_edges(cells: &[Position]) -> impl Iterator<Item = (Position, Position)> + '_ {
+        cells.iter().copied().rev().zip(
+            cells
+                .first()
+                .copied()
+                .into_iter()
+                .chain(cells.iter().copied().skip(1).rev()),
+        )
+    }
+
+    /// The wrapped item can be selected again when the first cell was empty.
+    /// In that case retain its final destination in the atomic custody batch.
+    pub fn rotation_moves<T, E>(
+        cells: &[Position],
+        mut down_item: impl FnMut(Position) -> Result<Option<T>, E>,
+    ) -> Result<Vec<(Position, Position, T)>, E> {
+        let mut moves = Vec::new();
+        for (from, to) in Self::rotation_edges(cells) {
+            if let Some(item) = down_item(from)? {
+                moves.push((from, to, item));
+            } else if Some(&from) == cells.first()
+                && let Some((_, destination, _)) = moves.first_mut()
+                && *destination == from
+            {
+                *destination = to;
+            }
+        }
+        Ok(moves)
+    }
+
+    pub fn solved(
+        groups: &[GroundSceneGroup],
+        appearance: impl Fn(Position) -> Option<u16>,
+    ) -> bool {
+        groups.iter().all(|group| {
+            let first = group.cells.first().and_then(|pos| appearance(*pos));
+            first.is_some_and(|id| {
+                group.appearances.contains(&id)
+                    && group.cells.iter().all(|pos| appearance(*pos) == first)
+            })
+        })
+    }
+}
+
+pub(super) fn valid_ground_scene(callback: &Callback, scene: &GroundScene) -> bool {
+    let Some(source) = &callback.selector.native else {
+        return false;
+    };
+    let valid_cells = |cells: &[Position]| {
+        cells.iter().copied().collect::<BTreeSet<_>>().len() == cells.len()
+            && cells.iter().all(|cell| {
+                *cell != source.position
+                    && cell.floor == source.position.floor
+                    && cell.x.abs_diff(source.position.x) <= 32
+                    && cell.y.abs_diff(source.position.y) <= 32
+            })
+    };
+    let effects = &*callback.effects;
+    let allowed = super::effects::CallbackEffects {
+        ground_scene: Some(scene.clone()),
+        teleport_effect: effects.teleport_effect,
+        scripted_teleport: effects.scripted_teleport,
+        ..Default::default()
+    };
+    callback.actor_kind == ActorKind::Player
+        && callback.trigger == Trigger::StepIn
+        && !callback.has_personal_state()
+        && callback.disguise.is_none()
+        && callback.item_on_target.is_none()
+        && callback.item_reward().is_none()
+        && callback.offerings.is_empty()
+        && callback.experience.is_none()
+        && callback.monk_reward.is_none()
+        && callback.activation.is_none()
+        && callback.required_completed_quests.is_empty()
+        && callback.character_requirements.is_none()
+        && callback.achievements.is_empty()
+        && !callback.completes
+        && !callback.opening_only
+        && !callback.requires_world_admission
+        && !callback.requires_live_premium()
+        && callback.requirements.is_none()
+        && callback.world_change.is_none()
+        && callback.world_requirements.is_empty()
+        && callback.passages.is_empty()
+        && callback.lever.is_none()
+        && !callback.reversible
+        && callback.facing.is_none()
+        && callback.remote_teleport.is_none()
+        && callback.effects.iter().next().is_none()
+        && *effects == allowed
+        && match scene {
+            GroundScene::Rotate { cells } => {
+                (2..=8).contains(&cells.len())
+                    && valid_cells(cells)
+                    && effects.teleport_effect.is_none()
+                    && !effects.scripted_teleport
+                    && callback.teleport.is_none()
+                    && !callback.return_on_failure
+            }
+            GroundScene::Solve { groups } => {
+                let cells: Vec<_> = groups
+                    .iter()
+                    .flat_map(|group| group.cells.iter().copied())
+                    .collect();
+                (2..=36).contains(&cells.len())
+                    && valid_cells(&cells)
+                    && (2..=8).contains(&groups.len())
+                    && groups.iter().all(|group| {
+                        !group.cells.is_empty()
+                            && (1..=4).contains(&group.appearances.len())
+                            && !group.appearances.contains(&0)
+                    })
+                    && effects.teleport_effect != Some(0)
+                    && callback.teleport.is_some()
+                    && callback.return_on_failure
+            }
+        }
+}
+
+#[cfg(test)]
+mod ground_scene_tests {
+    use super::*;
+
+    const PREFIX: &str = "oteryn:quest-callback/m07/dreamer-riddle-";
+
+    #[test]
+    fn dreamer_ground_scene_preserves_wrap_order_with_an_empty_first_cell() -> Result<(), ()> {
+        let cells = [1, 2, 3].map(|x| Position { x, y: 1, floor: -9 });
+        let [first, middle, last] = cells;
+        let moves = GroundScene::rotation_moves(&cells, |pos| Ok((pos != first).then_some(pos.x)))?;
+        assert_eq!(moves, [(last, middle, 3), (middle, last, 2)]);
+        Ok(())
+    }
+
+    #[test]
+    fn dreamer_ground_scene_admits_both_axes_and_disjoint_exit_groups() -> Result<(), String> {
+        let state = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = load_for(state.catalogue())?;
+        let mut board = BTreeSet::new();
+        for axis in ["row", "column"] {
+            for index in 1..=6 {
+                let name = format!("{PREFIX}{axis}-{index}");
+                let press = callbacks
+                    .iter()
+                    .find(|c| c.key == format!("{name}-press"))
+                    .ok_or("pressure plate")?;
+                let Some(GroundScene::Rotate { cells }) = &press.effects.ground_scene else {
+                    return Err("rotation".into());
+                };
+                assert!(valid_ground_scene(
+                    press,
+                    press.effects.ground_scene.as_ref().ok_or("scene")?
+                ));
+                let edges: Vec<_> = GroundScene::rotation_edges(cells).collect();
+                assert_eq!(edges[0], (cells[5], cells[0]));
+                assert_eq!(edges[5], (cells[0], cells[1]));
+                board.extend(cells.iter().copied());
+            }
+        }
+        let exit = callbacks
+            .iter()
+            .find(|c| c.key == format!("{PREFIX}exit"))
+            .ok_or("exit")?;
+        let Some(GroundScene::Solve { groups }) = &exit.effects.ground_scene else {
+            return Err("solve scene".into());
+        };
+        assert_eq!(
+            board,
+            groups
+                .iter()
+                .flat_map(|group| group.cells.iter().copied())
+                .collect()
+        );
+        let appearance = |p| {
+            groups
+                .iter()
+                .find(|g| g.cells.contains(&p))
+                .map(|g| g.appearances[0])
+        };
+        assert!(GroundScene::solved(groups, appearance));
+        let alternate = groups
+            .iter()
+            .find(|group| group.appearances.len() > 1)
+            .ok_or("alternate yellow")?;
+        assert!(GroundScene::solved(groups, |p| {
+            if alternate.cells.contains(&p) {
+                Some(alternate.appearances[1])
+            } else {
+                appearance(p)
+            }
+        }));
+        assert!(!GroundScene::solved(groups, |p| {
+            if p == alternate.cells[0] {
+                Some(alternate.appearances[1])
+            } else {
+                appearance(p)
+            }
+        }));
+        assert!(!GroundScene::solved(groups, |p| {
+            if p == alternate.cells[0] {
+                None
+            } else {
+                appearance(p)
+            }
+        }));
+        Ok(())
+    }
 }

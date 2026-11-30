@@ -106,6 +106,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             firing_id: fixture::id(88),
             global_margin_ms: 21_600_000,
             lua: None,
+            defeat_gate: None,
             calendar_window: None,
         }],
     };
@@ -127,6 +128,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             firing_id: fixture::id(89),
             global_margin_ms: 21_600_000,
             lua: None,
+            defeat_gate: None,
             calendar_window: None,
         },
     );

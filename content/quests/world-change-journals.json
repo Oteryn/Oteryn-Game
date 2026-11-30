@@ -2602,6 +2602,732 @@
           "trigger": "step_in"
         }
       ]
+    },
+    {
+      "achievement": "oteryn:achievement/dog_sitter",
+      "completion": {
+        "callbacks": [
+          "oteryn:quest-reward/worldchg-m31/noodles_is_gone/return"
+        ],
+        "counter_target": null,
+        "counter_track": null
+      },
+      "counters": [],
+      "journal": {
+        "name": "Noodles is Gone Mini World Change",
+        "objectives": [
+          "Poproś King Tibianus o dog collar potrzebny do sprowadzenia Noodlesa.",
+          "Przeszukaj okolice Thais i Greenshore, aby znaleźć Noodlesa.",
+          "Użyj dog collar na znalezionym Noodlesie.",
+          "Zgłoś King Tibianus powrót psa i odbierz wynagrodzenie."
+        ]
+      },
+      "key": "noodles_is_gone",
+      "minimum_level": 0,
+      "mode": "shared_escort",
+      "npc_callbacks": [
+        {
+          "achievement": null,
+          "give": {
+            "contents": [],
+            "count": 1,
+            "item": "oteryn:item.tibia.i14156"
+          },
+          "key": "oteryn:quest-reward/worldchg-m31/noodles_is_gone/collar",
+          "keywords": [
+            "leashes",
+            "dog collar",
+            "collar"
+          ],
+          "next_topic": 0,
+          "npc": "oteryn:npc.king_tibianus",
+          "outfit": null,
+          "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
+          "reply": [
+            "Take this collar. Use it on Noodles and bring him back to me."
+          ],
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76253&oldid=891483",
+            "https://tibia.fandom.com/index.php?curid=76254&oldid=1122443",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/king_tibianus.lua#L317"
+          ],
+          "storage": [
+            {
+              "maximum": 0,
+              "minimum": 0,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/noodles_is_gone/phase"
+            }
+          ],
+          "take": [],
+          "topic": 0
+        },
+        {
+          "achievement": null,
+          "carried_item": "oteryn:item.tibia.i14156",
+          "counter": {
+            "maximum": 10000,
+            "track": "oteryn:quest-progress/world-change-journal/noodles_is_gone/escorts"
+          },
+          "creature_target": "oteryn:npc.noodles",
+          "give": null,
+          "key": "oteryn:quest-reward/worldchg-m31/noodles_is_gone/escort",
+          "keywords": [],
+          "next_topic": 0,
+          "npc": "oteryn:npc.noodles",
+          "outfit": null,
+          "present": [
+            {
+              "count": 1,
+              "item": "oteryn:item.tibia.i14156"
+            }
+          ],
+          "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
+          "reply": [
+            "Noodles is following you."
+          ],
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76253&oldid=891483",
+            "https://tibia.fandom.com/index.php?curid=76254&oldid=1122443",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/king_tibianus.lua#L317"
+          ],
+          "storage": [
+            {
+              "maximum": 2,
+              "minimum": 1,
+              "set": 2,
+              "track": "oteryn:quest-progress/world-change-journal/noodles_is_gone/phase"
+            }
+          ],
+          "take": [],
+          "topic": 0
+        },
+        {
+          "achievement": "oteryn:achievement/dog_sitter",
+          "completes": true,
+          "experience": 1000,
+          "give": {
+            "contents": [],
+            "count": 5,
+            "item": "oteryn:item.tibia.i3035"
+          },
+          "key": "oteryn:quest-reward/worldchg-m31/noodles_is_gone/return",
+          "keywords": [
+            "noodles"
+          ],
+          "next_topic": 0,
+          "npc": "oteryn:npc.king_tibianus",
+          "outfit": null,
+          "present": [
+            {
+              "count": 1,
+              "item": "oteryn:item.tibia.i14156"
+            }
+          ],
+          "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
+          "reply": [
+            "Thank you for bringing Noodles home. Please accept this reward."
+          ],
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76253&oldid=891483",
+            "https://tibia.fandom.com/index.php?curid=76254&oldid=1122443",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/king_tibianus.lua#L317"
+          ],
+          "storage": [
+            {
+              "maximum": 2,
+              "minimum": 2,
+              "set": 3,
+              "track": "oteryn:quest-progress/world-change-journal/noodles_is_gone/phase"
+            }
+          ],
+          "take": [],
+          "topic": 0
+        }
+      ],
+      "phase_track": "oteryn:quest-progress/world-change-journal/noodles_is_gone/phase",
+      "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
+      "repeat": "once",
+      "requires_premium": false,
+      "runtime_enabled": true,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=76253&oldid=891483",
+        "https://tibia.fandom.com/index.php?curid=76254&oldid=1122443",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/king_tibianus.lua#L317"
+      ],
+      "stage_bindings": {
+        "s1": [
+          "oteryn:quest-reward/worldchg-m31/noodles_is_gone/collar"
+        ],
+        "s2": [
+          "oteryn:quest-reward/worldchg-m31/noodles_is_gone/escort"
+        ],
+        "s3": [
+          "oteryn:quest-reward/worldchg-m31/noodles_is_gone/escort"
+        ],
+        "s4": [
+          "oteryn:quest-reward/worldchg-m31/noodles_is_gone/return"
+        ]
+      },
+      "taming": null,
+      "tracks": [
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/noodles_is_gone/phase",
+          "max": 7,
+          "min": -1,
+          "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/noodles_is_gone/escorts",
+          "max": 10000,
+          "min": 0,
+          "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change"
+        }
+      ],
+      "world_callbacks": []
+    },
+    {
+      "achievement": null,
+      "completion": {
+        "callbacks": [
+          "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game"
+        ],
+        "counter_target": null,
+        "counter_track": null
+      },
+      "counters": [
+        {
+          "area": [
+            32707,
+            32787,
+            31851,
+            31935,
+            8,
+            9
+          ],
+          "creature": "oteryn:creature.poacher",
+          "gate": "oteryn:quest-progress/world-change-journal/poacher_caves/enabled",
+          "maximum": 10,
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
+          "spawn_cohort": "poacher_caves",
+          "track": "oteryn:quest-progress/world-change-journal/poacher_caves/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/poacher_caves/poacher"
+        }
+      ],
+      "journal": {
+        "name": "Poacher Caves Mini World Change",
+        "objectives": [
+          "Rozpoznaj aktualny stan jaskiń w Ferngrims Gate.",
+          "Usuń dziesięciu kłusowników z jaskiń, wspierając dzikie zwierzęta.",
+          "Zbadaj jaskinie po zakończeniu walki i zanotuj wariant z dziką zwierzyną."
+        ]
+      },
+      "key": "poacher_caves",
+      "minimum_level": 0,
+      "mode": "personal_on_demand",
+      "npc_callbacks": [],
+      "phase_track": "oteryn:quest-progress/world-change-journal/poacher_caves/phase",
+      "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
+      "repeat": "once",
+      "requires_premium": false,
+      "runtime_enabled": true,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=76257&oldid=1175804",
+        "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
+      ],
+      "stage_bindings": {
+        "s1": [
+          "oteryn:quest-callback/worldchg-m31/poacher_caves/survey"
+        ],
+        "s2": [
+          "oteryn:quest-transition/native-kills/m31/poacher_caves/poacher"
+        ],
+        "s3": [
+          "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game"
+        ]
+      },
+      "taming": null,
+      "tracks": [
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/poacher_caves/phase",
+          "max": 7,
+          "min": -1,
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/poacher_caves/kills",
+          "max": 10,
+          "min": 0,
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/poacher_caves/enabled",
+          "max": 1,
+          "min": 0,
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change"
+        }
+      ],
+      "world_callbacks": [
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/poacher_caves/survey",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 103,
+            "position": {
+              "floor": -8,
+              "x": 32759,
+              "y": 31929
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76257&oldid=1175804",
+            "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
+          ],
+          "storage": [
+            {
+              "maximum": 0,
+              "minimum": 0,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/phase"
+            },
+            {
+              "maximum": 0,
+              "minimum": 0,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        },
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 103,
+            "position": {
+              "floor": -8,
+              "x": 32762,
+              "y": 31934
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76257&oldid=1175804",
+            "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
+          ],
+          "storage": [
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 2,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/phase"
+            },
+            {
+              "maximum": 10,
+              "minimum": 10,
+              "preserve": true,
+              "set": 10,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/kills"
+            },
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 0,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": {
+            "floor": -8,
+            "x": 32769,
+            "y": 31933
+          },
+          "trigger": "step_in"
+        }
+      ]
+    },
+    {
+      "achievement": null,
+      "completion": {
+        "callbacks": [
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-darashia",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-vengoth",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-ghostlands"
+        ],
+        "counter_target": null,
+        "counter_track": null
+      },
+      "counters": [
+        {
+          "area": [
+            32854,
+            32860,
+            32422,
+            32428,
+            10,
+            10
+          ],
+          "creature": "oteryn:creature.nightmare",
+          "gate": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "maximum": 3,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/spirit_grounds/nightmare",
+          "world_change": "spirit_grounds_population_nightmare"
+        },
+        {
+          "area": [
+            32854,
+            32860,
+            32422,
+            32428,
+            10,
+            10
+          ],
+          "creature": "oteryn:creature.nightmare_scion",
+          "gate": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "maximum": 3,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/spirit_grounds/nightmare_scion",
+          "world_change": "spirit_grounds_population_nightmare_scion"
+        },
+        {
+          "area": [
+            32854,
+            32860,
+            32422,
+            32428,
+            10,
+            10
+          ],
+          "creature": "oteryn:creature.spectre",
+          "gate": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "maximum": 3,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/spirit_grounds/spectre",
+          "world_change": "spirit_grounds_population_spectre"
+        },
+        {
+          "area": [
+            32854,
+            32860,
+            32422,
+            32428,
+            10,
+            10
+          ],
+          "creature": "oteryn:creature.phantasm",
+          "gate": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "maximum": 3,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/spirit_grounds/phantasm",
+          "world_change": "spirit_grounds_population_phantasm"
+        }
+      ],
+      "journal": {
+        "name": "Spirit Grounds Mini World Change",
+        "objectives": [
+          "Enter the Spirit Grounds through today's open gate.",
+          "Defeat 3 creatures from the current Spirit Grounds population.",
+          "Leave the grounds through the return gate after the scouting run.",
+          "Record the Spirit Grounds scouting run."
+        ]
+      },
+      "key": "spirit_grounds",
+      "minimum_level": 0,
+      "mode": "personal_on_demand",
+      "npc_callbacks": [],
+      "phase_track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase",
+      "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+      "repeat": "once",
+      "requires_premium": true,
+      "runtime_enabled": true,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+        "https://tibia.fandom.com/index.php?curid=76264&oldid=887160"
+      ],
+      "stage_bindings": {
+        "s1": [
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/arrival"
+        ],
+        "s2": [
+          "oteryn:quest-transition/native-kills/m31/spirit_grounds/nightmare",
+          "oteryn:quest-transition/native-kills/m31/spirit_grounds/nightmare_scion",
+          "oteryn:quest-transition/native-kills/m31/spirit_grounds/spectre",
+          "oteryn:quest-transition/native-kills/m31/spirit_grounds/phantasm"
+        ],
+        "s3": [
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-darashia",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-vengoth",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-ghostlands"
+        ],
+        "s4": [
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-darashia",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-vengoth",
+          "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-ghostlands"
+        ]
+      },
+      "taming": null,
+      "tracks": [
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase",
+          "max": 7,
+          "min": -1,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills",
+          "max": 3,
+          "min": 0,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled",
+          "max": 1,
+          "min": 0,
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change"
+        }
+      ],
+      "world_callbacks": [
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spirit_grounds/arrival",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -10,
+              "x": 32857,
+              "y": 32425
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+            "https://tibia.fandom.com/index.php?curid=76264&oldid=887160",
+            "oteryn-native:daily-passage-arrival:v1"
+          ],
+          "storage": [
+            {
+              "maximum": 0,
+              "minimum": -1,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase"
+            },
+            {
+              "maximum": 0,
+              "minimum": 0,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        },
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-darashia",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -1,
+              "x": 33143,
+              "y": 32545
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+            "https://tibia.fandom.com/index.php?curid=76264&oldid=887160",
+            "oteryn-native:daily-passage-arrival:v1"
+          ],
+          "storage": [
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 4,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase"
+            },
+            {
+              "maximum": 3,
+              "minimum": 3,
+              "preserve": true,
+              "set": 3,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills"
+            },
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 0,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        },
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-vengoth",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -7,
+              "x": 32911,
+              "y": 31541
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+            "https://tibia.fandom.com/index.php?curid=76264&oldid=887160",
+            "oteryn-native:daily-passage-arrival:v1"
+          ],
+          "storage": [
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 4,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase"
+            },
+            {
+              "maximum": 3,
+              "minimum": 3,
+              "preserve": true,
+              "set": 3,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills"
+            },
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 0,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        },
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spirit_grounds/return-ghostlands",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spirit_grounds_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 352,
+            "position": {
+              "floor": -7,
+              "x": 32180,
+              "y": 31778
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76263&oldid=891485",
+            "https://tibia.fandom.com/index.php?curid=76264&oldid=887160",
+            "oteryn-native:daily-passage-arrival:v1"
+          ],
+          "storage": [
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 4,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/phase"
+            },
+            {
+              "maximum": 3,
+              "minimum": 3,
+              "preserve": true,
+              "set": 3,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/kills"
+            },
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 0,
+              "track": "oteryn:quest-progress/world-change-journal/spirit_grounds/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        }
+      ]
     }
   ],
   "schema": 1

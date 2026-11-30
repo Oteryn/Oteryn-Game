@@ -290,6 +290,7 @@ fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult
             QuestCause::Command(CommandRef::new(session, CommandId::new(revision)?))
         };
         assert!(copy.apply(&CommittedQuestTransition {
+            reward_roll: None,
             character_id,
             cause,
             transition_key: key,

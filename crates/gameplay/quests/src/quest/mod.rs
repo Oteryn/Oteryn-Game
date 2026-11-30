@@ -25,6 +25,7 @@ pub mod admission_binding;
 // Left out. These evaluators are not a second production conversation adapter.
 pub mod arena_completion;
 pub mod authored_bindings;
+pub mod autumn_vintage;
 pub mod barbarian_arena;
 pub mod barbarian_mead;
 #[cfg(test)]
@@ -63,6 +64,7 @@ pub mod isle_of_evil;
 pub mod item_disguises;
 pub mod kill_objectives;
 pub mod last_creep_native;
+pub mod lightbearer;
 pub mod lions_rock;
 pub mod liquid_black;
 pub mod loader;
@@ -74,6 +76,7 @@ pub mod monk_shrines;
 pub mod native_kill_goals;
 pub mod native_kills;
 pub mod native_rules;
+pub mod nimmersatt;
 pub mod npc_magic;
 pub mod npc_rules;
 pub mod planegazer_finale;

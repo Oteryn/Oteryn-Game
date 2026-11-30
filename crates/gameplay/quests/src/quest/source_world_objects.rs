@@ -10,6 +10,7 @@ pub(crate) fn uneasy_crystal() -> Callback {
     effects.transform = Some(10187);
     effects.reset_after_ms = Some(10_000);
     Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         remote_teleport: None,

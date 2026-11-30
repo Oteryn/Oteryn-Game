@@ -21,12 +21,19 @@ from build_world_change_layers import PREFIX as WORLD_LAYER_PREFIX
 from build_world_change_layers import REVISION as WORLD_LAYER_REVISION
 from project_reset_variants import SOURCE as RESET_VARIANT_SOURCE
 from project_reset_variants import variants as reset_variants
+from project_reset_variants import render_layers
 
 PATH = 'tools/content-schema/native-gameplay/event-item-profiles.json'
 ACTIONS = 'tools/content-schema/native-gameplay/event-item-actions.json'
 NOVELTY = 'tools/content-schema/native-gameplay/novelty-item-actions.json'
 COSMETICS = 'tools/content-schema/native-gameplay/item-cosmetic-actions.json'
 WORLD_LAYERS = 'content/encounters/world-changes/layers.json'
+AUTHORED_LAYERS = {
+    'spirit_grounds/closed',
+    'spirit_grounds/darashia',
+    'spirit_grounds/ghostlands',
+    'spirit_grounds/vengoth',
+}
 # Existing DoorBook states for the two key-door families placed by Yasir's ships.
 # Capture verifies these exact Crystal KeyDoorTable rows before admitting targets.
 WORLD_DOOR_FAMILIES = ((4912, 5007, 4911), (4913, 5006, 4914))
@@ -39,6 +46,7 @@ APPEARANCE_ONLY = {48227}
 def world_layers(root):
     document = json.loads((root / WORLD_LAYERS).read_bytes())
     layers = document.get('layers', [])
+    keys = [layer['key'] for layer in layers]
     reset_source = root / RESET_VARIANT_SOURCE.relative_to(ROOT)
     expected_reset = list(reset_variants(json.loads(reset_source.read_bytes())))
     reset_keys = {layer['key'] for layer in expected_reset}
@@ -47,9 +55,10 @@ def world_layers(root):
     if json.dumps(authored, sort_keys=True) != json.dumps(
             sorted(expected_reset, key=lambda layer: layer['key']), sort_keys=True):
         raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
-    layers = [layer for layer in layers if layer['key'] not in reset_keys]
+    layers = [layer for layer in layers if layer['key'] not in reset_keys and layer['key'] not in AUTHORED_LAYERS]
     if (document.get('schema') != 'OTERYN_WORLD_CHANGE_LAYERS/v1'
             or document.get('source_revision') != WORLD_LAYER_REVISION
+            or len(keys) != len(set(keys))
             or len(layers) != len(WORLD_LAYER_BLOBS)
             or {layer['key'] for layer in layers} != WORLD_LAYER_BLOBS.keys()
             or any(layer['source'] != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
@@ -61,6 +70,19 @@ def world_layers(root):
                 if len(entry) != 3 or type(entry[0]) is not int or not 0 < entry[0] <= 65535:
                     raise ValueError('EVENT_WORLD_LAYER_ITEM_ID')
     return layers
+
+
+def world_layers_digest(root):
+    # This witness covers the captured Crystal layers. Authored reset variants
+    # use canonical World Project appearances and have independent ownership.
+    captured = {
+        'schema': 'OTERYN_WORLD_CHANGE_LAYERS/v1',
+        'source_revision': WORLD_LAYER_REVISION,
+        'spawn_gates': [],
+        'layers': world_layers(root),
+    }
+    retained = render_layers(captured).replace('  "spawn_gates": [],\n', '', 1)
+    return hashlib.sha256(retained.encode()).hexdigest()
 
 
 def world_layer_item_ids(root):
@@ -237,7 +259,7 @@ def capture(canary, crystal):
                                           ('canary-47dfd51f/data/items/items.xml', secondary_raw),
                                           ('crystal-201189f/data/items/items.xml', xml_raw),
                                           ('crystal-201189f/' + WORLD_DOOR_SOURCE, door_raw)]] + loader_sources + layer_sources,
-            'world_layers_sha256': hashlib.sha256((ROOT / WORLD_LAYERS).read_bytes()).hexdigest(),
+            'world_layers_sha256': world_layers_digest(ROOT),
             'event_actions_sha256': hashlib.sha256((ROOT / ACTIONS).read_bytes()).hexdigest(),
             'novelty_actions_sha256': hashlib.sha256((ROOT / NOVELTY).read_bytes()).hexdigest(),
             'world_layer_item_ids': sorted(layer_donors),
@@ -280,7 +302,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
             or overlay['world_layer_item_ids'] != sorted(world_layer_item_ids(root))
             or [(row['locked'], row['closed'], row['open']) for row in overlay['world_door_families']]
                 != world_door_families(root)
-            or overlay['world_layers_sha256'] != hashlib.sha256((root / WORLD_LAYERS).read_bytes()).hexdigest()
+            or overlay['world_layers_sha256'] != world_layers_digest(root)
             or overlay['event_actions_sha256'] != hashlib.sha256((root / ACTIONS).read_bytes()).hexdigest()
             or overlay['novelty_actions_sha256'] != hashlib.sha256((root / NOVELTY).read_bytes()).hexdigest()
             or overlay['canonical_identity_unavailable_evidence'] != []

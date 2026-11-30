@@ -5,7 +5,7 @@ use super::*;
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use oteryn_gameplay_world_change::{
     daily::{DailyCandidates, DailyWorldChanges},
-    owner::{CATALOGUE_JSON, ContributionKind, add_contribution, contribution_rule},
+    owner::{CATALOGUE_JSON, ContributionKind, add_contribution, contribution_policy, contribution_rule},
 };
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
@@ -15,6 +15,7 @@ mod bindings;
 pub mod callbacks;
 pub mod civic;
 pub mod counters;
+pub mod escort;
 pub mod seasonal;
 
 /// The day after the reset `reset_epoch` of `world`, on the UTC calendar at `unix_ms`.
@@ -60,6 +61,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
     let mut probabilities = [None; 3];
     let mut grimvale = false;
     let mut stampede = None;
+    let mut noodles = None;
     let mut fire_earth = None;
     let mut down_the_drain = None;
     for entry in entries
@@ -67,6 +69,21 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some(oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS)
+                if entry["binding"]["kind"] == "rotating_passage" =>
+            {
+                continue;
+            }
+            Some("twisted_waters") => continue,
+            Some(key) if contribution_policy(key).is_some() => continue,
+            Some(oteryn_gameplay_world_change::escort::NOODLES_CHANGE)
+                if noodles.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                noodles = Some(entry["trigger"]["chance_permille"].as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .ok_or(DurabilityError::InvalidStoredState)? as u16);
+                continue;
+            }
             Some("down_the_drain")
                 if down_the_drain.is_none() && entry["trigger"]["kind"] == "at_reset" =>
             {
@@ -103,7 +120,6 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
-            Some(key) if contribution_rule(key).is_some() => continue,
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {
@@ -150,6 +166,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         voice_percent,
         trader_percent,
         stampede_permille: stampede.ok_or(DurabilityError::InvalidStoredState)?,
+        noodles_permille: noodles.unwrap_or(0),
         // Held content never enters a production daily draw.
         fire_earth_permille: fire_earth.unwrap_or(0),
         down_the_drain_permille: down_the_drain.ok_or(DurabilityError::InvalidStoredState)?,
@@ -206,6 +223,24 @@ pub(super) async fn record(
     let timestamp: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM activated_at)*1000)::bigint FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
     let mut selected = roll(world, epoch, timestamp)?;
+    let previous: Option<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT reset_epoch::text, decision FROM game_world_change_days
+         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch<$2::text::numeric
+         ORDER BY reset_epoch DESC LIMIT 1",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(epoch.to_string())
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some((previous_epoch, decision)) = previous {
+        let previous_epoch = previous_epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
+        let previous: DailyWorldChanges = serde_json::from_value(decision)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        selected.lake_state = previous.lake_state.at_save(
+            tally(tx, world, previous_epoch, ContributionKind::Corpses).await?,
+        );
+    }
+    selected.dog_lady = escort::settles(tx, world, epoch).await?;
     if let Some(previous) = epoch.checked_sub(1)
         && let Some(rule) = contribution_rule("swamp_fever")
     {
@@ -220,6 +255,9 @@ pub(super) async fn record(
         timestamp.max(0) as u64,
     )
     .await?;
+    if epoch != 0 {
+        selected.thornfire_stage = counters::new_thornfire_stage(tx, world).await?;
+    }
     counters::project(tx, world, &mut selected).await?;
     let decision =
         serde_json::to_value(selected).map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -290,6 +328,18 @@ pub async fn contribute(
     amount: u32,
 ) -> Result<ContributionWrite, DurabilityError> {
     assert_recovery_fence(tx, recovery).await?;
+    contribute_fenced(tx, world, epoch, operation_id, kind, amount).await
+}
+
+/// The caller already holds the Character/session and admission relation fences.
+pub(in crate::durability) async fn contribute_fenced(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+    operation_id: [u8; 16],
+    kind: ContributionKind,
+    amount: u32,
+) -> Result<ContributionWrite, DurabilityError> {
     if amount == 0 || operation_id == [0; 16] || load(tx, world, epoch).await?.is_none() {
         return Ok(ContributionWrite::Rejected);
     }

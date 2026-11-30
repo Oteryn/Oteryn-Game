@@ -311,14 +311,9 @@ pub(super) async fn prepare_channel(
     // NPC-LOAD-1: the bundle's NPC actors take their cells at Channel start, before any creature.
     bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
     if daily.world_counters {
-        let cycles = oteryn_gameplay_world_change::counter::CounterKind::ALL
-            .into_iter()
-            .map(|kind| {
-                (
-                    kind.key().to_owned(),
-                    daily.counter_generations[kind.index()],
-                )
-            })
+        let cycles = daily
+            .counter_cycles()
+            .map(|(key, generation)| (key.to_owned(), generation))
             .collect();
         channel_runtime
             .install_world_change_cycles(daily.reset_epoch, cycles)
@@ -411,7 +406,14 @@ pub(super) async fn prepare_channel(
         ));
     }
     let (spawned_monsters, spawn_windows) = match &bundle {
-        Some(world) => match realize_bundle_spawns(&mut channel_runtime, world, signalled).await? {
+        Some(world) => match realize_bundle_spawns(
+            &mut channel_runtime,
+            world,
+            daily.thornfire_stage,
+            signalled,
+        )
+        .await?
+        {
             Some(realized) => realized,
             None => {
                 stopped_before_ready();
@@ -464,6 +466,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
         nightmare_isles: "nightmare_isle/ankrahmun-north",
+        spirit_grounds: None,
         thawing: false,
         their_masters_voice: false,
         oriental_trader: None,
@@ -471,14 +474,22 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         flower_month: false,
         down_the_drain: None,
         stampede: false,
+        lake_state: Default::default(),
+        noodles_anchor: None,
+        dog_lady: false,
+        noodles_state: None,
         fire_from_the_earth: false,
         world_counters: false,
+        thornfire_stage: 0,
         swamp_fever: None,
-        counter_stages: [0; 8],
-        counter_generations: [0; 8],
-        counter_quest_occurrences: [0; 8],
-        counter_progress: [[0; 3]; 8],
+        poacher_caves: false,
+        counter_stages: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_generations: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_quest_occurrences: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_progress: [[0; 3]; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         shared_used_sources_mask: 0,
+        lightbearer_active: false,
+        lightbearer_reward_until_ms: 0,
     }
 }
 #[cfg(test)]

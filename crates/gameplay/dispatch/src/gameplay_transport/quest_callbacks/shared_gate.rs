@@ -57,6 +57,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 projection_target: None,
                 flame_effect_sent: false,
                 selected_tool: None,
+                fenced_scene: None,
             });
             pending.context.get_or_insert(context).clone()
         } else {

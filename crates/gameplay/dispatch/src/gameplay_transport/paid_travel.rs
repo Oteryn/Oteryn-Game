@@ -234,7 +234,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(entry) = book.get(&context.2) else {
                 return ordinary;
             };
-            if entry.travel_routes.is_empty() {
+            if entry.travel_routes.is_empty()
+                || (context.2 == "oteryn:npc.rascalio"
+                    && npc_command::service_context::live_npc(
+                        &runtime,
+                        actor,
+                        session,
+                        intent.npc_actor,
+                    )
+                    .is_none_or(|npc| {
+                        (npc.position.x, npc.position.y, npc.position.floor) != (32259, 31643, 7)
+                    }))
+            {
                 return ordinary;
             }
             let Some(fence) = command.item_fence else {

@@ -14,7 +14,7 @@ use crate::foundation::CommandRef;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_items::fishing;
 use oteryn_gameplay_items::item_craft::{
-    CookingConversion, carried_cooking_conversion_with_quantity, cooking_conversion,
+    CookingConversion, carried_cooking_conversion_with_quantity, carried_tool_conversion, cooking_conversion,
     fishing_conversion,
 };
 use oteryn_gameplay_items::reward_bag::{
@@ -37,7 +37,9 @@ mod harvest;
 pub(crate) mod marriage;
 mod sculpture;
 mod skinning;
+mod thornfire;
 pub mod soulpit;
+mod twisted_waters;
 pub use crusher::CRUSHER_KEY;
 pub use enchanting::EnchantingCraft;
 pub use event_containers::{BLUE_PRESENT, EventContainerReplaySource, REWARD_BAG_INSTANCE_INTENT_TAG};
@@ -428,6 +430,7 @@ async fn write<C: ItemLoopContent>(
     let mut carried_attempt = None;
     let mut ingredient_location: Option<Value> = None;
     let mut crusher_charge = None;
+    let mut shimmer_caught_at = None;
     let conversion = if crushing {
         match crusher::prepare(tx, fence, request, native, &definition).await? {
             Ok((charge, conversion)) => {
@@ -441,6 +444,11 @@ async fn write<C: ItemLoopContent>(
             recipe: prepared.conversion.recipe.clone(),
             outputs: prepared.conversion.outputs.clone(),
         })
+    } else if request.gathering.is_some()
+        && let Some(material @ (oteryn_gameplay_world_change::phase::EMPTY_BUCKET
+            | oteryn_gameplay_world_change::phase::FILLED_BUCKET)) = source_item_id(&definition)
+    {
+        thornfire::prepare(tx, fence, request, material, native).await?
     } else if let Some(gathering) = &request.gathering {
         let bait = if gathering.mutation.tool_key == "oteryn:item.tibia.i9306"
             && u16::try_from(gathering.mutation.before).is_ok_and(|target| {
@@ -497,6 +505,13 @@ async fn write<C: ItemLoopContent>(
                 && request.tool.is_none()
                 && tool_id == request.source
         });
+        let corpse_deposit = definition.production_key == oteryn_gameplay_world_change::contribution::CORPSE
+            && request.tool.is_none()
+            && gathering.attempt.consumes_bait
+            && gathering.attempt.after.is_none()
+            && gathering.attempt.yield_item.is_none()
+            && gathering.mutation.after == 0
+            && gathering.mutation.decay.is_empty();
         if tool
             .as_ref()
             .map(|(key, revision)| (key.as_str(), revision.as_str()))
@@ -508,13 +523,25 @@ async fn write<C: ItemLoopContent>(
             || gathering.scope.content_generation != native.source_digest()
             || (consumes_source
                 && definition.production_key != bait
+                && !corpse_deposit
                 && !seed_is_qualified
                 && !soil_is_qualified)
         {
             return Ok(UseDisposition::StaleState);
         }
-        gathering_outputs(native, gathering.attempt.yield_item).map(|outputs| CookingConversion {
-            recipe: if soil_is_qualified && definition.production_key == "oteryn:item.tibia.i945" {
+        let yield_item = if (12561..=12563).contains(&gathering.mutation.before) && !corpse_deposit {
+            let Some(catch) = twisted_waters::prepare(tx, fence, gathering).await? else {
+                return Ok(UseDisposition::NothingToUse);
+            };
+            shimmer_caught_at = catch.caught_at;
+            catch.yield_item
+        } else {
+            gathering.attempt.yield_item
+        };
+        gathering_outputs(native, yield_item).map(|outputs| CookingConversion {
+            recipe: if corpse_deposit {
+                twisted_waters::DEPOSIT_RECIPE
+            } else if soil_is_qualified && definition.production_key == "oteryn:item.tibia.i945" {
                 "oteryn:elemental_energy_soil.crystal"
             } else if soil_is_qualified {
                 "oteryn:elemental_soil.crystal"
@@ -532,16 +559,16 @@ async fn write<C: ItemLoopContent>(
                 let tool = sqlx::query("SELECT definition_family,definition_production_key,definition_revision_ref FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 FOR UPDATE OF i")
                 .bind(tool_id.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
                 tool.and_then(|tool| {
-                    fishing_conversion(
-                        native,
-                        &TypedDefinitionRef {
-                            family: tool.try_get("definition_family").ok()?,
-                            production_key: tool.try_get("definition_production_key").ok()?,
-                            revision_ref: tool.try_get("definition_revision_ref").ok()?,
-                        },
-                        &definition,
-                        station,
-                    )
+                    let tool = TypedDefinitionRef {
+                        family: tool.try_get("definition_family").ok()?,
+                        production_key: tool.try_get("definition_production_key").ok()?,
+                        revision_ref: tool.try_get("definition_revision_ref").ok()?,
+                    };
+                    if &tool == station {
+                        carried_tool_conversion(native, &tool, &definition)
+                    } else {
+                        fishing_conversion(native, &tool, &definition, station)
+                    }
                 })
             }
             (Some(station), None) => {
@@ -908,6 +935,12 @@ async fn write<C: ItemLoopContent>(
         } else if let Some((parent, _)) = nested {
             output["nested_parent"] = json!(parent);
         }
+        if conversion.recipe == thornfire::RELEASE {
+            output["scope_generation"] = json!(fence.scope_ownership_generation.get());
+        }
+        if conversion.recipe == thornfire::REFILL {
+            output["decay"] = json!({"duration_millis":3600000,"target":{"family":"Item","key":"oteryn:item.tibia.i12819","revision":"definition-r1"}});
+        }
         outputs.push(output);
     }
     let ingredient_before: Option<Value> = match request.ingredient {
@@ -958,6 +991,7 @@ async fn write<C: ItemLoopContent>(
         )?
     };
     if let Some(gathering) = &request.gathering
+        && conversion.recipe != twisted_waters::DEPOSIT_RECIPE
         && !super::terrain_tool::apply_in_transaction(
             tx,
             fence,
@@ -970,11 +1004,21 @@ async fn write<C: ItemLoopContent>(
     {
         return Ok(UseDisposition::StaleState);
     }
+    if matches!(conversion.recipe.as_str(), thornfire::EXTINGUISH | thornfire::RELEASE) {
+        let gathering = request.gathering.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
+        thornfire::record_extinction(tx, fence, gathering, occurred, conversion.recipe == thornfire::RELEASE, &event).await?;
+    }
     if let Some(prepared) = &skinning {
         skinning::record(tx, fence, prepared, &transaction).await?;
     }
     sqlx::query("INSERT INTO game_item_craft_records(transaction_id,event_id,game_session_id,command_id,character_id,world_id,intent,recipe,source_item_instance_id,parent_item_instance_id,source_ordinal,before_item,outputs,occurred_at,envelope_sha256,consume_source,ingredient_item_instance_id,ingredient_before_item,event_source_location,ingredient_count,ingredient_consumed_quantity,ingredient_location) VALUES($1::uuid,$2::uuid,encode($3,'hex')::uuid,$4::text::numeric,encode($5,'hex')::uuid,encode($6,'hex')::uuid,$7,$8,encode($9,'hex')::uuid,encode($10,'hex')::uuid,$11::text::numeric,$12,$13,$14,sha256($15),$16,encode($17,'hex')::uuid,$18,$19,$20,$21,$22)")
         .bind(&transaction).bind(&event).bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(&request.intent).bind(&conversion.recipe).bind(request.source.as_slice()).bind(&parent).bind(source.try_get::<String,_>("ordinal")?).bind(&before).bind(json!(outputs)).bind(occurred).bind(&envelope).bind(consumes_source).bind(request.ingredient.map(|id| id.to_vec())).bind(ingredient_before).bind(&nested_source).bind(i32::try_from(ingredient_count).map_err(|_| DurabilityError::InvalidStoredState)?).bind(i64::from(ingredient_debit)).bind(&ingredient_location).execute(&mut ***tx).await?;
+    if conversion.recipe == twisted_waters::DEPOSIT_RECIPE
+        && let Some(gathering) = &request.gathering
+        && !twisted_waters::deposit(tx, fence, gathering, &transaction).await?
+    {
+        return Ok(UseDisposition::StaleState);
+    }
     if let Some(prepared) = &skinning {
         skinning::transform(tx, prepared, &transaction).await?;
     }
@@ -1064,6 +1108,11 @@ async fn write<C: ItemLoopContent>(
             sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,($1->>'ordinal')::numeric,$5::uuid)")
             .bind(&output).bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&parent).bind(&transaction).execute(&mut ***tx).await?;
         }
+        if conversion.recipe == thornfire::REFILL {
+            super::spell_item_temporal::schedule_action_item_in_transaction(
+                tx, &transaction, 1, &output, native.source_digest(), occurred,
+            ).await?;
+        }
         if let Some(inscription) = &inscription {
             let item = output["item"]
                 .as_str()
@@ -1146,6 +1195,13 @@ async fn write<C: ItemLoopContent>(
     } else {
         achievement_granters::baking(&conversion.recipe)
     };
+    if let Some(caught_at) = shimmer_caught_at {
+        twisted_waters::record(tx, fence, &transaction, caught_at).await?;
+        super::account_achievement::add_progress(
+            tx, fence.character_id, "oteryn:achievement/biodegradable", 50,
+            achievement_granters::CRAFT_SOURCE_KIND, event.as_bytes(),
+        ).await?;
+    }
     if let Some(achievement) = achievement {
         super::account_achievement::add_progress(
             tx,

@@ -18,6 +18,7 @@ mod capture_pickup;
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
+mod ground_add;
 mod ground_teleport;
 mod house_container;
 #[path = "loop_map_pickup.rs"]
@@ -1319,7 +1320,21 @@ pub(super) async fn move_loop_item_with_house_capacity(
     } else {
         None
     };
-    let elemental_result = if teleport_hops.is_none() {
+    let ground_add = if let (None, LoopTarget::Ground(to)) = (&teleport_hops, request.target) {
+        ground_add::commit(
+            admission,
+            &permit,
+            fence,
+            command_ref,
+            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &loop_request,
+            to,
+        )
+        .await
+    } else {
+        None
+    };
+    let arrival_result = if teleport_hops.is_none() && ground_add.is_none() {
         admission
             .commit_elemental_arrival(
                 &mut permit,
@@ -1331,10 +1346,10 @@ pub(super) async fn move_loop_item_with_house_capacity(
             )
             .await
     } else {
-        None
+        ground_add
     };
     let mut ring_opened = false;
-    let ring_result = match (elemental_result.is_none(), ring_target.as_ref()) {
+    let ring_result = match (arrival_result.is_none(), ring_target.as_ref()) {
         (true, Some(prepared)) => {
             admission
                 .root
@@ -1352,7 +1367,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
         }
         _ => Ok(None),
     };
-    let seed_result = match elemental_result {
+    let seed_result = match arrival_result {
         Some(result) => result.map(Some),
         None => match ring_result {
             Ok(Some(Ok((receipt, opened)))) => {
@@ -1627,7 +1642,7 @@ pub(super) fn source_drop_cell(
     checked_source_drop_cell(base, from, to)
 }
 
-fn checked_source_drop_cell(
+pub(super) fn checked_source_drop_cell(
     base: &WorldBase,
     from: (i32, i32, i16),
     to: WorldTilePosition,

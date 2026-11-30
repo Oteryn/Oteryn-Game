@@ -40,6 +40,7 @@ pub fn recipe(key: &str) -> Option<&'static Recipe> {
 }
 fn activation_callbacks() -> impl Iterator<Item = Callback> {
     RECIPES.iter().map(|r| Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         state_operations: Vec::new(),
@@ -174,6 +175,7 @@ pub(super) fn callbacks() -> impl Iterator<Item = Callback> {
     activation_callbacks().chain(GATES.iter().map(|gate| {
         let mut effects=CallbackEffectSet::default();effects.magic=Some(MagicEffect {position:gate.destination,effect:gate.effect});
         Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         state_operations: Vec::new(),

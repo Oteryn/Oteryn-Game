@@ -2,7 +2,7 @@ use super::super::db::commit_semantic_read;
 use super::*;
 
 impl DurabilityRoot {
-    /// Historical carried USE is answered only by the immutable consumed-instance
+    /// Historical carried USE is answered only by the immutable selected-instance
     /// proof and its exact ingress; this never reacquires gameplay authority.
     pub async fn reconcile_quest_carried_use(
         &self,
@@ -17,7 +17,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            let rows=sqlx::query("SELECT proof,item_instance_id FROM (SELECT c.proof,c.item_instance_id FROM game_quest_callback_consumptions c LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key) WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid AND c.cause_ordinal=$3::text::numeric AND (((s.plan ? 'carried_item' OR s.plan ? 'recipe_source') AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source')) OR (convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground')) UNION ALL SELECT r.proof,r.item_instance_id FROM game_quest_world_tool_reads r WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid AND r.cause_ordinal=$3::text::numeric) bound_tool_proofs LIMIT 2")
+            let rows=sqlx::query("SELECT proof,item_instance_id FROM (SELECT c.proof,c.item_instance_id FROM game_quest_callback_consumptions c LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key) WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid AND c.cause_ordinal=$3::text::numeric AND (((s.plan ? 'carried_item' OR s.plan ? 'recipe_source') AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source')) OR (convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground')) UNION ALL SELECT r.proof,r.item_instance_id FROM game_quest_world_tool_reads r WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid AND r.cause_ordinal=$3::text::numeric UNION ALL SELECT e.proof,e.item_instance_id FROM game_world_change_escort_actions e WHERE e.character_id=encode($1,'hex')::uuid AND e.cause_id=encode($2,'hex')::uuid AND e.cause_ordinal=$3::text::numeric AND NOT e.returned) bound_tool_proofs LIMIT 2")
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {
                 []=>None,
@@ -514,7 +514,12 @@ pub(super) async fn load_receipt(
                 r.pinned_content_revision, r.definition_hash, r.completes, r.track_keys, \
                 r.values_before, r.values_after, r.original_character_revision::text, \
                 r.committed_character_revision::text, \
-                x.reward_occurrence_id::text AS xp_occurrence, x.amount AS xp_amount \
+                x.reward_occurrence_id::text AS xp_occurrence, x.amount AS xp_amount, \
+                (SELECT (convert_from(c.proof,'UTF8')::jsonb->>'reward_roll')::integer \
+                   FROM game_quest_callback_consumptions c \
+                  WHERE c.character_id=r.character_id AND c.cause_id=r.cause_id \
+                    AND c.cause_ordinal=r.cause_ordinal AND c.transition_key=r.transition_key \
+                    AND convert_from(c.proof,'UTF8')::jsonb ? 'reward_roll' LIMIT 1) AS reward_roll \
            FROM game_character_quest_receipts r \
            LEFT JOIN game_character_quest_xp_obligations x \
              ON x.character_id = r.character_id AND x.cause_id = r.cause_id \
@@ -561,6 +566,7 @@ pub(super) fn decode_receipt(
         _ => return Err(DurabilityError::InvalidStoredState),
     };
     Ok(CommittedQuestTransition {
+        reward_roll: row.try_get("reward_roll")?,
         character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
             .map_err(invalid)?,
         cause: QuestCause::stored(

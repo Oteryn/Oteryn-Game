@@ -492,7 +492,7 @@ def test_package_tree_contract():
         "Proficiency": 443,
         "RewardClaim": source_claim_count,
         "StarterKit": 1,
-        "item_conversion": 130,
+        "item_conversion": 134,
         **{family: value["records"] for family, value in quest_families.items()},
     }
     assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 1_909, "Encounter": 108, "NPC": 2747}

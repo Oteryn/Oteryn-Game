@@ -9,11 +9,15 @@ pub struct NativeDecision {
     fury_gates: Option<String>,
     fury_exit: String,
     nightmare_isles: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spirit_grounds: Option<crate::rotating_passage::Selection>,
     thawing: bool,
     their_masters_voice: bool,
     oriental_trader: Option<u8>,
     grimvale_full_moon: bool,
     flower_month: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thornfire_stage: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     swamp_fever: Option<crate::owner::ContributionPhase>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -27,6 +31,7 @@ impl NativeDecision {
             fury_gates: day.fury_gates.map(str::to_owned),
             fury_exit: day.fury_exit.into(),
             nightmare_isles: day.nightmare_isles.into(),
+            spirit_grounds: day.spirit_grounds,
             thawing: day.thawing,
             their_masters_voice: day.their_masters_voice,
             oriental_trader: day.oriental_trader.map(|town| match town {
@@ -36,6 +41,7 @@ impl NativeDecision {
             }),
             grimvale_full_moon: day.grimvale_full_moon,
             flower_month: day.flower_month,
+            thornfire_stage: (day.thornfire_stage != 0).then_some(day.thornfire_stage),
             swamp_fever: day.swamp_fever,
             down_the_drain: day.down_the_drain,
         }
@@ -67,7 +73,15 @@ impl NativeDecision {
             Some(2) => Some(OrientalTraderTown::LibertyBay),
             _ => return Err(invalid),
         };
+        if self.spirit_grounds.is_some_and(|selection| {
+            crate::rotating_passage::passage(crate::rotating_passage::SPIRIT_GROUNDS)
+                .and_then(|recipe| recipe.resolve(selection))
+                .is_none()
+        }) {
+            return Err(invalid);
+        }
         Ok(DailyWorldChanges {
+            spirit_grounds: self.spirit_grounds,
             reset_epoch: self.epoch,
             fury_gates: self.fury_gates.as_ref().map(|_| fury_exit),
             fury_exit,
@@ -80,13 +94,21 @@ impl NativeDecision {
             swamp_fever: self.swamp_fever,
             down_the_drain: self.down_the_drain,
             stampede: false,
+            lake_state: Default::default(),
+            noodles_anchor: None,
+            dog_lady: false,
+            noodles_state: None,
             fire_from_the_earth: false,
             world_counters: false,
-            counter_stages: [0; 8],
-            counter_generations: [0; 8],
-            counter_quest_occurrences: [0; 8],
-            counter_progress: [[0; 3]; 8],
+            thornfire_stage: self.thornfire_stage.unwrap_or_default(),
+            poacher_caves: false,
+            counter_stages: [0; crate::counter::COUNTER_COUNT],
+            counter_generations: [0; crate::counter::COUNTER_COUNT],
+            counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
+            counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
             shared_used_sources_mask: 0,
+            lightbearer_active: false,
+            lightbearer_reward_until_ms: 0,
         })
     }
 }

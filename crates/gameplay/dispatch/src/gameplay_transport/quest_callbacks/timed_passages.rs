@@ -79,6 +79,7 @@ fn lion_busy_source(callback: &Callback) -> Option<Position> {
         && tool.alternatives.is_empty()
         && tool.replacement.is_none()
         && tool.target_replacement.is_none()
+        && tool.source_fluid_subtype.is_none()
         && !tool.target_remove
         && !tool.reusable
         && !tool.on_step

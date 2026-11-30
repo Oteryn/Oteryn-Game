@@ -63,6 +63,131 @@
       ]
     },
     {
+      "npc": "oteryn:npc.daniel_steelsoul",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/against_the_spider_cult",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The orcs are breeding giant spiders. Will you destroy their eggs?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "furniture"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Why did you bring furniture into my home? Who sent you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "no"
+      ],
+      "topic": 0,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Are you sure you are telling me the truth?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "spectulus"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Is that someone's name?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Are you sure you are telling me the truth?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.jack",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "And you say I used to work for him in Edron?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.kazzan",
       "keywords": [
         "mission"
@@ -127,6 +252,75 @@
       ]
     },
     {
+      "npc": "oteryn:npc.mother_of_jack",
+      "keywords": [
+        "jack"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/mother",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "What about my son?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.mother_of_jack",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Did he go to Edron often?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.mother_of_jack",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "He has not done anything wrong, has he?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.padreia",
       "keywords": [
         "mission"
@@ -144,6 +338,261 @@
       ],
       "reply": [
         "I had a vision of a plague coming from the sewers. Will you help protect Carlin?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sister_of_jack",
+      "keywords": [
+        "jack"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/mother",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Has Jack gotten into trouble?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sister_of_jack",
+      "keywords": [
+        "spectulus"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "You mean he kept a whole other life from us?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sister_of_jack",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Did Jack go to Edron without telling us?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sister_of_jack",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Who did he visit?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 27,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "minimum": 10,
+          "maximum": 10
+        }
+      ],
+      "reply": [
+        "Will you help me find my missing assistant?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 30,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Did you talk to Jack?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 32,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Would you try talking to his family?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 33,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "Did you convince his family?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 27,
+      "next_topic": 28,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "minimum": 10,
+          "maximum": 10
+        }
+      ],
+      "reply": [
+        "Jack vanished testing my machine. Will you help?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 28,
+      "next_topic": 29,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/sea_of_light/questline",
+          "minimum": 10,
+          "maximum": 10
+        }
+      ],
+      "reply": [
+        "I think he is still on this world. Ready to find him?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 30,
+      "next_topic": 31,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/jack_future_quest/quest_line",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "reply": [
+        "He remembers nothing? We will have to try another way."
       ]
     },
     {

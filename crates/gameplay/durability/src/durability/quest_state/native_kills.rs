@@ -58,6 +58,7 @@ pub enum NativeDeathSource {
     PositionedParty {
         source: Arc<crate::foundation::PartySnapshot>,
         position: (u16, u16, i8),
+        spawn_cohort: Option<&'static str>,
         reset_spawn: Option<(u64, (i32, i32, i16))>,
     },
     RaidParty {
@@ -149,14 +150,21 @@ impl NativeQuestDeath {
                             && counter.outfit_reward.map(|reward| &reward.outfit) == source.outfit.as_ref()
                     }),
                 NativeDeathSource::InstanceBoss { .. } | NativeDeathSource::Party(_) | NativeDeathSource::PositionedParty { .. } => {
-                    let position = match &self.source {
-                        NativeDeathSource::PositionedParty { position, .. } => Some(*position),
-                        _ => None,
+                    use oteryn_gameplay_quests::quest::world_change_journals;
+                    let (position, spawn_cohort) = match &self.source {
+                        NativeDeathSource::PositionedParty { position, spawn_cohort, .. } => (Some(*position), *spawn_cohort),
+                        _ => (None, None),
                     };
-                    oteryn_gameplay_quests::quest::world_change_journals::admits_position(
-                        &self.transition,
-                        position,
-                    ) && oteryn_gameplay_quests::quest::native_kills::counter_for(
+                    world_change_journals::required_spawn_cohort(&self.transition) == spawn_cohort
+                    && spawn_cohort.is_none_or(|key| {
+                        position.is_some_and(|(x,y,floor)| {
+                            crate::durability::world_event::changes::counters::bindings()
+                                .is_ok_and(|bindings| bindings.cohort_credit(key, &self.creature,
+                                    (i32::from(x), i32::from(y), -i16::from(floor))).is_some())
+                        })
+                    })
+                    && world_change_journals::admits_position(&self.transition, position)
+                    && oteryn_gameplay_quests::quest::native_kills::counter_for(
                         catalogue,
                         &self.transition,
                     )
@@ -280,6 +288,7 @@ impl NativeQuestDeath {
             NativeDeathSource::PositionedParty {
                 source,
                 position: (x, y, floor),
+                spawn_cohort,
                 reset_spawn,
             } => {
                 super::grizzly::bind_party(binding, source)?;
@@ -289,6 +298,11 @@ impl NativeQuestDeath {
                     .chain_update(x.to_be_bytes())
                     .chain_update(y.to_be_bytes())
                     .chain_update(floor.to_be_bytes());
+                let digest = if let Some(cohort) = spawn_cohort {
+                    digest.chain_update(cohort.as_bytes())
+                } else {
+                    digest
+                };
                 let digest = if let Some((epoch, (x, y, z))) = reset_spawn {
                     digest.chain_update(b"reset-spawn-v1")
                         .chain_update(epoch.to_be_bytes())
@@ -297,8 +311,8 @@ impl NativeQuestDeath {
                         .chain_update(z.to_be_bytes())
                 } else {
                     digest
-                }.finalize();
-                binding[1..].copy_from_slice(&digest);
+                };
+                binding[1..].copy_from_slice(&digest.finalize());
             }
             NativeDeathSource::Source(source) => source.bind(binding),
             NativeDeathSource::ArbazilothHard { source, death } => {

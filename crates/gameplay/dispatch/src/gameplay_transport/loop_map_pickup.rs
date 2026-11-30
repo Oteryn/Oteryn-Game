@@ -517,7 +517,7 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         };
         let entry = map.facts.pickup_entry(pos, ordinal, id).or_else(|reason| {
             if matches!(destination, LoopDestination::Ground(_)) {
-                map.facts.empty_amphora_push_entry(
+                map.facts.flat_ground_push_entry(
                     pos,
                     ordinal,
                     id,

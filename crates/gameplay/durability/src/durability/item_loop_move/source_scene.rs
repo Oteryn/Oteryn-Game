@@ -12,6 +12,7 @@ pub struct SourceSceneItemMove {
     pub command: CommandRef,
     pub request: LoopMoveRequest,
     pub mint: Option<MapItemMintCandidate>,
+    pub exact_ground: Option<TypedDefinitionRef>,
 }
 
 /// The final exact receipt proves the result of the complete atomic batch.
@@ -89,7 +90,7 @@ impl DurabilityRoot {
                 let (permit, content, commit_started) = context;
                 let mut tx = super::super::db::begin_type2_transaction(holder, deadline).await?;
                 let attempt: LoopResult<()> = async {
-                    for SourceSceneItemMove { command, mut request, mint } in moves {
+                    for SourceSceneItemMove { command, mut request, mint, exact_ground } in moves {
                         // Each MINT must prove its initial Ground state before
                         // the loop moves it. Each loop MOVE likewise proves its
                         // after-state before another stack can merge into it.
@@ -112,7 +113,7 @@ impl DurabilityRoot {
                         } else {
                             apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, *content,
-                                &request, &intent, None, None, None, None, true, &[],
+                                &request, &intent, None, None, None, None, true, exact_ground.as_ref(), &[],
                             ).await?;
                         }
                     }

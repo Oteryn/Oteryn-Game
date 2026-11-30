@@ -1,0 +1,17 @@
+[
+  {
+    "key": "oteryn:quest-craft/beregar/wooden-ties",
+    "ingredients": [
+      3461,
+      5901
+    ],
+    "outputs": [
+      [
+        9114,
+        1
+      ]
+    ],
+    "ordered": true,
+    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/saw.lua:1-7"
+  }
+]

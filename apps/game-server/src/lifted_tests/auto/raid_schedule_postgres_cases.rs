@@ -360,7 +360,7 @@ async fn exercise_live_schedule(h: &Harness) -> TestResult {
         reset_epoch: 1, now_ms: 0, bundle_digest: [7;32],
         candidates: vec![RaidScheduleCandidate {
             key: ProductionKey::new("raid:live-scheduler").map_err(debug)?, definition: definition()?,
-            eligible: true, calendar: None, firing_id: id(80), global_margin_ms: 0, lua: None, calendar_window: None,
+            eligible: true, calendar: None, firing_id: id(80), global_margin_ms: 0, lua: None, calendar_window: None, defeat_gate: None,
         }],
     };
     assert!(h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?.firings.is_empty());
@@ -589,6 +589,7 @@ async fn exercise_source_schedule(h: &Harness, case: SourceScheduleCase) -> Test
                 }),
                 SourceScheduleCase::Calendar => None,
             },
+            defeat_gate: None,
             calendar_window: match case {
                 SourceScheduleCase::Calendar => Some(CalendarRaidScheduleCandidate {
                     window: RaidCalendarWindow { start_month: 1, start_day: 2, end_month: 1, end_day: 2 },

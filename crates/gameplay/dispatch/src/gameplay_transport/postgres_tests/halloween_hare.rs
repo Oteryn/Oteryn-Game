@@ -110,6 +110,7 @@ async fn exercise(h: &Harness) -> TestResult {
                 firing_id,
                 global_margin_ms: 0,
                 lua: None,
+                defeat_gate: None,
                 calendar_window: Some(CalendarRaidScheduleCandidate {
                     window: window.window(),
                     interval_ms: interval_ms.ok_or("Hare requires exact timing")?,

@@ -320,6 +320,12 @@ impl DoorBook {
             .or_else(|| door.required_storage.map(DoorEntryRequirement::Storage))
     }
 
+    /// Check the closed native door's registered replacement pose.
+    pub fn opens_as(&self, key: u64, appearance: u16) -> bool {
+        self.find(key)
+            .is_some_and(|door| door.open.appearance_id == appearance)
+    }
+
     /// The object revision of placement `key`: 0 for every entry that is no door.
     pub fn revision(&self, key: u64) -> u64 {
         self.revision_in(key, None)

@@ -323,9 +323,10 @@ def generated(root):
     inactive = {row["key"] for row in raids if not row["active"]}
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     chakoya_raid = [row for row in raids if row["key"] == "raid:porthope.chakoya_iceberg"]
+    # The catalogue includes the Chakoya iceberg and both Gaz'Haragoth phases.
     if (
-        len(raids) != 239 + 1 + 1
-        or active != 136 + 1 + 1 + 1
+        len(raids) != 242
+        or active != 141
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]

@@ -49,6 +49,7 @@ pub(super) async fn apply<C: ItemLoopContent>(
         fence,
         &request.quest_request(),
         plan,
+        None,
     )
     .await?
     {

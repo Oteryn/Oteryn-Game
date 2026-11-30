@@ -65,22 +65,22 @@ def check_callback_inventory(root=ROOT):
         *(f'oteryn:quest-callback/authored-smith-cache-reward-{box}{suffix}'
           for box in ('talon','hammer','gold') for suffix in ('','-last')),
     }
-    expected = 106 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
+    expected = 163 + len(pond_keys) + len(trunk_keys) + len(smith_keys)
     if (not sign_keys <= present or not smith_keys <= present
-            or (len(main), len(phase), len(present)) != (118, 2, expected)
-            or expected != 120):
+            or (len(main), len(phase), len(present)) != (175, 2, expected)
+            or expected != 177):
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_UNION')
     residual = present - sign_keys - pond_keys - trunk_keys - smith_keys
-    if len(residual) != 103:
+    if len(residual) != 160:
         raise ValueError('QUESTPC7_CALLBACK_CLOSED_RESIDUAL')
-    # Accepted b7ccd5ad callback identities, independent of the generated split.
+    # Accepted callback identities, including Hero and Grimvale, before the generated split.
     # Sorted UTF-8 keys with a newline after every key retain the complete closed
     # union; replacing a residual key with a foreign key cannot pass by count.
     retired_smith = 'oteryn:quest-callback/authored-smith-cache-reward'
     baseline = (present - {key for key in smith_keys if key.startswith(retired_smith)}
                 - {key for key in trunk_keys if key.endswith('-last')}) | {retired_smith}
     key_bytes = ('\n'.join(sorted(baseline)) + '\n').encode('utf-8')
-    if hashlib.sha256(key_bytes).hexdigest() != '11dd258251746bc239c785e36605e8a8eb0a10b5b76d0303239b1195cb38bb9a':
+    if hashlib.sha256(key_bytes).hexdigest() != '33668550864b89f6e75c0df22c89e389ebb4cf310c591d4e2a0dc0e79a01a156':
         raise ValueError('QUESTPC7_CALLBACK_KEYSET')
 
     fixture = root / 'crates/gameplay/quests/src/quest/world_callbacks/outfit_tests.rs'
@@ -97,9 +97,9 @@ def check_callback_inventory(root=ROOT):
         'let callbacks = parse(source)?;',
         'let phase_callbacks = parse(include_str!(',
         '"../../../../../../content/quests/world-callbacks/feaster-phase-routes.json"',
-        'assert_eq!((callbacks.len(), phase_callbacks.len()), (118, 2));',
+        'assert_eq!((callbacks.len(), phase_callbacks.len()), (175, 2));',
         'assert!(keys.is_disjoint(&phase_keys));',
-        'assert_eq!(keys.len() + phase_keys.len(), 120);',
+        'assert_eq!(keys.len() + phase_keys.len(), 177);',
     )
     if any(lines.count(guard) != 1 for guard in guards):
         raise ValueError('QUESTPC7_CALLBACK_FIXTURE_GUARD')

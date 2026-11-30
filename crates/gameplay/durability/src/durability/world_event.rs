@@ -16,6 +16,11 @@ use oteryn_protocol_oteryn::world_event::{
 use sqlx::{Postgres, Row, Transaction};
 
 pub mod bank_robbery;
+pub mod changes;
+pub mod creature_cycle;
+pub mod production;
+pub(crate) mod timed_objects;
+pub mod vintage;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
@@ -25,9 +30,6 @@ pub(super) fn prepare_catalogue()
     oteryn_gameplay_world_change::rules::Catalogue::embedded()
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
-
-pub mod changes;
-pub mod creature_cycle;
 
 async fn seasonal_for_epoch(
     tx: &mut Transaction<'_, Postgres>,
@@ -98,6 +100,7 @@ pub(super) async fn record_reset(
     }
     capture_calendar(tx, world, epoch, catalogue).await?;
     changes::record(tx, world, epoch).await?;
+    timed_objects::record_reset(tx, world, epoch).await?;
     super::world_event_outcomes::capture_reset(tx, world, epoch).await?;
     Ok(())
 }
@@ -210,6 +213,9 @@ impl DurabilityRoot {
                 world.as_bytes(), epoch, bound.month, bound.day, &bound.native,
             );
             let mut changes = bound.native;
+            let (phase, reward_until) = timed_objects::status(&mut tx, world, oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
+            changes.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
+            changes.lightbearer_reward_until_ms = reward_until;
             // Same key order as definition and kill writers.
             changes.fury_gates = change_active(&mut tx, world, "fury_gates").await?.then_some(changes.fury_exit);
             changes.grimvale_full_moon = change_active(&mut tx, world, "grimvale").await?;
@@ -330,7 +336,7 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let row = sqlx::query("SELECT a.reset_epoch::text,e.seasonal_calendar_revision,e.seasonal_event_keys FROM game_world_reset_active a LEFT JOIN game_world_event_epochs e USING(world_id,reset_epoch) WHERE a.world_id=encode($1,'hex')::uuid")
                 .bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let events = if let Some(row) = row {
+            let mut events = if let Some(row) = row {
                 let epoch: u64 = row.try_get::<String, _>(0)?.parse().map_err(|_| DurabilityError::InvalidStoredState)?;
                 if epoch != expected_epoch { return Err(DurabilityError::InvalidStoredState); }
                 if epoch == 0 { Vec::new() } else {
@@ -342,6 +348,10 @@ impl DurabilityRoot {
                     events
                 }
             } else if expected_epoch == 0 { Vec::new() } else { return Err(DurabilityError::InvalidStoredState); };
+            if !events.iter().any(|key| key == vintage::EVENT)
+                && vintage::extends_season(&mut tx, world, expected_epoch).await? {
+                events.push(vintage::EVENT.into());
+            }
             commit_semantic_read(tx, deadline).await?;
             Ok(events)
         })).await
@@ -466,6 +476,37 @@ impl DurabilityRoot {
                     state.active = true;
                 }
             }
+            use oteryn_gameplay_world_change::timed_objects::Phase;
+            let timed_announcement = match timed_objects::status(&mut tx, world, oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?.0 {
+                Phase::Active => "The Lightbearer is active.",
+                Phase::Reward => "Fafnar's rewards are available.",
+                _ => "",
+            };
+            if !timed_announcement.is_empty()
+                && state.announcement.len() + usize::from(!state.announcement.is_empty()) + timed_announcement.len()
+                    <= oteryn_protocol_oteryn::world_event::MAX_ANNOUNCEMENT_BYTES
+            {
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str(timed_announcement);
+                state.active = true;
+            }
+            if state.reset_epoch != 0
+                && let Some(day) = changes::load(&mut tx, world, state.reset_epoch).await?
+                && let Some(message) = oteryn_gameplay_world_change::breach::announcement(&day)
+            {
+                state.announcement = message.to_owned();
+                state.active = true;
+            }
+            if vintage::extends_season(&mut tx, world, state.reset_epoch).await? {
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str("Annual Autumn Vintage is finishing its last shipments.");
+                state.active = true;
+            }
+            if vintage::potion_bonus(&mut tx, world).await? {
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str("Annual Autumn Vintage has improved health and mana potions.");
+                state.active = true;
+            }
             let bytes = encode_world_event_state(&state).map_err(|_| DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_world_event_query_receipts(game_session_id,command_id,character_id,world_id,result) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5)")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(command_id.to_string())
@@ -524,6 +565,14 @@ pub(super) async fn change_active(
     let epoch = epoch
         .parse()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
+    use oteryn_gameplay_world_change::owner::{ContributionBinding, ContributionPolicy, contribution_policy};
+    if let Some(ContributionPolicy::Service(binding)) = contribution_policy(key) {
+        let Some(funding_epoch) = ContributionBinding::funding_epoch(epoch) else {
+            return Ok(false);
+        };
+        return Ok(changes::load(tx, world, epoch).await?.is_some()
+            && binding.funded(changes::tally(tx, world, funding_epoch, binding.resource).await?));
+    }
     if epoch == 0 {
         return Ok(false);
     }
@@ -587,4 +636,9 @@ async fn capture_calendar(
             .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).execute(&mut **tx).await?;
     }
     Ok(())
+}
+
+pub(crate) enum Handover {
+    Benevola(changes::counters::benevola::BenevolaHandover),
+    Vintage(vintage::Handover),
 }

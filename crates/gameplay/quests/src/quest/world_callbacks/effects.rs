@@ -105,6 +105,8 @@ pub struct CallbackEffects {
     /// Current native occupants must be absent before a previously started stage commits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear_area: Option<ClearArea>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<Wave>,
     /// Finish this quest only through its bound, irreversible native trial.
     #[serde(default, skip_serializing_if = "is_false")]
     pub completes_quest: bool,
@@ -116,6 +118,8 @@ pub struct CallbackEffects {
     pub mount_reward: Option<MountReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward: Option<super::super::reward_callbacks::ItemReward>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_draw: Option<super::RewardDraw>,
     /// An existing, preserved local quest epoch; commands never create reward cycles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward_cycle: Option<String>,
@@ -135,9 +139,14 @@ pub struct CallbackEffects {
     pub outfit_reward: Option<super::super::reward_callbacks::OutfitReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene: Option<super::SceneEdits>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_scene: Option<super::GroundScene>,
     /// Source-authored public player MONSTER_SAY, emitted only after commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
+    /// A successful selected weapon roll transforms the source and attempts this spawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_destruction: Option<EncounterMonster>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup_transform: Option<StartupTransform>,
     pub transform: Option<u16>,
@@ -165,6 +174,13 @@ pub struct CallbackEffects {
     /// Create one volatile trap at the selected world target after its item debit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place_item: Option<u16>,
+    /// A selected carried item can be used directly within these inclusive corners.
+    /// The placement uses the activating player's current cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_use_area: Option<[Position; 2]>,
+    /// Display an immovable item at the selected target after its paid transition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_item_placement: Option<TimedItemPlacement>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merchant_entrance: Option<Position>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -174,6 +190,13 @@ pub struct CallbackEffects {
     pub encounter: Option<Encounter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_trial: Option<SharedTrial>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TimedItemPlacement {
+    pub appearance: u16,
+    pub lifetime_ms: u32,
 }
 
 /// The original wire shapes retain distinct owners: a child quest or the current quest.
@@ -505,6 +528,39 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if let Some(placement) = effects.timed_item_placement
+        && (placement.appearance == 0
+            || !(1..=3_600_000).contains(&placement.lifetime_ms)
+            || callback.trigger != Trigger::Use
+            || callback.actor_kind != ActorKind::Player
+            || !callback.requires_world_admission
+            || !callback.has_state_writes()
+            || callback.reversible
+            || callback.opening_only
+            || callback.lever.is_some()
+            || callback.teleport.is_some()
+            || callback.remote_teleport.is_some()
+            || callback.world_change.is_some()
+            || callback.native_rule.is_some()
+            || !callback.passages.is_empty()
+            || callback.item_on_target.as_ref().is_none_or(|item| {
+                !item.selected_instance
+                    || item.reusable
+                    || item.on_step
+                    || item.target_remove
+                    || item.target_replacement.is_some()
+            })
+            || effects.shared
+                != (CallbackEffects {
+                    timed_item_placement: Some(placement),
+                    ..CallbackEffects::default()
+                }))
+    {
+        return false;
+    }
+    if let Some(scene) = &effects.ground_scene {
+        return super::scene::valid_ground_scene(callback, scene);
+    }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
         encounter.phase.is_some_and(|phase| {
@@ -536,7 +592,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && (callback.trigger != Trigger::Use
                 || !callback.has_state()
                 || callback.is_read_only()
-                || effects.scene.is_some()
+                || (effects.scene.is_some() && !callback.has_fenced_scene())
                 || effects.portals.is_some()
                 || effects.encounter.is_some()
                 || effects.item_cycle.is_some()))
@@ -565,6 +621,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || (!callback.has_repeating_clock()
                 && !super::per_use_reward::admitted(callback)
                 && !callback.has_fenced_regrowth_reward()
+                && !super::super::lightbearer::annual_reward(callback)
                 && !paid_craft
                 && callback
                     .storage
@@ -599,6 +656,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    if !super::reward_draw::valid(callback) {
+        return false;
+    }
     if (effects.item_reward_per_use && !super::per_use_reward::admitted(callback))
         || (effects.item_reward_cooldown.is_some()
             && !super::per_use_reward::admitted_cooldown(callback))
@@ -614,6 +674,13 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || text.trim() != text.as_str()
             || text.chars().any(char::is_control)
     }) {
+        return false;
+    }
+    if effects
+        .wave
+        .as_ref()
+        .is_some_and(|wave| !wave.valid(callback))
+    {
         return false;
     }
     if effects
@@ -703,6 +770,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || !callback.has_personal_state()
             || (!effects.item_reward_per_use
                 && !callback.has_fenced_regrowth_reward()
+                && !super::super::lightbearer::annual_reward(callback)
                 && (callback
                     .storage
                     .iter()
@@ -939,41 +1007,43 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let merchant_wave = callback.starts_merchant_wave();
-    if effects.place_item.is_some_and(|appearance| {
-        appearance != 12187
-            || callback.selector.appearance != Some(10480)
-            || callback.trigger != Trigger::Use
-            || callback.actor_kind != ActorKind::Player
-            || !callback.requires_world_admission
-            || !mission_active()
-            || !callback.storage.iter().any(|track| {
-                let bounds = if merchant_wave { (4, 4, 5) } else { (0, 3, 4) };
-                track.track == "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count"
-                    && (track.minimum, track.maximum, track.set) == bounds
-                    && track.add == Some(1)
-            })
-            || callback.reversible
-            || callback.opening_only
-            || callback.item_on_target.as_ref().is_none_or(|item| {
-                item.item != "oteryn:item.tibia.i12186"
-                    || !item.selected_instance
-                    || item.reusable
-                    || item.count != 1
-                    || item.replacement.is_some()
-                    || item.target_replacement.is_some()
-                    || item.target_remove
-            })
-            || callback.lever.is_some()
-            || (callback.teleport.is_some() && !merchant_wave)
-            || !callback.passages.is_empty()
-            || (effects.encounter.is_some() && !merchant_wave)
-            || effects.item_cycle.is_some()
-            || effects.item_presence.is_some()
-            || effects.portals.is_some()
-            || effects.scene.is_some()
-            || effects.transform.is_some()
-            || effects.target_transform.is_some()
-    }) {
+    if effects.direct_use_area.is_none()
+        && effects.place_item.is_some_and(|appearance| {
+            appearance != 12187
+                || callback.selector.appearance != Some(10480)
+                || callback.trigger != Trigger::Use
+                || callback.actor_kind != ActorKind::Player
+                || !callback.requires_world_admission
+                || !mission_active()
+                || !callback.storage.iter().any(|track| {
+                    let bounds = if merchant_wave { (4, 4, 5) } else { (0, 3, 4) };
+                    track.track == "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count"
+                        && (track.minimum, track.maximum, track.set) == bounds
+                        && track.add == Some(1)
+                })
+                || callback.reversible
+                || callback.opening_only
+                || callback.item_on_target.as_ref().is_none_or(|item| {
+                    item.item != "oteryn:item.tibia.i12186"
+                        || !item.selected_instance
+                        || item.reusable
+                        || item.count != 1
+                        || item.replacement.is_some()
+                        || item.target_replacement.is_some()
+                        || item.target_remove
+                })
+                || callback.lever.is_some()
+                || (callback.teleport.is_some() && !merchant_wave)
+                || !callback.passages.is_empty()
+                || (effects.encounter.is_some() && !merchant_wave)
+                || effects.item_cycle.is_some()
+                || effects.item_presence.is_some()
+                || effects.portals.is_some()
+                || effects.scene.is_some()
+                || effects.transform.is_some()
+                || effects.target_transform.is_some()
+        })
+    {
         return false;
     }
     let operations = usize::from(effects.portals.is_some())
@@ -1034,12 +1104,12 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !exact_arbaziloth
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
-                && (!lever
-                    || (effects.scene.is_none()
-                        && effects.party_transfer.is_none()
-                        && callback.has_state())))
+                && effects.scene.is_none()
+                && (!lever || (effects.party_transfer.is_none() && callback.has_state())))
                 || !callback.passages.is_empty()
-                || (callback.teleport.is_some() && !callback.starts_merchant_wave()))
+                || (callback.teleport.is_some()
+                    && !callback.starts_merchant_wave()
+                    && !callback.has_fenced_scene()))
             && !(effects.encounter.is_some() && super::asura_authored::admitted(callback)))
     {
         return false;
@@ -1369,6 +1439,48 @@ mod phase_tests {
         }))?;
         let encoded = serde_json::to_value(encounter)?;
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod timed_item_placement_tests {
+    use super::*;
+
+    #[test]
+    fn timed_item_placement_requires_selected_payment_and_journal_write() -> Result<(), String> {
+        let source = super::super::load()?
+            .into_iter()
+            .find(|row| row.key.ends_with("thieves-guild-cathedral-note"))
+            .ok_or("Cathedral note")?;
+        let placement = source
+            .effects
+            .timed_item_placement
+            .ok_or("wall note placement")?;
+        assert_eq!(
+            (placement.appearance, placement.lifetime_ms),
+            (7872, 300_000)
+        );
+        assert!(valid(&source));
+
+        let mut invalid = source.clone();
+        invalid
+            .item_on_target
+            .as_mut()
+            .ok_or("note payment")?
+            .selected_instance = false;
+        assert!(!valid(&invalid));
+
+        let mut invalid = source.clone();
+        invalid.storage.clear();
+        assert!(!valid(&invalid));
+
+        let mut invalid = source;
+        invalid.effects.shared.timed_item_placement = Some(TimedItemPlacement {
+            lifetime_ms: 0,
+            ..placement
+        });
+        assert!(!valid(&invalid));
         Ok(())
     }
 }

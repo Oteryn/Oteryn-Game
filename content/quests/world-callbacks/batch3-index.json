@@ -21,6 +21,14 @@
       "keys": []
     },
     {
+      "path": "content/quests/world-callbacks/batch3-a-demon_helmet.json",
+      "keys": [
+        "oteryn:quest-callback/demon-helmet-lever",
+        "oteryn:quest-callback/demon-helmet-walls-close",
+        "oteryn:quest-callback/demon-helmet-walls-open"
+      ]
+    },
+    {
       "path": "content/quests/world-callbacks/batch3-a-in_service_of_yalahar.json",
       "keys": []
     },

@@ -10,6 +10,7 @@ pub(crate) const TOP_OF_THE_CITY_DIG: &str = "oteryn:quest-callback/authored-top
 pub(crate) fn accepts(callback: &Callback) -> bool {
     callback.item_on_target.is_some()
         && (callback.effects.pour_fluid.is_some()
+            || callback.effects.reward_draw.is_some()
             || callback.key == targuna_ram::KEY
             || callback.key == TOP_OF_THE_CITY_DIG
             || (callback
@@ -17,6 +18,8 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 .as_ref()
                 .is_some_and(|tool| tool.selected_instance)
                 && (callback.effects.startup_transform.is_some()
+                    || callback.effects.wave.is_some()
+                    || callback.effects.timed_item_placement.is_some()
                     || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
                     || matches!(
@@ -71,6 +74,13 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/rafzan-swamp-gas-33026-32183"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33067-32121"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33092-32061"
+                            | "oteryn:quest-callback/roshamuul-gather-chalk"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-1"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-2"
+                            | "oteryn:quest-callback/roshamuul-gather-gravel-3"
+                            | "oteryn:quest-callback/roshamuul-mark-plateau"
+                            | "oteryn:quest-callback/roshamuul-handover-mortar"
+                            | "oteryn:quest-callback/roshamuul-resonance-chamber"
                             | "oteryn:quest-callback/questpc7-goblin-sign-1"
                             | "oteryn:quest-callback/questpc7-goblin-sign-2"
                             | "oteryn:quest-callback/questpc7-goblin-sign-3"
@@ -87,7 +97,6 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/ape-city-cask-32503"
                             | "oteryn:quest-callback/ape-city-cask-32505"
                             | "oteryn:quest-callback/ape-city-cask-32507"
-                            | "oteryn:quest-callback/thieves-guild-cathedral-note"
                             | "oteryn:quest-callback/thieves-guild-fish-room-key"
                             | "oteryn:quest-callback/thieves-guild-sarina-vase"
                             | "oteryn:quest-callback/elvenbane-mirror-crystal"
@@ -96,6 +105,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928"
                             | "oteryn:quest-callback/tibia-tales/fill-ale-bottle"
+                            | "oteryn:quest-callback/tibia-tales/jack-statue"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31822"
                     )
@@ -106,6 +116,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             .selector
                             .action
                             .is_some_and(|action| (4208..=4223).contains(&action)))))
+            || callback.effects.weapon_destruction.is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(12187)
             || matches!(
@@ -191,6 +202,7 @@ mod tests {
             ("explorer-society/", 3),
             ("druid-ceiron-waterskin", 1),
             ("to-blind-the-enemy/", 1),
+            ("roshamuul-", 7),
         ] {
             let selected_tools: Vec<_> = callbacks
                 .iter()

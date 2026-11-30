@@ -33,6 +33,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
         corpse: Option<[u8; 16]>,
+        visible_target: bool,
     ) -> Result<Option<UseOutcome>, ()> {
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
@@ -94,6 +95,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
+        if intent.use_with.is_none()
+            && intent.use_with_map_item.is_none()
+            && intent.use_with_position.is_none()
+            && let Some(outcome) = self
+                .use_direct_world_tool(
+                    actor,
+                    command,
+                    source,
+                    &item.definition.production_key,
+                    &encoded,
+                )
+                .await
+        {
+            return Ok(Some(outcome));
+        }
         let Some(catalogue) = self.quest_catalogue.as_deref() else {
             return Ok(None);
         };
@@ -191,9 +207,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
-        // A queued duplicate may have probed before the first capture committed.
-        // Reconcile again after serialization, while its former target can be absent.
-        if callback.capture_creature
+        // Reconcile again after lane admission. A preceding capture or escort may
+        // have committed and retired the target from this Channel's view.
+        if (callback.capture_creature || callback.npc_tool_target().is_some())
             && let Some(matches) = self
                 .root
                 .reconcile_quest_carried_use(
@@ -230,16 +246,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Revision serialization precedes the runtime turn, matching the other
         // physical action owners. Keep the live target current through COMMIT.
         let mut revision = self.revision_sequencer.acquire(fence.character_id).await;
-        let mut creature_runtime =
-            if callback.creature_target.is_some() || callback.self_target.is_some() {
-                Some(CreatureTurn {
-                    runtime: self.runtime.lock().await,
-                    uncertain: AtomicBool::new(false),
-                })
-            } else {
-                None
+        use crate::durability::reward_claim_mint::quest_creature::QuestCreatureUseProof;
+        let npc_tool = callback.npc_tool_target().is_some();
+        let npc_snapshot = if npc_tool {
+            if !visible_target {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            let Some(proof) = QuestCreatureUseProof::read_current(
+                &runtime,
+                actor,
+                fence,
+                command_ref,
+                &callback,
+                intent,
+            )
+            .and_then(QuestCreatureUseProof::into_npc_snapshot) else {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
             };
-        let creature = if callback.creature_target.is_some() || callback.self_target.is_some() {
+            Some(proof)
+        } else {
+            None
+        };
+        let needs_turn =
+            !npc_tool && (callback.creature_target.is_some() || callback.self_target.is_some());
+        let mut creature_runtime = if needs_turn {
+            Some(CreatureTurn {
+                runtime: self.runtime.lock().await,
+                uncertain: AtomicBool::new(false),
+            })
+        } else {
+            None
+        };
+        let creature = if needs_turn {
             let runtime = &*creature_runtime.as_ref().ok_or(())?.runtime;
             let proof = if let Some(corpse) = corpse {
                 crate::durability::reward_claim_mint::quest_creature::QuestCreatureUseProof::read_current_corpse(
@@ -253,7 +297,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             Some(proof)
         } else {
-            None
+            npc_snapshot
         };
         let native = self
             .active_generation
@@ -323,5 +367,66 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             UseDisposition::Rejected
         };
         Ok(Some(outcome(disposition)))
+    }
+    async fn use_direct_world_tool(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        source: [u8; 16],
+        item: &str,
+        intent: &[u8],
+    ) -> Option<UseOutcome> {
+        use super::quest_callbacks::{native, tile};
+        use crate::map::view::MapFacts;
+        use oteryn_gameplay_quests::quest::world_callbacks::Position;
+        use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+
+        let map = self.bundle_map()?;
+        let at = native(
+            self.runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .ok()?
+                .position(),
+        )?;
+        let at = Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        };
+        let mut callbacks = self.callback_content().iter().filter(|callback| {
+            callback.admits_direct_use(at)
+                && callback
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|tool| tool.item == item)
+        });
+        let callback = callbacks.next()?;
+        if callbacks.next().is_some() {
+            return Some(UseOutcome::rejected());
+        }
+        let anchor = tile(callback.selector.position?);
+        let ordinal = u8::try_from(callback.selector.ordinal?).ok()?;
+        let key = crate::map::view::placement_key(anchor, ordinal)?;
+        let mut placement = map.overlay.base().digest().to_vec();
+        placement.extend_from_slice(&key.to_be_bytes());
+        let target = WorldObjectTarget {
+            placement,
+            expected_revision: map.facts.object_revision(key),
+        };
+        Some(
+            self.use_quest_callback_with_tool(
+                actor,
+                command,
+                map,
+                &target,
+                Some((source, intent.to_vec())),
+                None,
+                Some(&callback.key),
+            )
+            .await
+            .unwrap_or_else(UseOutcome::rejected),
+        )
     }
 }

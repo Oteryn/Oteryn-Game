@@ -2616,6 +2616,306 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/demon-helmet-lever",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "use",
+      "selector": {
+        "unique": 30007,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33330,
+            "y": 31574,
+            "floor": -15
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 33316,
+                "y": 31574,
+                "floor": -15
+              },
+              "create": 1949,
+              "passable": true,
+              "destination": {
+                "x": 33328,
+                "y": 31592,
+                "floor": -14
+              }
+            },
+            {
+              "position": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "remove": 1842
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33316,
+                "y": 31574,
+                "floor": -15
+              },
+              "remove": 1949
+            },
+            {
+              "position": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "create": 1842,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "players_to": {
+                "x": 33315,
+                "y": 31575,
+                "floor": -15
+              },
+              "creatures_to": {
+                "x": 33315,
+                "y": 31575,
+                "floor": -15
+              },
+              "all": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/action-lever.lua:3",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/action-lever.lua:3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/demon-helmet-walls-close",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 33190,
+          "y": 31629,
+          "floor": -13
+        },
+        "position_aliases": [
+          {
+            "x": 33191,
+            "y": 31629,
+            "floor": -13
+          }
+        ],
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            },
+            {
+              "from": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            },
+            {
+              "from": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/movement-walls.lua:44",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/movement-walls.lua:44"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/demon-helmet-walls-open",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33190,
+          "y": 31629,
+          "floor": -13
+        },
+        "position_aliases": [
+          {
+            "x": 33191,
+            "y": 31629,
+            "floor": -13
+          }
+        ],
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "player_pads": [
+            {
+              "x": 33190,
+              "y": 31629,
+              "floor": -13
+            },
+            {
+              "x": 33191,
+              "y": 31629,
+              "floor": -13
+            }
+          ],
+          "open": [
+            {
+              "position": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            },
+            {
+              "position": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            },
+            {
+              "position": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/movement-walls.lua:15",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/movement-walls.lua:15"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/demon-oak-reward-grave",
       "quest": "oteryn:quest.demon_oak",
       "trigger": "use",
@@ -2623,7 +2923,16 @@
         "position": null,
         "unique": 1001,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32710,
+            "y": 32398,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 1979
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2646,7 +2955,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua:2-11",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/demon_oak.lua:4"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/quests/demon_oak.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3784-3788"
       ]
     },
     {
@@ -2657,7 +2967,16 @@
         "position": null,
         "unique": 9001,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32713,
+            "y": 32339,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2675,7 +2994,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2686,7 +3006,16 @@
         "position": null,
         "unique": 9002,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32706,
+            "y": 32342,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2704,7 +3033,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2715,7 +3045,16 @@
         "position": null,
         "unique": 9003,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32702,
+            "y": 32350,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2733,7 +3072,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2744,7 +3084,16 @@
         "position": null,
         "unique": 9004,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32716,
+            "y": 32360,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2762,7 +3111,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -2773,7 +3123,16 @@
         "position": null,
         "unique": 9005,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32729,
+            "y": 32344,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4521
+        }
       },
       "lever": null,
       "reversible": false,
@@ -2791,7 +3150,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_oak/movements_squares.lua:19-30",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:2092-2116"
       ]
     },
     {
@@ -7561,6 +7921,174 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/liquid-black-coordinates",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33519,
+            "y": 31308,
+            "floor": -8
+          },
+          "appearance": 2472,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Empty.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:3569-3573",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_notescoordinates.lua:3-16"
+      ],
+      "requires_world_admission": true,
+      "success_message": "You have found notes and coordinates.",
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i14176",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-quick-access",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33478,
+            "y": 31312,
+            "floor": -7
+          },
+          "appearance": 1949,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33446,
+        "y": 31288,
+        "floor": -14
+      },
+      "effects": {
+        "teleport_effect": 11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:315-319",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_quick_access.lua:1-22"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-seashell",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": 14066
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 0,
+          "maximum": 5,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i14009",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "effects": {
+        "reward_draw": {
+          "outcomes": [
+            {
+              "weight": 85085,
+              "reward": null,
+              "message": "You turn the key in the small lock at the side of the shelf and... the key breaks. Other than that absolutely nothing happens."
+            },
+            {
+              "weight": 5328,
+              "reward": {
+                "item": "oteryn:item.tibia.i14173",
+                "count": 1
+              },
+              "message": "A hidden stash appears the very moment you turn the key. Unfortunately the key breaks as you attempt to remove it from the lock."
+            },
+            {
+              "weight": 5344,
+              "reward": {
+                "item": "oteryn:item.tibia.i14174",
+                "count": 1
+              },
+              "message": "A hidden stash appears the very moment you turn the key. Unfortunately the key breaks as you attempt to remove it from the lock."
+            },
+            {
+              "weight": 5344,
+              "reward": {
+                "item": "oteryn:item.tibia.i14175",
+                "count": 1
+              },
+              "message": "A hidden stash appears the very moment you turn the key. Unfortunately the key breaks as you attempt to remove it from the lock."
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_seashell_key.lua:1-31",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/liquid_black/actions_seashell_key.lua:1-31"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/liquid-black-shortcut",
       "quest": "oteryn:quest.liquid_black_quest",
       "trigger": "step_in",
@@ -7568,7 +8096,16 @@
         "position": null,
         "unique": null,
         "action": 57746,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33439,
+            "y": 31282,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
       },
       "lever": null,
       "reversible": false,
@@ -7591,7 +8128,52 @@
       "failure_message": null,
       "sources": [
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:307-314"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-shortcut-east",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33453,
+            "y": 31282,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33478,
+        "y": 31314,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:307-314"
       ]
     },
     {
@@ -7602,7 +8184,16 @@
         "position": null,
         "unique": 57744,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33517,
+            "y": 31306,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 14237
+        }
       },
       "lever": null,
       "reversible": false,
@@ -7622,9 +8213,152 @@
       ],
       "offerings": [],
       "return_on_failure": false,
+      "failure_message": "Empty.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_chairteleport.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:5161-5165"
+      ],
+      "success_message": "Teleport."
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-stairs-33510",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33510,
+            "y": 31333,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 14133
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33510,
+        "y": 31334,
+        "floor": -9
+      },
+      "effects": {
+        "teleport_effect": 53
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_chairteleport.lua:1-18"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-stairs-33511",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33511,
+            "y": 31333,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 14134
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33511,
+        "y": 31334,
+        "floor": -9
+      },
+      "effects": {
+        "teleport_effect": 53
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-stairs-33512",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33512,
+            "y": 31333,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 14135
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33512,
+        "y": 31334,
+        "floor": -9
+      },
+      "effects": {
+        "teleport_effect": 53
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
       ]
     },
     {

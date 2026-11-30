@@ -108,6 +108,7 @@ fn callback(
     destination: Position,
 ) -> Callback {
     Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         remote_teleport: None,
@@ -182,6 +183,7 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
     );
     start.storage = vec![state(stage(1), 1, 1, 0, true)];
     start.item_on_target = Some(super::world_callbacks::ItemOnTarget {
+        source_fluid_subtype: None,
         on_step: false,
         target_remove: false,
         selected_instance: false,

@@ -1123,6 +1123,7 @@ def main() -> int:
     )
     run(["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py"])
     run(["python3", "tools/content-schema/quest-authoring/targuna_arrival.py"])
+    run(["python3", "tools/content-schema/quest-authoring/q115_tibia_tales.py"])
     run(
         [
             "python3",

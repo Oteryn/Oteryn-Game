@@ -187,8 +187,12 @@ def build():
         {"kind": "map_item", "definition": item(9582)}, [operand("USED", 9306, "KEEP")],
         weighted(entries), tool="rod", target_effect={"effect": "RETIRE"})
     append_rows(row, snapshot, items_xml_lines(), item, operand, fixed)
+    import roshamuul
     import tainted_souls
+    recipes.extend(roshamuul.rows(item, operand, fixed, MESSAGES))
     recipes.append(tainted_souls.row(item, operand, fixed, MESSAGES))
+    import thornfire_item_profiles
+    recipes.append(load(ROOT / thornfire_item_profiles.PATH)["prepared_bucket_recipe"])
     return sorted(recipes, key=lambda r: r["identity"]["key"])
 
 

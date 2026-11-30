@@ -109,7 +109,7 @@ impl DurabilityRoot {
             None,
             None,
             None,
-            Some((permit, handover)),
+            Some((permit, crate::durability::world_event::Handover::Benevola(handover))),
             None,
             None,
             None,

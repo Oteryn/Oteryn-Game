@@ -104,6 +104,9 @@ struct Correction {
 pub const CRYSTAL_HELPERS: &str =
     include_str!("../../../../../../content/services/travel/crystal-helpers.json");
 
+pub const NIMMERSATT_PASSAGE: &str =
+    include_str!("../../../../../../content/services/travel/nimmersatt-lair.json");
+
 /// Bind route corrections to the same revision as their production conversation book.
 pub fn revision_material() -> &'static str {
     include_str!("travel_routes.json")
@@ -121,6 +124,9 @@ fn corrections() -> &'static [Correction] {
         };
         historical.retain(|row| !helpers.iter().any(|helper| helper.key == row.key));
         historical.extend(helpers);
+        if let Ok(routes) = serde_json::from_str::<Vec<Correction>>(NIMMERSATT_PASSAGE) {
+            historical.extend(routes);
+        }
         historical
     })
 }
@@ -411,11 +417,9 @@ mod tests {
     }
 
     #[test]
-    fn partial_junkar_routes_are_held_and_preserve_world_change_requirements()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn steamship_routes_follow_world_change_requirements() -> Result<(), Box<dyn std::error::Error>>
+    {
         let model = production_travel_model()?;
-        let mut missing = Vec::new();
-        let mut released = Vec::new();
         for (npc, destinations) in [
             ("junkar_mines", ["kazordoon", "robsons_isle", "thais"]),
             ("junkar_robsons", ["kazordoon", "mines", "thais"]),
@@ -424,24 +428,15 @@ mod tests {
             for destination in destinations {
                 let route =
                     production_route(&model, npc, destination)?.ok_or("production route")?;
-                let expected: &[_] = if (npc, destination) == ("junkar_thais", "kazordoon") {
-                    &["awash", "steamship"]
-                } else {
-                    &["awash"]
+                let (held, expected): (bool, &[_]) = match (npc, destination) {
+                    ("junkar_thais", "kazordoon") => (false, &["steamship"]),
+                    ("junkar_thais", "robsons_isle") => (false, &["awash", "steamship"]),
+                    _ => (true, &["awash"]),
                 };
-                if !route.held {
-                    released.push((npc, destination));
-                }
-                if route.world_changes != expected {
-                    missing.push((npc, destination, route.world_changes));
-                }
+                assert_eq!(route.held, held, "{npc}/{destination}");
+                assert_eq!(route.world_changes, expected, "{npc}/{destination}");
             }
         }
-        assert!(missing.is_empty(), "world change missing: {missing:?}");
-        assert!(
-            released.is_empty(),
-            "PARTIAL Junkar routes released without their world-change owners: {released:?}"
-        );
         Ok(())
     }
 
@@ -543,7 +538,7 @@ mod tests {
             ("captain_greyhound", "ab_dendriel", "ab'dendriel", false),
             ("captain_seahorse", "ab_dendriel", "ab'dendriel", false),
             ("junkar_mines", "robsons_isle", "robson's isle", true),
-            ("junkar_thais", "robsons_isle", "robson's isle", true),
+            ("junkar_thais", "robsons_isle", "robson's isle", false),
         ] {
             let key = format!("oteryn:npc.{npc}");
             let entry = model
@@ -715,6 +710,12 @@ mod tests {
                 };
                 assert_eq!(gate.track, "oteryn:quest-progress/storage/2500");
                 assert_eq!((gate.minimum, gate.maximum), (20, None));
+            } else if row.key == "oteryn:service.travel.junkar_thais/kazordoon" {
+                assert!(!row.held);
+                assert_eq!(row.world_changes, ["steamship"]);
+            } else if row.key == "oteryn:service.travel.junkar_thais/robsons_isle" {
+                assert!(!row.held);
+                assert_eq!(row.world_changes, ["awash", "steamship"]);
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
                 || row.key == "oteryn:service.travel.kendra_thais/nostalgia"

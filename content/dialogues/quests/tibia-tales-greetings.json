@@ -8,8 +8,32 @@
       "walkaway": "Farewell."
     },
     {
+      "npc": "oteryn:npc.daniel_steelsoul",
+      "greet": "Welcome to Edron.",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell."
+    },
+    {
+      "npc": "oteryn:npc.jack",
+      "greet": "What brings you here?",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell."
+    },
+    {
       "npc": "oteryn:npc.kazzan",
       "greet": "Welcome. What business brings you here?",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell."
+    },
+    {
+      "npc": "oteryn:npc.mother_of_jack",
+      "greet": "Why have you come into our house?",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell."
+    },
+    {
+      "npc": "oteryn:npc.sister_of_jack",
+      "greet": "Hello. Can I help you?",
       "farewell": "Farewell.",
       "walkaway": "Farewell."
     }

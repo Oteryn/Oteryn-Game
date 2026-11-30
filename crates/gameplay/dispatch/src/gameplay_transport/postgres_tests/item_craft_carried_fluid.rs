@@ -16,6 +16,8 @@ use tokio::io::AsyncWriteExt;
 #[derive(Clone, Copy)]
 enum Case {
     Water,
+    MortarWater,
+    MortarMilk,
     Milk,
     Empty,
     Full,
@@ -83,6 +85,16 @@ fn srx1_keg_fills_flasks_and_debits_charges_atomically_postgres() -> TestResult 
     postgres_case(Case::KegLast, "srx1_keg_last")
 }
 
+#[test]
+fn roshamuul_mortar_water_commits_both_outputs_and_replays() -> TestResult {
+    postgres_case(Case::MortarWater, "roshamuul_mortar_water")
+}
+
+#[test]
+fn roshamuul_mortar_milk_preserves_both_selected_items() -> TestResult {
+    postgres_case(Case::MortarMilk, "roshamuul_mortar_milk")
+}
+
 fn postgres_case(case: Case, name: &'static str) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
@@ -117,12 +129,16 @@ fn scenario(case: Case, name: &str) -> TestResult {
         let index = native.item_index().ok_or("index")?;
         let oven = "oteryn:item.tibia.i2535";
         let bag = "oteryn:item.tibia.i2854";
-        let flour = if case.keg() {
+        let mortar = matches!(case, Case::MortarWater | Case::MortarMilk);
+        let source_count = if mortar { 1 } else { 2 };
+        let flour = if mortar {
+            "oteryn:item.tibia.i20169"
+        } else if case.keg() {
             "oteryn:item.tibia.i283"
         } else {
             "oteryn:item.tibia.i3603"
         };
-        let vessel = if case.ground() { "oteryn:item.tibia.i25880" } else if case.keg() {
+        let vessel = if mortar { "oteryn:item.tibia.i2873" } else if case.ground() { "oteryn:item.tibia.i25880" } else if case.keg() {
             "oteryn:item.tibia.i25904"
         } else {
             "oteryn:item.tibia.i2874"
@@ -223,7 +239,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
 
-        let mut entries = vec![(flour, 2), (vessel, 1)];
+        let mut entries = vec![(flour, source_count), (vessel, 1)];
         if case.nested() {entries.push((bag,1));}
         if case.moves() {entries.push((flour,2));entries.push((bag,1));}
         if matches!(case,Case::KegFull|Case::GroundFull) {
@@ -303,8 +319,8 @@ fn scenario(case: Case, name: &str) -> TestResult {
         // Filled fluid vessels and charge-bearing dispensers are distinct
         // durable item states. Use the exact fixture seed for the wire subtype.
         let initial_fluid = match case {
-            Case::Water | Case::Full => Some(1_i16),
-            Case::Milk => Some(9_i16),
+            Case::Water | Case::Full | Case::MortarWater => Some(1_i16),
+            Case::Milk | Case::MortarMilk => Some(9_i16),
             Case::Empty | Case::Keg | Case::KegLast | Case::KegMove | Case::KegFull
             | Case::GroundFull | Case::Ground | Case::GroundLast | Case::Nested
             | Case::NestedLast => None,
@@ -506,6 +522,23 @@ fn scenario(case: Case, name: &str) -> TestResult {
                 assert_eq!(sqlx::query_scalar::<_, i32>("SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&harness.pool).await?, if last {1} else if case.ground() {998} else {498});
                 }
             }
+            Case::MortarWater => {
+                assert_eq!(result, UseDisposition::Committed);
+                assert_eq!(flour_state, (0, 2));
+                assert_eq!(vessel_state, (2, 0));
+                assert_eq!(craft_records, 1);
+                assert_eq!(live_backpack_item_count(&harness, vessel, Some(72)).await?, 1);
+                assert_eq!(live_backpack_item_count(&harness, "oteryn:item.tibia.i20170", None).await?, 1);
+            }
+            Case::MortarMilk => {
+                assert_eq!(result, UseDisposition::NothingToUse);
+                assert_eq!(flour_state, (1, 1));
+                assert_eq!(vessel_state, (1, 1));
+                assert_eq!(craft_records, 0);
+                let subtype: i16 = sqlx::query_scalar("SELECT fluid_subtype FROM game_item_fluid_states WHERE item_instance_id=encode($1,'hex')::uuid")
+                    .bind(id(72).as_slice()).fetch_one(&harness.pool).await?;
+                assert_eq!(subtype, 9);
+            }
             Case::Water | Case::Milk => {
                 assert_eq!(result, UseDisposition::Committed);
                 assert_eq!(flour_state, (1, 1));
@@ -564,13 +597,13 @@ fn scenario(case: Case, name: &str) -> TestResult {
             }
         }
         drop(owner);
-        if matches!(case, Case::Water) {
+        if matches!(case, Case::Water | Case::MortarWater) {
             // Reconstruct the owner and replay the original command on the original admission.
             let mut restarted = deps.owner(&harness, &authority);
             restarted.active_generation = Some(active);
             restarted.movement_cells = (&cells).into();
             deps.initialize(&restarted).await;
-            let output = "oteryn:item.tibia.i3604";
+            let output = if mortar { "oteryn:item.tibia.i20170" } else { "oteryn:item.tibia.i3604" };
             let (_, replay, _) =
                 exchange_carried(&restarted, admitted, 1, &actual, None, None, None).await?;
             assert_eq!(replay, UseDisposition::Committed);
@@ -591,7 +624,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
                 1
             );
             assert_eq!(live_backpack_item_count(&harness, output, None).await?, 1);
-            assert_eq!(sqlx::query_as::<_, (i64, i16)>("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&harness.pool).await?, (1, 1));
+            assert_eq!(sqlx::query_as::<_, (i64, i16)>("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&harness.pool).await?, (i64::from(!mortar), if mortar { 2 } else { 1 }));
             assert_eq!(sqlx::query_as::<_, (i16, i64)>("SELECT lifecycle,(SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=i.item_instance_id) FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&harness.pool).await?, (2, 0));
             drop(restarted);
         }

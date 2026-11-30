@@ -1,5 +1,6 @@
 //! W05d seasonal actors are selected by the committed reset calendar.
 use super::*;
+use crate::durability::world_event::vintage::{EMILIE, EMILIE_CELL, EVENT, GRUFFY, GRUFFY_CELL};
 use crate::map::overlay::TilePos;
 
 const BRUTUS: &str = "oteryn:npc.brutus_the_baker";
@@ -95,6 +96,27 @@ impl SeasonalNpcSpawns {
                     },
                     actor: None,
                 });
+            }
+        }
+        if seasonal.iter().any(|event| event == EVENT) {
+            for (key, [x, y, z]) in [(EMILIE, EMILIE_CELL), (GRUFFY, GRUFFY_CELL)] {
+                let Ok(z) = i8::try_from(z) else {
+                    continue;
+                };
+                if boot.is_some_and(|boot| boot.admits(key))
+                    && enterable(TilePos { x, y, floor: -z })
+                {
+                    placements.push(SeasonalPlacement {
+                        key,
+                        placement: NpcPlacement {
+                            x,
+                            y,
+                            floor: -z,
+                            direction: MovementFacing::South,
+                        },
+                        actor: None,
+                    });
+                }
             }
         }
         // The bundle supplies the cells and facing; the reset calendar supplies activation.

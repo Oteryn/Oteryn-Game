@@ -24,6 +24,7 @@ import qb_barbarian
 import qb_citizen_warrior
 import qengine_mounts
 import qmech_m39
+import q115_dream_warden
 import questl2_ready
 import questpc7_smith_programme
 import taming_cosmetics
@@ -191,6 +192,8 @@ def donor_inputs():
             "myra",
             "angelina",
             "eruaran",
+            "morax",
+            "dream_butterfly",
             "gnomally",
             "ottokar",
             "king_tibianus",
@@ -2798,6 +2801,17 @@ def build():
     )
     callbacks[-1]["creation_sex"] = "female"
     targets(("mage", 2, "female"), ("summoner", 2, "female"))
+    q115_dream_warden.npc_rows(declarations, callbacks, add, storage)
+    for npc, words, reply in [
+        ("eruaran", ["outfit"], "Ask about the base outfit, the dream warden mask, or the dream warden claw."),
+        ("morax", ["waters"], "Explore the cistern from its entrance to the guardian's exit, then tell me about the guardian."),
+        ("morax", ["mission"], "Bring me a cup, tea leaves and a spoon from the broken pottery, and find the mountain spring. I also need three ancient dreams from the mine."),
+        ("dream_butterfly", ["mend"], "Use a broken dream on each of three half-buried faces, then tell me you set them free."),
+    ]:
+        offers.append({
+            "npc": "oteryn:npc." + npc, "keywords": words, "topic": 0, "next_topic": 0,
+            "storage": [], "reply": [reply],
+        })
     for name, bit, item, track, words in [
         ("mask", 1, 20276, "dream_outfit_1", ["dream warden mask"]),
         ("claw", 2, 20275, "dream_outfit", ["dream warden claw"]),
@@ -2827,6 +2841,9 @@ def build():
             topic=bit,
         )
         callbacks[-1]["requires_premium"] = True
+        callbacks[-1]["addon_only"] = True
+        callbacks[-1]["requires_outfits"] = [q115_dream_warden.OUTFIT]
+        callbacks[-1]["failure_reply"] = ["Earn your base outfit first, then bring me the requested item."]
         callbacks[-1]["achievement_progress"] = [
             {"key": "oteryn:achievement/dream_warden", "target": 2}
         ]
@@ -3848,7 +3865,12 @@ def build():
         if row["key"].endswith(("-full-outfit", "-complete"))
         and row.get("outfit") is not None
     ]
-    shared_callbacks = [row for row in callbacks if row not in outfit_completions]
+    dream_callbacks = [row for row in callbacks if row["key"].startswith("oteryn:quest-reward/q115-")]
+    dream_tracks = [row for row in declarations if row["key"].startswith(q115_dream_warden.PREFIX)]
+    dream_document = {"schema": 1, "tracks": dream_tracks, "callbacks": dream_callbacks}
+    validate_callbacks(dream_document)
+    declarations = [row for row in declarations if row not in dream_tracks]
+    shared_callbacks = [row for row in callbacks if row not in outfit_completions and row not in dream_callbacks]
     outfit_document = {"schema": 1, "callbacks": outfit_completions}
     validate_callbacks(outfit_document)
     validate_callbacks(
@@ -3910,6 +3932,7 @@ def build():
         "content/quests/npc-callbacks/l13-outfits.json": encoded(
             {"schema": 1, "callbacks": l13_callbacks}
         ),
+        "content/quests/npc-callbacks/q115-dream-warden.json": encoded(dream_document),
         "content/quests/npc-callbacks/questpc7-programmes.json": encoded(
             {"schema": 1, "tracks": programme_tracks, "callbacks": programme_callbacks}
         ),
@@ -4124,12 +4147,17 @@ def build():
         "oteryn:quest-callback/authored-smith-cache",
         "oteryn:quest-callback/authored-smith-cache-reward",
     }
-    authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] not in smith_keys]
+    authored["callbacks"] = [
+        c for c in authored["callbacks"]
+        if c["key"] not in smith_keys and not c["key"].startswith(("oteryn:quest-callback/q115-", "oteryn:quest-callback/authored-q115-"))
+    ]
+    authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     # Both pinned Life Ring lever scripts move Tile:getTopCreature() in both states.
     bridge = next(c for c in authored["callbacks"]
                   if c["key"] == "oteryn:quest-callback/authored-life-ring-bridge")
     for relocation in bridge["effects"]["scene"]["relocations"]:
         relocation["occupants"] = "top"
+    authored["callbacks"].sort(key=lambda callback: callback["key"])
     generated[authored_path] = encoded(authored)
     return generated
 
