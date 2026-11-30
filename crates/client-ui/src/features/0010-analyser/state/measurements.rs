@@ -1,5 +1,12 @@
 //! Monotonic measurement time and bounded, zero-filled minute charts.
-use std::{collections::VecDeque, time::Instant};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
+
+// Tibia's Loot Analyser measures the last hour (Tibia news archive 4160).
+pub(crate) const HOUR_SECONDS: u64 = Duration::from_hours(1).as_secs();
+pub type LootWindow = Recent<HOUR_SECONDS>;
 
 #[derive(Debug, Clone)]
 pub struct Clock(Instant);
@@ -87,13 +94,13 @@ pub fn eta_seconds(remaining: u64, gained: u64, seconds: u64) -> Option<u64> {
 
 /// One bucket per second bounds memory even when the combat feed is busy.
 #[derive(Debug, Clone, Default)]
-pub struct Recent(VecDeque<(u64, u64)>);
-impl Recent {
+pub struct Recent<const WINDOW: u64 = 10>(VecDeque<(u64, u64)>);
+impl<const WINDOW: u64> Recent<WINDOW> {
     pub(crate) fn add(&mut self, seconds: u64, value: u64) {
         while self
             .0
             .front()
-            .is_some_and(|(at, _)| seconds.saturating_sub(*at) > 10)
+            .is_some_and(|(at, _)| seconds.saturating_sub(*at) >= WINDOW)
         {
             self.0.pop_front();
         }
@@ -108,6 +115,8 @@ impl Recent {
         }
         self.0.push_back((seconds, value));
     }
+}
+impl Recent {
     pub(crate) fn rate(&self, seconds: u64, window: u64) -> String {
         let mut first = seconds;
         let mut total = 0u128;
@@ -121,5 +130,16 @@ impl Recent {
         let duration = seconds - first + 1;
         let hundredths = total * 100 / u128::from(duration);
         format!("{}.{:02}", hundredths / 100, hundredths % 100)
+    }
+}
+
+impl LootWindow {
+    pub(crate) fn total(&self, seconds: u64) -> u64 {
+        self.0
+            .iter()
+            .rev()
+            .skip_while(|(at, _)| *at > seconds)
+            .take_while(|(at, _)| seconds - at < HOUR_SECONDS)
+            .fold(0u64, |total, (_, value)| total.saturating_add(*value))
     }
 }

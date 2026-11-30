@@ -31,10 +31,12 @@
         "Your trading mission is recorded."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/rashid.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "weekday": "Monday"
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/willard",
@@ -61,8 +63,8 @@
         "Your trading mission is recorded."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/willard.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/willard.lua",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "requires_premium": true
     },
@@ -91,8 +93,8 @@
         "Your trading mission is recorded."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/snake_eye.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/snake_eye.lua",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "requires_premium": true
     },
@@ -126,10 +128,12 @@
         "Your trading mission is recorded."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/rashid.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "weekday": "Tuesday"
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/buy-cheese",
@@ -157,17 +161,69 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "Keep it wrapped and get it to Rashid while it's fresh."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/miraia.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/miraia.lua#L121-L169",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L229-L235",
+        "https://www.tibiawiki.com.br/index.php?oldid=382108"
       ],
       "fee": {
         "gold": 100,
         "include_bank": true
       },
-      "requires_premium": true
+      "requires_premium": true,
+      "mint_decay": {
+        "duration_millis": 1800000,
+        "target": "oteryn:item.tibia.i3120"
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/trader/replace-cheese",
+      "quest": "oteryn:quest.the_travelling_trader_quest",
+      "npc": "oteryn:npc.miraia",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 72,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i169",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Keep it wrapped and get it to Rashid while it's fresh."
+      ],
+      "sources": [
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/miraia.lua#L121-L169",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L229-L235",
+        "https://www.tibiawiki.com.br/index.php?oldid=382108"
+      ],
+      "fee": {
+        "gold": 100,
+        "include_bank": true
+      },
+      "requires_premium": true,
+      "repeatable": true,
+      "mint_decay": {
+        "duration_millis": 1800000,
+        "target": "oteryn:item.tibia.i3120"
+      }
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/cheese",
@@ -203,10 +259,12 @@
         "Your trading mission is recorded."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/rashid.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "weekday": "Wednesday"
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/buy-vase",
@@ -234,17 +292,69 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "I've set it in your pack. Carry it carefully."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/briasol.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/briasol.lua#L65-L83",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://www.tibiawiki.com.br/index.php?oldid=380225"
       ],
       "fee": {
         "gold": 1000,
         "include_bank": true
       },
-      "requires_premium": true
+      "requires_premium": true,
+      "fragile_on_drop": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/trader/replace-vase",
+      "quest": "oteryn:quest.the_travelling_trader_quest",
+      "npc": "oteryn:npc.briasol",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 73,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i227",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I've set it in your pack. Carry it carefully."
+      ],
+      "sources": [
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/briasol.lua#L65-L83",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://www.tibiawiki.com.br/index.php?oldid=380225",
+        "OTERYN_AUTHORED_APPROXIMATION: Briasol offers a replacement when the player has no intact vase."
+      ],
+      "fee": {
+        "gold": 1000,
+        "include_bank": true
+      },
+      "requires_premium": true,
+      "fragile_on_drop": true,
+      "repeatable": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i227",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/vase",
@@ -276,10 +386,12 @@
         "Your trading mission is recorded."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/rashid.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "weekday": "Thursday"
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/buy-sword",
@@ -312,11 +424,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Your trading mission is recorded."
+        "That's a fair trade. Here's your crimson sword, fresh from the forge."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/uzgod.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/uzgod.lua#L82-L141",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "fee": {
         "gold": 250,
@@ -354,10 +466,12 @@
         "Your trading mission is recorded."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/rashid.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "weekday": "Friday"
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/goldfish",
@@ -389,10 +503,12 @@
         "Your trading mission is recorded."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/rashid.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
-      "requires_premium": true
+      "requires_premium": true,
+      "weekday": "Saturday"
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/recognised",
@@ -419,11 +535,13 @@
         "Your trading mission is recorded."
       ],
       "sources": [
-        "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/rashid.lua",
-        "OTERYN_AUTHORED_APPROXIMATION: canonicalquests-00200-00299 record45 recipe.adaptations[0] removes weekday availability, cheese decay, vase fragility and the exact price dialogue; retain six delivery objects and Rashid recognition once."
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "completes": true,
-      "requires_premium": true
+      "requires_premium": true,
+      "weekday": "Sunday"
     },
     {
       "key": "oteryn:quest-reward/authored-secret-library/charles",
@@ -1200,7 +1318,8 @@
       ],
       "reply": [
         "Bring me a rare deer trophy. May I take it?"
-      ]
+      ],
+      "weekday": "Monday"
     },
     {
       "npc": "oteryn:npc.miraia",
@@ -1219,7 +1338,27 @@
         }
       ],
       "reply": [
-        "Would you like to buy scarab cheese for 100 gold?"
+        "Hold your breath! Shall I pack a wheel of scarab cheese for 100 gold?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.miraia",
+      "keywords": [
+        "scarab cheese"
+      ],
+      "topic": 0,
+      "next_topic": 72,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Need another wheel? A fresh scarab cheese costs 100 gold."
       ]
     },
     {
@@ -1239,7 +1378,36 @@
         }
       ],
       "reply": [
-        "Would you buy this fine vase for 1000 gold?"
+        "Make a space in your backpack. This vase shatters if it hits the floor.",
+        "Shall I pack the fine vase for you for 1000 gold?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.briasol",
+      "keywords": [
+        "fine vase"
+      ],
+      "topic": 0,
+      "next_topic": 73,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Make a space in your backpack. This vase shatters if it hits the floor.",
+        "Shall I pack the fine vase for you for 1000 gold?"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i227",
+          "minimum": 0,
+          "maximum": 0
+        }
       ]
     },
     {
@@ -1248,6 +1416,86 @@
         "crimson sword"
       ],
       "topic": 0,
+      "next_topic": 76,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I have no crimson sword for sale."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.uzgod",
+      "keywords": [
+        "forge"
+      ],
+      "topic": 76,
+      "next_topic": 77,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You want me to forge you one? Are you making fun of my work?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.uzgod",
+      "keywords": [
+        "no"
+      ],
+      "topic": 77,
+      "next_topic": 78,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I'll forge one to order for 1000 gold. Do we have a deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.uzgod",
+      "keywords": [
+        "no"
+      ],
+      "topic": 78,
+      "next_topic": 79,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I can cut corners and make a cheaper sword for 300 gold. Interested?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.uzgod",
+      "keywords": [
+        "no"
+      ],
+      "topic": 79,
       "next_topic": 75,
       "storage": [
         {
@@ -1259,7 +1507,7 @@
         }
       ],
       "reply": [
-        "I can make the crimson sword for three iron ores and 250 gold. Agreed?"
+        "Bring three iron ores and 250 gold, and I'll forge a proper crimson sword. Deal?"
       ]
     }
   ],

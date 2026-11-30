@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 const CHIP: &str = "oteryn:npc.chip";
-const PHASE: &str = "oteryn:quest-progress/world-change-journal/lumberjack/phase";
+const PHASE: &str = "oteryn:quest-progress/fixture/guarded-wood-exchange/phase";
 const TRADE: &str = "oteryn:quest-reward/worldchg-m31/lumberjack/wood";
 const WOOD: &str = "oteryn:item.tibia.i5901";
 const GOLD: &str = "oteryn:item.tibia.i3031";
@@ -47,13 +47,20 @@ fn fixture() -> TestResult<(Callback, QuestStateCatalogue)> {
             .is_none()
     );
     p["quest"] = engine_quest.into();
+    p["tracks"][0]["key"] = PHASE.into();
     for group in ["world_callbacks", "npc_callbacks"] {
         for callback in p[group].as_array_mut().ok_or("fixture callbacks")? {
             callback["quest"] = engine_quest.into();
+            callback["storage"][0]["track"] = PHASE.into();
         }
     }
-    let entry = p["world_callbacks"][0].clone();
-    let work = p["npc_callbacks"][0].clone();
+    let mut entry = p["world_callbacks"][0].clone();
+    entry["key"] = "oteryn:quest-callback/worldchg-m31/fixture-guarded-wood-entry".into();
+    // The published clearing and Chip's "work" dialogue are active in the base registry.
+    entry["selector"]["position"]["y"] = 31703.into();
+    let mut work = p["npc_callbacks"][0].clone();
+    work["key"] = "oteryn:quest-reward/worldchg-m31/fixture-wood-work".into();
+    work["keywords"] = serde_json::json!(["sawmill shift"]);
     let mut barter = work.clone();
     barter["key"] = TRADE.into();
     barter["keywords"] = serde_json::json!(["sell wood"]);
@@ -130,16 +137,7 @@ async fn install_chip(
             &capabilities,
         )
         .ok_or("NPC capabilities")?;
-    let placements: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../content/world/npc-placements/placements-00000-00055.json"
-    ))?;
-    let row = placements["records"]
-        .as_array()
-        .ok_or("placements")?
-        .iter()
-        .map(|r| &r["declaration"])
-        .find(|r| r["npc"] == CHIP)
-        .ok_or("Chip source placement")?;
+    let row = super::npc_placement_fixtures::published(CHIP)?.ok_or("Chip source placement")?;
     assert_eq!(
         row["cell"],
         serde_json::json!({"x":32418,"y":31702,"floor":7})
@@ -383,7 +381,7 @@ fn engworldchg_guarded_wood_exchange_real_dispatch_postgres() -> TestResult {
                 NpcIntentDisposition::Ok
             );
             assert_eq!(
-                super::qengine_rewards_fixtures::talk(&mut owner, &mut admitted, npc, 31003, "work").await?,
+                super::qengine_rewards_fixtures::talk(&mut owner, &mut admitted, npc, 31003, "sawmill shift").await?,
                 NpcIntentDisposition::Ok
             );
             assert_eq!(super::engworldchg_journals_fixtures::value(&h, PHASE).await?, 2);

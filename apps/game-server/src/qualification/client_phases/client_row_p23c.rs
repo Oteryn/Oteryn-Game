@@ -1,7 +1,7 @@
 //! Capture modern Weekly and Bounty replies for the production client consumer.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::{logout::LogoutResult, task_board as wire};
+use oteryn_protocol_oteryn::task_board as wire;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::Connection;
@@ -82,26 +82,8 @@ pub(super) fn check_collateral(client: &mut DevClientSession) -> TestResult {
 }
 
 pub(super) async fn asserted_board_logout(client: &mut DevClientSession, url: &str) -> TestResult {
-    let mut connection = sqlx::PgConnection::connect(url).await?;
-    let session = client.join_snapshot().game_session_id;
-    let result = client.session_mut().logout().await?;
-    if result.status != CommandStatus::Accepted || result.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=asserted-logout observed={result:?}").into());
-    }
-    let released: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
-           AND current_transport_ref IS NULL)",
-    ).bind(session.as_bytes().as_slice()).fetch_one(&mut connection).await?;
-    if !released {
-        return Err(format!("release absent at logout acknowledgement: {session:?} {result:?}").into());
-    }
-    check_collateral(client)?;
-    let command = result.command_id;
-    let sequence = result.result_server_sequence;
-    client.session_mut().drain_through_logout(result).await?;
-    evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={command} server_sequence={sequence} tls=close_notify"));
-    Ok(())
+    super::harness_support::asserted_logout(client, url).await?;
+    check_collateral(client)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -176,7 +158,7 @@ pub(super) async fn connect_seeded(
         "NODE_BOOT_CONTROL_SOCKET",
         uuid_text(previous.as_bytes()),
         "--profile",
-        "p23c-knight".into(),
+        Some("p23c-knight".to_owned()),
     )
     .await?;
     evidence(&format!("FIXTURE row={row} profile=p23c-knight level=8"));

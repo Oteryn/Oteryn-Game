@@ -163,7 +163,7 @@ fn malformed_intents_fail_closed() {
 }
 
 #[test]
-fn results_carry_a_wait_only_with_muted_and_exhausted() {
+fn results_carry_a_wait_only_for_muted_exhausted_or_retry_later() {
     for (result, bytes) in [
         (
             ChatIntentResult {
@@ -185,6 +185,13 @@ fn results_carry_a_wait_only_with_muted_and_exhausted() {
                 wait_seconds: 0,
             },
             vec![0x08, 0x09],
+        ),
+        (
+            ChatIntentResult {
+                disposition: ChatDisposition::RetryLater,
+                wait_seconds: 1,
+            },
+            vec![0x08, 0x0c, 0x10, 0x01],
         ),
     ] {
         let encoded = encode_chat_intent_result(&result).expect("encode");
@@ -212,6 +219,7 @@ fn results_carry_a_wait_only_with_muted_and_exhausted() {
         &[][..],
         &[0x08, 0x00],
         &[0x08, 0x0c],
+        &[0x08, 0x0d],
         &[0x08, 0x02],
         &[0x08, 0x01, 0x10, 0x01],
         &[0x08, 0x01, 0x18, 0x01],

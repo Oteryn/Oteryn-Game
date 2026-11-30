@@ -62,6 +62,178 @@ async fn enter(
 }
 
 #[test]
+fn logout_release_retried_after_lifted_fence_is_accepted() -> TestResult {
+    logout_release_with_busy_holder("logout_release_retried", LogoutResult::Accepted)
+}
+
+#[test]
+fn logout_release_busy_only_after_budget_exhausted() -> TestResult {
+    logout_release_with_busy_holder("logout_release_exhausted", LogoutResult::Busy)
+}
+
+fn logout_release_with_busy_holder(tag: &'static str, expected: LogoutResult) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::foundation::ChannelRuntimeV1;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, RECONCILE_BACKOFF, logout};
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+    use std::time::Duration;
+    use tokio::time::{Instant, sleep_until, timeout};
+
+    run(async move |admin| {
+        reset();
+        let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
+        prepare_current_session(&harness).await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let dependencies = Dependencies::new()?;
+        let owner = dependencies.owner(&harness, &authority);
+        let actor = dependencies.actor;
+        let session = dependencies.admitted.game_session_id;
+        owner
+            .runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        track(&owner, &dependencies)?;
+
+        // The monk save reads the durable fence and takes this slot after the logout
+        // fences writes. With no live monk state, the save itself needs no further I/O.
+        let character = super::fence(1)?.character_id;
+        let slot = owner.revision_sequencer.acquire(character).await;
+        let mut logout = Box::pin(DurabilityRoot::with_holder_owner(
+            logout::with_logout_command(1, 1, owner.logout(dependencies.admitted)),
+        ));
+        let held = timeout(
+            Duration::from_secs(5),
+            poll_fn(|cx| {
+                if let Poll::Ready(reply) = logout.as_mut().poll(cx) {
+                    return Poll::Ready(Err(format!(
+                        "logout ended before release contention: {reply:?}"
+                    )
+                    .into()));
+                }
+                if super::SAVES.get() > 0 && owner.root.is_ready() {
+                    return Poll::Ready(owner.root.try_issue_semantic_pass().map_err(debug));
+                }
+                Poll::Pending
+            }),
+        )
+        .await??;
+        let checked_out = Instant::now();
+        assert!(!owner.states.fence_holders.counts().is_empty());
+        if expected == LogoutResult::Busy {
+            // Leave room for reconciliation to read the row after the release window
+            // closes, while keeping the holder busy for the whole remaining window.
+            sleep_until(checked_out + 2 * RECONCILE_BACKOFF).await;
+        }
+        drop(slot);
+
+        let mut lines = Vec::new();
+        // The first checkout retry after dropping the slot comes from settling the
+        // failed conditions save. Require it before making the holder available.
+        timeout(
+            Duration::from_secs(5),
+            poll_fn(|cx| {
+                let mut result = Poll::Pending;
+                let emitted = oteryn_error_codes::capture(|| result = logout.as_mut().poll(cx));
+                let settle_retry = emitted
+                    .iter()
+                    .any(|line| line.contains("event=holder_checkout_retry "));
+                lines.extend(emitted);
+                assert!(
+                    result.is_pending(),
+                    "logout ended before settlement: {result:?}"
+                );
+                if settle_retry {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            }),
+        )
+        .await?;
+        let return_holder = async {
+            if expected == LogoutResult::Busy {
+                sleep_until(checked_out + COMMAND_HOLDER_WINDOW).await;
+            }
+            held.run(|_, _| Box::pin(async { Ok(()) })).await
+        };
+        let (reply, returned) = tokio::join!(
+            timeout(
+                Duration::from_secs(5),
+                poll_fn(|cx| {
+                    let mut result = Poll::Pending;
+                    lines.extend(oteryn_error_codes::capture(|| {
+                        result = logout.as_mut().poll(cx)
+                    }));
+                    result
+                })
+            ),
+            return_holder,
+        );
+        returned?;
+        drop(logout);
+        assert_eq!(reply?, LogoutReply::Result(expected));
+        assert!(
+            lines.iter().any(|line| {
+                line.contains("event=logout_fence_recovered ")
+                    && line.contains("stage=logout_settle ")
+            }),
+            "{lines:?}"
+        );
+        if expected == LogoutResult::Busy {
+            assert!(checked_out.elapsed() >= COMMAND_HOLDER_WINDOW);
+            assert!(
+                lines.iter().any(|line| {
+                    line.contains("event=logout_busy ")
+                        && line.contains("stage=release_retry_exhausted ")
+                        && line.split_whitespace().any(|field| field == "attempts=1")
+                        && line.split_whitespace().any(|field| {
+                            field
+                                .strip_prefix("waited_ms=")
+                                .and_then(|value| value.parse::<u128>().ok())
+                                .is_some_and(|ms| ms >= COMMAND_HOLDER_WINDOW.as_millis())
+                        })
+                }),
+                "{lines:?}"
+            );
+            assert_eq!(
+                session_state(&harness, &dependencies).await?,
+                GameSessionState::Active
+            );
+            let mut runtime = owner.runtime.lock().await;
+            let token =
+                ChannelRuntimeV1::transition_fence(runtime.mint_transition_fence().map_err(debug)?);
+            runtime
+                .fence_player_writes(actor, session, token)
+                .map_err(debug)?;
+            assert!(
+                runtime
+                    .lift_player_fence(actor, session, token)
+                    .map_err(debug)?
+            );
+        } else {
+            assert_eq!(
+                session_state(&harness, &dependencies).await?,
+                GameSessionState::Terminal
+            );
+            assert!(!actor_present(&owner, &dependencies).await);
+        }
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
+}
+
+#[test]
 fn nbeof_logout_busy_holder_postgres() -> TestResult {
     run(async |admin| {
         use crate::gameplay_transport::connection::FreshAdmissionAuthority;

@@ -3,6 +3,7 @@ use super::*;
 use crate::durability::consume_transform::GroundActionContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
+use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_ground_event_item(
@@ -30,22 +31,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        if !novelty_items::is_ground_action(&source.definition().production_key) {
+        let watch = is_watch(&source.definition().production_key);
+        if !watch && !novelty_items::is_ground_action(&source.definition().production_key) {
             return Ok(None);
         }
-        if !self
-            .states
-            .player_trades
-            .physical(command.game_session_id, Some(request.source))
+        if !watch
+            && !self
+                .states
+                .player_trades
+                .physical(command.game_session_id, Some(request.source))
         {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         let Some(room) = self.rooms().gate_ground_item_action() else {
             return Ok(Some(outcome(UseDisposition::NotPossible)));
         };
+        let lantern_key = if source.definition().production_key == "oteryn:item.tibia.i23734" {
+            carries_lantern_key(
+                &self
+                    .root
+                    .read_item_use_inventory(self.character, self.holder, fence)
+                    .await
+                    .map_err(|_| ())?,
+            )
+        } else {
+            false
+        };
         let context = {
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let (mut runtime, mut states) = super::super::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
             let definition = source.definition().clone();
             let context = match GroundActionContext::from_native_owner(
                 room,
@@ -57,6 +74,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(context) => context,
                 Err(_) => return Ok(Some(outcome(UseDisposition::TargetIllegal))),
             };
+            let ground = context.effect_position();
+            if novelty_items::rule_for_key(&definition.production_key)
+                .is_some_and(|rule| rule.kind == NoveltyKind::Dice)
+                && bundle_map_position(&mut runtime, self.movement_cells(), actor).is_some_and(
+                    |at| {
+                        // GroundActionContext has already verified that both are on the same floor.
+                        let tile = ActorPosition {
+                            x: ground.x,
+                            y: ground.y,
+                            ..at.at
+                        };
+                        depot::locker_within(at.map, at.at, 1).is_some()
+                            || depot::locker_within(at.map, tile, 1).is_some()
+                    },
+                )
+            {
+                return Ok(Some(outcome(UseDisposition::NotPossible)));
+            }
+            if watch {
+                return self.use_channel_watch(&runtime, actor, command, fence, intent);
+            }
             let plan = if oteryn_gameplay_items::event_items::is_event_reward(
                 &definition.production_key,
             ) {
@@ -66,7 +104,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     *command.game_session_id.as_bytes(),
                     command.command_id,
                     request.source,
-                    Some(context.effect_position()),
+                    Some(ground),
                 )
             } else {
                 novelty_items::plan_ground_for_actor(
@@ -75,7 +113,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     *command.game_session_id.as_bytes(),
                     command.command_id,
                     request.source,
-                    context.effect_position(),
+                    ground,
                     context.in_house(),
                     context.actor_position(),
                 )
@@ -126,6 +164,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     fence,
                     request,
+                    lantern_key,
                     effects,
                     target,
                     now_us: self.owner_now().get(),

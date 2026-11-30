@@ -297,15 +297,7 @@ async fn prepare_hunt_ground(client: &mut DevClientSession, world: &BundleWorld)
     for direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("invalid planned hunt step")?;
-        let outcome = client.session_mut().step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.status != CommandStatus::Accepted || outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none() || actual != expected {
-            let occupants: Vec<_> = client.world_entities().into_iter().flat_map(|entities| entities.iter())
-                .filter(|entity| tile(entity.position).ok() == Some(expected))
-                .map(|entity| entity.entity).collect();
-            return Err(format!("hunt route {from:?} -> {expected:?}, observed={actual:?} occupants={occupants:?} result={outcome:?}").into());
-        }
+        super::harness_support::route_step_expected(client, direction, expected).await?;
         super::client_row_p23c::check_collateral(client)?;
     }
     Ok(())
