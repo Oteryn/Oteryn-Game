@@ -7143,7 +7143,7 @@ mod source_item_closure_tests {
             }
         }
         // Mamma Longlegs reuses Giant Spider's single CreateItem ability.
-        assert_eq!((create, remove), (64, 21));
+        assert_eq!((create, remove), (65, 21));
         Ok(())
     }
     #[test]
