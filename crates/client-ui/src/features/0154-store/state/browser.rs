@@ -31,6 +31,66 @@ impl Default for Browser {
         }
     }
 }
+pub(super) const BLESSINGS_CATEGORY: &str = "consumables.blessings";
+
+pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
+    if !panel.selected
+        || panel.pending
+        || panel.confirmed_purchase.is_some()
+        || panel.gift.confirmed.is_some()
+        || panel.gift.pending.is_some()
+    {
+        return None;
+    }
+    panel.category = BLESSINGS_CATEGORY.into();
+    panel.catalogue = None;
+    let command = if panel.browser.page.is_none() || panel.browser.recent {
+        browse(panel, BLESSINGS_CATEGORY, "", 0, 0)?
+    } else {
+        super::protocol::catalogue(panel)?
+    };
+    panel.page = super::StorePage::Catalogue;
+    panel.open = true;
+    panel.product_navigation = panel.product_navigation.wrapping_add(1);
+
+    let browser = &mut panel.browser;
+    browser.category = BLESSINGS_CATEGORY.into();
+    browser.search.clear();
+    browser.recent = false;
+    browser.sort = 0;
+    browser.selected = 0;
+    browser.cursors = vec![String::new()];
+    if let Some(page) = &mut browser.page {
+        page.products.clear();
+        page.next.clear();
+    }
+    Some(command)
+}
+
+pub(super) fn apply_blessings(panel: &mut StorePanel, catalogue: store::StoreCataloguePage) {
+    let Some(page) = &mut panel.browser.page else {
+        panel.selected_offer = 0;
+        panel.catalogue = Some(catalogue);
+        return;
+    };
+    page.products = catalogue
+        .offers
+        .into_iter()
+        .map(|offer| b::Product {
+            category: BLESSINGS_CATEGORY.into(),
+            revision: catalogue.catalog_revision.clone(),
+            offer,
+            artwork: b::Artwork::default(),
+        })
+        .collect();
+    // The catalogue cursor cannot be used by the Store browser.
+    page.next.clear();
+    page.total = catalogue.total_coins;
+    page.transferable = catalogue.transferable_coins;
+    page.transferable_known = true;
+    select_product(panel, 0);
+}
+
 pub fn browse(
     panel: &mut StorePanel,
     category: &str,

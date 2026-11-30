@@ -205,6 +205,7 @@ pub(crate) struct BarActionsState {
     pub saved: BarActions,
     pub parameters_selected: bool,
     pub parameter_feedback: Option<(String, std::time::Instant)>,
+    pub equip_pending: bool,
     pub item_cooldowns_selected: bool,
     pub item_cooldowns: BTreeMap<u32, (std::time::Instant, u64)>,
     pub item_cooldown_read: Option<ItemCooldownRead>,
@@ -422,14 +423,16 @@ fn activate_action(
         } => {
             mailbox.hotkey_equip.item_definition = definition.get();
             mailbox.hotkey_equip.upgrade_tier = upgrade_tier;
-            if let Some(command) =
+            let Some(command) =
                 oteryn_client_ui::hotkey_equip::control_request(&mut mailbox.hotkey_equip)
-                && commands
-                    .send(crate::combat_input::PlayCommand::ServerMechanic(command))
-                    .is_err()
-            {
+            else {
+                return;
+            };
+            let sent = commands.send(PlayCommand::ServerMechanic(command)).is_ok();
+            mailbox.bar_actions.equip_pending = sent;
+            if !sent {
                 mailbox.hotkey_equip.pending = false;
-                mailbox.spell_bar.feedback = "Session unavailable".into();
+                mailbox.spell_bar.feedback = tr!("Session unavailable").into();
             }
         }
         BarAction::Text {

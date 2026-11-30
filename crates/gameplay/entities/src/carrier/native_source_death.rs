@@ -471,6 +471,25 @@ impl ChannelRuntimeV1 {
         let begin = self.finish_source_creature_death(begin)?;
         Ok(SourceCreatureDeathCompletion { begin })
     }
+
+    /// Complete the ordered callbacks and recycle the exact transient actor in
+    /// the same owner turn. The corpse projection and retained reward work
+    /// refer to the completed death, independently of the physical slot.
+    pub fn finish_source_creature_death_task_and_retire(
+        &mut self,
+        begin: &SourceCreatureDeathSeal,
+    ) -> Result<SourceCreatureDeathCompletion, CarrierError> {
+        self.preflight_native_masterless_removal_with_liveness(
+            begin.actor,
+            begin.definition_key(),
+            begin.content,
+            true,
+        )?;
+        let completed = self.finish_source_creature_death_task(begin)?;
+        self.carrier.remove(&self.continuity, begin.actor.0)?;
+        Ok(completed)
+    }
+
     // Fixture-only compatibility for the original logical-phase contract.
     // Production must pass through BEGIN and the ordered handler consumer.
     #[cfg(any(test, feature = "test-support"))]

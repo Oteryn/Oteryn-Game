@@ -220,6 +220,7 @@ pub use oteryn_protocol_oteryn::battle_instinct_status;
 pub use oteryn_protocol_oteryn::condition_status;
 pub use oteryn_protocol_oteryn::death_protection;
 pub use oteryn_protocol_oteryn::exiva;
+pub use oteryn_protocol_oteryn::forge_world_open;
 /// Imbuement shrine wire values used by the native client adapter.
 pub use oteryn_protocol_oteryn::imbuement;
 /// The capability-21 logout result a client reads, re-exported so it needs no protocol import.

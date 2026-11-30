@@ -36,58 +36,67 @@ impl PlayLink {
     }
     #[cfg(bevy_shell)]
     pub(crate) fn tracked_boss_continue(&self) {
-        let mut mailbox = lock(&self.mailbox);
+        use oteryn_client_runtime::boss_difficulty::Reply;
+
+        let mut guard = lock(&self.mailbox);
+        let mailbox = &mut *guard;
         let panel = &mut mailbox.boss_encounter;
-        if panel.tracker_target.is_some() && !panel.pending {
+        if !panel.selected || panel.pending {
+            return;
+        }
+        if panel.tracker_target.is_some() {
             enqueue_panel(panel, &self.commands, Intent::CatalogueNext);
             if !panel.pending {
                 panel.tracker_target = None;
             }
+            return;
+        }
+        // Catalogue replies can select a boss after the click has finished.
+        let key = &panel.fields[0];
+        let difficulty = &mut mailbox.boss_difficulty;
+        let room_name = difficulty.boss_key.strip_prefix("oteryn:boss.");
+        let same_boss = key == &difficulty.boss_key
+            || key
+                .strip_prefix("oteryn:creature.")
+                .is_some_and(|name| Some(name) == room_name);
+        // Remember an automatic attempt until a fresh selection or refresh.
+        let attempted = difficulty.browsing && same_boss;
+        let settled = match &difficulty.reply {
+            Some(Reply::Window {
+                boss_key,
+                boss_creature_key,
+                ..
+            }) => key == boss_key || key == boss_creature_key,
+            Some(Reply::Closed { .. } | Reply::Refused { context: Some(_), .. }) => same_boss,
+            _ => false,
+        };
+        if !attempted && !settled {
+            request_pity(difficulty, &self.commands, key);
         }
     }
     #[cfg(bevy_shell)]
     pub(crate) fn bosstiary_select_boss(&self, previous: bool) {
-        use oteryn_client_runtime::boss_difficulty::boss_maximum;
-        use oteryn_client_ui::boss_difficulty::Intent::Open;
-
-        let mut mailbox = lock(&self.mailbox);
-        let mailbox = &mut *mailbox;
+        let mut guard = lock(&self.mailbox);
+        let mailbox = &mut *guard;
         let panel = &mut mailbox.boss_encounter;
-        let difficulty = &mut mailbox.boss_difficulty;
-        let request_pity = difficulty.selected && difficulty.pity_selected;
-        if !panel.selected || panel.pending {
-            return;
-        }
         let search = panel.browser_search.clone();
-        browse(panel, &search, panel.browser_category, previous);
-
-        let key = &panel.fields[0];
-        if request_pity
-            && !difficulty.open
-            && !difficulty.pending
-            && (difficulty.context.is_none() || difficulty.browsing)
-            && boss_maximum(key).is_some()
-        {
-            // Catalogue rows identify the creature; Open expects the boss room key.
-            difficulty.boss_key = key
-                .strip_prefix("oteryn:creature.")
-                .map_or_else(|| key.clone(), |name| format!("oteryn:boss.{name}"));
-            send_difficulty(difficulty, &self.commands, Open);
-            difficulty.browsing = difficulty.pending;
+        if browse(panel, &search, panel.browser_category, previous) {
+            request_pity(&mut mailbox.boss_difficulty, &self.commands, &panel.fields[0]);
         }
     }
 
     pub fn boss_encounter_browse(&self, search: &str, category: BossCategory, previous: bool) {
-        browse(
-            &mut lock(&self.mailbox).boss_encounter,
-            search,
-            category,
-            previous,
-        );
+        let mut guard = lock(&self.mailbox);
+        let mailbox = &mut *guard;
+        if browse(&mut mailbox.boss_encounter, search, category, previous) {
+            request_pity(&mut mailbox.boss_difficulty, &self.commands, &mailbox.boss_encounter.fields[0]);
+        }
     }
 
     pub fn boss_visibility_toggle(&self, rarity: bool, bit: u8) {
-        let panel = &mut lock(&self.mailbox).boss_encounter;
+        let mut guard = lock(&self.mailbox);
+        let mailbox = &mut *guard;
+        let panel = &mut mailbox.boss_encounter;
         if panel.pending || !panel.selected || bit > 4 {
             return;
         }
@@ -101,19 +110,31 @@ impl PlayLink {
             .any(|e| e.key == panel.fields[0])
         {
             panel.select_boss(false);
+            request_pity(&mut mailbox.boss_difficulty, &self.commands, &panel.fields[0]);
         }
     }
     pub fn boss_slot_select_boss(&self, previous: bool) {
-        lock(&self.mailbox)
-            .boss_encounter
-            .select_slot_boss(previous);
+        let mut guard = lock(&self.mailbox);
+        let mailbox = &mut *guard;
+        let panel = &mut mailbox.boss_encounter;
+        if !panel.selected || panel.pending {
+            return;
+        }
+        panel.select_slot_boss(previous);
+        request_pity(&mut mailbox.boss_difficulty, &self.commands, &panel.fields[0]);
     }
     pub fn boss_slot_select_slot(&self) {
         lock(&self.mailbox).boss_encounter.select_slot();
     }
 
     pub fn boss_encounter_edit(&self, field: usize, value: String) {
-        edit(&mut lock(&self.mailbox).boss_encounter, field, value);
+        let mut guard = lock(&self.mailbox);
+        let mailbox = &mut *guard;
+        let panel = &mut mailbox.boss_encounter;
+        edit(panel, field, value);
+        if field == 0 && panel.selected && !panel.pending {
+            request_pity(&mut mailbox.boss_difficulty, &self.commands, &panel.fields[0]);
+        }
     }
     pub fn boss_encounter_difficulty_request(
         &self,
@@ -196,15 +217,39 @@ pub(in crate::play) fn browse(
     search: &str,
     category: BossCategory,
     previous: bool,
-) {
+) -> bool {
     if !panel.selected || panel.pending || search.len() > 512 || search.contains('\0') {
-        return;
+        return false;
     }
     panel.tracker_target = None;
     panel.boss_search = search.to_owned();
     panel.browser_search = search.to_owned();
     panel.browser_category = category;
     panel.select_boss(previous);
+    true
+}
+
+fn request_pity(
+    difficulty: &mut oteryn_client_ui::boss_difficulty::BossDifficultyPanel,
+    commands: &UnboundedSender<PlayCommand>,
+    key: &str,
+) {
+    use oteryn_client_runtime::boss_difficulty::boss_maximum;
+    use oteryn_client_ui::boss_difficulty::Intent::Open;
+    if difficulty.selected
+        && difficulty.pity_selected
+        && !difficulty.open
+        && !difficulty.pending
+        && (difficulty.context.is_none() || difficulty.browsing)
+        && boss_maximum(key).is_some()
+    {
+        // Catalogue rows identify the creature; Open expects the boss room key.
+        difficulty.boss_key = key
+            .strip_prefix("oteryn:creature.")
+            .map_or_else(|| key.to_owned(), |name| format!("oteryn:boss.{name}"));
+        send_difficulty(difficulty, commands, Open);
+        difficulty.browsing = true;
+    }
 }
 
 /// The integrated Archfoe controls use the same server context as the standalone window.

@@ -38,6 +38,7 @@ type DetachedAttempts = VecDeque<Box<dyn Any + Send>>;
 /// contended: it is reached only through the lane guard, and it makes a permit `Sync`.
 #[derive(Default)]
 struct SpellLaneState {
+    acquisitions: u64,
     unresolved: std::sync::Mutex<Option<Box<dyn Any + Send>>>,
 }
 
@@ -54,6 +55,17 @@ impl SpellLaneState {
 pub struct SpellLanePermit {
     scope: RuntimeScopeRefV1,
     guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+}
+
+/// Predecessor of a detached current-map observation on this exact lane.
+pub struct SpellLaneReadFence {
+    lane: std::sync::Weak<tokio::sync::Mutex<SpellLaneState>>,
+    acquisitions: u64,
+}
+
+/// A short publication guard for an observation. It grants no writer permit.
+pub struct SpellLaneObservation {
+    _guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
 }
 
 /// The lane acquired while an attempt is parked in `unresolved`. It yields a permit only through
@@ -93,9 +105,13 @@ impl SpellLane {
     /// possibly committed attempt still waits for its install.
     pub async fn acquire(&self) -> Result<SpellLanePermit, UnresolvedLane> {
         let mut guard = Arc::clone(&self.state).lock_owned().await;
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
         if guard.unresolved().is_none() {
-            *guard.unresolved() = self.detached.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner).pop_front();
+            *guard.unresolved() = self
+                .detached
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .pop_front();
         }
         let permit = SpellLanePermit {
             scope: self.scope,
@@ -108,10 +124,49 @@ impl SpellLane {
         }
     }
 
+    /// Publish detached DATA only if no spell-lane owner has intervened.
+    pub fn try_resume_read(&self, fence: &SpellLaneReadFence) -> Option<SpellLanePermit> {
+        let mut guard = self.try_observe_unchanged(fence)?._guard;
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        Some(SpellLanePermit {
+            scope: self.scope,
+            guard,
+        })
+    }
+
+    /// Capture a predecessor for read-only work without reserving the lane.
+    pub fn try_observe_read_fence(&self) -> Option<SpellLaneReadFence> {
+        let state = self.state.try_lock().ok()?;
+        if state.unresolved.lock().ok()?.is_some() || !self.detached.try_lock().ok()?.is_empty() {
+            return None;
+        }
+        Some(SpellLaneReadFence {
+            lane: Arc::downgrade(&self.state),
+            acquisitions: state.acquisitions,
+        })
+    }
+
+    /// Publish a read-only response without invalidating other observations.
+    pub fn try_observe_unchanged(&self, fence: &SpellLaneReadFence) -> Option<SpellLaneObservation> {
+        if !fence.lane.ptr_eq(&Arc::downgrade(&self.state)) {
+            return None;
+        }
+        let guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        if guard.acquisitions != fence.acquisitions
+            || guard.unresolved.lock().ok()?.is_some()
+            || !self.detached.try_lock().ok()?.is_empty()
+        {
+            return None;
+        }
+        Some(SpellLaneObservation { _guard: guard })
+    }
+
     /// A detached writer owns its affected actor slots during I/O. If it
     /// cannot install or release them, transfer the attempt to lane recovery.
     pub fn park_detached_attempt(&self, attempt: Box<dyn Any + Send>) {
-        self.detached.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.detached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push_back(attempt);
     }
 
@@ -119,8 +174,12 @@ impl SpellLane {
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {
         let mut state = self.state.lock().await;
+        state.acquisitions = state.acquisitions.wrapping_add(1);
         *state.unresolved() = None;
-        self.detached.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        self.detached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
     }
 }
 
@@ -145,6 +204,13 @@ impl UnresolvedLane {
 }
 
 impl SpellLanePermit {
+    pub fn read_fence(&self) -> SpellLaneReadFence {
+        SpellLaneReadFence {
+            lane: Arc::downgrade(tokio::sync::OwnedMutexGuard::mutex(&self.guard)),
+            acquisitions: self.guard.acquisitions,
+        }
+    }
+
     /// Infallible fresh scoped permit for the MINT test-support facade. The typed
     /// scope has already been validated; acquiring its empty lane cannot fail.
     #[cfg(any(test, feature = "test-support"))]
@@ -940,6 +1006,30 @@ mod lane_tests {
                 held.check_stored_channel(channel.world_id().as_bytes(), &identity(41))
                     .is_err()
             );
+        });
+    }
+
+    #[test]
+    fn detached_recovery_fences_read_observation_and_resume() {
+        block_on(async {
+            let lane = lane(41);
+            let Some(fence) = lane.try_observe_read_fence() else {
+                unreachable!("an idle lane has a read fence");
+            };
+            lane.park_detached_attempt(Box::new(5_u32));
+            assert!(lane.try_observe_read_fence().is_none());
+            assert!(lane.try_observe_unchanged(&fence).is_none());
+            assert!(lane.try_resume_read(&fence).is_none());
+            assert_eq!(parked(&lane).await.downcast_ref::<u32>(), Some(&5));
+            assert!(lane.try_observe_unchanged(&fence).is_none());
+
+            let Some(fence) = lane.try_observe_read_fence() else {
+                unreachable!("the recovered lane has a read fence");
+            };
+            lane.park_detached_attempt(Box::new(6_u32));
+            lane.clear_after_reload().await;
+            assert!(lane.try_resume_read(&fence).is_none());
+            assert!(lane.acquire().await.is_ok());
         });
     }
 

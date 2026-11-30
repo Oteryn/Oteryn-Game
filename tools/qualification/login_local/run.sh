@@ -459,6 +459,7 @@ fields = {
     "familiar_defenses", "wheel_profile", "source_world", "progression", "item_keys",
     "loot_tables",
     "cosmetics", "starting_loadout_item_profiles", "item_profile_updates",
+    "library_corpse_item_profiles",
 }
 manifest_bytes = manifest.read_bytes()
 document = json.loads(manifest_bytes)

@@ -77,6 +77,7 @@ pub mod entity_names;
 pub mod exiva;
 pub mod fishing;
 pub mod forge_preview;
+pub mod forge_world_open;
 pub mod gem_presentation;
 pub mod guild;
 pub mod guild_bank;

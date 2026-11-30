@@ -288,7 +288,7 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
     };
     use oteryn_gameplay_domain::domain::loot_data::{LootDefinitionRef, LootSelectionAlgorithm};
     let supplied = manifest_input();
-    let loot: LootTablesSection = serde_json::from_slice(
+    let mut loot: LootTablesSection = serde_json::from_slice(
         &supplied
             .loot_tables
             .as_ref()
@@ -296,6 +296,17 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
             .bytes,
     )
     .map_err(|error| error.to_string())?;
+    // The manifest composes the Library corpse profiles before the native
+    // reward table qualifies the source Loot section.
+    let item_profiles: ItemProfilesDocument = serde_json::from_slice(
+        &supplied
+            .item_profiles
+            .as_ref()
+            .ok_or("source Item profiles")?
+            .bytes,
+    )
+    .map_err(|error| error.to_string())?;
+    library_corpse_items::apply_loot_facts(&mut loot, &item_profiles);
     let world = test_source(1).unwrap().world_id;
     let (source, _) = activated_with_loot_tables(world, None);
     let source = source.active().unwrap().native_gameplay().unwrap();

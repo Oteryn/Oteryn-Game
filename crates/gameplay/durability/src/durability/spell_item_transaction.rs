@@ -1086,6 +1086,100 @@ async fn bind_spell_scope_transaction(
     })
 }
 
+/// Ground DATA from a scoped read. The transaction stays inside this
+/// reader so the observation cannot be used as a physical Item authority.
+pub struct SpellItemScopeObservation<'a, 'connection> {
+    tx: &'a mut Transaction<'connection, Postgres>,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+}
+
+/// Use the root's bounded secondary holder so STEP can keep using the ordinary
+/// holder. Ground reads take no custody locks; the gameplay owner
+/// rechecks the exact live runtime and excludes intervening spell-lane owners.
+pub async fn run_detached_spell_map_read<C, F>(
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    context: &mut C,
+    read: F,
+) -> std::result::Result<(), DurabilityError>
+where
+    C: Send,
+    F: for<'a> FnOnce(
+            &'a mut SpellItemScopeObservation<'_, '_>,
+            &'a mut C,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = std::result::Result<(), DurabilityError>>
+                    + Send
+                    + 'a,
+            >,
+        > + Send,
+{
+    use super::db::{DB_PASS_DEADLINE, begin_semantic_transaction};
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| DurabilityError::Unavailable)?;
+    let deadline = tokio::time::Instant::now() + DB_PASS_DEADLINE;
+    let pool = root.retained_receipt_publisher_pool()?;
+    let mut holder = tokio::time::timeout_at(deadline, pool.acquire())
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+    let result = tokio::time::timeout_at(deadline, async {
+        let mut tx = begin_semantic_transaction(&mut holder, deadline).await?;
+        assert_recovery_fence(&mut tx, &record).await?;
+        let ownership = crate::foundation::ScopeOwnershipGeneration::new(generation)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if !super::character_progression::assert_detached_runtime_scope_fence(
+            &mut tx, scope, ownership, node,
+        )
+        .await?
+        {
+            return Err(DurabilityError::Unavailable);
+        }
+        let mut observation = SpellItemScopeObservation {
+            tx: &mut tx,
+            scope,
+            generation,
+        };
+        read(&mut observation, context).await?;
+        tx.rollback().await?;
+        Ok(())
+    })
+    .await;
+    match result {
+        Ok(result) => result,
+        Err(_) => {
+            holder.close_on_drop();
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        }
+    }
+}
+
+impl SpellItemScopeObservation<'_, '_> {
+    pub(super) fn matches(
+        &self,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> bool {
+        self.scope == scope && self.generation == generation
+    }
+
+    pub(super) async fn read_tile(
+        &mut self,
+        target: &SpellGroundTarget,
+    ) -> Result<DurableTileItems> {
+        decode_tile_rows(
+            scoped_tile_rows(self.tx, self.scope, self.generation, target, false).await?,
+            self.generation,
+            target,
+        )
+    }
+}
+
 /// The auto-attack taint lookup needs the current recovery, runtime scope and
 /// session fences. It returns only DATA and does not take the Ground/item lane.
 pub async fn read_auto_attack_soul_war_taints(
@@ -1475,17 +1569,38 @@ pub async fn locked_tile_rows_for_scope(
             "tile read requires same physical owner transaction",
         ));
     }
-    let (scope_kind, channel, instance) =
-        super::item_mint::ground_scope_columns(authority.runtime_scope());
+    scoped_tile_rows(
+        tx,
+        authority.runtime_scope(),
+        authority.generation(),
+        target,
+        true,
+    )
+    .await
+}
+
+async fn scoped_tile_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    target: &SpellGroundTarget,
+    lock: bool,
+) -> Result<Vec<sqlx::postgres::PgRow>> {
+    let (scope_kind, channel, instance) = super::item_mint::ground_scope_columns(scope);
     let unknown:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE g.world_id=encode($1,'hex')::uuid AND g.scope_kind=$7 AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid AND g.instance_id IS NOT DISTINCT FROM encode($8,'hex')::uuid AND i.lifecycle=1 AND (octet_length(g.spatial_position)<>10 OR (g.spatial_position=$3 AND (g.map_revision<>$4 OR g.content_revision<>$5 OR g.native_room_placement_context<>$6))))")
-        .bind(authority.world.as_slice()).bind(channel.map(|id| id.to_vec())).bind(&target.spatial_position).bind(&target.map_revision).bind(&target.content_revision).bind(&target.placement_context).bind(scope_kind).bind(instance.map(|id| id.to_vec())).fetch_one(&mut **tx).await?;
+        .bind(scope.world_id().as_bytes().as_slice()).bind(channel.map(|id| id.to_vec())).bind(&target.spatial_position).bind(&target.map_revision).bind(&target.content_revision).bind(&target.placement_context).bind(scope_kind).bind(instance.map(|id| id.to_vec())).fetch_one(&mut **tx).await?;
     if unknown {
         return Err(SpellItemError::Rejected(
             "unreconciled opaque or incompatible Ground placement",
         ));
     }
-    let rows = sqlx::query(TILE_ROWS)
-        .bind(authority.world.as_slice())
+    let query = if lock {
+        TILE_ROWS
+    } else {
+        TILE_ROWS.trim_end_matches(" FOR UPDATE OF i")
+    };
+    let rows = sqlx::query(query)
+        .bind(scope.world_id().as_bytes().as_slice())
         .bind(channel.map(|id| id.to_vec()))
         .bind(&target.spatial_position)
         .bind(&target.map_revision)
@@ -1493,7 +1608,7 @@ pub async fn locked_tile_rows_for_scope(
         .bind(&target.placement_context)
         .bind(scope_kind)
         .bind(instance.map(|id| id.to_vec()))
-        .bind(authority.ownership_generation.to_string())
+        .bind(generation.to_string())
         .fetch_all(&mut **tx)
         .await?;
     if rows.len() > 500 {

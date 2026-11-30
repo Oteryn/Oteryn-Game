@@ -392,22 +392,33 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
         let raw = member.request.amount.get();
         let neutral = neutral_shares.get(index).copied().unwrap_or(raw);
         // Crystal world_bonus.lua:5-9 rounds the bonus on the incoming share.
-        // Player::addExperience invokes this callback before the hunting modifiers.
+        // During a scheduled event the independent world bonus uses the neutral share.
         let cake_applied = cake_bonus && member.premium;
-        let with_cake = |share: i64| {
-            share
-                .checked_add(if cake_applied { share / 2 } else { 0 })
-                .ok_or(CharacterProgressionError::InvalidInput)
+        use oteryn_gameplay_characters::hunting_experience::{
+            hunting_experience, hunting_experience_for_shares,
         };
-        let amount = oteryn_gameplay_characters::hunting_experience::hunting_experience_for_shares(
-            with_cake(raw)?,
-            with_cake(neutral)?,
-            modifiers.prey_percent,
-            modifiers.xp_boost_percent,
-            modifiers.stamina_minutes,
-            member.premium,
-            modifiers.level,
-        )
+        let world_bonus = if cake_applied { neutral / 2 } else { 0 };
+        let amount = if event_xp_rate == NEUTRAL_RATE {
+            hunting_experience(
+                raw.checked_add(world_bonus)
+                    .ok_or(CharacterProgressionError::InvalidInput)?,
+                modifiers.prey_percent,
+                modifiers.xp_boost_percent,
+                modifiers.stamina_minutes,
+                member.premium,
+                modifiers.level,
+            )
+        } else {
+            hunting_experience_for_shares(
+                raw,
+                (neutral, world_bonus),
+                modifiers.prey_percent,
+                modifiers.xp_boost_percent,
+                modifiers.stamina_minutes,
+                member.premium,
+                modifiers.level,
+            )
+        }
         .map_err(|_| CharacterProgressionError::InvalidInput)?;
         let mut request = member.request;
         request.amount = oteryn_simulation_determinism::ExactI64::new(amount);
