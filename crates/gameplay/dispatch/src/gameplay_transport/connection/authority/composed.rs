@@ -1479,6 +1479,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn use_quest_corpse(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        target: item_view::ItemKey,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.use_quest_corpse_reward(actor, command, target).await
+    }
+
     async fn use_event_item(
         &self,
         actor: ExactActorRef,

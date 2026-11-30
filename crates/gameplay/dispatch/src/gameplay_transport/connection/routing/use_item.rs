@@ -183,6 +183,33 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Use(outcome));
     }
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && let Some(target) = item_view
+            .as_ref()
+            .and_then(|view| view.table().resolve_ground_use(*handle))
+        && let Some(outcome) = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            authority.use_quest_corpse(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: command.command_id,
+                    item_fence: admitted.item_fence,
+                },
+                target,
+            ),
+        )
+        .await
+        .ok()?
+        .ok()?
+    {
+        return Some(Dispatch::Use(outcome));
+    }
     // The shared item-action owner also admits equipped hats and player-targeted toys.
     // Map and position uses must reach their own receipt probes before an unrelated
     // event-item inventory check can reject a historical command's stale fence.

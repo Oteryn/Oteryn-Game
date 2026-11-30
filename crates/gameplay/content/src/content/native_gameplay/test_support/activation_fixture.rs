@@ -510,16 +510,18 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 }
             }
         }
-        // Glitterscale's body is plain Ground custody. Its loot goes to the
-        // personal chest and does not need a container on the corpse.
+        // These bodies have plain Ground custody and personal-chest loot.
         let plain_body = corpse.filter(|corpse| {
-            policy.definition_key == "oteryn:creature.glitterscale"
-                && corpse.key == "oteryn:item.tibia.i11589"
+            matches!(
+                (policy.definition_key.as_str(), corpse.key.as_str()),
+                ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589")
+                    | ("oteryn:creature.heoni", "oteryn:item.tibia.i11590")
+            )
         });
         if let Some(corpse) = plain_body {
             let body = source
                 .item_policy(&corpse.key, &corpse.revision)
-                .ok_or("Glitterscale plain corpse policy")?
+                .ok_or("source plain corpse policy")?
                 .record();
             assert!(body.admission.materializable);
             assert_eq!(
