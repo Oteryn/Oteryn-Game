@@ -617,5 +617,9 @@
  "Tracked drop: {item} from {creature}": "Tracked drop: {item} from {creature}",
  "Item #{item}": "Item #{item}",
  "No recent drops match the tracked item selection\r\n": "No recent drops match the tracked item selection\r\n",
- "Moved {}. {} remaining.": "Moved {}. {} remaining."
+ "Moved {}. {} remaining.": "Moved {}. {} remaining.",
+ "That object is not a Forge.": "That object is not a Forge.",
+ "The Forge is out of reach.": "The Forge is out of reach.",
+ "The Forge is busy. You may try again.": "The Forge is busy. You may try again.",
+ "The Forge is unavailable in this session.": "The Forge is unavailable in this session."
 }

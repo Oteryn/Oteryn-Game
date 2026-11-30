@@ -617,5 +617,9 @@
  "Tracked drop: {item} from {creature}": "Śledzony łup: {item} z {creature}",
  "Item #{item}": "Przedmiot #{item}",
  "No recent drops match the tracked item selection\r\n": "Żaden z ostatnich łupów nie pasuje do wyboru śledzonych przedmiotów\r\n",
- "Moved {}. {} remaining.": "Przeniesiono {}. Pozostało {}."
+ "Moved {}. {} remaining.": "Przeniesiono {}. Pozostało {}.",
+ "That object is not a Forge.": "Ten obiekt nie jest kuźnią.",
+ "The Forge is out of reach.": "Kuźnia jest poza zasięgiem.",
+ "The Forge is busy. You may try again.": "Kuźnia jest zajęta. Możesz spróbować ponownie.",
+ "The Forge is unavailable in this session.": "Kuźnia jest niedostępna w tej sesji."
 }

@@ -617,5 +617,9 @@
  "Tracked drop: {item} from {creature}": "Verfolgter Beutefund: {item} von {creature}",
  "Item #{item}": "Gegenstand #{item}",
  "No recent drops match the tracked item selection\r\n": "Keine aktuellen Beutefunde entsprechen der Auswahl\r\n",
- "Moved {}. {} remaining.": "{} verschoben. {} verbleiben."
+ "Moved {}. {} remaining.": "{} verschoben. {} verbleiben.",
+ "That object is not a Forge.": "Dieses Objekt ist keine Schmiede.",
+ "The Forge is out of reach.": "Die Schmiede ist außer Reichweite.",
+ "The Forge is busy. You may try again.": "Die Schmiede ist gerade belegt. Du kannst es erneut versuchen.",
+ "The Forge is unavailable in this session.": "Die Schmiede ist in dieser Sitzung nicht verfügbar."
 }
