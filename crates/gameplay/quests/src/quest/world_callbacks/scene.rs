@@ -11,6 +11,8 @@ pub struct SceneEdit {
     pub create: Option<u16>,
     /// Collision of the resulting replacement or created immovable object.
     pub passable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<Position>,
     #[serde(default)]
     pub allow_missing: bool,
 }
@@ -51,6 +53,9 @@ pub struct SceneEvacuation {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SceneEdits {
+    /// Each distinct position must be occupied by a live player when stepping in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub player_pads: Vec<Position>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relocations: Vec<SceneRelocation>,
     pub open: Vec<SceneEdit>,
@@ -80,7 +85,16 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
                 == edits.len()
             && edits.iter().all(|edit| {
                 (-15..=0).contains(&edit.position.floor)
-                    && callback.selector.position != Some(edit.position)
+                    && (callback.selector.position.is_none()
+                        || !callback.selector.matches_position(edit.position))
+                    && edit.destination.is_none_or(|destination| {
+                        edit.create.is_some()
+                            && edit.remove.is_none()
+                            && edit.passable == Some(true)
+                            && !scene.relocate_items_close
+                            && (-15..=0).contains(&destination.floor)
+                            && destination != edit.position
+                    })
                     && (edit.remove.is_some() || edit.create.is_some())
                     && edit.remove != Some(0)
                     && edit.create != Some(0)
@@ -127,7 +141,7 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         (callback.offerings.as_slice(), scene.open.as_slice(), &callback.effects.magic),
         ([offering], [edit], Some(magic)) if offering.position == edit.position
             && offering.position == magic.position
-            && edit.remove.is_none() && edit.passable == Some(true)
+            && edit.remove.is_none() && edit.passable == Some(true) && edit.destination.is_none()
     ) && callback.requires_world_admission
         && !callback.reversible
         && callback.effects.reset_after_ms.is_some()
@@ -137,14 +151,53 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         })
         && scene.close.is_empty()
         && !scene.remove_self;
-    (!scene.portable_output
+    let movement_scene = callback.actor_kind == ActorKind::Player
+        && callback.selector.position.is_some()
+        && callback.selector.ordinal == Some(0)
+        && callback.lever.is_none()
+        && !callback.reversible
+        && !callback.has_state()
+        && !callback.return_on_failure
+        && !scene.remove_self
+        && !scene.relocate_items_close
+        && scene.relocations.is_empty()
+        && match callback.trigger {
+            Trigger::StepIn => {
+                !scene.open.is_empty()
+                    && scene.close.is_empty()
+                    && scene.open.iter().all(|edit| edit.create.is_none())
+            }
+            Trigger::StepOut => {
+                scene.open.is_empty()
+                    && !scene.close.is_empty()
+                    && scene
+                        .close
+                        .iter()
+                        .all(|edit| edit.remove.is_none() && edit.destination.is_none())
+            }
+            Trigger::Use => false,
+        };
+    let pads = &scene.player_pads;
+    let pads_valid = pads.is_empty()
+        || (movement_scene
+            && callback.trigger == Trigger::StepIn
+            && (2..=8).contains(&pads.len())
+            && pads.iter().collect::<BTreeSet<_>>().len() == pads.len()
+            && pads.iter().all(|pad| (-15..=0).contains(&pad.floor))
+            && callback
+                .selector
+                .position
+                .iter()
+                .chain(&callback.selector.position_aliases)
+                .all(|position| pads.contains(position)));
+    ((callback.trigger == Trigger::Use && callback.lever.is_some()) || movement_scene)
+        && pads_valid
+        && (!scene.portable_output
         || (offering_scene
             && matches!(callback.offerings.as_slice(), [offering] if offering.count == 1)
             && callback.selector.native.is_some()
             && scene.relocations.is_empty()
             && scene.evacuate_open.is_empty()))
-        && callback.trigger == Trigger::Use
-        && callback.lever.is_some()
         && callback.passages.is_empty()
         && callback.teleport.is_none()
         && (callback.offerings.is_empty() || offering_scene)
@@ -160,7 +213,7 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && callback.effects.outfit_reward.is_none()
         && !callback.completes
         && !callback.premium_required
-        && (!scene.open.is_empty() || scene.remove_self)
+        && (!scene.open.is_empty() || scene.remove_self || movement_scene)
         && (!scene.remove_self || (!callback.reversible && scene.close.is_empty()))
         && (!callback.reversible || !scene.close.is_empty())
         && relocation_valid

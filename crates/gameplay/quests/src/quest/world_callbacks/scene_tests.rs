@@ -254,3 +254,41 @@ fn authored_scene_progress_and_evacuation_keep_other_effect_guards() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn demon_helmet_scene_loads_all_access_callbacks() -> Result<(), String> {
+    let callbacks = load()?;
+    let callbacks: Vec<_> = callbacks
+        .iter()
+        .filter(|row| row.key.starts_with("oteryn:quest-callback/demon-helmet-"))
+        .collect();
+    assert_eq!(callbacks.len(), 3);
+    let mut opening = callbacks
+        .iter()
+        .copied()
+        .find(|row| row.trigger == Trigger::StepIn)
+        .ok_or("wall opening")?
+        .clone();
+    let scene = opening.effects.scene.as_mut().ok_or("wall scene")?;
+    assert_eq!(scene.player_pads.len(), 2);
+    scene.player_pads[1] = scene.player_pads[0];
+    assert!(validate_callbacks(&[opening]).is_err());
+
+    let lever = callbacks
+        .iter()
+        .find(|row| row.trigger == Trigger::Use)
+        .ok_or("lever")?;
+    assert_eq!(lever.selector.unique, Some(30007));
+    assert!(lever.selector.native.is_some());
+    assert!(
+        lever
+            .effects
+            .scene
+            .as_ref()
+            .ok_or("lever scene")?
+            .open
+            .iter()
+            .any(|edit| edit.destination.is_some())
+    );
+    Ok(())
+}

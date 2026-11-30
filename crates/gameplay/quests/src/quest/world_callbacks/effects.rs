@@ -1034,10 +1034,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !exact_arbaziloth
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
-                && (!lever
-                    || (effects.scene.is_none()
-                        && effects.party_transfer.is_none()
-                        && callback.has_state())))
+                && effects.scene.is_none()
+                && (!lever || (effects.party_transfer.is_none() && callback.has_state())))
                 || !callback.passages.is_empty()
                 || (callback.teleport.is_some() && !callback.starts_merchant_wave()))
             && !(effects.encounter.is_some() && super::asura_authored::admitted(callback)))
