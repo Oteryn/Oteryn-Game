@@ -17,7 +17,17 @@ impl Outbox {
                     mailbox.combat_capture.reward_collections.saturating_add(1);
             }
         }
-        self.analyser_boss_rewards_result(response);
+        if let Some(oteryn_client_runtime::boss_rewards::BossRewardsReply::CollectWithPage { page, .. }) =
+            &response.reply
+        {
+            use oteryn_client_runtime::boss_rewards::BossRewardsReply;
+            self.analyser_boss_rewards_result(&BossRewardsResponse {
+                status: response.status,
+                reply: Some(BossRewardsReply::Browse(page.clone())),
+            });
+        } else {
+            self.analyser_boss_rewards_result(response);
+        }
     }
 }
 
