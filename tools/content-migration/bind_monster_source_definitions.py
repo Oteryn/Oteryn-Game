@@ -119,8 +119,11 @@ def bind_attack_definitions(root: Path, creatures):
 
 
 def bind_nibblemaw_wave(root: Path, creatures):
-    records = [row for row in creatures["records"]
-               if row["profile"]["target"]["key"] == "oteryn:creature.nibblemaw"]
+    records = []
+    for row in creatures["records"]:
+        match row:
+            case {"profile": {"target": {"key": "oteryn:creature.nibblemaw"}}}:
+                records.append(row)
     if not records:
         return
     creature, = records

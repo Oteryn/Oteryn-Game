@@ -18,8 +18,8 @@ EVIDENCE = "docs/agents/evidence/OTV2-"
 REASON = "Optional classification capabilities changed modifier source provenance"
 
 
-def predecessor(path):
-    return subprocess.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT)
+def predecessor(path, revision=BASE):
+    return subprocess.check_output(["git", "show", f"{revision}:{path}"], cwd=ROOT)
 
 
 def issue(module, kind, source, version, packet):
@@ -45,11 +45,11 @@ def rebuild(module):
         raise ValueError(f"modifier qualification decisions changed: {path}")
 
 
-def update_consumer(module, name):
+def update_consumer(module, name, revision=BASE):
     path = (
         ROOT / f"crates/gameplay/content-promotion/src/content/item_{name}_promotion.rs"
     )
-    old = receipts.digest(predecessor(module.OUTPUT.relative_to(ROOT)))
+    old = receipts.digest(predecessor(module.OUTPUT.relative_to(ROOT), revision))
     new = receipts.digest(module.OUTPUT.read_bytes())
     source = path.read_text()
     if source.count(old) + source.count(new) != 1:
