@@ -5,12 +5,6 @@ use super::*;
 use crate::foundation::ChannelRuntimeV1;
 
 pub trait MonsterThinkReader {
-    /// Current owner time for timing diagnostics. A detached replay still uses
-    /// its original semantic time for target selection and effects.
-    fn diagnostic_now_us(&self, batch_now: u64) -> u64 {
-        batch_now
-    }
-
     /// Resolve only the selected target under the current Map/Item transaction. Unknown
     /// must return None, which refuses before the defence/summon clock advances.
     fn summon_facts(
@@ -169,26 +163,11 @@ impl CreatureAiState {
             .map(|(actor, _)| actor)
             .or(self.target)
             .filter(|actor| find(*actor).is_some());
-        let mut reason = if forced_target.is_some() {
-            "forced"
-        } else if target.is_some() {
-            "retained"
-        } else if !targeting.hostile || !targeting.can_target {
-            "passive"
-        } else if perceived.is_empty() {
-            "no_visible_players"
-        } else if override_holds && !eligible.is_empty() {
-            "override_holds"
-        } else {
-            "no_eligible_players"
-        };
-        // A failed chase describes the previous geometry. An eligible native melee
-        // target that has since come into reach no longer needs that path. Crystal
-        // monster.cpp:1169-1178 uses current attack reach and follow-path state.
-        let reachable_melee =
-            self.profile.is_native() && attack_distance == 1 && target.is_some_and(in_range);
+        // CREATURE-AI-0 §4.3: the ordinary search takes the nearest eligible candidate when
+        // there is no target or it cannot be attacked from here, and never while an override
+        // holds.
         if !override_holds
-            && (target.is_none() || (self.unreachable && !reachable_melee))
+            && (target.is_none() || self.unreachable)
             && let Some(found) = targeting::select(
                 Strategy::Nearest,
                 position,
@@ -197,7 +176,6 @@ impl CreatureAiState {
             )
         {
             target = Some(found);
-            reason = "nearest_eligible";
         }
         // The timed change.
         let mut change_ticks_ms = self.change_ticks_ms;
@@ -225,7 +203,6 @@ impl CreatureAiState {
                         draw(PURPOSE_TARGET_SEARCH, 2)?,
                     ) {
                         target = Some(found);
-                        reason = "scheduled_change";
                     }
                 }
             }
@@ -241,16 +218,9 @@ impl CreatureAiState {
             && let Some(found) = strategy_search(4)?
         {
             target = Some(found);
-            reason = "flee_strategy";
         }
+
         let target_position = target.and_then(find).map(|candidate| candidate.position);
-        crate::observability::record_target_decision(
-            self.actor,
-            position,
-            target.zip(target_position),
-            facts.now_us,
-            reason,
-        );
         let goal = self.choose_goal(
             position,
             target.zip(target_position),
@@ -667,22 +637,11 @@ impl CreatureAiTable {
                 revisions,
             };
             let sequence = reserved.occurrence.sequence;
-            let actual_us = reader.diagnostic_now_us(now_us);
-            let result = entry
+            if let Ok(report) = entry
                 .state
                 .think_current(sequence, &facts, runtime, reader, route)
-                .await;
-            crate::observability::record_think_timing(
-                Some(actor),
-                reserved.due_before.unwrap_or(now_us),
-                actual_us,
-                match &result {
-                    Ok(report) if report.over_budget => "evaluation_budget",
-                    Ok(_) => "ran",
-                    Err(_) => "think_refused",
-                },
-            );
-            if let Ok(report) = result {
+                .await
+            {
                 entry.sequence = sequence;
                 entry.due_us = (!report.idle)
                     .then_some(now_us.saturating_add(CREATURE_THINK_INTERVAL_MILLIS * 1000));

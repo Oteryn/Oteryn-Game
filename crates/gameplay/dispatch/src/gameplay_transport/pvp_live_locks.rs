@@ -1,93 +1,6 @@
 //! Live combat locks and their fenced readmission refresh.
 use super::*;
-use crate::foundation::GameSessionId;
-use oteryn_simulation_determinism::SemanticTimeMicros;
-
-#[derive(Clone, Copy)]
-pub(in crate::gameplay_transport) enum CombatLockCause {
-    Attack,
-    Damage,
-    Aggressor,
-}
-
-pub(in crate::gameplay_transport) fn log_combat_lock_renewal(
-    runtime: &ChannelRuntimeV1,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    cause: CombatLockCause,
-    kind: &str,
-    previous: Option<SemanticTimeMicros>,
-    current: Option<SemanticTimeMicros>,
-) {
-    use oteryn_error_codes::{Level, Line};
-    let Some(expiry) = current.filter(|_| current > previous) else {
-        return;
-    };
-    let tile = if let Ok(at) = runtime.read_actor_position(actor) {
-        let at = at.position();
-        (at.x, at.y, at.floor)
-    } else if let Ok(house) = runtime.house_actor_state(actor, session) {
-        let at = house.position;
-        (at.x, at.y, at.floor)
-    } else {
-        return;
-    };
-    let cause = match cause {
-        CombatLockCause::Attack => "attack",
-        CombatLockCause::Damage => "damage",
-        CombatLockCause::Aggressor => "aggressor",
-    };
-    // Keep the registered diagnostic shape and identify only the current runtime actor slot.
-    let detail = format!(
-        "combat_lock_renewed actor={}/{} cause={cause} lock={kind} expires_at_us={} tile=({},{},{})",
-        actor.actor_local_id(),
-        actor.actor_local_generation(),
-        expiry.get(),
-        tile.0,
-        tile.1,
-        tile.2.unsigned_abs(),
-    );
-    oteryn_error_codes::emit(
-        "oteryn-game-server",
-        &Line::new(Level::Info, "gameplay_transport", "transport_diagnostic").detail(&detail),
-    );
-}
-
-pub(in crate::gameplay_transport) fn record_pvp_hit(
-    runtime: &ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    actor: ExactActorRef,
-    session: GameSessionId,
-    now: SemanticTimeMicros,
-    cause: CombatLockCause,
-    aggression: bool,
-) {
-    let lock = lock_mut(states, actor, session);
-    let previous = lock.logout_until();
-    lock.on_pvp_hit(now);
-    log_combat_lock_renewal(
-        runtime,
-        actor,
-        session,
-        cause,
-        "pvp_logout",
-        previous,
-        lock.logout_until(),
-    );
-    if aggression {
-        let previous = lock.pz_until();
-        lock.on_aggression(now);
-        log_combat_lock_renewal(
-            runtime,
-            actor,
-            session,
-            CombatLockCause::Aggressor,
-            "pz",
-            previous,
-            lock.pz_until(),
-        );
-    }
-}
+use crate::gameplay_transport::AdmissionRetryBudget;
 
 pub(in crate::gameplay_transport) fn lock_mut(
     states: &mut ChannelSpellStates,
@@ -118,29 +31,17 @@ pub(in crate::gameplay_transport) fn tracked(
         .iter()
         .any(|(a, s, _)| *a == actor && *s == session)
 }
-pub(in crate::gameplay_transport) fn logout_block_until(
-    states: &ChannelSpellStates,
-    actor: ExactActorRef,
-    session: crate::foundation::GameSessionId,
-) -> Option<oteryn_simulation_determinism::SemanticTimeMicros> {
-    if states.is_dead(actor) {
-        return None;
-    }
-    states
-        .pvp_locks
-        .iter()
-        .filter(|(a, s, _)| *a == actor && *s == session)
-        .filter_map(|(_, _, lock)| lock.logout_block_until())
-        .max()
-}
-
 pub(in crate::gameplay_transport) fn logout_blocked(
     states: &ChannelSpellStates,
     actor: ExactActorRef,
     session: crate::foundation::GameSessionId,
     now: oteryn_simulation_determinism::SemanticTimeMicros,
 ) -> bool {
-    logout_block_until(states, actor, session).is_some_and(|until| until > now)
+    !states.is_dead(actor)
+        && states
+            .pvp_locks
+            .iter()
+            .any(|(a, s, l)| *a == actor && *s == session && l.blocks_logout(now, None))
 }
 pub(in crate::gameplay_transport) fn pz_blocked(
     states: &ChannelSpellStates,
@@ -154,20 +55,51 @@ pub(in crate::gameplay_transport) fn pz_blocked(
         .any(|(a, s, l)| *a == actor && *s == session && l.blocks_pz_entry(now))
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn refresh_logout_pvp_locks(
+        &self,
+        actor: ExactActorRef,
+        session: crate::foundation::GameSessionId,
+    ) -> bool {
+        let Ok(budget) = AdmissionRetryBudget::for_foreground_root(&session, self.root) else {
+            return false;
+        };
+        self.refresh_pvp_locks_with_budget(actor, session, None, budget)
+            .await
+    }
+
     pub(in crate::gameplay_transport) async fn refresh_pvp_locks(
         &self,
         actor: ExactActorRef,
         session: crate::foundation::GameSessionId,
     ) -> bool {
+        self.refresh_pvp_locks_for_transport(actor, session, None)
+            .await
+    }
+
+    pub(in crate::gameplay_transport) async fn refresh_pvp_locks_for_transport(
+        &self,
+        actor: ExactActorRef,
+        session: crate::foundation::GameSessionId,
+        generation: Option<u64>,
+    ) -> bool {
+        let Ok(budget) = AdmissionRetryBudget::for_foreground_command(self.root) else {
+            return false;
+        };
+        self.refresh_pvp_locks_with_budget(actor, session, generation, budget)
+            .await
+    }
+
+    async fn refresh_pvp_locks_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: crate::foundation::GameSessionId,
+        generation: Option<u64>,
+        budget: AdmissionRetryBudget<'_>,
+    ) -> bool {
         // NODEBOOT-1: both reads go through the shared holder that background passes also
         // take, so a busy holder is retried briefly instead of refusing the command.
         use crate::durability::{
             DurabilityError, character_progression::CharacterProgressionError,
-        };
-        let Ok(budget) =
-            crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(self.root)
-        else {
-            return false;
         };
         let Ok((fence, stored, house_scope)) = budget
             .retry_durability("pvp_refresh", async || {
@@ -222,6 +154,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         let mut states = self.states.spell_states.lock().await;
+        if generation.is_some_and(|generation| {
+            generation != fence.connection_generation.get()
+                || !states.current_cooldown_transport(actor, session, generation)
+        }) {
+            return false;
+        }
         states.pvp_locks.retain(|(a, s, _)| {
             runtime.player_control_facts(*a, *s).is_ok()
                 || runtime.house_player_control_facts(*a, *s).is_ok()
@@ -251,6 +189,10 @@ pub(in crate::gameplay_transport) struct PvpBlocker<'a> {
     pub blocked: bool,
 }
 impl crate::map::floor::CellBlocker for PvpBlocker<'_> {
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        self.inner.admits_door_entry(requirement)
+    }
+
     fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
         self.inner.blocks(cell)
             || (self.blocked

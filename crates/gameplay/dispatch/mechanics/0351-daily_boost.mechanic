@@ -7,5 +7,5 @@ offer=60,daily_boost::offered,daily_boost_available
 [route]
 match routing::daily_boost::route(authority, &session.admitted, command).await {
     Some(dispatch) => dispatch,
-    None => command_unavailable(command, "daily_boost_outcome_unavailable"),
+    None => return Err(ServeEnd::Disconnected),
 }

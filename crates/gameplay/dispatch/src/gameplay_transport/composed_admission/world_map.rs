@@ -114,6 +114,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(mut view) =
             house_hireling_view::entities(&runtime, actor, self.owner_now().get() / 1_000).ok()?
         {
+            view.entities.retain(|entry| {
+                !states.player_ref_hidden_from(
+                    &runtime,
+                    actor,
+                    world_spatial::EntityRef {
+                        identity: entry.identity,
+                        generation: entry.generation,
+                    },
+                    now,
+                )
+            });
             self.states.staff_world.filter(actor, &mut view);
             return Some(view);
         }
@@ -155,8 +166,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
         .chain(visible.npcs.iter().map(|entry| (VisibleKind::Npc, entry)))
         .filter(|(_, entry)| in_view(entry.position))
-        .map(|(kind, entry)| (kind, entry, runtime.companion_snapshot(entry.actor).ok()))
-        .map(|(kind, entry, creature)| world_spatial::ChannelEntity {
+        .filter(|(_, entry)| !states.player_hidden_from(&runtime, actor, entry.actor, now))
+        .map(|(kind, entry)| world_spatial::ChannelEntity {
             source_icons: source_icons(
                 &runtime,
                 kind,
@@ -179,22 +190,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 },
             ),
-            display_name: creature.as_ref().and_then(|snapshot| {
-                oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(
-                    &snapshot.state.policy.display_name,
-                ).ok()
-            }),
+            display_name: None,
             health_percent: runtime
-                .creature_combat_facts(entry.actor, now.get() / 1_000)
+                .companion_snapshot(entry.actor)
                 .ok()
                 .map_or(100, |s| {
-                u8::try_from(
-                    (i128::from(s.health) * 100 / i128::from(s.maximum_health)).clamp(1, 100),
-                )
-                .unwrap_or(100)
-            }),
+                    u8::try_from(
+                        (i128::from(s.health) * 100 / i128::from(s.maximum_health)).clamp(1, 100),
+                    )
+                    .unwrap_or(100)
+                }),
             direction: match runtime
-                .read_movement_actor_position(entry.actor)
+                .read_actor_position(entry.actor)
                 .ok()
                 .and_then(|at| at.facing())
             {
@@ -240,8 +247,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 &legacy
             };
-            let blocking = super::super::pvp_live::PvpBlocker {
+            let door_access = super::super::paced_movement::PlayerDoorAccess {
                 inner: blocking,
+                level: states
+                    .get(&runtime, actor, own_session)
+                    .map(|state| state.character_facts().level),
+                states: &self.states,
+                session: own_session,
+            };
+            let blocking = super::super::pvp_live::PvpBlocker {
+                inner: &door_access,
                 cells: self.movement_cells(),
                 blocked: super::super::pvp_live::pz_blocked(&states, actor, own_session, now),
             };

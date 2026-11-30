@@ -214,8 +214,6 @@ pub enum FoundationProtocolError {
     /// HIGHSCORES0 §6 (HS-WIRE-1): the echoed snapshot token is no longer retained; the client
     /// starts the list again at page 1 with token 0.
     SnapshotExpired = 1201,
-    /// The selected command could not be completed and has no mechanic-specific refusal.
-    CommandRefused = 1202,
     // FND-04A §11 fresh-admission refusal rows (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2, N8): written
     // once before admission with generation 0, then the server closes. `admission_refusal_class`
     // gives each its progression and public class.
@@ -242,6 +240,8 @@ pub enum FoundationProtocolError {
     /// ADMIT0 §5 (CP D1187): an authenticated recovery lacks a required capability; nothing
     /// is mutated and no recovery grant is consumed.
     RecoveryCapabilityRequired = 1118,
+    /// Fresh admission could not acquire the ready durability holder before any session write.
+    AdmissionRootUnavailable = 1119,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,7 +283,8 @@ impl FoundationProtocolError {
             | Self::AdmissionAccountCharacterConflict
             | Self::AdmissionIncumbentProtected
             | Self::AdmissionCapacityExceeded
-            | Self::AdmissionCapabilityRequired => ProtocolDisposition::TransportFatal,
+            | Self::AdmissionCapabilityRequired
+            | Self::AdmissionRootUnavailable => ProtocolDisposition::TransportFatal,
             Self::UnknownMessageType
             | Self::ProtocolMajorMismatch
             | Self::TransportProfileMismatch
@@ -297,7 +298,6 @@ impl FoundationProtocolError {
             | Self::AccountDataIntegrity
             | Self::NotSupported
             | Self::SnapshotExpired
-            | Self::CommandRefused
             | Self::ReconnectCapabilityRequired
             | Self::RecoveryCapabilityRequired => ProtocolDisposition::OperationTerminal,
             Self::CommandOutcomeExpired
@@ -335,7 +335,6 @@ impl Display for FoundationProtocolError {
             Self::SessionJoinUnavailable => "session join is temporarily unavailable",
             Self::NotSupported => "query is not supported",
             Self::SnapshotExpired => "snapshot is no longer retained",
-            Self::CommandRefused => "command was refused",
             Self::AdmissionGrantMalformed => "admission grant is malformed",
             Self::AdmissionGrantAuthenticationFailed => "admission grant authentication failed",
             Self::AdmissionGrantBindingMismatch => "admission grant binding mismatch",
@@ -361,6 +360,7 @@ impl Display for FoundationProtocolError {
             Self::AdmissionCapabilityRequired => "a required capability is missing",
             Self::ReconnectCapabilityRequired => "a required reconnect capability is missing",
             Self::RecoveryCapabilityRequired => "a required recovery capability is missing",
+            Self::AdmissionRootUnavailable => "admission is temporarily unavailable",
         })
     }
 }
@@ -368,7 +368,8 @@ impl Display for FoundationProtocolError {
 impl Error for FoundationProtocolError {}
 
 /// The codes FND-04A §11 fresh-admission refusals use (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2), and
-/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows; 1119..1199 are reserved for later
+/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows and root readiness refusal (1119).
+/// 1120..1199 are reserved for later
 /// admission rows and never reused.
 pub const ADMISSION_REFUSAL_CODES: std::ops::RangeInclusive<u32> = 1100..=1199;
 
@@ -399,7 +400,7 @@ const ADMISSION_REFUSAL_ROWS: [(
     FoundationProtocolError,
     AdmissionProgression,
     AdmissionPublicClass,
-); 19] = {
+); 20] = {
     use AdmissionProgression::{Retryable, SecurityTerminal, Terminal};
     use AdmissionPublicClass::{
         AuthenticationRequired, CharacterAlreadyActive, ClientUpdateRequired, RetryLogin,
@@ -486,6 +487,11 @@ const ADMISSION_REFUSAL_ROWS: [(
             Terminal,
             ClientUpdateRequired,
         ),
+        (
+            E::AdmissionRootUnavailable,
+            Retryable,
+            TemporarilyUnavailable,
+        ),
     ]
 };
 
@@ -561,16 +567,7 @@ pub const MAX_SNAPSHOT_CHUNKS: u32 = 256;
 pub const MAX_SNAPSHOT_CHUNK_BYTES: usize = 524_288;
 pub const MAX_SNAPSHOT_ASSEMBLED_BYTES: u64 = 16_777_216;
 
-use registered_capabilities::{
-    CAPABILITY_REQUIREMENTS_V1, REGISTERED_CAPABILITY_IDS_V1, REGISTERED_COMMAND_IDS_V1,
-};
-
-/// Whether the v1 registry assigns this command type.
-pub fn is_registered_command(command_type: u32) -> bool {
-    REGISTERED_COMMAND_IDS_V1
-        .binary_search(&command_type)
-        .is_ok()
-}
+use registered_capabilities::{CAPABILITY_REQUIREMENTS_V1, REGISTERED_CAPABILITY_IDS_V1};
 
 fn decode_uuid_v7(input: &[u8]) -> Result<[u8; 16], FoundationProtocolError> {
     let value: [u8; 16] = input
@@ -1121,6 +1118,70 @@ pub fn encode_state_delta(
     delta_type: u32,
     payload: &[u8],
 ) -> Result<Vec<u8>, FoundationProtocolError> {
+    encode_state_delta_body(
+        connection_generation,
+        server_sequence,
+        StateDeltaView {
+            domain_id,
+            base_revision,
+            new_revision,
+            delta_type,
+            payload,
+            npc_purchase_attribution: None,
+        },
+    )
+}
+
+/// Bound the pending purchases and the number of command IDs in one inventory replacement.
+pub const MAX_NPC_PURCHASE_COMMAND_IDS: usize = 64;
+
+/// Encode an inventory replacement for a session that selected NPC purchase attribution.
+pub fn encode_npc_purchase_inventory_delta(
+    connection_generation: u64,
+    server_sequence: u64,
+    base_revision: u64,
+    new_revision: u64,
+    payload: &[u8],
+    command_ids: &[u64],
+) -> Result<Vec<u8>, FoundationProtocolError> {
+    if command_ids.is_empty()
+        || command_ids.len() > MAX_NPC_PURCHASE_COMMAND_IDS
+        || command_ids[0] == 0
+        || command_ids.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
+    let mut packed = Vec::new();
+    for &id in command_ids {
+        push_varint(&mut packed, id);
+    }
+    encode_state_delta_body(
+        connection_generation,
+        server_sequence,
+        StateDeltaView {
+            domain_id: item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+            base_revision,
+            new_revision,
+            delta_type: item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
+            payload,
+            npc_purchase_attribution: Some(NpcPurchaseAttribution(&packed)),
+        },
+    )
+}
+
+fn encode_state_delta_body(
+    connection_generation: u64,
+    server_sequence: u64,
+    delta: StateDeltaView<'_>,
+) -> Result<Vec<u8>, FoundationProtocolError> {
+    let StateDeltaView {
+        domain_id,
+        base_revision,
+        new_revision,
+        delta_type,
+        payload,
+        npc_purchase_attribution,
+    } = delta;
     if connection_generation == 0
         || server_sequence == 0
         || domain_id == 0
@@ -1138,6 +1199,9 @@ pub fn encode_state_delta(
     push_scalar(&mut body, 3, new_revision);
     push_scalar(&mut body, 4, u64::from(delta_type));
     push_bytes(&mut body, 5, payload);
+    if let Some(attribution) = npc_purchase_attribution {
+        push_bytes(&mut body, 16, attribution.0);
+    }
     Ok(server_frame(
         MessageType::StateDelta,
         connection_generation,
@@ -1531,6 +1595,34 @@ pub struct StateDeltaView<'a> {
     pub new_revision: u64,
     pub delta_type: u32,
     pub payload: &'a [u8],
+    pub npc_purchase_attribution: Option<NpcPurchaseAttribution<'a>>,
+}
+
+/// Ordered command IDs covered by one NPC-purchase inventory replacement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NpcPurchaseAttribution<'a>(&'a [u8]);
+
+impl NpcPurchaseAttribution<'_> {
+    pub fn command_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        let mut cursor = 0;
+        std::iter::from_fn(move || read_varint(self.0, &mut cursor).ok())
+    }
+
+    fn decode(packed: &[u8]) -> Result<NpcPurchaseAttribution<'_>, FoundationProtocolError> {
+        let mut cursor = 0;
+        let mut previous = 0;
+        for _ in 0..MAX_NPC_PURCHASE_COMMAND_IDS {
+            let id = read_varint(packed, &mut cursor)?;
+            if id <= previous {
+                return Err(FoundationProtocolError::MalformedEnvelope);
+            }
+            if cursor == packed.len() {
+                return Ok(NpcPurchaseAttribution(packed));
+            }
+            previous = id;
+        }
+        Err(FoundationProtocolError::MalformedEnvelope)
+    }
 }
 
 /// Decodes one `StateDelta` message payload — a `WireEnvelopeView::payload()` whose
@@ -1542,6 +1634,7 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
     let mut cursor = 0usize;
     let (mut domain_id, mut base_revision, mut new_revision, mut delta_type, mut delta_payload) =
         (None, None, None, None, None);
+    let mut attribution = None;
     while cursor < payload.len() {
         let key = read_varint(payload, &mut cursor)?;
         let field = decode_field_number(key)?;
@@ -1559,6 +1652,14 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
                 MAX_STATE_DELTA_PAYLOAD_BYTES,
                 FoundationProtocolError::PayloadLimitExceeded,
             )?,
+            16 => read_singular_bytes(
+                payload,
+                &mut cursor,
+                wire,
+                &mut attribution,
+                MAX_NPC_PURCHASE_COMMAND_IDS * 10,
+                FoundationProtocolError::PayloadLimitExceeded,
+            )?,
             _ => skip_field(payload, &mut cursor, wire)?,
         }
     }
@@ -1569,6 +1670,15 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
         .and_then(|value| u32::try_from(value).ok())
         .filter(|value| *value != 0);
     let (base_revision, new_revision) = (base_revision.unwrap_or(0), new_revision.unwrap_or(0));
+    if attribution.is_some()
+        && (domain_id != Some(item_view::STATE_DOMAIN_CHARACTER_INVENTORY)
+            || delta_type != Some(item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1))
+    {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
+    let npc_purchase_attribution = attribution
+        .map(NpcPurchaseAttribution::decode)
+        .transpose()?;
     match (domain_id, delta_type) {
         (Some(domain_id), Some(delta_type)) if new_revision > base_revision => Ok(StateDeltaView {
             domain_id,
@@ -1576,6 +1686,7 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
             new_revision,
             delta_type,
             payload: delta_payload.unwrap_or(&[]),
+            npc_purchase_attribution,
         }),
         _ => Err(FoundationProtocolError::MalformedEnvelope),
     }

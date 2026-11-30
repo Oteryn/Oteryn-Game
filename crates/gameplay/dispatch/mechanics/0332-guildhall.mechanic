@@ -4,5 +4,5 @@ transport=guildhall_intent
 [route]
 match routing::guild::route(authority, &session.admitted, command).await {
     Some(dispatch) => dispatch,
-    None => command_unavailable(command, "guildhall_outcome_unavailable"),
+    None => return Err(ServeEnd::Disconnected),
 }

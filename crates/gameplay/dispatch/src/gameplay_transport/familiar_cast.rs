@@ -462,27 +462,10 @@ async fn familiar_login_checkout<T, E: From<DurabilityError>>(
     mut step: impl AsyncFnMut() -> Result<T, E>,
     is_checkout_unavailable: impl Fn(&E) -> bool,
 ) -> Result<T, E> {
-    retry_familiar_checkout(
-        budget,
-        async || {
-            if let Some(budget) = budget {
-                budget.check_deadline()?;
-            }
-            step().await
-        },
-        is_checkout_unavailable,
-    )
-    .await
-}
-
-/// Retry a refused checkout at the operation that needed it. The caller supplies
-/// the absolute cutoff, and ambiguous SQL outcomes leave this loop immediately.
-async fn retry_familiar_checkout<T, E>(
-    budget: Option<&AdmissionRetryBudget<'_>>,
-    mut step: impl AsyncFnMut() -> Result<T, E>,
-    is_checkout_unavailable: impl Fn(&E) -> bool,
-) -> Result<T, E> {
     loop {
+        if let Some(budget) = budget {
+            budget.check_deadline()?;
+        }
         let result = step().await;
         if let Some(budget) = budget
             && result.as_ref().is_err_and(&is_checkout_unavailable)
@@ -846,17 +829,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         end: FamiliarActorEnd,
     ) -> FamiliarLogoutSave {
-        self.save_familiar_logout_with_checkout(actor, session, end, None)
-            .await
-    }
-
-    pub(in crate::gameplay_transport) async fn save_familiar_logout_with_checkout(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        end: FamiliarActorEnd,
-        checkout: Option<&AdmissionRetryBudget<'_>>,
-    ) -> FamiliarLogoutSave {
         use crate::durability::character_familiar::{FamiliarCleanEndProof, FamiliarStateOutcome};
         use crate::durability::character_progression::CharacterProgressionError;
         let retained = self
@@ -874,7 +846,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if original.end != end {
                 return FamiliarLogoutSave::Unknown;
             }
-            return match self.reconcile_familiar_actor_end(original, checkout).await {
+            return match self.reconcile_familiar_actor_end(original).await {
                 Some(FamiliarCleanEndResolution::Committed(_)) => FamiliarLogoutSave::Saved,
                 // A later legal attempt may prepare a new snapshot only after
                 // this read proved that the original did not commit.
@@ -887,69 +859,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(profile) = self.first_active_familiar_profile() else {
             return FamiliarLogoutSave::NotApplicable;
         };
-        let fence = match self
-            .familiar_logout_fence(session, end, checkout)
-            .await
-            .into_save()
-        {
+        let fence = match self.familiar_logout_fence(session, end).await.into_save() {
             Ok(fence) => fence,
             Err(save) => return save,
         };
-        #[cfg(test)]
-        let read_probe = super::super::composed_admission::FAMILIAR_READ_CHECKOUT_PROBE
-            .try_with(std::cell::Cell::take)
-            .ok()
-            .flatten();
-        #[cfg(test)]
-        if let Some(probe) = &read_probe {
-            probe.pause().await;
-        }
-        let Ok(Some(progression)) = retry_familiar_checkout(
-            checkout,
-            async || {
-                let result = self
-                    .root
-                    .read_character_progression(self.character, fence.character_id)
-                    .await;
-                #[cfg(test)]
-                if result
-                    .as_ref()
-                    .is_err_and(familiar_progression_checkout_unavailable)
-                    && let Some(probe) = &read_probe
-                {
-                    probe.blocked();
-                }
-                result
-            },
-            familiar_progression_checkout_unavailable,
-        )
-        .await
+        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        let busy = |error: &CharacterProgressionError| {
+            matches!(
+                error,
+                CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)
+            )
+        };
+        let Ok(Some(progression)) = budget
+            .retry_holder(
+                || {
+                    self.root
+                        .read_character_progression(self.character, fence.character_id)
+                },
+                busy,
+            )
+            .await
         else {
             return FamiliarLogoutSave::Unknown;
         };
-        let Ok(loaded) = retry_familiar_checkout(
-            checkout,
-            || {
-                self.root
-                    .read_character_familiar_state(self.character, fence.character_id)
-            },
-            familiar_progression_checkout_unavailable,
-        )
-        .await
+        let Ok(loaded) = budget
+            .retry_holder(
+                || {
+                    self.root
+                        .read_character_familiar_state(self.character, fence.character_id)
+                },
+                busy,
+            )
+            .await
         else {
             return FamiliarLogoutSave::Unknown;
         };
-        let Ok(unix) = retry_familiar_checkout(
-            checkout,
-            || self.root.read_familiar_unix_time(self.character),
-            familiar_progression_checkout_unavailable,
-        )
-        .await
+        let Ok(unix) = budget
+            .retry_holder(|| self.root.read_familiar_unix_time(self.character), busy)
+            .await
         else {
             return FamiliarLogoutSave::Unknown;
         };
         let runtime = self.runtime.lock().await;
-        let measurement = FamiliarOwnerTurnMeasurement(std::time::Instant::now());
+        let _measurement = FamiliarOwnerTurnMeasurement(std::time::Instant::now());
         let mut states = self.states.spell_states.lock().await;
         if !logout_owner(&runtime, &fence, actor, session, end)
             || runtime.content_pin().server_artifact_digest() != content.source_digest()
@@ -958,12 +910,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let prepared = {
             // A pending paid/lifecycle cast must resolve before actor-end can snapshot it.
-            if states.has_pending_familiar(actor, session)
-                || states
-                    .pending_familiar_logouts
-                    .iter()
-                    .any(|p| p.actor == actor && p.session == session)
-            {
+            if states.has_pending_familiar(actor, session) {
                 return FamiliarLogoutSave::Unknown;
             }
             let Some(before) = states.get(&runtime, actor, session) else {
@@ -1058,9 +1005,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.pending_familiar_logouts.push(prepared.clone());
             prepared
         };
-        drop(states);
-        drop(measurement);
-        drop(runtime);
         // Both actor ends are clean ends (FAMILIARS0 §5): the transaction re-proves the logout's
         // ACTIVE exact transport, or the grace expiry's RECONNECTABLE control-loss epoch past
         // its deadline, before it writes the clean-end marker.
@@ -1068,6 +1012,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             FamiliarActorEnd::Logout(transport, _) => FamiliarCleanEndProof::Logout(transport),
             FamiliarActorEnd::GraceExpiry(epoch) => FamiliarCleanEndProof::GraceExpiry(epoch),
         };
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("familiar_write").await;
         #[cfg(test)]
         let held_for_test = FAMILIAR_CLEAN_END_FAULT
             .try_with(|fault| {
@@ -1078,71 +1024,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok()
             .flatten();
         #[cfg(test)]
-        let checkout = if held_for_test.is_some() {
-            None
-        } else {
-            checkout
+        let _ = FAMILIAR_CLEAN_END_WRITES.try_with(|writes| writes.set(writes.get() + 1));
+        let write = || {
+            self.root.commit_character_familiar_clean_end(
+                self.character,
+                self.holder,
+                prepared.fence,
+                prepared.request.clone(),
+                proof,
+            )
         };
-        #[cfg(test)]
-        let write_probe = super::super::composed_admission::FAMILIAR_WRITE_CHECKOUT_PROBE
-            .try_with(std::cell::Cell::take)
-            .ok()
-            .flatten();
-        #[cfg(test)]
-        if let Some(probe) = &write_probe {
-            probe.pause().await;
-        }
-        let outcome = retry_familiar_checkout(
-            checkout,
-            async || {
-                // Re-prove the retained intent under the live guards for each checkout.
-                // A miss returns the guards before it waits for the competing pass.
-                let runtime = self.runtime.lock().await;
-                let _measurement = FamiliarOwnerTurnMeasurement(std::time::Instant::now());
-                let states = self.states.spell_states.lock().await;
-                if !logout_owner(&runtime, &prepared.fence, actor, session, end)
-                    || runtime.content_pin().server_artifact_digest()
-                        != prepared.request.policy_digest
-                    || states.get(&runtime, actor, session) != Some(&prepared.before)
-                    || !states.pending_familiar_logouts.contains(&prepared)
-                {
-                    return Err(CharacterProgressionError::InvalidInput);
-                }
-                #[cfg(test)]
-                let _ = FAMILIAR_CLEAN_END_WRITES.try_with(|writes| writes.set(writes.get() + 1));
-                let result = self
-                    .root
-                    .commit_character_familiar_clean_end(
-                        self.character,
-                        self.holder,
-                        prepared.fence,
-                        prepared.request.clone(),
-                        proof,
-                    )
-                    .await;
-                #[cfg(test)]
-                if result
-                    .as_ref()
-                    .is_err_and(familiar_progression_checkout_unavailable)
-                    && let Some(probe) = &write_probe
-                {
-                    probe.blocked();
-                }
-                result
-            },
-            familiar_progression_checkout_unavailable,
-        )
-        .await;
         #[cfg(test)]
         if let Some(held) = held_for_test {
             assert!(matches!(
-                &outcome,
+                write().await,
                 Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
                     crate::durability::DurabilityError::RootUnavailable
                 ))
             ));
             assert!(held.run(|_, _| Box::pin(async { Ok(()) })).await.is_ok());
+            // Exercise the later reconciliation of a retained uncommitted write.
+            return FamiliarLogoutSave::Unknown;
         }
+        let outcome = AdmissionRetryBudget::for_root(&session, self.root)
+            .retry_holder(write, busy)
+            .await;
         #[cfg(test)]
         if matches!(&outcome, Ok(FamiliarStateOutcome::Committed(_)))
             && FAMILIAR_CLEAN_END_FAULT
@@ -1161,10 +1067,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | CharacterProgressionError::RespawnPending,
             ) => {
                 // A definite refusal wrote no clean end. Login reconciles the familiar.
-                self.states
-                    .spell_states
-                    .lock()
-                    .await
+                states
                     .pending_familiar_logouts
                     .retain(|v| v.actor != actor || v.session != session || v.end != end);
                 return FamiliarLogoutSave::FencedOut;
@@ -1174,16 +1077,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !committed.matches_request(&prepared.fence, &prepared.request) {
             return FamiliarLogoutSave::Unknown;
         }
-        let fresh = match self
-            .familiar_logout_fence(session, end, checkout)
-            .await
-            .into_save()
-        {
+        let fresh = match self.familiar_logout_fence(session, end).await.into_save() {
             Ok(fresh) => fresh,
             Err(save) => return save,
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
         let mut expected = prepared.fence;
         expected.expected_character_revision = committed.committed_character_revision();
         if fresh != expected
@@ -1218,44 +1115,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         };
         matches!(original.end, FamiliarActorEnd::Logout(..))
-            && self
-                .reconcile_familiar_actor_end(original, None)
-                .await
-                .is_some()
+            && self.reconcile_familiar_actor_end(original).await.is_some()
     }
 
     async fn reconcile_familiar_actor_end(
         &self,
         original: PreparedFamiliarLogout,
-        checkout: Option<&AdmissionRetryBudget<'_>>,
     ) -> Option<FamiliarCleanEndResolution> {
         let (actor, session, end) = (original.actor, original.session, original.end);
         let fresh = self
-            .familiar_logout_fence(session, end, checkout)
+            .familiar_logout_fence(session, end)
             .await
             .into_save()
             .ok()?;
         if !same_familiar_writer(original.fence, fresh) {
             return None;
         }
-        let resolution = retry_familiar_checkout(
-            checkout,
-            || {
-                self.root.reconcile_familiar_clean_end(
-                    self.character,
-                    original.fence,
-                    original.request.clone(),
-                )
-            },
-            familiar_progression_checkout_unavailable,
-        )
-        .await
-        .ok()?;
+        let resolution = AdmissionRetryBudget::for_root(&session, self.root)
+            .retry_holder(
+                || {
+                    self.root.reconcile_familiar_clean_end(
+                        self.character,
+                        original.fence,
+                        original.request.clone(),
+                    )
+                },
+                |error| {
+                    matches!(
+                        error,
+                        CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)
+                    )
+                },
+            )
+            .await
+            .ok()?;
         // The historical receipt is never current authority. Re-read the
         // session/lease/scope independently; unrelated Character writes may have
         // advanced its global revision without changing this familiar result.
         let fresh = self
-            .familiar_logout_fence(session, end, checkout)
+            .familiar_logout_fence(session, end)
             .await
             .into_save()
             .ok()?;
@@ -1322,15 +1220,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
         end: FamiliarActorEnd,
-        checkout: Option<&AdmissionRetryBudget<'_>>,
     ) -> FamiliarFenceRead<CurrentCharacterGameplayFence> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let read = retry_familiar_checkout(
-            checkout,
-            || store.current_session_at(session),
-            familiar_checkout_unavailable,
-        )
-        .await;
+        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        let read = budget
+            .retry_durability("familiar_logout", || store.current_session_at(session))
+            .await;
         let row = read.as_ref().ok().map(|(current, _)| {
             (
                 current.session_state(),
@@ -1350,15 +1245,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return FamiliarFenceRead::Unavailable;
         };
-        let Ok(root) = retry_familiar_checkout(
-            checkout,
-            || self.root.read_current_character(self.character, character),
-            |error| matches!(
-                error,
-                crate::durability::character_authority::CharacterAuthorityError::Unavailable(error)
-                    if familiar_checkout_unavailable(error)
-            ),
-        ).await else {
+        let Ok(root) = budget
+            .retry_holder(|| self.root.read_current_character(self.character, character), |error| {
+                matches!(error, crate::durability::character_authority::CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable))
+            })
+            .await
+        else {
             return FamiliarFenceRead::Unavailable;
         };
         FamiliarFenceRead::Proven(CurrentCharacterGameplayFence {
@@ -1456,12 +1348,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(state) = states.get(&runtime, actor, session) else {
                 return Some(SpellCastOutcome::rejected());
             };
-            super::native_combat_cast::cast_cooldown_refused(
-                &state.cooldowns,
-                spell,
-                now,
-                command_id,
-            );
             let Ok(caster) = owned.caster(
                 state,
                 spell,
@@ -1471,47 +1357,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) else {
                 return Some(SpellCastOutcome::rejected());
             };
-            let Ok(position) = runtime.read_actor_position(actor) else {
-                return Some(SpellCastOutcome::rejected());
-            };
-            let pos = position.position();
-            let cell = crate::spell::chain::TilePosition {
-                x: pos.x,
-                y: pos.y,
-                floor: pos.floor,
-            };
-            let operational = OperationalCastFacts {
-                caster_position: cell,
-                target_position: None,
-                target: None,
-                line_of_sight_clear: None,
-                direction_available: false,
-                wheel_unlocked: None,
-                in_protection_zone: false,
-                target_tile_solid: None,
-                target_tile_creature: None,
-            };
-            // Crystal checks the engine cooldowns and cost gates before invoking
-            // CreateFamiliarSpell, including when an active summon fills the slot.
-            if let Err(disposition) = crate::spell::cast::admit_condition_gates(state, spell, now)
-                .and_then(|()| {
-                    crate::spell::resolve_native_callback_common(
-                        spell,
-                        &caster,
-                        &state.cooldowns,
-                        now,
-                        &operational,
-                    )
-                    .map(|_| ())
-                    .map_err(|error| crate::spell::cast::disposition(&error))
-                })
-            {
-                return Some(SpellCastOutcome {
-                    refresh_inventory: false,
-                    disposition,
-                    vitals: None,
-                });
-            }
             let Some(settings) = source
                 .read_current(owned.binding(), now.get())
                 .filter(|p| p.current(owned.binding(), now.get()))
@@ -1521,6 +1366,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if settings.value.benefit_use != FamiliarBenefitUse::CurrentEligibility {
                 return Some(SpellCastOutcome::rejected());
             }
+            let Ok(position) = runtime.read_actor_position(actor) else {
+                return Some(SpellCastOutcome::rejected());
+            };
+            let pos = position.position();
+            let cell = crate::spell::chain::TilePosition {
+                x: pos.x,
+                y: pos.y,
+                floor: pos.floor,
+            };
             let raw = nonce(b"oteryn:familiar-cast:v1", actor, session, command_id);
             let revisions = crate::ability::RevisionSet::new(
                 &progression.context.ruleset,
@@ -1596,6 +1450,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
             ) else {
                 return Some(SpellCastOutcome::rejected());
+            };
+            let operational = OperationalCastFacts {
+                caster_position: cell,
+                target_position: None,
+                target: None,
+                line_of_sight_clear: None,
+                direction_available: false,
+                wheel_unlocked: None,
+                in_protection_zone: false,
+                target_tile_solid: None,
+                target_tile_creature: None,
             };
             let Ok(mut paid) = crate::spell::cast::prepare_native_owner_cast_with_caster(
                 state,
@@ -2071,7 +1936,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
         (
             SpellCastOutcome {
-                refresh_inventory: false,
                 disposition: SpellCastDisposition::Cast,
                 vitals: Some((next.revision(), next.vitals())),
             },

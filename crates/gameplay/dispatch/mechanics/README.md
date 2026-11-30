@@ -11,9 +11,7 @@ The format is deliberately small: `key=value` header lines, then `[route]` and a
 expression. Keep the expression small; put the command body in the mechanic's Rust file.
 The expression runs after the existing ingress, input and capability gates. It has the
 same `authority`, `session`, `command`, `stream`, and `outcome` bindings as the old router.
-Use `command_unavailable(command, cause)` when an owner cannot supply a result.
-It logs the cause and returns a `COMMAND_REFUSED` receipt for the original command.
-A session release with unknown custody is reconciled by the existing loss lifecycle.
+Return the same `ServeEnd` on an unknown outcome as the owning contract requires.
 
 ```text
 name=example

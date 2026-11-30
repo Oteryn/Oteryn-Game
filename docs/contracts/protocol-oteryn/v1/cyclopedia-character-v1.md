@@ -66,8 +66,9 @@ session fence; a foreign query reads its most recent permitted observation.
 | 9 | Defence | the same observation, with live defence and protection facts |
 | 10 | Misc | the same observation, including blessings and active Wealth Duplex |
 
-Tabs 2 and 3 page the last 30 days (`HISTORY_WINDOW_MS`), newest first; tabs 4
-and 5 page by key. Tabs 1, 6, 7, 8, 9 and 10 ignore the page.
+Tab 2 pages the last 30 days of participation (`HISTORY_WINDOW_MS`), and tab 3
+pages the last 70 days of PvP kills (`PVP_KILL_HISTORY_WINDOW_MS`), newest first.
+Tabs 4 and 5 page by key. Tabs 1, 6, 7, 8, 9 and 10 ignore the page.
 
 ## Character tab reply
 
@@ -89,9 +90,10 @@ The death cause follows Crystal `player_cyclopedia.cpp:72-80`: `Died at Level
 names at most the last-hit and the most-damage killer; Oteryn names every
 Character its PvP owners recorded for the death, in name order). The PvP kill
 description follows Crystal `player_cyclopedia.cpp:134`: `Killed {victim}.`;
-the status values are Crystal's `game_definitions.hpp:107-111`. Crystal reads
-70 days of kills (`player_cyclopedia.cpp:94`); Oteryn keeps the 30-day window
-`CHARACTER_INFO_V1` already uses for both histories.
+the status values are Crystal's `game_definitions.hpp:107-111`. Deaths cover
+30 days and PvP kills cover 70 days, including native participation credits in
+the credit history. Crystal corroborates the windows in `player_cyclopedia.cpp:47,94`.
+[TibiaWiki Global describes both histories](https://tibia.fandom.com/wiki/Updates/12.00.7695).
 
 ## Combat observation (tabs 8–10)
 
@@ -289,7 +291,7 @@ facts and determines actual item loss. A lost backpack includes its contents.
 Request: `132:u8` plus optional `target:16 bytes`; absent target selects self.
 Reply: `132:u8, character:16 bytes, name_len:u8, name:utf8, badge_count:u8, badge_ids:u8[], equipment_count:u8`, followed by each `slot:u8, definition_len:u16le, definition:utf8, quantity:u32le`. Name is 2–29 bytes, definitions 1–512 bytes, equipment at most 32 unique slots, quantity positive; badges use the admitted catalogue in ascending order without duplicates. Reply is bounded to 17000 bytes.
 
-Identity, permanent account badges and equipped items are read together under the current viewer item/session, node and recovery fences and existing accepted VIP consent rule. Self queries refresh eligible badges first; foreign reads never grant awards. Refusal discloses no profile. Legacy empty command 387 and tab 7 remain unchanged. Native Badges and Inspection use this opt-in snapshot and discard cached facts on target changes or refused refreshes.
+Identity, permanent account badges and equipped items are read together under the current viewer item/session, node and recovery fences. A foreign profile requires accepted character VIP consent or accepted account friendship in the same World and includes only public badges. Self queries refresh eligible badges first; foreign reads never grant awards. Refusal discloses no profile. Legacy empty command 387 and tab 7 remain unchanged. Native Badges and Inspection use this opt-in snapshot and discard cached facts on target changes or refused refreshes.
 
 ## Named spell modifiers (selector 133, command 388)
 
@@ -408,7 +410,7 @@ persisted. The two values correspond to Crystal's `getSpeed()` and
 
 Capability 595 gates command 6354 for the session's own Character. The request
 is `offset:u16, limit:u8` (little-endian, limit 1–50). It uses the current
-session-generation fence and pages the last 30 days by descending death commit
+session-generation fence and pages the last 70 days by descending death commit
 time, breaking ties by descending occurrence ID. The reply is `count:u8` then
 `occurrence:[u8;16], victim_character_id:[u8;16], at_unix_ms:i64, final_blow:u8`
 per row. Maximum reply size is 2051 bytes.

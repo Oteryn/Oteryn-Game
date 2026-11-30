@@ -25,6 +25,8 @@ pub struct ChannelSessionStates {
         std::sync::Mutex<std::collections::BTreeMap<&'static str, usize>>,
     /// Shared activity owner installed by the boss instance composition root.
     pub boss_activity_handoff: super::BossActivityHandoffSlot,
+    /// Pending achievement work from a prior process was drained for this owner.
+    pub(super) boss_achievement_reconciled: std::sync::atomic::AtomicBool,
     /// Shared weak browse containers live only while a connection holds a view.
     pub(super) browse_fields: super::container_view::browse_cache::BrowseFields,
     /// Optional local informational publication; never an admission authority.
@@ -55,6 +57,8 @@ pub struct ChannelSessionStates {
     pub(super) kill_source_owner: super::public_kill_statistics::ActivityKillSourceOwner,
     pub input_gate: std::sync::Arc<input_gate::InputGate>,
     pub(super) inspection_permissions: super::inspection::Permissions,
+    /// Invalidates item views after a source-item deadline pass changes durable items.
+    pub(super) item_deadline_epoch: std::sync::atomic::AtomicU64,
     /// CHAR-POSITION-1: the sessions whose last position this owner writes, and the write
     /// sequence generator (CHAR-POSITION-0 §3.2).
     pub last_positions: last_position::LastPositions,
@@ -97,6 +101,9 @@ pub struct ChannelSessionStates {
     /// The quest copy of each admitted session (QUEST-STATE-0 §7), loaded at fresh admission
     /// and resume. Never held across an await.
     pub quest_sessions: std::sync::Mutex<std::collections::HashMap<GameSessionId, QuestSession>>,
+    pub(super) quest_participant_cleanup: std::sync::Mutex<
+        Vec<crate::durability::reward_claim_mint::quest_creature::QuestParticipantReservation>,
+    >,
     pub(super) quest_callbacks: super::quest_callbacks::PendingCallbacks,
     pub(super) resting_areas: super::resting_area::RestingAreaSessions,
     /// P1-a: only reconnect requires the successful revocation-stream read floor.
@@ -127,8 +134,6 @@ pub struct ChannelSessionStates {
     /// predicate; refreshed on the actor's cadence like `level_refresh`. A leaf lock.
     pub(super) title_refresh: level_up_live::LevelRefresh,
     pub(super) training: super::loop_training::TrainingRuntime,
-    pub(super) turns:
-        std::sync::OnceLock<tokio::sync::broadcast::Sender<super::world_spatial::CommittedTurn>>,
     pub(super) tutorial_sessions: tutorial_session::TutorialSessions,
     /// Committed Atelier gems and grades, with the current Wheel vessel overlay.
     pub atelier_sessions: std::sync::Mutex<
@@ -222,11 +227,13 @@ impl ChannelSessionStates {
         self.appearance_commands.forget(session);
         self.chat.forget(session);
         self.command_ingress.forget(session);
+        self.quest_callbacks.forget_ground_use(session);
         self.gameplay_idle_presence.forget(session);
         self.player_trades.forget(session);
         self.inspection_permissions.forget(session);
         self.npc_conversations.forget(session);
         self.grizzly_boss.forget(session);
+        self.quest_callbacks.forget(session);
         if let Ok(mut sessions) = self.quest_sessions.lock() {
             sessions.remove(&session);
         }

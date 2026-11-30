@@ -7,10 +7,9 @@
 )]
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
-use crate::spell::combat_batch::{CombatBatchReceipt, OwnerCombatBatch, OwnerCombatChange};
+use crate::spell::Execution;
+use crate::spell::combat_batch::{CombatBatchReceipt, OwnerCombatBatch};
 use crate::spell::native::CompiledNativeSpell;
-use crate::spell::{Carrier, Execution};
-use oteryn_protocol_oteryn::damage_element::DamageElement;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, num::NonZeroU32, sync::OnceLock};
@@ -23,11 +22,6 @@ pub enum Cue {
     Effect(u16),
     Projectile(u16),
     Sound(u16),
-    SpellWords(NonZeroU32),
-    Damage {
-        value: std::num::NonZeroU64,
-        element: DamageElement,
-    },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CueRequest {
@@ -203,7 +197,7 @@ fn hold_for(prepared: &PreparedPresentation) -> PresentationHold {
         caster: prepared.batch.caster,
         command: prepared.batch.command,
         seal: Sha256::digest(&prepared.batch.binding).into(),
-        count: prepared.event_capacity(),
+        count: prepared.events.len(),
     }
 }
 #[derive(Debug, Clone)]
@@ -213,24 +207,10 @@ pub struct PreparedPresentation {
     generation: crate::foundation::ScopeOwnershipGeneration,
     batch: OwnerCombatBatch,
     events: Vec<Presentation>,
-    damage_targets: Vec<DamageTarget>,
     tiles: Vec<QualifiedCueTile>,
     source_origin: MovementLocalPosition,
     cause: std::sync::Arc<PresentationCause>,
 }
-#[derive(Debug, Clone)]
-struct DamageTarget {
-    actor: ExactActorRef,
-    position: MovementLocalPosition,
-    sub_ordinal: u16,
-}
-
-impl PreparedPresentation {
-    fn event_capacity(&self) -> usize {
-        self.events.len() + self.damage_targets.len()
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     StaleOwner,
@@ -334,11 +314,12 @@ impl SpellPresentationOwner {
         let mut allowed = BTreeSet::new();
         collect_bindings(profile.spell(), &mut allowed);
         collect_bindings(profile.dependencies(), &mut allowed);
+        allowed.extend(monk_bond_impacts(&definition.key).into_iter().flatten());
         if profile.spell()["execution"]["native_behavior"]["key"] == "companion_haste"
             && profile.spell()["execution"]["native_behavior"]["parameters"]["caster_effect"]
                 == "magic_green"
         {
-            allowed.insert(SOURCE_MAGIC_GREEN_CUE);
+            allowed.insert("appearance:effect/magic_green");
         }
         let acquisition = &profile.spell()["execution"]["native_behavior"];
         if acquisition["key"] == "acquire_summon"
@@ -348,16 +329,10 @@ impl SpellPresentationOwner {
             if acquisition["parameters"]["source"] == "named_creature"
                 && acquisition["parameters"]["visuals"]["created_teleport"] == true
             {
-                allowed.insert(SOURCE_TELEPORT_CUE);
+                allowed.insert("appearance:effect/teleport");
             }
         }
-        self.prepare_qualified_positions(
-            runtime,
-            batch,
-            requests,
-            allowed,
-            matches!(definition.carrier, Carrier::Instant { .. }).then_some(index),
-        )
+        self.prepare_qualified_positions(runtime, batch, requests, allowed)
     }
     pub fn prepare_source_definition(
         &mut self,
@@ -406,6 +381,7 @@ impl SpellPresentationOwner {
                 add(&presentation.caster_effect_asset_binding, &mut allowed);
             }
         }
+        allowed.extend(monk_bond_impacts(&definition.key).into_iter().flatten());
         // The current exact source definition's Harmony role also carries the
         // accepted gained-charge heal cue, including a Harmony spender refund.
         // This is closed cue provenance, not recipient or current cast authority.
@@ -418,13 +394,7 @@ impl SpellPresentationOwner {
                 .ok_or(Error::UnqualifiedSource)?;
             allowed.insert(binding);
         }
-        self.prepare_qualified_positions(
-            runtime,
-            batch,
-            requests,
-            allowed,
-            matches!(definition.carrier, Carrier::Instant { .. }).then_some(index),
-        )
+        self.prepare_qualified_positions(runtime, batch, requests, allowed)
     }
     fn prepare_qualified_positions(
         &mut self,
@@ -432,7 +402,6 @@ impl SpellPresentationOwner {
         batch: &mut OwnerCombatBatch,
         requests: Vec<LocatedCueRequest>,
         allowed: BTreeSet<&str>,
-        spoken_spell: Option<NonZeroU32>,
     ) -> Result<PreparedPresentation, Error> {
         let source_origin = runtime
             .read_actor_position(batch.caster)
@@ -494,36 +463,6 @@ impl SpellPresentationOwner {
         if binding.len() > 131_072 {
             return Err(Error::Capacity);
         }
-        let mut damage_targets = Vec::new();
-        for effect in &batch.effects {
-            if matches!(
-                effect.change,
-                OwnerCombatChange::Damage { .. } | OwnerCombatChange::DamageWithHealing { .. }
-            ) {
-                let position = runtime
-                    .read_actor_position(effect.target)
-                    .map_err(|_| Error::StaleOwner)?
-                    .position();
-                damage_targets.try_reserve(1).map_err(|_| Error::Capacity)?;
-                damage_targets.push(DamageTarget {
-                    actor: effect.target,
-                    position,
-                    sub_ordinal: effect.sub_ordinal,
-                });
-            }
-        }
-        if let Some(spell) =
-            spoken_spell.filter(|_| batch.deferred.is_none() && batch.anchor.is_some())
-        {
-            events.try_reserve(1).map_err(|_| Error::Capacity)?;
-            events.push(Presentation {
-                source_binding: String::new(),
-                cue: Cue::SpellWords(spell),
-                actor: Some(batch.caster),
-                position: source_origin,
-            });
-        }
-        self.reserve_before_draw(runtime, events.len() + damage_targets.len())?;
         batch.binding = binding;
         let cause = std::sync::Arc::new(PresentationCause::Cast {
             caster: batch.caster,
@@ -536,7 +475,6 @@ impl SpellPresentationOwner {
             generation: self.generation,
             batch: batch.clone(),
             events,
-            damage_targets,
             tiles,
             source_origin,
             cause,
@@ -607,9 +545,8 @@ impl SpellPresentationOwner {
         {
             return Err(Error::StaleOwner);
         }
-        if prepared.event_capacity() > MAX_PRESENTATIONS.saturating_sub(self.pending.len())
-            || prepared.event_capacity()
-                > self.pending.capacity().saturating_sub(self.pending.len())
+        if prepared.events.len() > MAX_PRESENTATIONS.saturating_sub(self.pending.len())
+            || prepared.events.len() > self.pending.capacity().saturating_sub(self.pending.len())
         {
             return Err(Error::Capacity);
         }
@@ -627,16 +564,6 @@ impl SpellPresentationOwner {
                 return Err(Error::StaleOwner);
             }
         }
-        for target in &prepared.damage_targets {
-            if runtime
-                .read_actor_position(target.actor)
-                .map_err(|_| Error::StaleOwner)?
-                .position()
-                != target.position
-            {
-                return Err(Error::StaleOwner);
-            }
-        }
         Ok(())
     }
     /// Only after validation in the same uninterrupted owner turn. The receipt
@@ -649,7 +576,6 @@ impl SpellPresentationOwner {
         &mut self,
         prepared: PreparedPresentation,
         receipt: &CombatBatchReceipt,
-        element: DamageElement,
     ) {
         assert_eq!(receipt.caster, prepared.batch.caster);
         assert_eq!(receipt.command, prepared.batch.command);
@@ -661,29 +587,8 @@ impl SpellPresentationOwner {
             .expect("prevalidated original queue hold");
         self.held.remove(index);
         if receipt.applied {
-            assert!(prepared.event_capacity() <= self.pending.capacity() - self.pending.len());
-            let damage = prepared.damage_targets.into_iter().filter_map(|target| {
-                let health = receipt
-                    .effects
-                    .iter()
-                    .find(|effect| {
-                        effect.sub_ordinal == target.sub_ordinal && effect.target == target.actor
-                    })?
-                    .health?;
-                Some(Presentation {
-                    source_binding: String::new(),
-                    cue: Cue::Damage {
-                        value: health.committed_health_loss()?,
-                        element,
-                    },
-                    actor: Some(target.actor),
-                    position: target.position,
-                })
-            });
-            self.install_committed_events(
-                prepared.cause,
-                prepared.events.into_iter().chain(damage),
-            );
+            assert!(prepared.events.len() <= self.pending.capacity() - self.pending.len());
+            self.install_committed_events(prepared.cause, prepared.events);
         }
     }
     #[allow(
@@ -728,9 +633,6 @@ impl SpellPresentationOwner {
         Ok(delivered)
     }
 }
-pub const SOURCE_TELEPORT_CUE: &str = "canary.appearance:effect/teleport";
-pub const SOURCE_MAGIC_GREEN_CUE: &str = "canary.appearance:effect/magic_green";
-
 fn collect_bindings<'a>(value: &'a serde_json::Value, into: &mut BTreeSet<&'a str>) {
     match value {
         serde_json::Value::Object(object) => {
@@ -763,7 +665,6 @@ fn canonical_events(events: &[Presentation]) -> Result<Vec<u8>, Error> {
             Cue::Effect(v) => (1, v),
             Cue::Projectile(v) => (2, v),
             Cue::Sound(v) => (3, v),
-            Cue::SpellWords(_) | Cue::Damage { .. } => return Err(Error::InvalidBatch),
         };
         out.push(kind);
         out.extend_from_slice(&value.to_be_bytes());
@@ -782,6 +683,106 @@ fn canonical_events(events: &[Presentation]) -> Result<Vec<u8>, Error> {
     }
     Ok(out)
 }
+// Crystal 201189f8, data/scripts/spells/attack. Cue order: Physical, Earth, Energy.
+const TIGER_CLASH: [&str; 3] = [
+    "canary.appearance:effect/white_tigerclash",
+    "canary.appearance:effect/green_tigerclash",
+    "canary.appearance:effect/pink_tigerclash",
+];
+const FLURRY: [&str; 3] = [
+    "canary.appearance:effect/white_flurryofblows",
+    "canary.appearance:effect/green_flurryofblows",
+    "canary.appearance:effect/pink_flurryofblows",
+];
+const PULSE: [&str; 3] = [
+    "canary.appearance:effect/white_energypulse",
+    "canary.appearance:effect/green_energypulse",
+    "canary.appearance:effect/pink_energypulse",
+];
+const SHOCK: [&str; 3] = [
+    "canary.appearance:effect/white_energyshock",
+    "canary.appearance:effect/green_energyshock",
+    "canary.appearance:effect/yellow_energyshock",
+];
+const TAKEDOWN: [&str; 3] = [
+    "canary.appearance:effect/white_explosionhit",
+    "canary.appearance:effect/green_explosionhit",
+    "canary.appearance:effect/pink_explosionhit",
+];
+const THOUSAND_FISTS: [&str; 3] = [
+    "canary.appearance:effect/green_flurryofblows",
+    "canary.appearance:effect/green_flurryofblows",
+    "canary.appearance:effect/green_flurryofblows",
+];
+
+fn monk_bond_impacts(key: &str) -> Option<[&'static str; 3]> {
+    Some(match key.strip_prefix("candidate:spell/")? {
+        "devastating_knockout"
+        | "double_jab"
+        | "forceful_uppercut"
+        | "greater_tiger_clash"
+        | "swift_jab"
+        | "tiger_clash" => TIGER_CLASH,
+        "flurry_of_blows" | "greater_flurry_of_blows" => FLURRY,
+        "mystic_repulse" => PULSE,
+        "chained_penance" | "spiritual_outburst" => SHOCK,
+        "sweeping_takedown" => TAKEDOWN,
+        "thousand_fist_blows" => THOUSAND_FISTS,
+        _ => return None,
+    })
+}
+
+pub fn uses_elemental_bond(spell: &crate::spell::SpellDefinition) -> bool {
+    monk_bond_impacts(&spell.key).is_some()
+}
+
+pub fn monk_bond_impact(
+    spell: &crate::spell::SpellDefinition,
+    element: crate::spell::native_combat::Element,
+) -> Option<&'static str> {
+    use crate::spell::native_combat::Element;
+    let cues = monk_bond_impacts(&spell.key)?;
+    match element {
+        Element::Physical => Some(cues[0]),
+        Element::Earth => Some(cues[1]),
+        Element::Energy => Some(cues[2]),
+        _ => None,
+    }
+}
+
+fn resolve_monk_bond_cue(alias: &str) -> Option<Cue> {
+    #[derive(Deserialize)]
+    struct Bindings {
+        records: Vec<Binding>,
+    }
+    #[derive(Deserialize)]
+    struct Binding {
+        key: String,
+        kind: String,
+        client_id: Option<u16>,
+    }
+    static IDS: OnceLock<std::collections::BTreeMap<&'static str, u16>> = OnceLock::new();
+    let ids = IDS.get_or_init(|| {
+        let Ok(bindings) = serde_json::from_slice::<Bindings>(include_bytes!(
+            "../../../../../content/presentations/bindings/client-ids.json"
+        )) else {
+            return Default::default();
+        };
+        [TIGER_CLASH, FLURRY, PULSE, SHOCK, TAKEDOWN, THOUSAND_FISTS]
+            .into_iter()
+            .flatten()
+            .filter_map(|key| {
+                let binding = bindings
+                    .records
+                    .iter()
+                    .find(|row| row.key == key && row.kind == "effect")?;
+                Some((key, binding.client_id.filter(|id| *id > 0)?))
+            })
+            .collect()
+    });
+    ids.get(alias).copied().map(Cue::Effect)
+}
+
 #[derive(Deserialize)]
 struct CueDocument {
     records: Vec<CueRecord>,
@@ -792,41 +793,11 @@ struct CueRecord {
     kind: String,
     value: u16,
 }
-fn summon_teleport_client_id() -> Option<u16> {
-    static TELEPORT: OnceLock<Option<u16>> = OnceLock::new();
-    *TELEPORT.get_or_init(|| {
-        let bindings: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../../../content/presentations/bindings/client-ids.json"
-        ))
-        .ok()?;
-        if bindings["schema"] != "OTERYN_PRESENTATION_CLIENT_IDS/v1" {
-            return None;
-        }
-        let mut records = bindings["records"]
-            .as_array()?
-            .iter()
-            .filter(|row| row["key"] == SOURCE_TELEPORT_CUE);
-        let row = records.next()?;
-        if records.next().is_some()
-            || row["kind"] != "effect"
-            || row["source_member"] != "CONST_ME_TELEPORT"
-        {
-            return None;
-        }
-        u16::try_from(row["client_id"].as_u64()?)
-            .ok()
-            .filter(|id| *id != 0)
-    })
-}
-
 #[allow(
     clippy::expect_used,
     reason = "post-validation commit invariant; a fallible exit here would leave a partial owner write"
 )]
 pub fn resolve_source_cue(alias: &str) -> Option<Cue> {
-    if alias == SOURCE_TELEPORT_CUE {
-        return summon_teleport_client_id().map(Cue::Effect);
-    }
     static REGISTRY: OnceLock<Vec<CueRecord>> = OnceLock::new();
     let records = REGISTRY.get_or_init(|| {
         serde_json::from_slice::<CueDocument>(include_bytes!(
@@ -835,7 +806,9 @@ pub fn resolve_source_cue(alias: &str) -> Option<Cue> {
         .expect("compiled source-qualified cue policy")
         .records
     });
-    let record = records.iter().find(|record| record.alias == alias)?;
+    let Some(record) = records.iter().find(|record| record.alias == alias) else {
+        return resolve_monk_bond_cue(alias);
+    };
     match record.kind.as_str() {
         "effect" => Some(Cue::Effect(record.value)),
         "projectile" => Some(Cue::Projectile(record.value)),

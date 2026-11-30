@@ -33,11 +33,11 @@ where
     let from = combat.expert_revision;
     let to = from
         .checked_add(1)
-        .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))?;
+        .ok_or_else(|| command::disconnected("pvp_expert.refresh.revision", "none"))?;
     let sequence = session
         .sequence
         .checked_add(1)
-        .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+        .ok_or_else(|| command::disconnected("pvp_expert.refresh.sequence", "none"))?;
     let frame = oteryn_protocol_oteryn::encode_state_delta(
         session.generation,
         sequence,
@@ -47,12 +47,17 @@ where
         1,
         &encode_expert_fight_modes(&state),
     )
-    .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+    .map_err(|error| {
+        command::disconnected("pvp_expert.refresh.encode_delta", format_args!("{error:?}"))
+    })?;
     combat.expert_revision = to;
     combat.expert_sent = Some(state);
     session.sequence = sequence;
     session.admitted.continuity.server_sequence = sequence;
-    write_frame(stream, &frame)
-        .await
-        .map_err(|_| ServeEnd::server("frame_write_refused"))
+    write_frame(stream, &frame).await.map_err(|error| {
+        command::disconnected(
+            "pvp_expert.refresh.write_delta",
+            format_args!("{:?}", error.kind()),
+        )
+    })
 }

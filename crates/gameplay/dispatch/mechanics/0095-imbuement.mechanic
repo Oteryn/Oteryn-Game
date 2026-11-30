@@ -6,5 +6,5 @@ authority=imbuement
 [route]
 match routing::imbuement::route(authority, &session.admitted, command, &session.item_view).await {
     Some(dispatch) => dispatch,
-    None => command_unavailable(command, "imbuement_outcome_unavailable"),
+    None => return Err(ServeEnd::Disconnected),
 }

@@ -16,6 +16,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<CurrentCharacterItemFence>,
         Option<last_position::AdmissionPosition>,
     ) {
+        #[cfg(test)]
+        if let Ok(barrier) = FRESH_ENTRY_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.resolving.notify_one();
+            barrier.writer_locked.notified().await;
+        }
         let phase = EntryPhase::default();
         enter_with_retry(budget, &phase, async || {
             self.initialize_first_entry_traced(
@@ -80,11 +85,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stage("resolve_session");
         phase.set("resolve_session");
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let current = match store.reconcile(request.operation()).await {
-            Ok(FreshReconciliation::Committed(snapshot)) => snapshot.current_session,
-            Ok(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+        let current = match store.observe_committed_admission(request.operation()).await {
+            Ok(Some(current)) => current,
+            Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
         };
+        #[cfg(test)]
+        if let Ok(barrier) = FRESH_ENTRY_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.finished_resolving.notify_one();
+            barrier.writer_released.notified().await;
+            // Keep the release signal available if first entry retries later.
+            barrier.writer_released.notify_one();
+        }
         phase.set("reserve_precondition");
         match self.reserve_precondition().await {
             Ok(()) => {}
@@ -269,9 +281,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
         }
         phase.set("revalidate_session");
-        let current = match store.reconcile(request.operation()).await {
-            Ok(FreshReconciliation::Committed(snapshot)) => snapshot.current_session,
-            Ok(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+        let current = match store.observe_committed_admission(request.operation()).await {
+            Ok(Some(current)) => current,
+            Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
         };
         if current.commit().character_id().as_bytes() != character_id.as_bytes() {
@@ -342,7 +354,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Hold the lane through installation; the equipment reader runs before runtime locks.
         phase.set("equipment_effects");
-        let Ok(equipment_effects) = self.read_admission_effects(game_session_id).await else {
+        let Ok(equipment_effects) = self
+            .read_admission_effects_within(
+                game_session_id,
+                Some((budget, position_fence.item_fence())),
+            )
+            .await
+        else {
             return (FirstEntryOutcome::RefusedUnavailable, None, None);
         };
         // One Channel-owner lock covers the binding comparison and the write.
@@ -447,7 +465,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             if super::super::condition_persistence::restore(
                 state,
-                prepared_conditions,
+                prepared_conditions.as_ref(),
                 gourmet,
                 self.owner_now().get(),
                 admitted_rest,
@@ -500,6 +518,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return (FirstEntryOutcome::RefusedByChannel, None, None);
             }
+        }
+        if !self
+            .restore_pve_logout_block(&runtime, actor, game_session_id, saved_conditions.as_ref())
+            .await
+        {
+            return (FirstEntryOutcome::RefusedByChannel, None, None);
         }
         self.states.spell_states.lock().await.load_stamina_at(
             &runtime,

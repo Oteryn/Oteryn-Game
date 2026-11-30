@@ -3,7 +3,7 @@
 //! `crates/client-runtime/src/features/local-spell-action-bar/protocol.rs::run_cast`.
 
 use super::*;
-use super::harness_support::{DamageKey, DamageValue, ServerDamageEvidence, asserted_logout, route_occupant, server_damage_oracle};
+use super::harness_support::{DamageKey, DamageValue, ServerDamageEvidence, asserted_logout, route_step, server_damage_oracle};
 use oteryn_dev_client::client_runtime::combat::{CombatCommand, CombatReport, run_combat};
 use oteryn_dev_client::client_runtime::spell::SpellFeedback;
 use oteryn_dev_client::{EntityDetail, SessionEvent};
@@ -185,13 +185,13 @@ async fn capture(
         return Err("C18a fresh admission did not show the committed gold fixture".into());
     }
     let blank_before_shop = item_count(&client, blank)?;
-    super::full_row_c06::acquire(&mut client, world, &metadata.npcs, blank, 3147, 1, walk_to_vendor).await?;
+    super::full_row_c06::acquire_with_route(&mut client, world, &metadata.npcs, blank, 3147, 1, walk_to_vendor).await?;
     if item_count(&client, blank)? != blank_before_shop + 1 || item_count(&client, gold)? != gold_before + 5 {
         return Err("C18a blank rune purchase must credit one rune and debit 10 gold".into());
     }
     evidence(&format!("C18a NPC purchase item=3147 units=1 gold_debit=10 server_sequence={}", client.last_server_sequence()));
     let meat_before_shop = item_count(&client, meat)?;
-    super::full_row_c09::buy_meat(&mut client, world, meat, 1, walk_to_vendor).await?;
+    super::full_row_c09::buy_meat_with_route(&mut client, world, meat, 1, walk_to_vendor).await?;
     if item_count(&client, meat)? != meat_before_shop + 1 || item_count(&client, gold)? != gold_before {
         return Err("C18a meat purchase must credit one meat and debit 5 gold".into());
     }
@@ -597,7 +597,7 @@ async fn capture(
                 "C18a Scorch impact mismatch: command={command_id} reply={result_server_sequence} damage_frame={damage_sequence} health_frame={sequence} pre_cast_rat={precast_rat_position:?} hit_rat={rat_position:?}: {error}"
             ))?
             .ok_or("C18a Scorch decision has no matching caster and origin")?;
-            let key = DamageKey { target, command_id, server_sequence: *damage_sequence };
+            let key = DamageKey { target, command_id: std::num::NonZeroU64::new(command_id), server_sequence: *damage_sequence };
             let (server_damage, corpse_after) = authoritative_damage(&cast_session, target).await?;
             if corpse_after != corpse_before {
                 return Err("C18a authoritative damage receipt changed Rat identity".into());
@@ -894,13 +894,14 @@ async fn capture(
         return Err("C18a conjure changed a collateral inventory entry or equipment slot".into());
     }
     let logout_command = client.next_command_id();
+    let mut logout_capacity = logout_capacity_baseline(&mut client)?;
     let (result, logout_wire) =
         oteryn_dev_client::capture_qualification_exchange(asserted_logout(&mut client, clients.url)).await;
-    let result = result?;
+    result?;
     let mut inbound = logout_wire.inbound.as_slice();
     // The expected rune change was asserted before sending logout. Any further
     // inventory or container publication in this exchange must fail.
-    super::harness_support::drain_through_logout(&mut inbound, logout_command, &[]).await?;
+    super::harness_support::drain_through_logout(&mut inbound, logout_command, &[], &mut logout_capacity, None).await?;
     if !inbound.is_empty() {
         return Err("C18a captured bytes after the accepted logout reply".into());
     }
@@ -909,7 +910,7 @@ async fn capture(
         .ok_or("C18a missing final logout vitals")?;
     let logout_sequence = client.last_server_sequence();
     let times = server_frame_timestamps(session)?;
-    let logout_elapsed_ms = server_elapsed(&times, result.result_server_sequence, cast_ms)?;
+    let logout_elapsed_ms = server_elapsed(&times, logout_sequence, cast_ms)?;
     collect_events(&mut client, Some(&mut observation), None)?;
     let mut logout_history = regeneration.clone();
     logout_history.push(debit);
@@ -1080,6 +1081,36 @@ async fn capture(
         "SEAM_EVIDENCE c18a_capture_binding directory={capture_name} session={session}"
     ));
     Ok((root, session, command_id))
+}
+
+fn logout_capacity_baseline(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<super::harness_support::CapacityAssertions> {
+    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields,
+        decode_world_spatial_entities_delta_with_sidecar,
+    };
+
+    let capabilities = client.selected_capabilities().to_vec();
+    if !capabilities.contains(&CAPABILITY_INVENTORY_CAPACITY_V1) {
+        return Err("C18a did not negotiate inventory capacity".into());
+    }
+    let fields = EntityFields::selected(&capabilities);
+    let deltas = client.session_mut().raw_world_entity_deltas();
+    for frame in deltas.iter().rev().filter(|frame| frame.delta_type == DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2) {
+        let (_, _, sidecar) = decode_world_spatial_entities_delta_with_sidecar(&frame.payload, fields)
+            .map_err(|error| format!("C18a malformed pre-logout spatial frame: {error:?}"))?;
+        if let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar {
+            let carried = u64::from(current.capacity.checked_sub(current.free).ok_or("C18a capacity overflow")?);
+            let mut capacity = super::harness_support::CapacityAssertions::new(
+                &capabilities, current, carried, frame.server_sequence,
+            )?;
+            capacity.observe_capacity(current, frame.server_sequence, &mut None)?;
+            return Ok(capacity);
+        }
+    }
+    Err("C18a has no pre-logout capacity frame".into())
 }
 
 async fn verify_durable_readback(
@@ -1483,7 +1514,7 @@ async fn walk_path(
 ) -> TestResult<Aggressors> {
     let mut aggressors = Aggressors::new();
     let started = tokio::time::Instant::now();
-    for (index, &direction) in path.iter().enumerate() {
+    for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("C18a route lost its planned landing")?;
@@ -1492,65 +1523,12 @@ async fn walk_path(
         }
         wait_for_walk_tile(client, expected, vitals.as_deref_mut(), clock.as_deref_mut()).await?;
         let command = client.next_command_id();
-        let frame_before = client.last_server_sequence();
-        let trace_boundary = matches!(command, 209 | 210);
-        if trace_boundary {
-            evidence(&format!(
-                "c18a_walk_send command={command} step={} goal={goal:?} from={from:?} to={expected:?} direction={direction:?} last_frame={frame_before} walk_elapsed_ms={}",
-                index + 1,
-                started.elapsed().as_millis()
-            ));
-        }
-        let (result, exchange) = if trace_boundary {
-            let (result, exchange) =
-                oteryn_dev_client::capture_qualification_exchange(client.step(direction)).await;
-            (result, Some(exchange))
-        } else {
-            (client.step(direction).await, None)
-        };
-        let last_sent = match exchange {
-            Some(exchange) => last_sent_command(&exchange.outbound).await,
-            None => result.as_ref().ok().map(|outcome| outcome.command_id),
-        };
-        let outcome = match result {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                log_client_close(client, &error, "step", command, last_sent, started);
-                return Err(error.into());
-            }
-        };
-        if trace_boundary {
-            evidence(&format!(
-                "c18a_walk_reply command={command} sent_command={last_sent:?} result_frame={} last_frame={}",
-                outcome.result_server_sequence,
-                client.last_server_sequence()
-            ));
-        }
-        let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.status != CommandStatus::Accepted
-            || outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || actual != expected
-        {
-            let occupants: Vec<_> = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|view| view.iter())
-                .filter(|entity| tile(entity.position).ok() == Some(expected))
-                .map(|entity| (entity.entity, entity.kind, entity.display_name))
-                .collect();
-            evidence(&format!("C18a first step failed: command={command} sequence={} outcome={outcome:?}", outcome.result_server_sequence));
-            if outcome.disposition == StepDisposition::Blocked {
-                let blocker = route_occupant(actual == from, occupants.iter().map(|entry| entry.0))?;
-                evidence(&format!("C18a blocked planned step command={command} blocker={blocker:?}"));
-            }
-            return Err(format!("C18a first step failed: from={from:?} direction={direction:?} expected={expected:?} actual={actual:?} outcome={outcome:?} observed_destination_occupants={occupants:?}").into());
-        }
+        let step_wait_ms = route_step(client, world, direction).await?;
         verdict::Harness::global().progress("walk");
         aggressors.extend(collect_events(client, vitals.as_deref_mut(), clock.as_deref_mut())?.aggressors);
-        if outcome.step_wait_ms != 0
+        if step_wait_ms != 0
             && let Err(error) = client
-                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .service_liveness(Duration::from_millis(u64::from(step_wait_ms)))
                 .await
             {
                 log_client_close(
@@ -1558,7 +1536,7 @@ async fn walk_path(
                     &error,
                     "pacing",
                     command,
-                    Some(outcome.command_id),
+                    Some(command),
                     started,
                 );
                 return Err(error.into());

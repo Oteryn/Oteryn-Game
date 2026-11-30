@@ -1,6 +1,9 @@
 //! Current owner observations. Visibility supplies the exact player identities to read.
 use super::*;
 use crate::domain::carrier_values::CarrierError;
+use crate::gameplay_transport::paced_movement::special_movement::{
+    SWIMMING_LOOK_TYPE, swimming_selection,
+};
 use oteryn_gameplay_foundation::foundation::condition::TemporaryDisplayedAppearance;
 #[path = "observation/house.rs"]
 mod house;
@@ -242,6 +245,14 @@ async fn observe_once(
             skip_entity(&mut skipped, entity, "entity_left_census");
             continue;
         };
+        if states.player_hidden_from(
+            &runtime,
+            observer,
+            *actor,
+            oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+        ) {
+            continue;
+        }
         let Some(target_session) = *target_session else {
             let creature = match runtime.companion_snapshot(*actor) {
                 Ok(creature) => creature,
@@ -270,12 +281,23 @@ async fn observe_once(
                     note_none(admission.active_generation, "content")?.native_gameplay(),
                     "content",
                 )?;
-                let source_id =
-                    note_none(creature.state.object_look_type, "content reason=object_look_missing")?;
+                let item = &note_none(
+                    native.item_policy_for_source_id(note_none(
+                        creature.state.object_look_type,
+                        "content",
+                    )?),
+                    "content",
+                )?
+                .record()
+                .production_definition;
                 wire::Look::Item {
                     definition_ref: note_none(
-                        native.object_look_item_ref(source_id),
-                        "content reason=object_look_item_ref",
+                        note_none(native.item_index(), "content")?.definition_ref(
+                            "Item",
+                            &item.production_key,
+                            &item.revision_ref,
+                        ),
+                        "content",
                     )?
                     .get(),
                 }
@@ -293,15 +315,12 @@ async fn observe_once(
             });
             continue;
         };
-        let fence = match observation_fence(admission, target_session, true).await {
-            Ok(None) if target_session != session => {
-                // Logout commits the terminal row before retiring the positioned actor.
-                // Skip that incarnation while the other players keep their projection.
-                skip_entity(&mut skipped, entity, "peer_session_ended");
-                continue;
-            }
-            result => read_result(result, failure, "fence")?,
-        };
+        let fence = read_result(
+            observation_fence(admission, target_session, true)
+                .await,
+            failure,
+            "fence",
+        )?;
         if target_session == session && fence != own_fence {
             return note_none(None, "revision");
         }
@@ -399,12 +418,15 @@ async fn observe_once(
         {
             return note_none(None, "conditions");
         }
-        // Staff invisibility can suppress an outfit for peers. Invisible (Utana Vid)
-        // keeps the caster observable to players and uses the regular look projection.
+        // Crystal 201189f8 protocolgame.cpp:9233 and player.cpp:1383-1396: an
+        // invisible player remains observable, but other players receive no outfit.
         if empty_outfit
             && target_session != session
-            && admission.states.staff_world.invisible(*actor)
-            && admission.states.staff_world.group(observer) < 4
+            && (admission.states.staff_world.invisible(*actor)
+                && admission.states.staff_world.group(observer) < 4
+                || player.equipped_invisible()
+                || spell.invisible_at(now)
+                || owned.invisible_at(now))
         {
             look = wire::Look::EmptyOutfit;
         } else if let Some(temporary) = spell_look.or(owned_look) {
@@ -461,18 +483,21 @@ fn temporary(
     Some(match value {
         None => None,
         Some(TemporaryDisplayedAppearance::Outfit(selection)) => {
-            let registry = generation.native_gameplay()?.spell_appearances()?;
-            let member = registry.for_selection(look_type?, selection)?;
-            if member.source_digest() != content.source_digest()
-                || selection
-                    .colours
-                    .iter()
-                    .any(|c| *c >= content.palette_size())
-            {
+            let look_type = look_type?;
+            if selection.colours.iter().any(|c| *c >= content.palette_size()) {
                 return None;
             }
+            // Committed movement owns this built-in outfit. Other temporary selections
+            // still require membership in the pinned spell appearance registry.
+            if look_type != SWIMMING_LOOK_TYPE || *selection != swimming_selection() {
+                let registry = generation.native_gameplay()?.spell_appearances()?;
+                let member = registry.for_selection(look_type, selection)?;
+                if member.source_digest() != content.source_digest() {
+                    return None;
+                }
+            }
             Some(wire::Look::Outfit {
-                look_type: member.look_type(),
+                look_type,
                 colours: selection.colours,
                 addons: selection.addons,
             })

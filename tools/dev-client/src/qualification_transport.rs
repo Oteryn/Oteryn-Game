@@ -2,11 +2,6 @@
 use std::cell::RefCell;
 use std::future::Future;
 use std::io;
-use std::pin::Pin;
-use std::task::{Context, Poll};
-
-use oteryn_session_tcp::TcpTlsStream;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 const MAX_CAPTURE_BYTES: usize = 256 * 1024;
 const MAX_JOURNEY_BYTES: usize = 8 * 1024 * 1024;
@@ -58,85 +53,73 @@ fn record(buffer: &mut Vec<u8>, bytes: &[u8], limit: usize) -> io::Result<()> {
     Ok(())
 }
 
-/// The dev-client TLS stream with optional qualification capture.
-#[derive(Debug)]
-pub struct QualificationTransport(pub(super) TcpTlsStream);
-
-impl AsyncRead for QualificationTransport {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buffer: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        let start = buffer.filled().len();
-        let result = Pin::new(&mut self.0).poll_read(cx, buffer);
-        if matches!(result, Poll::Ready(Ok(()))) {
-            let bytes = &buffer.filled()[start..];
-            for (capture, limit) in [(&EXCHANGE, MAX_CAPTURE_BYTES), (&JOURNEY, MAX_JOURNEY_BYTES)] {
-                if let Ok(Err(error)) = capture.try_with(|exchange| {
-                    record(&mut exchange.borrow_mut().inbound, bytes, limit)
-                }) {
-                    return Poll::Ready(Err(error));
-                }
-            }
+fn with_exchange(
+    mut record_exchange: impl FnMut(&mut QualificationExchange, usize) -> io::Result<()>,
+) -> io::Result<()> {
+    for (capture, limit) in [
+        (&EXCHANGE, MAX_CAPTURE_BYTES),
+        (&JOURNEY, MAX_JOURNEY_BYTES),
+    ] {
+        if let Ok(result) =
+            capture.try_with(|exchange| record_exchange(&mut exchange.borrow_mut(), limit))
+        {
+            result?;
         }
-        result
     }
+    Ok(())
 }
 
-impl AsyncWrite for QualificationTransport {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bytes: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        let result = Pin::new(&mut self.0).poll_write(cx, bytes);
-        if let Poll::Ready(Ok(written)) = result {
-            for (capture, limit) in [(&EXCHANGE, MAX_CAPTURE_BYTES), (&JOURNEY, MAX_JOURNEY_BYTES)] {
-                if let Ok(Err(error)) = capture.try_with(|exchange| {
-                    let mut exchange = exchange.borrow_mut();
-                    let outbound = exchange.outbound.len();
-                    let inbound = exchange.inbound.len();
-                    record(&mut exchange.outbound, &bytes[..written], limit)?;
-                    if written != 0 {
-                        exchange.write_offsets.push((outbound, inbound));
-                    }
-                    Ok(())
-                }) {
-                    return Poll::Ready(Err(error));
-                }
-            }
+pub(super) fn record_read(bytes: &[u8]) -> io::Result<()> {
+    with_exchange(|exchange, limit| record(&mut exchange.inbound, bytes, limit))
+}
+
+pub(super) fn record_write(bytes: &[u8]) -> io::Result<()> {
+    with_exchange(|exchange, limit| {
+        if bytes.is_empty() {
+            return Ok(());
         }
-        result
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_shutdown(cx)
-    }
+        let offset = (exchange.outbound.len(), exchange.inbound.len());
+        record(&mut exchange.outbound, bytes, limit)?;
+        exchange.write_offsets.push(offset);
+        Ok(())
+    })
 }
 
 /// Drive the shipped equipment drag state and inventory command handler.
 pub async fn qualification_drag_equipped_to_backpack<S: oteryn_session::SessionStream>(
     session: &mut oteryn_session::Session<S>,
     handle: oteryn_session::ItemHandle,
-) -> Result<oteryn_client_runtime::inventory::MoveResponse, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<oteryn_client_runtime::inventory::MoveResponse, Box<dyn std::error::Error + Send + Sync>>
+{
     use oteryn_client_runtime::inventory::{self, ItemMoveDestination};
     use oteryn_client_ui::inventory::movement::{DragItem, Movement};
 
-    let item = session.inventory()
-        .and_then(|inventory| inventory.equipment.iter().find(|entry| entry.item.handle == handle))
+    let item = session
+        .inventory()
+        .and_then(|inventory| {
+            inventory
+                .equipment
+                .iter()
+                .find(|entry| entry.item.handle == handle)
+        })
         .ok_or("equipped drag source is absent")?;
     let mut movement = Movement::default();
-    if !movement.begin(DragItem { equipped: true, handle, count: item.item.count.get() }) {
+    if !movement.begin(DragItem {
+        equipped: true,
+        handle,
+        count: item.item.count.get(),
+    }) {
         return Err("equipment drag was not started".into());
     }
-    let request = movement.drop_on(Some(ItemMoveDestination::MainBackpack), session.is_selected(61))
+    let request = movement
+        .drop_on(
+            Some(ItemMoveDestination::MainBackpack),
+            session.is_selected(61),
+        )
         .ok_or("equipment drag did not produce a backpack drop")?;
-    inventory::send(session, request).await?.ok_or_else(|| "equipment drag is unavailable".into())
+    inventory::send(session, request)
+        .await?
+        .ok_or_else(|| "equipment drag is unavailable".into())
 }
 
 /// Identity of the current Linux node-boot runner, including the process start tick.
@@ -240,7 +223,8 @@ fn mana_history(
             return false;
         }
         if mana != last.1 {
-            credit_deadline_ms = (mana < max_mana).then_some(elapsed_ms.saturating_add(FED_MANA_INTERVAL_MS));
+            credit_deadline_ms =
+                (mana < max_mana).then_some(elapsed_ms.saturating_add(FED_MANA_INTERVAL_MS));
             if let Some(previous) = last_credit_ms {
                 if elapsed_ms.checked_sub(previous) != Some(FED_MANA_INTERVAL_MS) {
                     return false;

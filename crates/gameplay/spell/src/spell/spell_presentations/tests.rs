@@ -9,6 +9,26 @@ use {
     oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
 };
 
+#[test]
+fn crystal_equipment_bond_cues_resolve_from_committed_client_bindings() {
+    let bindings: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../../../../../content/presentations/bindings/client-ids.json"
+    ))
+    .unwrap();
+    for colour in ["green", "pink"] {
+        let key = format!("canary.appearance:effect/{colour}_tigerclash");
+        let id = bindings["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["key"] == key)
+            .and_then(|row| row["client_id"].as_u64())
+            .and_then(|id| u16::try_from(id).ok())
+            .unwrap();
+        assert!(matches!(resolve_source_cue(&key), Some(Cue::Effect(bound)) if bound == id));
+    }
+}
+
 fn id(tag: u8) -> [u8; 16] {
     [1, 0x90, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag]
 }
@@ -116,7 +136,6 @@ pub fn prepared(
         batch,
         cause,
         events: vec![event; count],
-        damage_targets: Vec::new(),
         tiles: vec![],
         source_origin: runtime.read_actor_position(caster).unwrap().position(),
     }
@@ -143,7 +162,7 @@ fn unrelated_publication_preserves_pending_original_hold_and_replay_emits_nothin
         .unwrap();
     let staged = runtime.stage_spell_batch(&unrelated.batch).unwrap();
     let receipt = runtime.commit_spell_batch(staged).unwrap();
-    owner.install_preflighted(unrelated, &receipt, DamageElement::Physical);
+    owner.install_preflighted(unrelated, &receipt);
     assert_eq!(owner.take_for_current_publisher(&runtime).unwrap().len(), 3);
     owner
         .validate_prepared(&runtime, &original, &original.batch)
@@ -151,7 +170,7 @@ fn unrelated_publication_preserves_pending_original_hold_and_replay_emits_nothin
     let batch = original.batch.clone();
     let staged = runtime.stage_spell_batch(&batch).unwrap();
     let receipt = runtime.commit_spell_batch(staged).unwrap();
-    owner.install_preflighted(original, &receipt, DamageElement::Physical);
+    owner.install_preflighted(original, &receipt);
     assert_eq!(owner.take_for_current_publisher(&runtime).unwrap().len(), 2);
     let replay = prepared(&mut owner, &runtime, caster, session, 1, 2);
     owner
@@ -160,7 +179,7 @@ fn unrelated_publication_preserves_pending_original_hold_and_replay_emits_nothin
     let staged = runtime.stage_spell_batch(&batch).unwrap();
     let receipt = runtime.commit_spell_batch(staged).unwrap();
     assert!(!receipt.applied);
-    owner.install_preflighted(replay, &receipt, DamageElement::Physical);
+    owner.install_preflighted(replay, &receipt);
     assert!(
         owner
             .take_for_current_publisher(&runtime)
@@ -201,7 +220,6 @@ fn unknown_cast_holds_entire_queue_budget_until_known_noncommit() {
         batch: original.batch.clone(),
         cause: original.cause.clone(),
         events: original.events.clone(),
-        damage_targets: Vec::new(),
         tiles: vec![],
         source_origin: original.source_origin,
     };
@@ -231,7 +249,7 @@ pub fn commit_fixture(
         .unwrap();
     let staged = runtime.stage_spell_batch(&prepared.batch).unwrap();
     let receipt = runtime.commit_spell_batch(staged).unwrap();
-    owner.install_preflighted(prepared, &receipt, DamageElement::Physical);
+    owner.install_preflighted(prepared, &receipt);
 }
 
 /// Commit a sound through the same physical cast receipt as the production outbox.
@@ -249,7 +267,7 @@ pub fn commit_sound_fixture(
         .unwrap();
     let staged = runtime.stage_spell_batch(&prepared.batch).unwrap();
     let receipt = runtime.commit_spell_batch(staged).unwrap();
-    owner.install_preflighted(prepared, &receipt, DamageElement::Physical);
+    owner.install_preflighted(prepared, &receipt);
 }
 
 /// Actual source activation/decoder and committed Channel owner; this fixture
@@ -453,80 +471,4 @@ fn ordinary_passive_cue_rejects_retired_current_owner_before_preparing() {
     assert_eq!(batch, before);
     assert!(owner.pending.is_empty());
     assert!(owner.held.is_empty());
-}
-
-#[test]
-fn native_haste_profiles_admit_the_authored_magic_green_cue() {
-    let (active, runtime, actor, session) = ordinary_passive_cue_fixture();
-    for key in ["charge", "haste", "strong_haste", "swift_foot"] {
-        let (index, definition) =
-            ordinary_passive_cue_definition(&active, &format!("candidate:spell/{key}"));
-        let sound = definition
-            .authored
-            .as_ref()
-            .and_then(|source| source.header.presentation.as_ref())
-            .and_then(|presentation| presentation.cast_cue.as_deref())
-            .unwrap();
-        let mut owner = SpellPresentationOwner::new(&runtime);
-        let mut batch = ordinary_passive_cue_batch(actor, session);
-        let prepared = owner.prepare_source_definition(
-            &runtime,
-            &active,
-            index,
-            &definition,
-            &mut batch,
-            vec![
-                ordinary_passive_cue_request(actor, sound),
-                ordinary_passive_cue_request(actor, SOURCE_MAGIC_GREEN_CUE),
-            ],
-        );
-        assert_eq!(
-            prepared.map(|cue| cue
-                .events
-                .into_iter()
-                .map(|event| event.cue)
-                .collect::<Vec<_>>()),
-            Ok(vec![resolve_source_cue(sound).unwrap(), Cue::Effect(15)]),
-            "{key}"
-        );
-    }
-}
-
-#[test]
-fn named_summon_uses_the_registered_teleport_cue() {
-    let (active, runtime, actor, session) = ordinary_passive_cue_fixture();
-    let (index, definition) =
-        ordinary_passive_cue_definition(&active, "candidate:spell/summon_creature");
-    let mut owner = SpellPresentationOwner::new(&runtime);
-    let mut batch = ordinary_passive_cue_batch(actor, session);
-    let prepared = owner.prepare_source_definition(
-        &runtime,
-        &active,
-        index,
-        &definition,
-        &mut batch,
-        vec![ordinary_passive_cue_request(actor, SOURCE_TELEPORT_CUE)],
-    );
-    assert_eq!(
-        prepared.map(|cue| cue
-            .events
-            .into_iter()
-            .map(|event| event.cue)
-            .collect::<Vec<_>>()),
-        Ok(vec![Cue::Effect(11)])
-    );
-
-    let (index, definition) = ordinary_passive_cue_definition(&active, "candidate:spell/charge");
-    let mut batch = ordinary_passive_cue_batch(actor, session);
-    assert!(matches!(
-        owner.prepare_source_definition(
-            &runtime,
-            &active,
-            index,
-            &definition,
-            &mut batch,
-            vec![ordinary_passive_cue_request(actor, SOURCE_TELEPORT_CUE)]
-        ),
-        Err(Error::UnqualifiedSource)
-    ));
 }

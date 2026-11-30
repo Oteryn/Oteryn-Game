@@ -23,6 +23,108 @@ use tokio::io::DuplexStream;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+#[test]
+fn frame_error_classifies_serve_termination() -> TestResult {
+    use std::io::{Error, ErrorKind};
+    use tokio_rustls::rustls::{AlertDescription, Error as TlsError};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            let authority = SlowOwner::default();
+            let (mut server, _client) = tokio::io::duplex(1 << 20);
+            let mut admitted = admitted(false)?;
+            let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+            let mut session = runtime
+                .block_on(setup::prepare(
+                    &mut server,
+                    &mut admitted,
+                    &authority,
+                    IDLE_LIVENESS,
+                    actor,
+                    observation(),
+                    integrity::Integrity::default(),
+                ))
+                .map_err(|_| "prepare connection")?;
+
+            const COMMAND: u8 = MessageType::ClientCommand as u8;
+            let cases: [(std::io::Result<&[u8]>, &str); 8] = [
+                (
+                    Ok(&[0, 0, 0, 8, 8, COMMAND, 0xff]),
+                    "kind=eof closed_by=peer_eof bytes_read=7 frame_type=7",
+                ),
+                (
+                    Err(ErrorKind::ConnectionReset.into()),
+                    "kind=reset closed_by=peer_reset bytes_read=0",
+                ),
+                (
+                    Err(Error::new(
+                        ErrorKind::InvalidData,
+                        TlsError::AlertReceived(AlertDescription::DecodeError),
+                    )),
+                    "kind=tls_alert closed_by=peer_tls_alert bytes_read=0",
+                ),
+                (
+                    Ok(&[0, 0, 0, 0]),
+                    "kind=length_limit closed_by=local_refusal bytes_read=4",
+                ),
+                (
+                    Err(Error::new(ErrorKind::InvalidData, TlsError::DecryptError)),
+                    "kind=decode closed_by=local_refusal bytes_read=0",
+                ),
+                (
+                    Ok(&[0, 0, 0, 4, 8, COMMAND, 0x22, 0xff]),
+                    "kind=decode closed_by=local_refusal bytes_read=8 frame_type=7",
+                ),
+                (
+                    Ok(&[0, 0, 0, 4, 8, 0x7f, 0x22, 0]),
+                    "kind=unknown_frame_type closed_by=local_refusal bytes_read=8 frame_type=127",
+                ),
+                (
+                    Err(ErrorKind::BrokenPipe.into()),
+                    "kind=unknown closed_by=unknown bytes_read=0",
+                ),
+            ];
+            for (input, expected) in cases {
+                session.frames = FrameReader::default();
+                let frame = match input {
+                    Ok(mut bytes) => runtime.block_on(session.frames.next(&mut bytes)),
+                    Err(error) => Err(error),
+                };
+                let read_failed = frame.is_err();
+                let mut end = None;
+                let lines = oteryn_error_codes::capture(|| {
+                    end = Some(runtime.block_on(receive(
+                        &mut server,
+                        &authority,
+                        &mut session,
+                        Next::Frame(frame),
+                    )));
+                });
+                assert!(matches!(
+                    (read_failed, end),
+                    (true, Some(Err(ServeEnd::Disconnected)))
+                        | (false, Some(Err(ServeEnd::Closed(_))))
+                ));
+                let mut events = lines.iter().filter_map(|line| {
+                    line.split_once(" event=frame_error ")
+                        .map(|(_, fields)| fields)
+                });
+                assert_eq!(events.next(), Some(expected));
+                assert_eq!(events.next(), None);
+            }
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "frame error test thread panicked")?
+}
+
+#[path = "inbound/portal_connection_tests.rs"]
+mod portal_connection_tests;
+
 const FIELD: WorldTilePosition = WorldTilePosition {
     x: 300,
     y: 300,
@@ -50,14 +152,38 @@ struct SlowOwner {
     vitals_delay: Cell<std::time::Duration>,
     browse_reads: Cell<usize>,
     sound_reads: Cell<usize>,
-    trade_terminalized: Cell<u64>,
     step_calls: Cell<usize>,
     last_step: Cell<Option<StepDirection>>,
     pending_successor: Cell<Option<AdmittedSession>>,
     switch_checks: Cell<usize>,
+    event_use: Cell<Option<EventUseError>>,
+    event_use_calls: Cell<usize>,
+    move_once: Cell<bool>,
+    map_failure: Cell<Option<MapViewError>>,
+    probe_pass: Option<tokio::sync::Notify>,
+    probe_pass_active: Cell<bool>,
 }
 
 impl FreshAdmissionAuthority for SlowOwner {
+    async fn use_event_world_object(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> Result<Option<UseOutcome>, EventUseError> {
+        self.event_use_calls.set(self.event_use_calls.get() + 1);
+        self.event_use.take().map_or(Ok(None), Err)
+    }
+
+    async fn account_closure_check(&self, _: AdmittedSession) -> bool {
+        if let Some(release) = &self.probe_pass {
+            self.probe_pass_active.set(true);
+            release.notified().await;
+            self.probe_pass_active.set(false);
+        }
+        false
+    }
+
     async fn observe_current_actor_movement_effects(
         &self,
         actor: ExactActorRef,
@@ -93,20 +219,15 @@ impl FreshAdmissionAuthority for SlowOwner {
     async fn step(&self, _actor: ExactActorRef, direction: StepDirection) -> StepOutcome {
         self.step_calls.set(self.step_calls.get() + 1);
         self.last_step.set(Some(direction));
+        if self.move_once.replace(false) {
+            let mut moved = observation();
+            moved.actor_position.x += 1;
+            return StepOutcome {
+                disposition: StepDisposition::Moved,
+                moved_to: Some(moved),
+            };
+        }
         StepOutcome::rejected()
-    }
-
-    async fn player_trade_item_available(
-        &self,
-        _: ExactActorRef,
-        _: UseCommand,
-        _: Option<ItemKey>,
-    ) -> Option<bool> {
-        None
-    }
-
-    fn player_trade_terminalized(&self, _: GameSessionId, command: u64) {
-        self.trade_terminalized.set(command);
     }
 
     async fn pending_activity_switch(
@@ -160,18 +281,17 @@ impl FreshAdmissionAuthority for SlowOwner {
         ))
     }
 
-    async fn observe_presentation(
+    async fn observe_sounds(
         &self,
         _actor: ExactActorRef,
         _session: GameSessionId,
         _after: u64,
-    ) -> Option<crate::gameplay_transport::connection::SoundObservation> {
+    ) -> Option<(
+        u64,
+        Vec<oteryn_protocol_oteryn::presentation::PresentationEvent>,
+    )> {
         self.sound_reads.set(self.sound_reads.get() + 1);
-        Some(crate::gameplay_transport::connection::SoundObservation {
-            cursor: 1,
-            events: Vec::new(),
-            item_effect_decisions: Vec::new(),
-        })
+        Some((1, Vec::new()))
     }
 
     async fn admit(
@@ -193,6 +313,7 @@ impl FreshAdmissionAuthority for SlowOwner {
         &self,
         _actor: ExactActorRef,
         _session: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> Option<(u64, crate::gameplay_transport::actor_spell::ActorVitals)> {
         let delay = self.vitals_delay.get();
         if !delay.is_zero() {
@@ -280,6 +401,9 @@ impl FreshAdmissionAuthority for SlowOwner {
         _items: &mut SessionItemView,
     ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
         if view.revision() != 0 {
+            if let Some(error) = self.map_failure.take() {
+                return Some(Err(error));
+            }
             return Some(Ok(None));
         }
         // This fixed map owner serves a valid empty snapshot, then no changes. The test
@@ -523,7 +647,7 @@ fn periodic_named_visibility_holder_busy_keeps_admitted_peer_live() -> TestResul
                         .await.map_err(|_| "visibility did not recover")?.is_none());
                     authority.named_refusal.set(Some(AdmissionRefusal::Rejected));
                     assert!(matches!(receive(&mut server, &authority, &mut session, Next::Visibility)
-                        .await, Err(ServeEnd::Server { .. })));
+                        .await, Err(ServeEnd::Disconnected)));
                     Ok(())
                 })
         })?
@@ -609,137 +733,6 @@ fn slow_vitals_refresh_services_ready_chat_before_next_vitals() -> TestResult {
         })?
         .join()
         .map_err(|_| "periodic scheduler test thread panicked")?
-}
-
-#[test]
-fn fed_sorcerer_publishes_mana_every_three_seconds_after_a_late_tick() -> TestResult {
-    use crate::spell::actor_conditions::{eat_food, stage_source_owner_cycle};
-    use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
-    use oteryn_gameplay_foundation::foundation::condition::TickFacts;
-    use oteryn_protocol_oteryn::actor_spell::decode_actor_vitals;
-    use oteryn_protocol_oteryn::{decode_state_delta, decode_wire_envelope};
-    use oteryn_simulation_determinism::SemanticTimeMicros;
-    use std::cell::RefCell;
-    use std::time::Duration;
-    use tokio::io::AsyncReadExt;
-    use tokio::time::{Instant, advance};
-
-    struct FedSorcerer {
-        state: RefCell<PlayerSpellState>,
-        started: Instant,
-    }
-
-    impl FreshAdmissionAuthority for FedSorcerer {
-        async fn admit(
-            &self,
-            _: FreshAdmissionAttempt<'_>,
-        ) -> Result<AdmittedSession, AdmissionRefusal> {
-            Err(AdmissionRefusal::Rejected)
-        }
-
-        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
-            Some(observation())
-        }
-
-        async fn observe_vitals(
-            &self,
-            _: ExactActorRef,
-            _: GameSessionId,
-        ) -> Option<(u64, ActorVitals)> {
-            let state = self.state.borrow();
-            Some((state.revision(), state.vitals()))
-        }
-
-        async fn tick_vitals(
-            &self,
-            _: ExactActorRef,
-            _: GameSessionId,
-        ) -> Option<(u64, ActorVitals)> {
-            let now = SemanticTimeMicros::from_micros(self.started.elapsed().as_micros() as u64);
-            let mut state = self.state.borrow_mut();
-            let cycle =
-                stage_source_owner_cycle(&state, now, Some(TickFacts::default()), None).ok()??;
-            *state = cycle.next;
-            cycle
-                .publish_vitals
-                .then(|| (state.revision(), state.vitals()))
-        }
-    }
-
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| -> TestResult {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .start_paused(true)
-                .build()?
-                .block_on(async {
-                    let mut state = PlayerSpellState::new(
-                        CharacterCastFacts {
-                            vocation: crate::spell::Vocation::Sorcerer,
-                            level: 15,
-                            max_health: 220,
-                            max_mana: 300,
-                            ..crate::gameplay_transport::actor_spell::tests::FACTS
-                        },
-                        0,
-                        0,
-                    )
-                    .ok_or("Sorcerer state")?;
-                    state
-                        .make_playable(SemanticTimeMicros::from_micros(0))
-                        .map_err(|_| "playable actor")?;
-                    state.restore_saved_vitals(220, 292);
-                    eat_food(&mut state, 180, 0).map_err(|_| "eat meat")?;
-                    let authority = FedSorcerer {
-                        state: RefCell::new(state),
-                        started: Instant::now(),
-                    };
-                    let mut admitted = admitted(false)?;
-                    let (mut snapshot_stream, _snapshot_peer) = tokio::io::duplex(1 << 20);
-                    let actor = admitted.runtime_actor.ok_or("fixture actor")?;
-                    let mut session = setup::prepare(
-                        &mut snapshot_stream,
-                        &mut admitted,
-                        &authority,
-                        IDLE_LIVENESS,
-                        actor,
-                        observation(),
-                        integrity::Integrity::default(),
-                    )
-                    .await
-                    .map_err(|_| "prepare connection")?;
-                    let (mut server, mut client) = tokio::io::duplex(1 << 16);
-                    let mut published = Vec::new();
-                    let mut last_mana = 292;
-                    // One refresh reaches the owner late, then sampling returns to its usual phase.
-                    for ms in [1000, 2000, 3000, 4132, 5000, 6000, 7000, 8000, 9000] {
-                        advance(Duration::from_millis(ms) - authority.started.elapsed()).await;
-                        let before = session.admitted.continuity.vitals_revision;
-                        refresh::serene(&mut server, &authority, &mut session)
-                            .await
-                            .map_err(|_| "vitals refresh")?;
-                        if session.admitted.continuity.vitals_revision != before {
-                            let mut frame = vec![0; client.read_u32().await? as usize];
-                            client.read_exact(&mut frame).await?;
-                            let delta =
-                                decode_state_delta(decode_wire_envelope(&frame)?.payload())?;
-                            assert_eq!(delta.domain_id, STATE_DOMAIN_ACTOR_VITALS);
-                            let mana = decode_actor_vitals(delta.payload)
-                                .map_err(|_| "vitals delta")?
-                                .mana;
-                            if mana != last_mana {
-                                published.push((authority.started.elapsed().as_millis(), mana));
-                                last_mana = mana;
-                            }
-                        }
-                    }
-                    assert_eq!(published, [(3000, 294), (6000, 296), (9000, 298)]);
-                    Ok(())
-                })
-        })?
-        .join()
-        .map_err(|_| "mana cadence test thread panicked")?
 }
 
 #[test]
@@ -1197,28 +1190,23 @@ fn activity_noninitiator_serve_barrier_fences_two_already_queued_frames() -> Tes
 mod native_idle_cues_tests;
 
 #[test]
-fn unavailable_use_returns_command_refused_and_keeps_connection_open() -> TestResult {
+fn command_disconnect_logs_one_source_per_failure() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
-            tokio::runtime::Builder::new_current_thread()
+        .spawn(|| -> TestResult {
+            let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
-                .start_paused(true)
-                .build()?
-                .block_on(async {
-                    use oteryn_protocol_oteryn::world_object::{
-                        COMMAND_TYPE_USE_INTENT, UseIntent, UseTarget, encode_item_use_intent,
-                    };
-                    let authority = SlowOwner::default();
-                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-                    let mut admitted = admitted(true)?;
-                    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                        &[4, 6, 12, 14, 15, 18, 230],
-                    )
-                    .ok_or("USE capability")?;
-                    let actor = admitted.runtime_actor.ok_or("fixture actor")?;
-                    let mut session = setup::prepare(
+                .build()?;
+            for (sequence_exhausted, source, error) in [
+                (false, "cooldowns.write_batch.write_frame", "BrokenPipe"),
+                (true, "command.execute.result_sequence", "none"),
+            ] {
+                let authority = SlowOwner::default();
+                let (mut server, client) = tokio::io::duplex(1 << 20);
+                let mut admitted = admitted(false)?;
+                let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+                let mut session = runtime
+                    .block_on(setup::prepare(
                         &mut server,
                         &mut admitted,
                         &authority,
@@ -1226,56 +1214,52 @@ fn unavailable_use_returns_command_refused_and_keeps_connection_open() -> TestRe
                         actor,
                         observation(),
                         integrity::Integrity::default(),
-                    )
-                    .await
+                    ))
                     .map_err(|_| "prepare connection")?;
-                    let payload = encode_item_use_intent(&UseIntent {
-                        target: UseTarget::ItemByDefinition(std::num::NonZeroU32::MIN),
-                        use_with: None,
-                        use_with_map_item: None,
-                        use_with_position: None,
-                    })
-                    .map_err(|error| format!("{error:?}"))?;
-                    for (id, body) in [(1, payload.as_slice()), (2, &[0xff][..])] {
-                        write_frame(
-                            &mut client,
-                            &command_frame(id, COMMAND_TYPE_USE_INTENT, body)?,
-                        )
-                        .await?;
-                        execute_ready_frame(&mut server, &authority, &mut session).await?;
-                        loop {
-                            use tokio::io::AsyncReadExt;
-                            let length = client.read_u32().await?;
-                            let mut frame = vec![0; usize::try_from(length)?];
-                            client.read_exact(&mut frame).await?;
-                            let envelope = decode_wire_envelope(&frame)?;
-                            if envelope.message_type() != MessageType::CommandResult {
-                                continue;
-                            }
-                            let result =
-                                oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
-                            assert_eq!(
-                                (result.command_id, result.status),
-                                (id, CommandStatus::Rejected)
-                            );
-                            if id == 1 {
-                                assert_eq!(
-                                    result.error_code,
-                                    FoundationProtocolError::CommandRefused.code()
-                                );
-                                assert!(result.payload.is_empty());
-                                assert_eq!(authority.trade_terminalized.get(), 0);
-                            } else {
-                                assert_eq!(result.error_code, 0);
-                            }
-                            break;
-                        }
-                    }
-                    assert_eq!(session.admitted.continuity.next_command_id, 3);
-                    assert_eq!(authority.trade_terminalized.get(), 2);
-                    Ok(())
-                })
+                if sequence_exhausted {
+                    // Ingress still sees the valid pre-dispatch sequence. Result allocation
+                    // reads the continuity sequence after refreshing cooldowns.
+                    session.admitted.continuity.server_sequence = u64::MAX;
+                } else {
+                    drop(client);
+                }
+                let input = Input {
+                    frame: command_frame(
+                        1,
+                        oteryn_protocol_oteryn::cyclopedia::COMMAND_TYPE_CYCLOPEDIA_QUERY,
+                        &[],
+                    )?,
+                    arrived_while_buffered: false,
+                    buffered_original: false,
+                    received_at: tokio::time::Instant::now(),
+                };
+                let lines = oteryn_error_codes::capture(|| {
+                    assert!(matches!(
+                        runtime.block_on(command::execute(
+                            &mut server,
+                            &authority,
+                            &mut session,
+                            input,
+                        )),
+                        Err(ServeEnd::Failure {
+                            command_id: Some(1),
+                            ..
+                        })
+                    ));
+                });
+                let disconnects = lines
+                    .iter()
+                    .filter(|line| line.contains("event=serve_disconnect "))
+                    .collect::<Vec<_>>();
+                assert_eq!(disconnects.len(), 1, "{source}: {lines:?}");
+                let line = disconnects[0];
+                assert!(line.contains(&format!("source={source} ")), "{line}");
+                assert!(line.contains("command_id=1 "), "{line}");
+                assert!(line.contains(" elapsed_ms="), "{line}");
+                assert!(line.ends_with(&format!("error={error}")), "{line}");
+            }
+            Ok(())
         })?
         .join()
-        .map_err(|_| "unavailable USE fixture thread panicked")?
+        .map_err(|_| "command disconnect test panicked")?
 }

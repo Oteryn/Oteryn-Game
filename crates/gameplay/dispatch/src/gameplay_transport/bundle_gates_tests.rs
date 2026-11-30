@@ -330,8 +330,8 @@ const INVENTORY: &[Entry] = &[
         plan: "world item casts",
         accessor: "gate_world_item_cast",
         key: "",
-        state: Gate::AllocatedOpen {
-            task: "MAGIC-ITEMS-1",
+        state: Gate::Closed {
+            owners: &["MAGIC-SUMMON-1", "MAGIC-ITEMS-1"],
         },
         calls: &[("gameplay_transport/world_item_cast.rs", 2)],
     },
@@ -898,11 +898,6 @@ fn every_gate_names_its_opener_or_owner() -> Result<(), Box<dyn std::error::Erro
                     assert_eq!(entry.key, "");
                     continue;
                 }
-                if task == "MAGIC-ITEMS-1" {
-                    assert_eq!(entry.accessor, "gate_world_item_cast");
-                    assert_eq!(entry.key, "");
-                    continue;
-                }
                 assert_eq!(task, "FIELD-RUNES-1");
                 let contract: serde_json::Value = serde_json::from_str(include_str!(
                     "../../../../../docs/contracts/protocol-oteryn/v1/registry/capabilities/0091-field-runes-v1.json"
@@ -945,23 +940,6 @@ fn every_gate_is_recorded_in_the_plan_row() {
             clause.contains(entry.plan) && names.iter().all(|name| clause.contains(name.as_str()))
         })
     };
-    let check_owners = |entry: &Entry, owners: &[&str]| {
-        for owner in owners {
-            assert!(
-                plan.lines()
-                    .any(|line| line.starts_with(&format!("| {owner} |"))),
-                "gate `{}` names `{owner}`, which is not a plan batch",
-                entry.gate
-            );
-        }
-        let names: Vec<String> = owners.iter().map(|owner| (*owner).to_owned()).collect();
-        assert!(
-            clause(entry, &names),
-            "the plan row has no clause naming {owners:?} for `{}` ({})",
-            entry.gate,
-            entry.plan
-        );
-    };
     for entry in INVENTORY {
         match entry.state {
             Gate::Open { batch, pr } => {
@@ -972,11 +950,6 @@ fn every_gate_is_recorded_in_the_plan_row() {
                     entry.plan
                 );
             }
-            Gate::AllocatedOpen {
-                task: "MAGIC-ITEMS-1",
-            } => {
-                check_owners(entry, &["MAGIC-SUMMON-1", "MAGIC-ITEMS-1"]);
-            }
             Gate::AllocatedOpen { task } => {
                 assert!(
                     clause(entry, &[task.to_owned()]),
@@ -984,7 +957,23 @@ fn every_gate_is_recorded_in_the_plan_row() {
                     entry.gate
                 );
             }
-            Gate::Closed { owners } => check_owners(entry, owners),
+            Gate::Closed { owners } => {
+                for owner in owners {
+                    assert!(
+                        plan.lines()
+                            .any(|line| line.starts_with(&format!("| {owner} |"))),
+                        "closed gate `{}` names `{owner}`, which is not a plan batch",
+                        entry.gate
+                    );
+                }
+                let names: Vec<String> = owners.iter().map(|owner| (*owner).to_owned()).collect();
+                assert!(
+                    clause(entry, &names),
+                    "the plan row has no clause naming {owners:?} for `{}` ({})",
+                    entry.gate,
+                    entry.plan
+                );
+            }
             Gate::SourceWorldBranch => assert!(
                 clause(
                     entry,
@@ -1075,6 +1064,12 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ("gameplay_transport/postgres_tests/actor_motion.rs", 1),
     // Atelier resource fixtures bind a real Bundle with qualified room None.
     ("gameplay_transport/postgres_tests/atelier/wire_paid.rs", 1),
+    // Bakragore world-entry fixtures bind the scene room as their own source room;
+    // production Bundle closure is asserted separately.
+    (
+        "gameplay_transport/postgres_tests/bakragore_world_entry.rs",
+        3,
+    ),
     // Boss PG fixtures explicitly bind their activated source and Instance rooms.
     ("gameplay_transport/postgres_tests/boss_activity.rs", 3),
     // Primal's test-only source scene binds its actual pinned qualified/combat room.
@@ -1090,6 +1085,7 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     ("gameplay_transport/postgres_tests/cyclopedia.rs", 3),
     ("gameplay_transport/postgres_tests/dawnport_trial.rs", 1),
+    ("gameplay_transport/postgres_tests/depot_dice.rs", 1),
     // Q6's condition-potion fixture supplies only combat; its qualified room stays None.
     ("gameplay_transport/postgres_tests/condition_potions.rs", 1),
     // W05d's native Cake tile fixtures supply combat only, never qualification.
@@ -1125,7 +1121,7 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/m26_static_instance.rs",
         2,
     ),
-    ("gameplay_transport/postgres_tests/magic2_conjure.rs", 6),
+    ("gameplay_transport/postgres_tests/magic2_conjure.rs", 2),
     ("gameplay_transport/postgres_tests/newhaven_corruptor.rs", 1),
     (
         "gameplay_transport/postgres_tests/novelty_items/scenario.rs",
@@ -1211,6 +1207,17 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         2,
     ),
     ("gameplay_transport/postgres_tests/utility_runes.rs", 3),
+    // Published Soul War levers use the combat room and keep qualification closed.
+    (
+        "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
+        1,
+    ),
+    ("gameplay_transport/postgres_tests/w11_world_journeys.rs", 1),
+    // Published Soul War levers use the combat room and keep qualification closed.
+    (
+        "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
+        1,
+    ),
     // Wheel socket/unsocket fixtures add two explicit empty-room overrides;
     // the production qualified-room construction remains unchanged.
     ("gameplay_transport/postgres_tests/wheel_allocation.rs", 5),

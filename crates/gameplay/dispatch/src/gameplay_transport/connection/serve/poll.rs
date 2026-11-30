@@ -2,7 +2,7 @@
 
 use super::*;
 
-const REFRESH_SLOTS: u8 = 7;
+const PERIODIC_REFRESHES: u8 = 6;
 
 pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
@@ -15,9 +15,7 @@ pub(super) enum Next {
     QuestLog,
     Chat,
     Visibility,
-    Turn(CommittedTurn),
     Combat,
-    CombatUnlock,
     Chase,
     TargetMove,
     Npc,
@@ -37,9 +35,7 @@ impl Next {
             Self::QuestLog => "quest_log",
             Self::Chat => "chat",
             Self::Visibility => "visibility",
-            Self::Turn(_) => "turn",
             Self::Combat => "combat",
-            Self::CombatUnlock => "combat_unlock",
             Self::Chase => "chase",
             Self::TargetMove => "target_move",
             Self::Npc => "npc",
@@ -52,25 +48,6 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     authority: &A,
     session: &mut ServeState,
 ) -> Next {
-    if session
-        .admitted
-        .continuity
-        .combat
-        .sent
-        .is_some_and(|state| state.in_fight)
-    {
-        if session.combat_unlock_due.is_none() {
-            session.combat_unlock_due = authority
-                .combat_unlock_deadline(session.actor, session.admitted.game_session_id)
-                .await;
-        }
-    } else {
-        session.combat_unlock_due = None;
-    }
-    let combat_unlock_due = session.combat_unlock_due;
-    if combat_unlock_due.is_some_and(|due| due <= tokio::time::Instant::now()) {
-        return Next::CombatUnlock;
-    }
     // All futures are cancel-safe: the frame reader keeps partial bytes and a dropped
     // interval tick is not consumed. After periodic work, give ready input one turn
     // before timers: a slow refresh can otherwise remain due and starve even probe ACKs.
@@ -120,28 +97,9 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
                 None => std::future::pending().await,
             }
         });
-        let mut turns = std::pin::pin!(async {
-            if let Some(turns) = session.turns.as_mut() {
-                loop {
-                    match turns.recv().await {
-                        Ok(turn) => return turn,
-                        // Periodic visibility reconciles the current view on overflow.
-                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                        Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-            }
-            std::future::pending().await
-        });
         let mut npc_tick = std::pin::pin!(async {
             match session.npc_refresh.as_mut() {
                 Some(refresh) => refresh.tick().await,
-                None => std::future::pending().await,
-            }
-        });
-        let mut combat_unlock = std::pin::pin!(async {
-            match combat_unlock_due {
-                Some(due) => tokio::time::sleep_until(due).await,
                 None => std::future::pending().await,
             }
         });
@@ -192,9 +150,6 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
             None
         };
         let next = std::future::poll_fn(|context| {
-            if combat_unlock.as_mut().poll(context).is_ready() {
-                return std::task::Poll::Ready(Next::CombatUnlock);
-            }
             if input_after_refresh && let Some(next) = input(context) {
                 return std::task::Poll::Ready(next);
             }
@@ -206,18 +161,11 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
             }
             // A refresh (or its following input turn) may outlast the timer's period.
             // Rotate only after selecting a refresh: every continuously ready timer gets
-            // a turn even when Serene is always overdue or turn publications keep arriving.
+            // a turn within six refresh selections, even when Serene is always overdue.
             // Probe/server-message priority and the one input turn remain above this ring.
-            for offset in 0..REFRESH_SLOTS {
-                let refresh = (session.next_periodic_refresh + offset) % REFRESH_SLOTS;
+            for offset in 0..PERIODIC_REFRESHES {
+                let refresh = (session.next_periodic_refresh + offset) % PERIODIC_REFRESHES;
                 let (next, ready) = match refresh {
-                    6 => {
-                        if let std::task::Poll::Ready(turn) = turns.as_mut().poll(context) {
-                            session.next_periodic_refresh = 0;
-                            return std::task::Poll::Ready(Next::Turn(turn));
-                        }
-                        continue;
-                    }
                     0 => (Next::Serene, serene_tick.as_mut().poll(context)),
                     1 => (Next::QuestLog, quest_log_tick.as_mut().poll(context)),
                     2 => (Next::Chat, chat_tick.as_mut().poll(context)),
@@ -226,7 +174,7 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
                     _ => (Next::Npc, npc_tick.as_mut().poll(context)),
                 };
                 if ready.is_ready() {
-                    session.next_periodic_refresh = (refresh + 1) % REFRESH_SLOTS;
+                    session.next_periodic_refresh = (refresh + 1) % PERIODIC_REFRESHES;
                     return std::task::Poll::Ready(next);
                 }
             }
@@ -244,9 +192,7 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
                 | Next::QuestLog
                 | Next::Chat
                 | Next::Visibility
-                | Next::Turn(_)
                 | Next::Combat
-                | Next::CombatUnlock
                 | Next::Npc
         );
         next

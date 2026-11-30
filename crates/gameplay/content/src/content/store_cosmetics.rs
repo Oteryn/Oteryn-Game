@@ -33,7 +33,7 @@ struct Source {
 static CATALOGUE: LazyLock<Option<Document>> = LazyLock::new(|| {
     let document: Document = serde_json::from_slice(DOCUMENT).ok()?;
     // Catalogue size is independent of the existing 32-offer wire page.
-    (document.offers.len() <= 128 && document.offers.iter().all(|o| o.price > 0))
+    (document.offers.len() <= 256 && document.offers.iter().all(|o| o.price > 0))
         .then_some(document)
 });
 pub fn offers() -> Option<&'static [StoreCosmeticOffer]> {
@@ -154,6 +154,7 @@ mod tests {
             ("blade-dancer", 1745, 1746, 750),
             ("breezy-garb", 1245, 1246, 600),
             ("celestial-avenger", 1725, 1726, 870),
+            ("ceremonial-garb", 695, 694, 750),
             ("darklight-evoker", 1675, 1676, 1500),
             ("doom-knight", 1713, 1714, 600),
             ("dragon-knight", 1444, 1445, 870),
@@ -222,22 +223,63 @@ mod tests {
                 assert_eq!(owned.addon(&outfit_key, addon), UnlockFact::Compatible);
             }
         }
+        for (slug, male, female) in [
+            ("retro-citizen", 974, 975),
+            ("retro-hunter", 972, 973),
+            ("retro-knight", 970, 971),
+            ("retro-mage", 968, 969),
+        ] {
+            let offer_key = format!("store:outfit:{slug}");
+            let outfit_key = format!("oteryn:outfit.{}", slug.replace('-', "_"));
+            let offer = offer(&offer_key).ok_or_else(|| format!("missing {offer_key}"))?;
+            assert_eq!(
+                (offer.unlock_key.as_str(), offer.price),
+                (outfit_key.as_str(), 870)
+            );
+            assert_eq!(cosmetics.look_type(&outfit_key, Sex::Male), Some(male));
+            assert_eq!(cosmetics.look_type(&outfit_key, Sex::Female), Some(female));
+            assert_eq!(cosmetics.outfit_addon_count(&outfit_key), Some(0));
+            assert!(compatible(&cosmetics, offer));
+        }
+        let cohort: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../../../rulesets/economy/store/s06-global-offers.json"
+        ))?;
+        let mut mount_count = 0;
+        let mut outfit_count = 0;
+        for source in &cohort {
+            let offer = offer(source["offer_key"].as_str().ok_or("cohort offer key")?)
+                .ok_or("cohort offer")?;
+            assert_eq!(Some(offer.price), source["price"].as_u64());
+            assert_eq!(
+                Some(offer.unlock_key.as_str()),
+                source["cosmetic_key"].as_str()
+            );
+            assert!(compatible(&cosmetics, offer), "{}", offer.key);
+            if offer.preview.kind == 3 {
+                mount_count += 1;
+            } else {
+                outfit_count += 1;
+            }
+        }
         let offers = offers().ok_or("catalogue")?;
         assert_eq!(
             offers
                 .iter()
                 .filter(|offer| offer.category == "cosmetics.outfits")
                 .count(),
-            expected.len() + 3
+            expected.len() + 7 + outfit_count
         );
         assert_eq!(
             offers
                 .iter()
                 .filter(|offer| offer.category == "cosmetics.mounts")
                 .count(),
-            16
+            19 + mount_count
         );
-        assert_eq!(offers.len(), expected.len() + 3 + 16);
+        assert_eq!(
+            offers.len(),
+            expected.len() + 7 + outfit_count + 19 + mount_count
+        );
         Ok(())
     }
 

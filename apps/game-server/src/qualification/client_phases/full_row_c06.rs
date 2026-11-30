@@ -17,18 +17,11 @@ const BLANK_RUNE_ID: u32 = 3147;
 const STARTER_CONJURE: &str = "adori dis min vis";
 const ORDINARY_CONJURE: &str = "adori min vis";
 const CONJURED_CHARGES: u64 = 10;
+const THAIS_XODET: (u16, u16, i8) = (32398, 32222, -7);
 const XODET: &str = "oteryn:npc.xodet";
 const XODET_WANDER_RADIUS: u32 = 2;
-const THAIS_XODET: (u16, u16, i8) = (32398, 32222, -7);
-
-const PREPARATION: character_prep::Seeded = character_prep::Seeded {
-    profile: "c06-sorcerer",
-    reason: "C06 tests native rune purchase, conjure and use at the authored spell eligibility level.",
-};
-const PREREQUISITES: &str = "level-15-sorcerer";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    character_prep::declare_seeded("C06", PREREQUISITES, PREPARATION.reason);
     let started = std::time::Instant::now();
     let result =
         verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
@@ -36,11 +29,12 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let result = result.unwrap_or_else(|_| {
         Err("step=journey observed=timeout-240s need=all-native-replies-and-deltas".into())
     });
+    let result: TestResult = result.and(Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into()));
     if let Err(error) = &result {
         evidence(&format!("C06_GAP {error}"));
     }
     evidence(&format!(
-        "SEAM_EVIDENCE e2e_all scenario=C06.full status={} seconds={:.3} mode=seeded prerequisites={PREREQUISITES}{}",
+        "SEAM_EVIDENCE e2e_all scenario=C06.full status={} seconds={:.3}{}",
         if result.is_ok() { "PASS" } else { "FAIL" },
         started.elapsed().as_secs_f64(),
         if result.is_ok() {
@@ -52,15 +46,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let caster = character_prep::dedicated_character(clients, "NODE_BOOT_C06_CASTER_ACCOUNT").await?;
-    let (accounts, characters) = caster.replace_slot(clients, 1)?;
-    let scope = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
-    let peer = character_prep::dedicated_character(&scope, "NODE_BOOT_C06_PEER_ACCOUNT").await?;
-    let (accounts, characters) = peer.replace_slot(&scope, 0)?;
-    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..scope };
-    if clients.accounts.iter().any(|account| !requires_platform_grant(account)) {
-        return Err(super::full_row_c02::PLATFORM_ADMISSION_GAP.into());
-    }
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -74,13 +59,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let damage = provisioning::item_reference(&index, DAMAGE_RUNE_ID)?;
     let healing = provisioning::item_reference(&index, HEAL_RUNE_ID)?;
     let blank = provisioning::item_reference(&index, BLANK_RUNE_ID)?;
-    let mut client = PREPARATION.connect(clients, 0xc6, 1).await?;
+    let mut client = connect_world(clients, 0xc6).await?;
     // Xodet's pinned price is ten gold per blank rune. The second blank
     // makes the immediate repeat test cooldown rather than reagent absence.
     super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 20)
         .await
         .map_err(|error| format!("step=1 observed=fund-blank-runes:{error}"))?;
-    acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2, walk)
+    acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2)
         .await
         .map_err(|error| format!("step=1 item={BLANK_RUNE_ID} {error}"))?;
     check(1, client.last_server_sequence());
@@ -176,7 +161,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 190)
         .await
         .map_err(|e| format!("step=4 observed=fund-healing-runes:{e}"))?;
-    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2, walk)
+    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2)
         .await
         .map_err(|error| format!("step=4 item={HEAL_RUNE_ID} {error}"))?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
@@ -403,7 +388,18 @@ fn c06_gap_distinguishes_missing_placement_from_missing_route() {
     assert!(seller_gap(3174, 30, 1).contains("declared=30;placed=1"));
 }
 
-pub(super) async fn acquire(
+async fn acquire(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    npcs: &oteryn_world_bundle::npc::Table,
+    reference: NonZeroU32,
+    item_id: u32,
+    units: u32,
+) -> TestResult<u64> {
+    acquire_with_route(client, world, npcs, reference, item_id, units, walk).await
+}
+
+pub(super) async fn acquire_with_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,

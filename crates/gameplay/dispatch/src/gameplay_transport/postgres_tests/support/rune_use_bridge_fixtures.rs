@@ -65,12 +65,9 @@ pub(super) const VICTIM: MovementLocalPosition = MovementLocalPosition {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Case {
+    ClosedSuddenDeath,
     EngencTraining,
-    Explosion,
-    Fireball,
-    FireballIneligible,
     IntenseHealingOwnSummon,
-    IntenseHealingSelfTile,
     ParalyzeMonster,
     ParalyzePlayer,
     Replay,
@@ -89,7 +86,7 @@ pub(super) enum Case {
 enum Expected {
     Result(UseDisposition),
     Replay,
-    Unavailable(CommandStatus),
+    Disconnect,
 }
 
 async fn send_use(
@@ -102,16 +99,20 @@ async fn send_use(
     let frame = test_command(id, COMMAND_TYPE_USE_INTENT, &payload);
     client.write_u32(u32::try_from(frame.len())?).await?;
     client.write_all(&frame).await?;
-    read_use_result(client, id, expected).await
-}
-
-async fn read_use_result(
-    client: &mut DuplexStream,
-    id: u64,
-    expected: Expected,
-) -> TestResult {
     loop {
-        let frame = read_frame(client).await?;
+        let frame = match read_frame(client).await {
+            Ok(frame) => frame,
+            Err(error) if expected == Expected::Disconnect => {
+                assert_eq!(
+                    error
+                        .downcast_ref::<std::io::Error>()
+                        .map(std::io::Error::kind),
+                    Some(std::io::ErrorKind::UnexpectedEof)
+                );
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         assert_ne!(envelope.message_type(), MessageType::ProtocolError);
         if envelope.message_type() != MessageType::CommandResult {
@@ -140,14 +141,7 @@ async fn read_use_result(
                     UseDisposition::Committed
                 );
             }
-            Expected::Unavailable(status) => {
-                assert_eq!(result.status, status);
-                assert_eq!(
-                    result.error_code,
-                    oteryn_protocol_oteryn::FoundationProtocolError::CommandRefused.code()
-                );
-                assert!(result.payload.is_empty());
-            }
+            Expected::Disconnect => return Err("an unresolved cast sent a terminal result".into()),
         }
         return Ok(());
     }
@@ -198,21 +192,38 @@ async fn client_cast(
     let intent = match original {
         Some(original) => original,
         None => UseIntent {
-            target: UseTarget::Item(source.ok_or("snapshot exposes the direct entry handle")?),
-            use_with: (case != Case::IntenseHealingSelfTile).then_some(victim),
+            target: if case == Case::ClosedSuddenDeath {
+                let index = owner
+                    .active_generation
+                    .and_then(|g| g.native_gameplay())
+                    .and_then(|n| n.item_index())
+                    .ok_or("active item index")?;
+                UseTarget::ItemByDefinition(
+                    index
+                        .definition_ref("Item", "oteryn:item.tibia.i3155", "definition-r1")
+                        .ok_or("Sudden Death rune")?,
+                )
+            } else {
+                UseTarget::Item(source.ok_or("snapshot exposes the direct entry handle")?)
+            },
+            use_with: Some(victim),
             use_with_map_item: None,
-            use_with_position: (case == Case::IntenseHealingSelfTile).then_some(SpellTargetPosition {
-                x: CASTER.x,
-                y: CASTER.y,
-                floor: -CASTER.floor,
-            }),
+            use_with_position: None,
         },
     };
     if retry {
-        // serve_cast queued the original command. Replay the terminal receipt
-        // before any rune owner work, then close the client side normally.
-        read_use_result(client, first_id - 1, Expected::Unavailable(CommandStatus::DuplicateReplay)).await?;
-        client.shutdown().await?;
+        // FND-02 §13.3: unknown pending work cannot reopen the logical session. The
+        // duplicate is already queued by serve_cast; it must never reach the family.
+        let error = read_frame(client)
+            .await
+            .err()
+            .ok_or("an unresolved session reopened instead of disconnecting")?;
+        assert_eq!(
+            error
+                .downcast_ref::<std::io::Error>()
+                .map(std::io::Error::kind),
+            Some(std::io::ErrorKind::UnexpectedEof)
+        );
         return Ok(intent);
     }
     let actor = owner.runtime.lock().await.visible_entities().players[0].actor;
@@ -242,48 +253,7 @@ async fn client_cast(
             send_use(client, first_id, &intent, Expected::Result(UseDisposition::TargetIllegal))
                 .await?;
         }
-        Case::Explosion | Case::Fireball | Case::FireballIneligible => {
-            let intent = UseIntent {
-                use_with: (case != Case::Explosion).then_some(victim),
-                use_with_position: (case == Case::Explosion).then_some(SpellTargetPosition {
-                    x: VICTIM.x,
-                    y: VICTIM.y,
-                    floor: -VICTIM.floor,
-                }),
-                ..intent.clone()
-            };
-            let expected = if case == Case::FireballIneligible {
-                UseDisposition::RequirementNotMet
-            } else {
-                UseDisposition::Committed
-            };
-            if case == Case::FireballIneligible {
-                owner.states.chat.admit(session, "Rune caster", owner.owner_now());
-            }
-            if case == Case::Fireball {
-                test_faults::arm(Point::SessionReadBusy);
-            }
-            send_use(client, first_id, &intent, Expected::Result(expected)).await?;
-            if case == Case::FireballIneligible {
-                // Crystal 201189f8: data/scripts/runes/fireball.lua:28 requires ML 4.
-                // src/creatures/combat/spells.cpp:460-463 sends the refusal from src/utils/tools.cpp:1494-1495.
-                assert_eq!(
-                    owner.states.chat.next_line(session, true),
-                    Some(oteryn_protocol_oteryn::chat::ChatLine::System {
-                        text: "You do not have enough magic level.".into(),
-                    }),
-                );
-                owner.states.chat.delivered(session);
-            }
-            if case == Case::Fireball {
-                send_use(client, first_id, &intent, Expected::Replay).await?;
-            }
-        }
-        Case::IntenseHealingSelfTile => {
-            send_use(client, first_id, &intent, Expected::Result(UseDisposition::Committed))
-                .await?;
-        }
-        Case::EngencTraining => {
+        Case::EngencTraining | Case::ClosedSuddenDeath => {
             send_use(
                 client,
                 first_id,
@@ -374,18 +344,6 @@ async fn client_cast(
                 Expected::Result(UseDisposition::Committed),
             )
             .await?;
-            // The accepted rune Use is followed by the negotiated combat-state delta.
-            loop {
-                let frame = read_frame(client).await?;
-                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-                assert_eq!(envelope.message_type(), MessageType::StateDelta);
-                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
-                if delta.domain_id == oteryn_protocol_oteryn::attack::STATE_DOMAIN_ACTOR_COMBAT_STATE {
-                    assert!(oteryn_protocol_oteryn::attack::decode_actor_combat_state(delta.payload)
-                        .map_err(debug)?.in_fight, "a committed offensive rune projects the battle sign");
-                    break;
-                }
-            }
             let victim_actor = victim_actor.ok_or("the original target exists")?;
             let after = owner
                 .runtime
@@ -525,7 +483,7 @@ async fn client_cast(
         Case::LostContent => {
             sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,1,$3,$4,$5)")
                 .bind(id(42).as_slice()).bind(id(43).as_slice()).bind([9_u8;32].as_slice()).bind([8_u8;32].as_slice()).bind([7_u8;32].as_slice()).execute(&harness.pool).await?;
-            send_use(client, first_id, &intent, Expected::Unavailable(CommandStatus::Rejected)).await?;
+            send_use(client, first_id, &intent, Expected::Disconnect).await?;
         }
         Case::BeforeCommit | Case::AfterCommit | Case::StaleRevision => {
             test_faults::arm(if case == Case::AfterCommit {
@@ -533,7 +491,7 @@ async fn client_cast(
             } else {
                 Point::BeforeCommit
             });
-            send_use(client, first_id, &intent, Expected::Unavailable(CommandStatus::Rejected)).await?;
+            send_use(client, first_id, &intent, Expected::Disconnect).await?;
         }
     }
     client.shutdown().await?;
@@ -573,12 +531,15 @@ async fn serve_cast(
     };
     let (admitted, cast) = join_two(
         serving,
-        async move {
-            client_cast(
-                &mut client, owner, harness, victim, case, original, first_id,
-            )
-            .await
-        },
+        client_cast(
+            &mut client,
+            owner,
+            harness,
+            victim,
+            case,
+            original,
+            first_id,
+        ),
     )
     .await;
     if owner.root.has_ready_demand() {
@@ -593,9 +554,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         Case::ParalyzeMonster
             | Case::ParalyzePlayer
             | Case::IntenseHealingOwnSummon
-            | Case::IntenseHealingSelfTile
-            | Case::Explosion
-            | Case::Fireball
+            | Case::ClosedSuddenDeath
     );
     let harness =
         Harness::create_with_admission_seed(admin, "rune_bridge", !trained_caster, false).await?;
@@ -678,10 +637,6 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             .as_ref()
             .clone();
         policy.forge_difficulty = None;
-        if matches!(case, Case::Explosion | Case::Fireball) {
-            // Keep the exact target alive so its health can witness the hit.
-            policy.maximum_health = 1_000;
-        }
         let policies =
             crate::content::creature_policy::CompiledCreaturePolicies::from_active_artifact(
                 native.source_digest(),
@@ -825,17 +780,10 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             .map_err(debug)?;
     }
     assert!(owner.offered_capabilities().iter().all(|c| c.id != 22));
-    let mut offered = RUNE_USE_OFFERED.to_vec();
-    offered.push(crate::gameplay_transport::capabilities::OfferedCapability {
-        id: oteryn_protocol_oteryn::attack::CAPABILITY_ATTACK_V1,
-        requires: &oteryn_protocol_oteryn::attack::CAPABILITY_ATTACK_V1_REQUIRES,
-    });
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        &offered,
+        RUNE_USE_OFFERED,
         if case == Case::NoCapability {
             &[4, 6, 15]
-        } else if case == Case::Replay {
-            &[4, 6, 15, 17, 22]
         } else {
             &[4, 6, 15, 22]
         },
@@ -847,11 +795,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
     let source_key = if case == Case::UnqualifiedSource {
         "oteryn:item.tibia.i3607"
-    } else if case == Case::Explosion {
-        "oteryn:item.tibia.i3200"
-    } else if matches!(case, Case::Fireball | Case::FireballIneligible) {
-        "oteryn:item.tibia.i3189"
-    } else if matches!(case, Case::IntenseHealingOwnSummon | Case::IntenseHealingSelfTile) {
+    } else if case == Case::IntenseHealingOwnSummon {
         "oteryn:item.tibia.i3152"
     } else if case == Case::EngencTraining {
         "oteryn:item.tibia.i17512"
@@ -860,11 +804,25 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     } else {
         "oteryn:item.tibia.i3174"
     };
-    seed_main_backpack(&harness, &[(source_key, 3)]).await?;
+    if case == Case::ClosedSuddenDeath {
+        seed_main_backpack(
+            &harness,
+            &[
+                ("oteryn:item.tibia.i3155", 3),
+                ("oteryn:item.tibia.i2854", 1),
+            ],
+        )
+        .await?;
+    } else {
+        seed_main_backpack(&harness, &[(source_key, 3)]).await?;
+    }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-    if matches!(case, Case::Replay | Case::Explosion | Case::Fireball | Case::FireballIneligible) {
+    if case == Case::ClosedSuddenDeath {
+        super::qengine_rewards_fixtures::into_bag(&owner, &admitted, id(71), id(72), 8000).await?;
+    }
+    if matches!(case, Case::Replay | Case::ClosedSuddenDeath) {
         // This direct fixture has no Channel maintenance loop. Finish the real
         // map owner setup before its vitals timer competes with rune commands.
         assert!(
@@ -887,13 +845,8 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         drop(seal);
         return harness.cleanup().await;
     }
-    if matches!(
-        case,
-        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::IntenseHealingSelfTile
-    ) {
-        if case != Case::IntenseHealingSelfTile {
-            super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, case).await?;
-        }
+    if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
+        super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, case).await?;
         tokio::time::timeout(
             std::time::Duration::from_secs(30),
             serve_cast(&owner, &harness, admitted, victim, case, None),
@@ -924,6 +877,27 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         serve_cast(&owner, &harness, admitted, victim, case, None),
     )
     .await??;
+    if case == Case::ClosedSuddenDeath {
+        let (remaining, receipts): (i64, i64) = sqlx::query_as(
+            "SELECT i.quantity,(SELECT count(*) FROM game_spell_item_receipts WHERE game_session_id=encode($2,'hex')::uuid)
+             FROM game_item_instances i JOIN game_item_nested_entries n USING(item_instance_id)
+             WHERE i.item_instance_id=encode($1,'hex')::uuid AND n.parent_item_instance_id=encode($3,'hex')::uuid"
+        ).bind(id(71).as_slice()).bind(session.as_bytes().as_slice()).bind(id(72).as_slice()).fetch_one(&harness.pool).await?;
+        assert_eq!((remaining, receipts), (2, 1));
+        assert!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .live_creature_health(victim_actor)
+                .unwrap_or(0)
+                < initial_health
+        );
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return harness.cleanup().await;
+    }
     if case == Case::StaleSession {
         assert_eq!(
             resumed.continuity.next_command_id,
@@ -984,7 +958,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             resumed.continuity.next_command_id,
             admitted.continuity.next_command_id + 1
         );
-        assert!(owner.states.command_ingress.resumable(&resumed));
+        assert!(!owner.states.command_ingress.resumable(&resumed));
         let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
         assert_eq!(quantity, if case == Case::AfterCommit { 2 } else { 3 });
         assert_eq!(
@@ -1044,8 +1018,8 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             Some(initial_health)
         );
         // Retain the family's original cancellation/reconciliation qualification. This
-        // is owner reconciliation of its retained batch. The replayed refusal above
-        // never re-enters the caster and never consumes another item.
+        // is owner reconciliation of its retained batch, not another client execution
+        // or permission to resume the unresolved common ingress.
         let command = crate::gameplay_transport::connection::UseCommand {
             game_session_id: session,
             command_id: admitted.continuity.next_command_id,
@@ -1081,14 +1055,13 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 health
             );
         }
-        assert!(owner.states.command_ingress.resumable(&refused));
+        assert!(!owner.states.command_ingress.resumable(&resumed));
     }
     let (quantity, revision): (i64, String) = sqlx::query_as("SELECT quantity,state_revision::text FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
-    let committed = matches!(case, Case::Replay | Case::BeforeCommit | Case::AfterCommit | Case::Explosion | Case::Fireball);
+    let committed = matches!(case, Case::Replay | Case::BeforeCommit | Case::AfterCommit);
     let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(receipts, i64::from(committed));
-    // Crystal 201189f8 src/creatures/combat/spells.cpp:1526-1535 debits one rune after a successful cast.
     assert_eq!(quantity, if committed { 2 } else { 3 });
     assert_eq!(
         revision,
@@ -1098,14 +1071,12 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             "1"
         }
     );
-    let health = owner.runtime.lock().await.live_creature_health(victim_actor);
-    let health = if matches!(case, Case::Explosion | Case::Fireball) {
-        // Crystal 201189f8 data/scripts/runes/explosion.lua:1-11 and
-        // data/scripts/runes/fireball.lua:1-11 apply damage to the selected creature.
-        health.ok_or("the exact rune target must survive to witness damage")?
-    } else {
-        health.unwrap_or(0)
-    };
+    let health = owner
+        .runtime
+        .lock()
+        .await
+        .live_creature_health(victim_actor)
+        .unwrap_or(0);
     if committed {
         assert!(health < initial_health);
     } else {

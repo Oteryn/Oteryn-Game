@@ -1,14 +1,17 @@
 //! Bounded source-owned world deadlines in the actual Channel owner cycle.
 use super::ComposedFreshAdmission;
+use crate::durability::{DurabilityError, spell_item_transaction::SpellItemError};
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
 use std::task::Poll;
 
+const SOURCE_ITEM_SWEEP_INTERVAL_US: u64 = 1_000_000;
+const SOURCE_ITEM_HOLDER_RETRY_US: u64 = 50_000;
+
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static SOURCE_OWNER_SWEEP_COMPLETE: std::sync::Arc<tokio::sync::Notify>;
-    pub(super) static SOURCE_OWNER_MAINTENANCE_WAIT: std::sync::Arc<tokio::sync::Notify>;
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -23,95 +26,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return;
         }
-        let wake = self.states.spell_states.lock().await.owner_wake.clone();
-        let maintenance = tokio::sync::Notify::new();
-        let monsters = tokio::sync::Notify::new();
-        // Fan out the existing coalesced owner wake. A blocked maintenance future
-        // must not delay admission of a due creature turn to the shared spell lane.
-        let relay = async {
-            loop {
-                wake.notified().await;
-                maintenance.notify_one();
-                monsters.notify_one();
-            }
-        };
-        let cycles = async {
-            tokio::join!(
-                Box::pin(self.run_source_maintenance(shutdown, &maintenance)),
-                crate::durability::DurabilityRoot::with_background_holder(Box::pin(
-                    self.run_monster_owner_clock(shutdown, &monsters)
-                ))
-            );
-        };
-        tokio::select! { () = cycles => {}, () = relay => {} }
-    }
-
-    async fn run_monster_owner_clock(
-        &self,
-        shutdown: &oteryn_foundation::CancellationToken,
-        wake: &tokio::sync::Notify,
-    ) {
-        let Some(_room) = self.rooms().gate_monster_ai() else {
-            return;
-        };
-        let retry_us = crate::ai_think::CREATUREAI0_THINK_WINDOW_MICROS;
-        loop {
-            let Some(Some(scheduled)) = super::first(
-                async {
-                    let runtime = self.runtime.lock().await;
-                    runtime.owner_fence().ok()?;
-                    let states = self.states.spell_states.lock().await;
-                    Some(states.next_monster_ai_due_us(&runtime))
-                },
-                shutdown.cancelled(),
-            )
-            .await
-            else {
+        let binding = {
+            let runtime = self.runtime.lock().await;
+            if runtime.owner_fence().is_err() {
                 return;
-            };
-            let now = self.owner_now().get();
-            let remaining = scheduled.saturating_sub(now);
-            // An unfinished turn leaves its deadline due. Retry in the next
-            // bounded think window, with earlier source work able to wake it.
-            let wait_us = if remaining == 0 { retry_us } else { remaining };
-            tokio::select! {
-                biased;
-                () = shutdown.cancelled() => return,
-                () = wake.notified() => {}
-                () = tokio::time::sleep(std::time::Duration::from_micros(wait_us)) => {}
             }
-            let work = async {
-                if self.ensure_source_map_initialized().await {
-                    self.drain_monster_melee().await;
-                } else {
-                    self.log_monster_owner_timing(scheduled, "map_or_owner_unavailable");
-                }
-            };
-            let mut work = pin!(work);
-            tokio::select! {
-                () = &mut work => {}
-                () = tokio::time::sleep(std::time::Duration::from_micros(retry_us)) => {
-                    self.log_monster_owner_timing(scheduled, "owner_busy");
-                    // The lane is FIFO. Keep this waiter and any retained work intact.
-                    work.await;
-                }
-            }
-        }
+            runtime.binding()
+        };
+        let deadline_stop = oteryn_foundation::CancellationToken::new();
+        let sweep = async {
+            self.run_source_owner_sweeps(shutdown).await;
+            deadline_stop.cancel();
+        };
+        let transforms = crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+            self.run_corpse_transform_cycle(
+                binding.runtime_scope(),
+                binding.scope_generation().get(),
+                &deadline_stop,
+            ),
+        ));
+        let conditions = crate::durability::DurabilityRoot::with_holder_owner(Box::pin(
+            self.run_condition_damage_cycle(&deadline_stop),
+        ));
+        // Poll deadlines before the ordinary sweep on every wake.
+        tokio::join!(biased; transforms, conditions, Box::pin(sweep));
     }
 
-    async fn run_source_maintenance(
-        &self,
-        shutdown: &oteryn_foundation::CancellationToken,
-        wake: &tokio::sync::Notify,
-    ) {
-        #[cfg(test)]
-        if let Ok(gate) = SOURCE_OWNER_MAINTENANCE_WAIT.try_with(std::sync::Arc::clone)
-            && super::first(gate.notified(), shutdown.cancelled())
-                .await
-                .is_none()
-        {
-            return;
-        }
+    async fn run_source_owner_sweeps(&self, shutdown: &oteryn_foundation::CancellationToken) {
+        let wake = self.states.spell_states.lock().await.owner_wake.clone();
         let mut npc_voices = {
             let runtime = self.runtime.lock().await;
             self.states
@@ -129,7 +71,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return;
                 }
                 let now = self.owner_now().get();
-                states
+                let delay_until = |due: u64| match due.saturating_sub(now) {
+                    // An unavailable due producer cannot cause a busy loop.
+                    0 => 50_000,
+                    remaining => remaining.min(1_000_000),
+                };
+                let other_delay = states
                     .spell_timers
                     .as_ref()
                     .and_then(|timer| timer.next_due_time())
@@ -144,21 +91,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .chain(self.states.quest_callbacks.next_encounter_due_us())
                     .chain(
+                        self.rooms()
+                            .gate_monster_ai()
+                            .map(|_| states.next_monster_ai_due_us(&runtime)),
+                    )
+                    .chain(
                         npc_voices
                             .as_ref()
                             .and_then(super::npc_voice::NpcVoiceCycle::next_due_us),
                     )
                     .min()
-                    .map_or(1_000_000, |due| {
-                        // An unavailable due producer cannot cause a busy loop.
-                        // A newly committed schedule wakes this pass immediately.
-                        let remaining = due.saturating_sub(now);
-                        if remaining == 0 {
-                            50_000
-                        } else {
-                            remaining.min(1_000_000)
-                        }
-                    })
+                    .map_or(1_000_000, delay_until);
+                let next_item_pass = states.next_item_deadline_pass_us;
+                if next_item_pass == 0 {
+                    other_delay
+                } else {
+                    other_delay.min(delay_until(next_item_pass))
+                }
             };
             let mut stopping = pin!(shutdown.cancelled());
             let mut delay = pin!(tokio::time::sleep(std::time::Duration::from_micros(
@@ -186,7 +135,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Keep the population sweep outside any operation. Multi-pass
             // units such as equipment checkpoints scope their own grants.
             {
-                let runtime = self.runtime.lock().await;
+                let mut runtime = self.runtime.lock().await;
+                self.states
+                    .quest_callbacks
+                    .finish_cancelled_ground_uses(&mut runtime);
+                for participants in self
+                    .states
+                    .quest_participant_cleanup
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .drain(..)
+                {
+                    participants.release_if_current(&mut runtime);
+                }
                 if runtime.owner_fence().is_err() {
                     return;
                 }
@@ -197,11 +158,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     gate.begin_turn();
                 }
             }
-            // Rotate independent units, including empty discoveries. Native AI
-            // and retained source callbacks share the existing spell-lane arbiter.
+            // Rotate independent units, including empty discoveries. The two
+            // Rotten slots retain cyclic pre/AI/post order across resumed sweeps;
+            // monster melee runs with the AI phase, between them.
             // No whole-population grant is introduced.
-            let start = self.background_start("source-cycle", 15);
-            for index in (start..15).chain(0..start) {
+            let start = self.background_start("source-cycle", 16);
+            for index in (start..16).chain(0..start) {
+                // Empty maintenance units can finish synchronously. Let the
+                // deadline workers run between units even on that path.
+                tokio::task::yield_now().await;
                 self.background_turn("source-cycle", index + 1, async {
                     match index {
                         0 => {
@@ -219,7 +184,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         3 => {
                             if self.ensure_source_map_initialized().await {
                                 self.root
-                                    .with_background_operation(self.drain_source_item_deadlines())
+                                    .with_background_operation(
+                                        self.drain_other_source_item_deadlines(),
+                                    )
                                     .await;
                                 self.drain_spite_recovery_notices().await;
                             }
@@ -259,6 +226,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         9 => {
                             if self.ensure_source_map_initialized().await {
+                                self.drain_monster_melee().await;
+                            }
+                        }
+                        10 => {
+                            if self.ensure_source_map_initialized().await {
                                 self.root
                                     .with_background_operation(
                                         self.drain_rotten_movement_callback_unit(),
@@ -266,14 +238,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .await;
                             }
                         }
-                        10 => {
+                        11 => {
                             if self.ensure_source_map_initialized().await {
                                 self.root
                                     .with_background_operation(self.drain_bak_first_think_claims())
                                     .await;
                             }
                         }
-                        11 => {
+                        12 => {
                             if self.ensure_source_map_initialized().await {
                                 self.root
                                     .with_background_operation(
@@ -282,14 +254,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     .await;
                             }
                         }
-                        12 => {
+                        13 => {
                             if self.ensure_source_map_initialized().await {
                                 self.root
                                     .with_background_operation(self.drain_primal_pod_expiries())
                                     .await;
                             }
                         }
-                        13 => {
+                        14 => {
                             let _ = self.refresh_cake_regeneration().await;
                         }
                         _ => {
@@ -367,6 +339,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    pub(super) fn source_map_initialization_room(
+        &self,
+    ) -> Option<&crate::content::QualifiedNativeEntryRoom> {
+        self.rooms()
+            .gate_source_map_initialization()
+            .filter(|room| room.source_world().is_some())
+    }
+
     async fn ensure_source_map_initialized_inner(&self) -> bool {
         #[cfg(test)]
         let stage = |name: &str| {
@@ -376,11 +356,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         stage("entered");
-        let Some(room) = self
-            .rooms()
-            .gate_source_map_initialization()
-            .filter(|room| room.source_world().is_some())
-        else {
+        let Some(room) = self.source_map_initialization_room() else {
             return true;
         };
         // BOOSTED-1 is best effort here: movement must not depend on the daily choice,
@@ -470,7 +446,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn drain_source_item_deadlines(&self) {
+        self.drain_source_item_deadline_pass(true).await;
+    }
+
+    pub(super) async fn drain_other_source_item_deadlines(&self) {
+        self.drain_source_item_deadline_pass(false).await;
+    }
+
+    async fn drain_source_item_deadline_pass(&self, include_corpses: bool) {
         let Some(source) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -481,32 +466,76 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return;
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
         let now = self.owner_now().get();
-        if now < states.next_item_deadline_pass_us
-            || runtime.owner_fence().is_err()
+        let next = {
+            let states = self.states.spell_states.lock().await;
+            states.next_item_deadline_pass_us
+        };
+        if now < next {
+            return;
+        }
+        let runtime = self.runtime.lock().await;
+        if runtime.owner_fence().is_err()
             || source.source_digest() != runtime.content_pin().server_artifact_digest()
         {
             return;
         }
-        // Failed or uncertain commits also retry on the next bounded owner
-        // pass. Immutable SQL deadlines reconcile them without another cause.
-        states.next_item_deadline_pass_us = now.saturating_add(1_000_000);
         let scope = runtime.binding().runtime_scope();
-        let mut ground_change = super::loop_move::GroundChange(Some(&self.states.loop_ground));
-        let result = self
-            .root
-            .drain_spell_item_deadlines(
-                &permit,
-                self.character,
-                self.holder,
-                scope,
-                runtime.binding().scope_generation().get(),
-            )
-            .await;
-        if matches!(result, Ok(0)) {
-            ground_change.0 = None;
+        let mut change = DeadlineChange {
+            ground: super::loop_move::GroundChange(Some(&self.states.loop_ground)),
+            inventory: Some(&self.states.item_deadline_epoch),
+        };
+        let generation = runtime.binding().scope_generation().get();
+        let result = if include_corpses {
+            self.root
+                .drain_spell_item_deadlines(&permit, self.character, self.holder, scope, generation)
+                .await
+        } else {
+            self.root
+                .drain_other_spell_item_deadlines(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    scope,
+                    generation,
+                )
+                .await
+        };
+        let holder_unavailable = matches!(
+            result,
+            Err(SpellItemError::Durability(DurabilityError::RootUnavailable))
+        );
+        if matches!(result, Ok(0)) || holder_unavailable {
+            change.ground.0 = None;
+            change.inventory = None;
+        }
+        drop(change);
+        drop(runtime);
+
+        // A refused checkout did no work. Retry on a short owner wake, with fresh
+        // scope and lane checks. Other outcomes keep the ordinary sweep cadence,
+        // including unknown commits, which reconcile from the immutable schedule.
+        let delay = if holder_unavailable {
+            SOURCE_ITEM_HOLDER_RETRY_US
+        } else {
+            SOURCE_ITEM_SWEEP_INTERVAL_US
+        };
+        let mut states = self.states.spell_states.lock().await;
+        states.next_item_deadline_pass_us = now.saturating_add(delay);
+    }
+}
+
+// Cancelled passes and lost acknowledgements may still commit. Invalidate the
+// display projections before releasing the lane so readers re-observe custody.
+pub(super) struct DeadlineChange<'a> {
+    pub(super) ground: super::loop_move::GroundChange<'a>,
+    pub(super) inventory: Option<&'a std::sync::atomic::AtomicU64>,
+}
+
+impl Drop for DeadlineChange<'_> {
+    fn drop(&mut self) {
+        if let Some(epoch) = self.inventory {
+            epoch.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
     }
 }

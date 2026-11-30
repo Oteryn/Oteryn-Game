@@ -6,5 +6,5 @@ authority=player_typing
 [route]
 match routing::player_typing::route(authority, &session.admitted, command).await {
     Some(dispatch) => dispatch,
-    None => command_unavailable(command, "player_typing_outcome_unavailable"),
+    None => return Err(ServeEnd::Disconnected),
 }

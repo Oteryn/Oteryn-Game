@@ -2,9 +2,7 @@
 use super::ComposedFreshAdmission;
 use super::capabilities::SelectedCapabilities;
 use super::connection::{AdmissionRefusal, FreshAdmissionAuthority};
-use super::world_spatial::{
-    ChannelEntities, EntityKind, EntityRef, SessionVisibility, VisibleKind,
-};
+use super::world_spatial::{ChannelEntities, EntityKind, EntityRef, SessionVisibility};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 
@@ -51,20 +49,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let name = match self.states.chat.speaker_name(session) {
                         Some(name) => name,
                         None => {
-                            match Box::pin(self.chat_speaker_name_with_budget(session, &retry))
+                            Box::pin(self.chat_speaker_name_with_budget(session, &retry))
                                 .await?
-                            {
-                                Some((name, ..)) => name,
-                                None if entity.identity != channel.observer => {
-                                    // A peer can finish logout between capturing the interest set
-                                    // and resolving its session. Let the next refresh see any new incarnation.
-                                    channel
-                                        .entities
-                                        .retain(|entry| entry.identity != entity.identity);
-                                    continue;
-                                }
-                                None => return Err(AdmissionRefusal::Rejected),
-                            }
+                                .0
                         }
                     };
                     EntityDisplayName::new(&name).map_err(|_| AdmissionRefusal::Rejected)?
@@ -90,15 +77,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         observer: ExactActorRef,
         forecasts: bool,
     ) -> Option<(ChannelEntities, Vec<(EntityRef, Source)>)> {
-        let mut channel = self
+        let channel = self
             .observe_channel_entities_projected(observer, forecasts)
             .await?;
-        // The spatial read already captured each creature's name with its exact generation.
-        // A creature without a qualified name cannot be encoded in V2. Omit that one actor
-        // before selection so it cannot suppress the other entries in the frame.
-        channel
-            .entities
-            .retain(|entity| entity.kind != VisibleKind::Creature || entity.display_name.is_some());
         // Use the same interest owner as the session: at most 256 name reads, and none for
         // actors outside this view. Objects have no display name.
         let selected = SessionVisibility::default()
@@ -133,17 +114,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let source = match entity.kind {
                     EntityKind::Player => {
-                        let Some((_, session)) = players.iter().find(|(actor, _)| same(*actor))
-                        else {
-                            if entity.entity.identity == channel.observer {
-                                return None;
-                            }
-                            channel
-                                .entities
-                                .retain(|entry| entry.identity != entity.entity.identity);
-                            continue;
+                        Source::Player(players.iter().find(|(actor, _)| same(*actor))?.1)
+                    }
+                    EntityKind::Creature => {
+                        let actor = visible
+                            .creatures
+                            .iter()
+                            .find(|entry| same(entry.actor))?
+                            .actor;
+                        let creature = runtime.companion_snapshot(actor).ok()?;
+                        let name = if runtime.echo_variant(actor)
+                            == Some(crate::domain::echo_warden::EchoVariant::Warden)
+                        {
+                            "Echo Warden"
+                        } else {
+                            &creature.state.policy.display_name
                         };
-                        Source::Player(*session)
+                        Source::Name(EntityDisplayName::new(name).ok()?)
                     }
                     EntityKind::Npc => {
                         let name = if let Some(entry) =
@@ -157,7 +144,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         };
                         Source::Name(EntityDisplayName::new(name).ok()?)
                     }
-                    EntityKind::Creature | EntityKind::Corpse | EntityKind::GroundItem => continue,
+                    EntityKind::Corpse | EntityKind::GroundItem => continue,
                 };
                 sources.push((entity.entity, source));
             }

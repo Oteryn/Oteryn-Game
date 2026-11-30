@@ -134,7 +134,7 @@ pub(in crate::gameplay_transport) async fn restore_house(
     }
     crate::gameplay_transport::condition_persistence::restore(
         &mut prepared,
-        restored_conditions,
+        restored_conditions.as_ref(),
         gourmet,
         now.get(),
         saved.rest,
@@ -144,6 +144,10 @@ pub(in crate::gameplay_transport) async fn restore_house(
         states.load_house_stamina(&runtime, actor, session, fence, stamina, now.get())?;
     }
     drop(states);
+    owner
+        .restore_pve_logout_block(&runtime, actor, session, saved_conditions.as_ref())
+        .await
+        .then_some(())?;
     owner
         .install_house_admission_suppressions(&runtime, actor, session, fence, effects)
         .await?;

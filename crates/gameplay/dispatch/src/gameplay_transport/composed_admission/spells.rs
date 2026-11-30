@@ -20,7 +20,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let now = self.owner_now();
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
-        let outcome = actor_spell::cast_in_channel(
+        actor_spell::cast_in_channel(
             &runtime,
             &mut states,
             self.spells,
@@ -29,22 +29,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command_id,
             &intent,
             now,
-        );
-        if outcome.disposition == actor_spell::SpellCastDisposition::Cast
-            && self
-                .spells
-                .indexed(intent.spell)
-                .is_some_and(|spell| spell.aggressive)
-        {
-            self.states.attack.lock().await.record_fight_activity(
-                &runtime,
-                actor,
-                game_session_id,
-                now,
-                super::super::pvp_live::CombatLockCause::Attack,
-            );
-        }
-        outcome
+        )
     }
 
     pub(in crate::gameplay_transport) async fn complete_actor_spell(
@@ -117,21 +102,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &mut Option<oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastResult>,
         >,
     ) -> Option<actor_spell::SpellCastOutcome> {
-        // Keep the time of submission even if admission reads or an earlier
-        // cast's Spell Owner Lane hold delay the new command.
-        let requested_at = self.owner_now();
         // Convert once before all ordinary, native combat and world-item consumers.
         let mut intent = intent;
         if let actor_spell::SpellTarget::Position(position) = &mut intent.target {
             position.floor = self.runtime_floor(position.floor);
         }
-        // Magic Rope has no text parameter, but shares the vertical relocation owner.
-        // Levitate still requires its explicit up/down parameter in that owner.
-        let vertical = self.spells.source_indexed(intent.spell).is_some_and(|(spell, _)| {
-            matches!(&spell.execution, crate::spell::Execution::NativeProfile(profile)
-                if profile.spell()["execution"]["native_behavior"]["key"].as_str() == Some("vertical_move"))
-        });
-        let implicit = vertical.then_some(
+        // Magic Rope and Find Fiend use the native parameter cast owner without text.
+        let parameterless_native =
+            self.spells
+                .source_indexed(intent.spell)
+                .is_some_and(|(spell, _)| {
+                    let crate::spell::Execution::NativeProfile(profile) = &spell.execution else {
+                        return false;
+                    };
+                    let behavior = &profile.spell()["execution"]["native_behavior"];
+                    match behavior["key"].as_str() {
+                        Some("vertical_move") => true,
+                        Some("locate_message") => {
+                            behavior["parameters"]["source"].as_str() == Some("nearest_fiendish")
+                        }
+                        _ => false,
+                    }
+                });
+        let implicit = parameterless_native.then_some(
             oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent {
                 intent,
                 parameter: None,
@@ -171,26 +164,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ));
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
+        if self
+            .spells
+            .source_indexed(intent.spell)
+            .is_some_and(|(spell, _)| spell.aggressive)
         {
-            let runtime = self.runtime.lock().await;
+            let mut runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
-            if self
-                .spells
-                .source_indexed(intent.spell)
-                .is_some_and(|(spell, _)| spell.aggressive)
-                && states
-                    .get(&runtime, actor, game_session_id)
-                    .is_some_and(|state| {
-                        state
-                            .cooldowns
-                            .group_ready_at(
-                                oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY,
-                            )
-                            .is_some_and(|until| self.owner_now() < until)
-                    })
+            let state = states.get(&runtime, actor, game_session_id);
+            // Do not replace a retained commit's result with a new protection-zone refusal.
+            if state.is_some()
+                && !states.has_pending_spell_commit(actor, game_session_id)
+                && actor_spell::qualified_protection_zone(
+                    &mut runtime,
+                    self.movement_cells(),
+                    actor,
+                ) == Some(true)
             {
+                drop(states);
+                drop(runtime);
+                use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
+                self.states.tutorial_sessions.notice(
+                    game_session_id,
+                    TutorialNotice::StatusText(
+                        "This action is not permitted in a protection zone.".into(),
+                    ),
+                );
+                return Some(actor_spell::SpellCastOutcome::rejected());
+            }
+            if state.is_some_and(|state| {
+                state
+                    .cooldowns
+                    .group_ready_at(oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY)
+                    .is_some_and(|until| self.owner_now() < until)
+            }) {
                 return Some(actor_spell::SpellCastOutcome {
-                    refresh_inventory: false,
                     disposition:
                         oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::CoolingDown,
                     vitals: None,
@@ -222,7 +230,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor_spell::NativeCastDispatch::Outcome(outcome) => outcome,
                 actor_spell::NativeCastDispatch::Pending => return None,
                 actor_spell::NativeCastDispatch::NotApplicable => actor_spell::SpellCastOutcome {
-                    refresh_inventory: false,
                     disposition: actor_spell::SpellCastDisposition::NotAvailable,
                     vitals: None,
                 },
@@ -264,14 +271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor_spell::NativeCastDispatch::NotApplicable => (),
         }
         match self
-            .cast_native_combat(
-                actor,
-                game_session_id,
-                command_id,
-                &intent,
-                &access,
-                requested_at,
-            )
+            .cast_native_combat(actor, game_session_id, command_id, &intent, &access)
             .await
         {
             actor_spell::NativeCastDispatch::Outcome(outcome) => {
@@ -325,10 +325,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => None,
         };
         let Some(spoken) = spoken else {
-            return Some((
-                self.chat_speak(actor, session, command_id, intent).await,
-                None,
-            ));
+            let result = self.chat_speak(actor, session, command_id, intent).await;
+            if result.disposition == ChatDisposition::ChatUnavailable
+                && (self
+                    .states
+                    .npc_conversations
+                    .local_greeting_pending(session, command_id)
+                    || self
+                        .states
+                        .npc_conversations
+                        .quest_dialogue_pending(session)?)
+            {
+                return None;
+            }
+            return Some((result, None));
         };
         if let Some(refused) = self.states.chat.pre_gate(session, intent, self.owner_now()) {
             return Some((refused, None));

@@ -100,6 +100,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 held.placed,
             )
         };
+        let postman_tour = matches!(
+            &route,
+            newhaven_travel::Departure::Paid(request) if request.route.postman_tour_passage().is_some()
+        );
         if !committed {
             let result = match route {
                 newhaven_travel::Departure::Tutorial(route) => self
@@ -240,12 +244,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 state.cooldowns = cooldowns;
             }
             let mut record = self.placed_record(&runtime, snapshot.position());
-            if let Some(state) = states.get(&runtime, actor, session) {
-                record.record.vitals = state.saved_vitals().and_then(|(health, mana)| {
+            record.record.vitals = states
+                .saved_vitals(&runtime, actor, session)
+                .flatten()
+                .and_then(|(health, mana)| {
                     crate::durability::character_last_position::LastVitals::new(health, mana)
                 });
-                record.record.rest = Some(state.bed_rest_snapshot(self.owner_now().get()));
-            }
             held.slot
                 .placement_recorded(frozen.arrival.occurrence, std::time::Instant::now())
                 .ok()?;
@@ -304,12 +308,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if consumed == crate::durability::npc_travel::ArrivalConsume::Consumed {
             self.track_respawned(session, actor, &placed, current);
         }
-        let mut holds = self.states.newhaven_travel.holds.lock().ok()?;
-        let held = holds.get_mut(&session)?;
-        held.slot
-            .consume_outcome(frozen.arrival.occurrence, ConsumeReplay::Complete)
-            .ok()?;
-        holds.remove(&session);
+        drop(slot);
+        {
+            let mut holds = self.states.newhaven_travel.holds.lock().ok()?;
+            let held = holds.get_mut(&session)?;
+            held.slot
+                .consume_outcome(frozen.arrival.occurrence, ConsumeReplay::Complete)
+                .ok()?;
+            holds.remove(&session);
+        }
+        if postman_tour {
+            self.refresh_quest_session(session, false).await;
+        }
         Some(true)
     }
 }

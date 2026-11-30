@@ -7,7 +7,6 @@
     dead_code,
     reason = "candidate transport helpers retained alongside the production sound publisher"
 )]
-use super::connection::SoundObservation;
 use super::spell_presentations::{
     CommittedPresentation, Cue, PresentationCause, SpellPresentationOwner,
 };
@@ -19,15 +18,7 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, Movement
 use crate::movement::interest::{
     InterestIndex, VisibilityPosition, VisibilitySettings, tibia_floor,
 };
-use oteryn_protocol_oteryn::{
-    damage_element::DamageElement,
-    presentation::{
-        PresentationColor, PresentationEvent, PresentationEventKind, PresentationSource,
-        PresentationValue, PresentationValueKind,
-    },
-    spell_presentation_candidate as wire,
-    world_spatial::ActorPosition,
-};
+use oteryn_protocol_oteryn::{spell_presentation_candidate as wire, world_spatial::ActorPosition};
 use sqlx::{Postgres, Transaction};
 use std::collections::VecDeque;
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,7 +228,6 @@ fn selected_events(
                 source,
                 secondary: None,
             },
-            Cue::SpellWords(_) | Cue::Damage { .. } => continue,
         };
         // D87's projected plane distance, then actual owner decision/emission order. Tile events
         // have no entity identity, so no invented identity or container iteration tie-break is used.
@@ -564,6 +554,8 @@ pub(super) mod ambient_sounds;
 #[path = "spell_presentation_publisher_tests.rs"]
 mod tests;
 
+// Retain the historical candidate's unit coverage without compiling its probe logic into the server.
+#[cfg(test)]
 #[path = "spell_presentation_cooldowns.rs"]
 mod cooldowns;
 
@@ -572,35 +564,32 @@ mod cooldowns;
 pub struct SoundPublisher {
     revision: u64,
     binding: Option<ScopeContext>,
-    sounds: VecDeque<SoundEntry>,
+    events: VecDeque<PublishedEvent>,
     ambient: std::collections::BTreeMap<GameSessionId, (ExactActorRef, u8, u16, u64)>,
 }
 #[derive(Debug)]
-struct SoundEntry {
+struct PublishedEvent {
     revision: u64,
     actor: ExactActorRef,
     position: MovementLocalPosition,
-    kind: JournalCue,
-    creature: bool,
+    kind: PublishedKind,
     private: bool,
     house_scope: Option<(crate::foundation::RuntimeScopeRefV1, u64)>,
 }
-
 #[derive(Debug)]
-enum JournalCue {
+enum PublishedKind {
     Sound {
         cue: u16,
         secondary: u16,
+        creature: bool,
     },
-    ItemEffect(u16),
+    ItemEffect {
+        cue: u16,
+        creature: bool,
+    },
     Damage {
         target: ExactActorRef,
         amount: std::num::NonZeroU64,
-    },
-    Cast {
-        cue: Cue,
-        target: ExactActorRef,
-        emission: u32,
     },
 }
 
@@ -615,37 +604,60 @@ impl SoundPublisher {
         cue: u16,
         secondary: u16,
     ) {
-        let Ok(binding) = context(runtime) else {
-            return;
-        };
-        if self.binding.as_ref() != Some(&binding) {
-            self.sounds.clear();
-            self.ambient.clear();
-            self.binding = Some(binding);
-        }
         let (cue, secondary) = if cue == 0 {
             (secondary, 0)
         } else {
             (cue, secondary)
         };
-        if cue == 0 {
+        if cue != 0 {
+            self.push(
+                runtime,
+                actor,
+                position,
+                PublishedKind::Sound {
+                    cue,
+                    secondary,
+                    creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
+                },
+                false,
+            );
+        }
+    }
+
+    fn push(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        position: MovementLocalPosition,
+        kind: PublishedKind,
+        private: bool,
+    ) {
+        let Ok(binding) = context(runtime) else {
             return;
+        };
+        if self.binding.as_ref() != Some(&binding) {
+            self.events.clear();
+            self.ambient.clear();
+            self.binding = Some(binding);
         }
         let Some(revision) = self.revision.checked_add(1) else {
             return;
         };
         self.revision = revision;
-        self.push_entry(SoundEntry {
+        if self.events.len() == oteryn_protocol_oteryn::presentation::MAX_PRESENTATION_EVENTS {
+            self.events.pop_front();
+        }
+        self.events.push_back(PublishedEvent {
             revision,
             actor,
             position,
-            kind: JournalCue::Sound { cue, secondary },
-            creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
-            private: false,
+            kind,
+            private,
             house_scope: None,
         });
     }
-    /// Record non-spell damage when the committed hit is visible to the client.
+
+    /// Keep the position at impact and the full references, including on lethal hits.
     pub(super) fn record_damage(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -653,31 +665,16 @@ impl SoundPublisher {
         target: ExactActorRef,
         result: oteryn_gameplay_entities::OwnerDamageResult,
     ) {
-        if let Some(amount) = result.committed_health_loss() {
-            self.record_damage_amount(runtime, actor, target, amount);
-        }
-    }
-
-    pub(super) fn record_damage_amount(
-        &mut self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        target: ExactActorRef,
-        amount: std::num::NonZeroU64,
-    ) {
-        if let Ok(at) = runtime.read_actor_position(target) {
-            let revision = self.revision;
-            self.record(runtime, actor, at.position(), 1, 0);
-            if self.revision != revision
-                && let Some(entry) = self.sounds.back_mut()
-            {
-                entry.kind = JournalCue::Damage { target, amount };
-                entry.private = [actor, target].into_iter().any(|actor| {
-                    runtime
-                        .actor_staff_visibility(actor)
-                        .is_ok_and(|(ghost, _, _)| ghost)
-                });
-            }
+        if let Some(amount) = result.committed_health_loss()
+            && let Ok(at) = runtime.read_actor_position(target)
+        {
+            self.push(
+                runtime,
+                actor,
+                at.position(),
+                PublishedKind::Damage { target, amount },
+                false,
+            );
         }
     }
 
@@ -709,16 +706,17 @@ impl SoundPublisher {
         cue: u16,
         private: bool,
     ) {
-        if cue == 0 {
-            return;
-        }
-        let before = self.revision;
-        self.record(runtime, actor, position, cue, 0);
-        if self.revision != before
-            && let Some(entry) = self.sounds.back_mut()
-        {
-            entry.kind = JournalCue::ItemEffect(cue);
-            entry.private = private;
+        if cue != 0 {
+            self.push(
+                runtime,
+                actor,
+                position,
+                PublishedKind::ItemEffect {
+                    cue,
+                    creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
+                },
+                private,
+            );
         }
     }
     /// Crystal 201189f `data-global/scripts/actions/other/fish_tank.lua:3-5` emits at
@@ -743,7 +741,7 @@ impl SoundPublisher {
         let before = self.revision;
         self.record_item_effect(runtime, actor, position, cue, false);
         if self.revision != before
-            && let Some(entry) = self.sounds.back_mut()
+            && let Some(entry) = self.events.back_mut()
         {
             entry.house_scope = Some((house.scope, house.generation.get()));
         }
@@ -753,65 +751,18 @@ impl SoundPublisher {
         owner: &mut SpellPresentationOwner,
         runtime: &ChannelRuntimeV1,
     ) -> Result<(), Error> {
-        let binding = context(runtime)?;
-        if self.binding.as_ref() != Some(&binding) {
-            self.sounds.clear();
-            self.ambient.clear();
-            self.binding = Some(binding);
-        }
-        let mut last_decision = None;
-        for committed in owner
+        for event in owner
             .take_for_current_publisher(runtime)
             .map_err(|_| Error::Stale)?
         {
-            let event = committed.event;
-            let actor = committed.cause.actor();
-            let cue = event.cue;
-            let area_effect = matches!(cue, Cue::Effect(_))
-                && event.actor.is_none()
-                && matches!(committed.cause.as_ref(), PresentationCause::Cast { .. });
-            if !area_effect
-                && !matches!(cue, Cue::Sound(_) | Cue::SpellWords(_) | Cue::Damage { .. })
-            {
-                continue;
+            if let Cue::Sound(cue) = event.event.cue {
+                self.record(runtime, event.cause.actor(), event.event.position, cue, 0);
             }
-            if last_decision != Some(committed.decision_ordinal) {
-                self.revision = self.revision.checked_add(1).ok_or(Error::Bound)?;
-                last_decision = Some(committed.decision_ordinal);
-            }
-            self.push_entry(SoundEntry {
-                revision: self.revision,
-                actor,
-                position: event.position,
-                kind: JournalCue::Cast {
-                    cue,
-                    target: event.actor.unwrap_or(actor),
-                    emission: u32::from(committed.emission_ordinal) + 1,
-                },
-                creature: runtime.companion_snapshot_including_dead(actor).is_ok(),
-                private: false,
-                house_scope: None,
-            });
         }
         Ok(())
     }
-
-    fn push_entry(&mut self, entry: SoundEntry) {
-        if self.sounds.len() == oteryn_protocol_oteryn::presentation::MAX_PRESENTATION_EVENTS
-            && let Some(oldest) = self.sounds.front()
-        {
-            let revision = oldest.revision;
-            while self
-                .sounds
-                .front()
-                .is_some_and(|item| item.revision == revision)
-            {
-                self.sounds.pop_front();
-            }
-        }
-        self.sounds.push_back(entry);
-    }
-    #[cfg(test)]
+    /// The two independently negotiated domains retain their own bounds: at most
+    /// MAX_PRESENTATION_EVENTS positional events plus one private ambient replacement.
     pub fn observe(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -819,33 +770,23 @@ impl SoundPublisher {
         session: GameSessionId,
         after: u64,
         selected: bool,
-    ) -> Option<(u64, Vec<PresentationEvent>)> {
+    ) -> Option<(
+        u64,
+        Vec<oteryn_protocol_oteryn::presentation::PresentationEvent>,
+    )> {
+        use oteryn_protocol_oteryn::presentation::{
+            PresentationColor, PresentationEvent, PresentationEventKind, PresentationSource,
+            PresentationValue, PresentationValueKind,
+        };
         if !selected {
             return Some((after, Vec::new()));
         }
-        let observation = self.observe_presentation(runtime, actor, session, after)?;
-        Some((observation.cursor, observation.events))
-    }
-
-    /// The two independently negotiated domains retain their own bounds: at most
-    /// MAX_PRESENTATION_EVENTS positional cues plus one private ambient replacement.
-    pub fn observe_presentation(
-        &self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        after: u64,
-    ) -> Option<SoundObservation> {
         if self
             .binding
             .as_ref()
             .is_some_and(|binding| context(runtime).ok().as_ref() != Some(binding))
         {
-            return Some(SoundObservation {
-                cursor: self.revision,
-                events: Vec::new(),
-                item_effect_decisions: Vec::new(),
-            });
+            return Some((self.revision, Vec::new()));
         }
         runtime.owner_fence().ok()?;
         let (position, house_scope) = if let Ok(house) = runtime.house_actor_state(actor, session) {
@@ -863,7 +804,6 @@ impl SoundPublisher {
             (runtime.read_actor_position(actor).ok()?.position(), None)
         };
         let observer = view(position).ok()?;
-        let observer_position = wire_position(position)?;
         let mut events = Vec::new();
         // The current private loop survives overflow of the transient journal.
         if let Some((subject, _, cue, revision)) = self.ambient.get(&session)
@@ -879,166 +819,75 @@ impl SoundPublisher {
                 },
             });
         }
-        let mut decision = u32::from(!events.is_empty());
-        let mut last_revision = None;
-        let mut item_effect_decisions = Vec::new();
-        for sound in self.sounds.iter().filter(|sound| sound.revision > after) {
-            if sound.house_scope != house_scope || (sound.private && sound.actor != actor) {
+        for event in self.events.iter().filter(|event| event.revision > after) {
+            if event.house_scope != house_scope || (event.private && event.actor != actor) {
                 continue;
             }
-            let Ok(target) = view(sound.position) else {
+            let Ok(target_position) = view(event.position) else {
                 continue;
             };
-            if !VisibilitySettings::REFERENCE.can_see(observer, target) {
+            if !VisibilitySettings::REFERENCE.can_see(observer, target_position) {
                 continue;
             }
-            let source = if sound.actor == actor {
-                PresentationSource::Own
-            } else if sound.creature {
-                PresentationSource::Creatures
-            } else {
-                PresentationSource::Others
+            let position = wire_position(event.position)?;
+            let source = |creature| {
+                if event.actor == actor {
+                    PresentationSource::Own
+                } else if creature {
+                    PresentationSource::Creatures
+                } else {
+                    PresentationSource::Others
+                }
             };
-            let position = wire_position(sound.position)?;
-            let (emission_ordinal, kind) = match sound.kind {
-                JournalCue::ItemEffect(cue) => (
-                    1,
-                    PresentationEventKind::MagicEffect {
-                        position,
-                        effect_id: u32::from(cue),
-                        source,
-                    },
-                ),
-                JournalCue::Sound { cue, secondary } => (
-                    1,
-                    PresentationEventKind::Sound {
-                        position,
-                        cue_id: u32::from(cue),
-                        source,
-                        secondary_cue_id: u32::from(secondary),
-                    },
-                ),
-                JournalCue::Damage { target, amount } => (
-                    1,
+            let kind = match event.kind {
+                PublishedKind::Sound {
+                    cue,
+                    secondary,
+                    creature,
+                } => PresentationEventKind::Sound {
+                    position,
+                    cue_id: u32::from(cue),
+                    source: source(creature),
+                    secondary_cue_id: u32::from(secondary),
+                },
+                PublishedKind::ItemEffect { cue, creature } => PresentationEventKind::MagicEffect {
+                    position,
+                    effect_id: u32::from(cue),
+                    source: source(creature),
+                },
+                PublishedKind::Damage { target, amount } => {
+                    let kind = if event.actor == actor {
+                        PresentationValueKind::DamageDealt
+                    } else if target == actor {
+                        PresentationValueKind::DamageReceived
+                    } else {
+                        continue;
+                    };
+                    let reference = |exact: ExactActorRef| {
+                        oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                            identity: exact.placement_identity(),
+                            generation: exact.actor_local_generation(),
+                        }
+                    };
                     PresentationEventKind::ValueText {
-                        kind: if actor == sound.actor {
-                            PresentationValueKind::DamageDealt
-                        } else if actor == target {
-                            PresentationValueKind::DamageReceived
-                        } else {
-                            continue;
-                        },
+                        kind,
                         position,
-                        target: super::analyser::entity_ref(target),
-                        attacker: Some(super::analyser::entity_ref(sound.actor)),
+                        target: reference(target),
+                        attacker: Some(reference(event.actor)),
                         primary: PresentationValue {
                             value: amount.get(),
                             color: PresentationColor::Red,
                         },
                         secondary: None,
-                    },
-                ),
-                JournalCue::Cast {
-                    cue,
-                    target,
-                    emission,
-                } => {
-                    let kind = match cue {
-                        Cue::Sound(cue) => PresentationEventKind::Sound {
-                            position,
-                            cue_id: u32::from(cue),
-                            source,
-                            secondary_cue_id: 0,
-                        },
-                        Cue::SpellWords(spell) => {
-                            use oteryn_gameplay_foundation::foundation::speech::{
-                                ChatPosition, SpeechMode, hears,
-                            };
-                            let speaker = ChatPosition {
-                                x: position.x,
-                                y: position.y,
-                                floor: u8::try_from(position.floor).ok()?,
-                            };
-                            let listener = ChatPosition {
-                                x: observer_position.x,
-                                y: observer_position.y,
-                                floor: u8::try_from(observer_position.floor).ok()?,
-                            };
-                            if hears(SpeechMode::Say, speaker, listener).is_none() {
-                                continue;
-                            }
-                            PresentationEventKind::SpellWords {
-                                caster: super::analyser::entity_ref(sound.actor),
-                                position,
-                                spell: spell.get(),
-                            }
-                        }
-                        Cue::Damage { value, element }
-                            if position.floor == observer_position.floor =>
-                        {
-                            PresentationEventKind::ValueText {
-                                kind: if actor == sound.actor {
-                                    PresentationValueKind::DamageDealt
-                                } else if actor == target {
-                                    PresentationValueKind::DamageReceived
-                                } else {
-                                    PresentationValueKind::DamageOthers
-                                },
-                                position,
-                                target: super::analyser::entity_ref(target),
-                                attacker: Some(super::analyser::entity_ref(sound.actor)),
-                                primary: PresentationValue {
-                                    value: value.get(),
-                                    color: damage_color(element),
-                                },
-                                secondary: None,
-                            }
-                        }
-                        Cue::Effect(effect) => PresentationEventKind::MagicEffect {
-                            position,
-                            effect_id: u32::from(effect),
-                            source,
-                        },
-                        Cue::Projectile(_) | Cue::Damage { .. } => continue,
-                    };
-                    (emission, kind)
+                    }
                 }
             };
-            if last_revision != Some(sound.revision) {
-                decision += 1;
-                last_revision = Some(sound.revision);
-            }
-            if matches!(sound.kind, JournalCue::ItemEffect(_)) {
-                item_effect_decisions.push(decision);
-            }
             events.push(PresentationEvent {
-                decision_ordinal: decision,
-                emission_ordinal,
+                decision_ordinal: u32::try_from(events.len() + 1).ok()?,
+                emission_ordinal: 1,
                 kind,
             });
         }
-        Some(SoundObservation {
-            cursor: self.revision,
-            events,
-            item_effect_decisions,
-        })
-    }
-}
-
-// Tibia Fandom archive, Damage § Damage Colors, revision 2026-04-29.
-// The protocol uses the existing palette names for ice, earth and drowning.
-fn damage_color(element: DamageElement) -> PresentationColor {
-    match element {
-        DamageElement::Physical | DamageElement::LifeDrain | DamageElement::Untyped => {
-            PresentationColor::Red
-        }
-        DamageElement::Energy => PresentationColor::Purple,
-        DamageElement::Fire => PresentationColor::Orange,
-        DamageElement::Earth => PresentationColor::LightGreen,
-        DamageElement::Ice => PresentationColor::SkyBlue,
-        DamageElement::Holy => PresentationColor::Yellow,
-        DamageElement::Death => PresentationColor::DarkRed,
-        DamageElement::ManaDrain => PresentationColor::Blue,
-        DamageElement::Drowning => PresentationColor::LightBlue,
+        Some((self.revision, events))
     }
 }

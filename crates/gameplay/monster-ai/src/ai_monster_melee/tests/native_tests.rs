@@ -31,6 +31,22 @@ impl NativeFixture {
         issuer_pinned: bool,
         target_pinned: bool,
     ) -> Result<Self, String> {
+        Self::with_range(
+            interval_ms,
+            count,
+            magnitude..=magnitude,
+            issuer_pinned,
+            target_pinned,
+        )
+    }
+
+    fn with_range(
+        interval_ms: u64,
+        count: usize,
+        range: std::ops::RangeInclusive<u32>,
+        issuer_pinned: bool,
+        target_pinned: bool,
+    ) -> Result<Self, String> {
         let world = WorldId::decode(&uuid(1)).map_err(|error| format!("{error:?}"))?;
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
             world,
@@ -82,8 +98,8 @@ impl NativeFixture {
                 }
                 Data::Formula(value) => {
                     *value = ProjectV2FormulaAuthoring::Range {
-                        minimum: u64::from(magnitude),
-                        maximum: u64::from(magnitude),
+                        minimum: u64::from(*range.start()),
+                        maximum: u64::from(*range.end()),
                     }
                 }
                 _ => {}
@@ -138,8 +154,8 @@ impl NativeFixture {
                     runtime.content_pin().server_artifact_digest(),
                     interval_ms,
                     1_000_000,
-                    magnitude,
-                    magnitude,
+                    *range.start(),
+                    *range.end(),
                 )
                 .ok_or("source definition")?
                 .with_entry_index(u16::try_from(index).map_err(|error| error.to_string())?),
@@ -254,6 +270,34 @@ impl NativeFixture {
 }
 
 #[test]
+fn native_creature_melee_commits_crystal_damage() -> Result<(), String> {
+    // Use a non-degenerate fixture range so uniform and truncated-normal dice differ.
+    let mut fixture = NativeFixture::with_range(1000, 1, 0..=100, true, true)?;
+    fixture.think(0, true)?;
+    let selection = fixture
+        .owner
+        .creature_ai
+        .native_melee_selection(fixture.issuer, 0)
+        .ok_or("committed melee selection")?;
+    let draw = deterministic_decision_u64(
+        &input(1).decision_root,
+        decision_occurrence(selection.occurrence),
+        "ai.monster.melee.magnitude",
+        0,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let expected = oteryn_gameplay_domain::domain::source_normal_draw::source_normal_draw(
+        draw,
+        fixture.definitions[0].minimum,
+        fixture.definitions[0].maximum,
+    )
+    .ok_or("Crystal damage")?;
+    assert!(matches!(fixture.swing(0, 90, 0)?, Dispatch::Bite(Ok(_))));
+    assert_eq!(100 - fixture.vitals.health, expected);
+    Ok(())
+}
+
+#[test]
 fn native_short_interval_uses_the_shared_think_without_a_second_1500ms_cooldown()
 -> Result<(), String> {
     let mut fixture = NativeFixture::new(500, 1, 8)?;
@@ -268,33 +312,6 @@ fn native_short_interval_uses_the_shared_think_without_a_second_1500ms_cooldown(
             "global pass sequence cannot create another hit without a new committed AI think"
         );
         assert_eq!(fixture.vitals.health, 100 - 8 * (index as u32 + 1));
-    }
-    Ok(())
-}
-
-#[test]
-fn retained_adjacent_rat_commits_each_due_melee_after_a_late_think() -> Result<(), String> {
-    let mut fixture = NativeFixture::new(2000, 1, 8)?;
-    for (now_us, expected_hits, due) in [
-        (0, 0, false),
-        (1_000_000, 1, true),
-        // A late owner turn skips the intervening think at 2 s.
-        (3_250_000, 2, true),
-        (4_250_000, 2, false),
-        (5_250_000, 3, true),
-        (7_250_000, 4, true),
-    ] {
-        fixture.think(now_us, true)?;
-        let recipient = fixture
-            .owner
-            .creature_ai
-            .native_melee_selection(fixture.issuer, 0)
-            .ok_or("native attack entry")?
-            .target;
-        assert_eq!(recipient, due.then_some(fixture.target), "at {now_us}");
-        let swing = fixture.swing(0, 100 + now_us, now_us)?;
-        assert_eq!(matches!(swing, Dispatch::Bite(Ok(_))), due, "at {now_us}");
-        assert_eq!(fixture.vitals.health, 100 - 8 * expected_hits);
     }
     Ok(())
 }

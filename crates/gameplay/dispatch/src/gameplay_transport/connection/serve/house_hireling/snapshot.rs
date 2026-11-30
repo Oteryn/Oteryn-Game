@@ -56,23 +56,20 @@ impl State {
         };
         let mut world_map = selected
             .contains(oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1)
-            .then(|| SessionMapView::starting_after(admitted.continuity.world_map_revision));
+            .then(|| SessionMapView::for_session(admitted.continuity.world_map_revision, selected));
         let mut payloads = Vec::new();
         let mut containers = None;
         if let Some(view) = items.as_mut() {
             let inventory =
                 item_move::observe_inventory(authority, actor, admitted.game_session_id, view)
                     .await
-                    .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+                    .ok_or(ServeEnd::Disconnected)?;
             payloads.extend(
                 view.snapshot(inventory, None)
-                    .map_err(|_| ServeEnd::server("state_projection_unavailable"))?,
+                    .map_err(|_| ServeEnd::Disconnected)?,
             );
             if selected.contains(CAPABILITY_CONTAINER_TREE_V1) {
-                payloads.push(
-                    view.views_snapshot()
-                        .map_err(|_| ServeEnd::server("state_projection_unavailable"))?,
-                );
+                payloads.push(view.views_snapshot().map_err(|_| ServeEnd::Disconnected)?);
                 let views = ContainerViewState::default();
                 containers = Some(if selected.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2) { views.with_house_container_capacity() } else { views });
             }
@@ -80,11 +77,11 @@ impl State {
                 match authority
                     .observe_house_map(*admitted, map, view)
                     .await
-                    .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?
-                    .map_err(|_| ServeEnd::server("state_projection_unavailable"))?
+                    .ok_or(ServeEnd::Disconnected)?
+                    .map_err(|_| ServeEnd::Disconnected)?
                 {
                     Some(MapUpdate::Snapshot(snapshot)) => payloads.push(snapshot),
-                    _ => return Err(ServeEnd::server("state_projection_unavailable")),
+                    _ => return Err(ServeEnd::Disconnected),
                 }
                 admitted.continuity.world_map_revision = map.revision();
             }
@@ -97,7 +94,7 @@ impl State {
             let entities =
                 crate::gameplay_transport::entity_names::observe(authority, actor, selected)
                     .await
-                    .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+                    .ok_or(ServeEnd::Disconnected)?;
             let mut view = SessionVisibility::with_objects(items.is_some())
                 .lit(selected.contains(CAPABILITY_WORLD_LIGHT_V1))
                 .with_motion(
@@ -114,10 +111,10 @@ impl State {
                     items.as_mut(),
                 )
                 .await
-                .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             spatial_revision = spatial_revision
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             payloads.push(OwnedDomain {
                 domain_id: STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
                 revision: spatial_revision,
@@ -135,10 +132,10 @@ impl State {
             let observation = authority
                 .observe(actor)
                 .await
-                .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             spatial_revision = spatial_revision
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             payloads.push(OwnedDomain {
                 domain_id: STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
                 revision: spatial_revision,
@@ -156,42 +153,48 @@ impl State {
                 .npc
                 .conversation_revision
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             let window_revision = admitted
                 .continuity
                 .npc
                 .window_revision
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or(ServeEnd::Disconnected)?;
             payloads.push(OwnedDomain {
                 domain_id: STATE_DOMAIN_NPC_CONVERSATION,
                 revision: conversation_revision,
                 snapshot_type: SNAPSHOT_TYPE_NPC_CONVERSATION_V1,
                 payload: encode_npc_conversation(&NpcConversation::default())
-                    .map_err(|_| ServeEnd::server("frame_encode_failed"))?,
+                    .map_err(|_| ServeEnd::Disconnected)?,
             });
             payloads.push(OwnedDomain {
                 domain_id: STATE_DOMAIN_NPC_TRADE_WINDOW,
                 revision: window_revision,
                 snapshot_type: SNAPSHOT_TYPE_NPC_TRADE_WINDOW_V1,
                 payload: encode_npc_trade_window(&NpcTradeWindow::default())
-                    .map_err(|_| ServeEnd::server("frame_encode_failed"))?,
+                    .map_err(|_| ServeEnd::Disconnected)?,
             });
             admitted.continuity.npc = NpcContinuity {
                 conversation_revision,
                 window_revision,
             };
         }
+        let (vitals, cooldowns) = if enabled
+            || selected.contains(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
+        {
+            authority.observe_join_vitals(actor, *admitted, true).await
+        } else {
+            (None, None)
+        };
         if enabled
             && selected.domain_selected(STATE_DOMAIN_ACTOR_VITALS)
-            && let Some((revision, vitals)) = authority.observe_house_vitals(actor, *admitted).await
+            && let Some((revision, vitals)) = vitals
         {
             payloads.push(OwnedDomain {
                 domain_id: STATE_DOMAIN_ACTOR_VITALS,
                 revision,
                 snapshot_type: SNAPSHOT_TYPE_ACTOR_VITALS_V1,
-                payload: encode_actor_vitals(&vitals)
-                    .map_err(|_| ServeEnd::server("frame_encode_failed"))?,
+                payload: encode_actor_vitals(&vitals).map_err(|_| ServeEnd::Disconnected)?,
             });
             admitted.continuity.vitals_revision = revision;
         }
@@ -206,6 +209,7 @@ impl State {
             .await?;
         Ok((
             Self {
+                cooldowns,
                 spell_catalog,
                 actor,
                 enabled,

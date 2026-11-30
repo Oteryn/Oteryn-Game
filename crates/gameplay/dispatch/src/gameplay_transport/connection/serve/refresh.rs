@@ -17,7 +17,11 @@ where
         authority.cast_refresh(session.admitted).await;
     }
     let changed = authority
-        .tick_vitals(session.actor, session.admitted.game_session_id)
+        .tick_vitals(
+            session.actor,
+            session.admitted.game_session_id,
+            &session.admitted.continuity,
+        )
         .await;
     if let Some(catalog) = &mut session.spell_catalog {
         catalog
@@ -34,34 +38,51 @@ where
     let current = authority
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
-    let Some((to, value)) = current
-        .filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        })
-        .or(changed.filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        }))
-    else {
-        return Ok(());
-    };
-    let Some((delta_sequence, delta)) = vitals_delta(
-        session.generation,
-        session.sequence,
-        session.admitted.continuity.vitals_revision,
-        to,
-        &value,
-    ) else {
-        return Err(ServeEnd::server("state_projection_unavailable"));
-    };
-    #[cfg(feature = "qualification-cast-evidence")]
-    super::qualification_frame_timestamp(session, delta_sequence);
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &delta).await.is_err() {
-        return Err(ServeEnd::server("frame_write_refused"));
+    cooldowns::refresh(stream, authority, session).await?;
+    let sent = session.admitted.continuity.vitals_revision;
+    let mut observations = authority
+        .hit_vitals_after(session.actor, session.admitted.game_session_id, sent)
+        .await;
+    if let Some(latest) = current
+        .filter(|(revision, _)| *revision > sent)
+        .or(changed.filter(|(revision, _)| *revision > sent))
+        && observations
+            .back()
+            .is_none_or(|(revision, _)| *revision < latest.0)
+    {
+        observations.push_back(latest);
     }
-    session.admitted.continuity.vitals_revision = to;
-    inventory_capacity::reread_after_vitals(session, &value);
+    for (to, value) in observations {
+        if to <= session.admitted.continuity.vitals_revision {
+            continue;
+        }
+        // A captured hit can precede actor retirement. Check after the awaited
+        // observations and before sending the next revision.
+        if !authority
+            .vitals_publication_current(session.actor, session.admitted)
+            .await
+        {
+            break;
+        }
+        let Some((delta_sequence, delta)) = vitals_delta(
+            session.generation,
+            session.sequence,
+            session.admitted.continuity.vitals_revision,
+            to,
+            &value,
+        ) else {
+            return Err(command::disconnected("refresh.serene.vitals_delta", "none"));
+        };
+        #[cfg(feature = "qualification-cast-evidence")]
+        super::qualification_frame_timestamp(session, delta_sequence);
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &delta)
+            .await
+            .map_err(|error| command::disconnected("refresh.serene.write_vitals", error.kind()))?;
+        session.admitted.continuity.vitals_revision = to;
+        inventory_capacity::reread_after_vitals(session, &value);
+    }
     Ok(())
 }
 
@@ -86,23 +107,35 @@ where
             state.version(),
         )
         .await;
-    let Ok(changed) = state.refresh(&mut session.admitted.continuity.quest_log, observation) else {
-        return Err(ServeEnd::server("state_projection_unavailable"));
-    };
-    let Some(domain) = changed else {
-        return Ok(());
-    };
-    let Some((delta_sequence, frame)) =
-        quest_log_delta(session.generation, session.sequence, &domain)
-    else {
-        return Err(ServeEnd::server("state_projection_unavailable"));
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &frame).await.is_err() {
-        return Err(ServeEnd::server("frame_write_refused"));
+    let progressed = state.progressed(&observation);
+    let changed = state
+        .refresh(&mut session.admitted.continuity.quest_log, observation)
+        .map_err(|error| {
+            command::disconnected("refresh.quest_log.refresh_state", format_args!("{error:?}"))
+        })?;
+    if let Some(domain) = changed {
+        let (delta_sequence, frame) =
+            quest_log_delta(session.generation, session.sequence, &domain)
+                .ok_or(ServeEnd::Disconnected)?;
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|error| ServeEnd::failure("quest_log_delta_write", error.kind()))?;
     }
-    Ok(())
+    if !progressed {
+        return Ok(());
+    }
+    zones_nologout_transport::emit_message(
+        stream,
+        &mut session.admitted,
+        &mut session.sequence,
+        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+            "Your questlog has been updated.".into(),
+        ),
+    )
+    .await
+    .ok_or(ServeEnd::Disconnected)
 }
 
 pub(super) async fn chat<S, A>(
@@ -119,11 +152,11 @@ where
             let revision = session
                 .cast_chat_revision
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or_else(|| command::disconnected("refresh.chat.cast_revision", "none"))?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or_else(|| command::disconnected("refresh.chat.cast_sequence", "none"))?;
             let frame = encode_state_delta(
                 session.generation,
                 sequence,
@@ -133,10 +166,15 @@ where
                 delta_type,
                 &payload,
             )
-            .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+            .map_err(|error| {
+                command::disconnected("refresh.chat.encode_cast_delta", format_args!("{error:?}"))
+            })?;
+            write_frame(stream, &frame).await.map_err(|error| {
+                command::disconnected(
+                    "refresh.chat.write_cast_delta",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.cast_chat_revision = revision;
@@ -163,8 +201,9 @@ where
             .selected_capabilities
             .contains(line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1)
         {
-            let payload =
-                encode_chat_line(&line).map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+            let payload = encode_chat_line(&line).map_err(|error| {
+                command::disconnected("refresh.chat.encode_chat_line", format_args!("{error:?}"))
+            })?;
             write_line(stream, session, payload).await?;
         } else {
             let Some((delta_sequence, frame, chat_revision)) = chat_line_delta(
@@ -173,13 +212,16 @@ where
                 session.admitted.continuity.chat_revision,
                 &line,
             ) else {
-                return Err(ServeEnd::server("state_projection_unavailable"));
+                return Err(command::disconnected("refresh.chat.chat_delta", "none"));
             };
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             session.admitted.continuity.chat_revision = chat_revision;
-            if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::server("frame_write_refused"));
+            if let Err(error) = write_frame(stream, &frame).await {
+                return Err(command::disconnected(
+                    "refresh.chat.write_chat_delta",
+                    format_args!("{:?}", error.kind()),
+                ));
             }
         }
         if session.selected_capabilities.contains(290) {
@@ -214,9 +256,13 @@ where
             .continuity
             .chat_revision
             .checked_add(1)
-            .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
-        line_extended::append_line_sequence(&mut payload, line_sequence)
-            .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
+            .ok_or_else(|| command::disconnected("refresh.write_line.revision", "none"))?;
+        line_extended::append_line_sequence(&mut payload, line_sequence).map_err(|error| {
+            command::disconnected(
+                "refresh.write_line.line_sequence",
+                format_args!("{error:?}"),
+            )
+        })?;
     }
     let Some((delta_sequence, frame, chat_revision)) = chat_delta(
         session.generation,
@@ -225,13 +271,16 @@ where
         DELTA_TYPE_CHAT_LINE_V1,
         &payload,
     ) else {
-        return Err(ServeEnd::server("state_projection_unavailable"));
+        return Err(command::disconnected("refresh.write_line.delta", "none"));
     };
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
     session.admitted.continuity.chat_revision = chat_revision;
-    if write_frame(stream, &frame).await.is_err() {
-        return Err(ServeEnd::server("frame_write_refused"));
+    if let Err(error) = write_frame(stream, &frame).await {
+        return Err(command::disconnected(
+            "refresh.write_line.write_delta",
+            format_args!("{:?}", error.kind()),
+        ));
     }
     Ok(())
 }
@@ -257,8 +306,12 @@ where
         let Some(echo) = authority.chat_private_echo_next(session.admitted).await else {
             break;
         };
-        let payload = line_extended::encode_private_echo(&echo)
-            .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+        let payload = line_extended::encode_private_echo(&echo).map_err(|error| {
+            command::disconnected(
+                "refresh.private_echoes.encode_echo",
+                format_args!("{error:?}"),
+            )
+        })?;
         write_line(stream, session, payload).await?;
     }
     Ok(())
@@ -293,13 +346,16 @@ where
             player_typing::DELTA_TYPE_PLAYER_TYPING_V1,
             &payload,
         ) else {
-            return Err(ServeEnd::server("state_projection_unavailable"));
+            return Err(command::disconnected("refresh.typing.delta", "none"));
         };
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.admitted.continuity.chat_revision = revision;
-        if write_frame(stream, &frame).await.is_err() {
-            return Err(ServeEnd::server("frame_write_refused"));
+        if let Err(error) = write_frame(stream, &frame).await {
+            return Err(command::disconnected(
+                "refresh.typing.write_delta",
+                format_args!("{:?}", error.kind()),
+            ));
         }
     }
     Ok(())
@@ -335,8 +391,12 @@ where
     let Some(list) = authority.chat_channel_list_bound(session.admitted).await else {
         return Ok(());
     };
-    let payload = private_channel::encode_channel_list(&list)
-        .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+    let payload = private_channel::encode_channel_list(&list).map_err(|error| {
+        command::disconnected(
+            "refresh.channel_list.encode_list",
+            format_args!("{error:?}"),
+        )
+    })?;
     let Some((delta_sequence, frame, chat_revision)) = chat_delta(
         session.generation,
         session.sequence,
@@ -344,13 +404,16 @@ where
         private_channel::DELTA_TYPE_CHAT_CHANNEL_LIST_V1,
         &payload,
     ) else {
-        return Err(ServeEnd::server("state_projection_unavailable"));
+        return Err(command::disconnected("refresh.channel_list.delta", "none"));
     };
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
     session.admitted.continuity.chat_revision = chat_revision;
-    if write_frame(stream, &frame).await.is_err() {
-        return Err(ServeEnd::server("frame_write_refused"));
+    if let Err(error) = write_frame(stream, &frame).await {
+        return Err(command::disconnected(
+            "refresh.channel_list.write_delta",
+            format_args!("{:?}", error.kind()),
+        ));
     }
     Ok(())
 }
@@ -372,7 +435,12 @@ where
         .await;
     if let Some((list, extension)) = list {
         let payload = private_channel_extended::encode_channel_list_extended(&list, &extension)
-            .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+            .map_err(|error| {
+                command::disconnected(
+                    "refresh.channel_list_extended.encode_list",
+                    format_args!("{error:?}"),
+                )
+            })?;
         let Some((delta_sequence, frame, chat_revision)) = chat_delta(
             session.generation,
             session.sequence,
@@ -380,18 +448,28 @@ where
             private_channel::DELTA_TYPE_CHAT_CHANNEL_LIST_V1,
             &payload,
         ) else {
-            return Err(ServeEnd::server("state_projection_unavailable"));
+            return Err(command::disconnected(
+                "refresh.channel_list_extended.delta",
+                "none",
+            ));
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
         session.admitted.continuity.chat_revision = chat_revision;
-        if write_frame(stream, &frame).await.is_err() {
-            return Err(ServeEnd::server("frame_write_refused"));
+        if let Err(error) = write_frame(stream, &frame).await {
+            return Err(command::disconnected(
+                "refresh.channel_list_extended.write_delta",
+                format_args!("{:?}", error.kind()),
+            ));
         }
     }
     for notice in notices {
-        let payload = line_extended::encode_channel_notice(&notice)
-            .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+        let payload = line_extended::encode_channel_notice(&notice).map_err(|error| {
+            command::disconnected(
+                "refresh.channel_list_extended.encode_notice",
+                format_args!("{error:?}"),
+            )
+        })?;
         write_line(stream, session, payload).await?;
     }
     Ok(())
@@ -428,35 +506,16 @@ where
         &update,
         &mut session.npc_shown,
     ) else {
-        return Err(ServeEnd::server("state_projection_unavailable"));
+        return Err(command::disconnected("refresh.npc.update_frames", "none"));
     };
     session.admitted.continuity.server_sequence = session.sequence;
     for frame in update_frames {
-        if write_frame(stream, &frame).await.is_err() {
-            return Err(ServeEnd::server("frame_write_refused"));
+        if let Err(error) = write_frame(stream, &frame).await {
+            return Err(command::disconnected(
+                "refresh.npc.write_update",
+                format_args!("{:?}", error.kind()),
+            ));
         }
-    }
-    Ok(())
-}
-
-pub(super) async fn combat_unlock<S, A>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-) -> Result<(), ServeEnd>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-    A: FreshAdmissionAuthority,
-{
-    // A hit since the timer was armed can move the deadline. Re-read the owner
-    // before publishing, and let the poller rearm if the lock still runs.
-    session.combat_unlock_due = None;
-    if let Some(state) = authority
-        .observe_combat_state(session.actor, session.admitted.game_session_id)
-        .await
-        && !state.in_fight
-    {
-        combat_state(stream, session, state).await?;
     }
     Ok(())
 }
@@ -470,42 +529,12 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    // Deliver expiry after a target clear before weapon and reward refreshes can hold the turn.
-    if session.admitted.continuity.combat.sent.is_some_and(|state| {
-        state.in_fight && state.target.is_none()
-    }) && let Some(state) = authority
-        .observe_combat_state(session.actor, session.admitted.game_session_id).await
-        && !state.in_fight
-    {
-        combat_state(stream, session, state).await?;
-    }
     // ATTACK-1b: due swings run; a changed domain 10 state sends a delta.
     pvp_expert::refresh(stream, authority, session).await?;
-    let actor = session.actor;
-    let game_session_id = session.admitted.game_session_id;
-    let tick = std::pin::pin!(authority.tick_combat(actor, game_session_id));
-    let state = if let Some(due) = session.combat_unlock_due {
-        let mut tick = tick;
-        tokio::select! {
-            biased;
-            // Keep polling a slow swing/reward turn while the deadline read waits
-            // for the owner. Only the read can be cancelled, never a frame write.
-            unlocked = async {
-                tokio::time::sleep_until(due).await;
-                authority.observe_combat_state(actor, game_session_id).await
-            } => {
-                if let Some(state) = unlocked && !state.in_fight {
-                    session.combat_unlock_due = None;
-                    combat_state(stream, session, state).await?;
-                }
-                tick.await
-            }
-            state = &mut tick => state,
-        }
-    } else {
-        tick.await
-    };
-    let Some(state) = state else {
+    let Some(state) = authority
+        .tick_combat(session.actor, session.admitted.game_session_id)
+        .await
+    else {
         return Ok(());
     };
     sounds(stream, authority, session).await?;
@@ -516,14 +545,6 @@ where
         let now = tokio::time::Instant::now();
         session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     }
-    combat_state(stream, session, state).await
-}
-
-pub(super) async fn combat_state<S: AsyncWrite + Unpin>(
-    stream: &mut S,
-    session: &mut ServeState,
-    state: oteryn_protocol_oteryn::attack::ActorCombatState,
-) -> Result<(), ServeEnd> {
     let Some(change) =
         session
             .admitted
@@ -531,15 +552,18 @@ pub(super) async fn combat_state<S: AsyncWrite + Unpin>(
             .combat
             .delta(session.generation, session.sequence, state)
     else {
-        return Err(ServeEnd::server("state_projection_unavailable"));
+        return Err(command::disconnected("refresh.combat.delta", "none"));
     };
     let Some((delta_sequence, frame)) = change else {
         return Ok(());
     };
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &frame).await.is_err() {
-        return Err(ServeEnd::server("frame_write_refused"));
+    if let Err(error) = write_frame(stream, &frame).await {
+        return Err(command::disconnected(
+            "refresh.combat.write_delta",
+            format_args!("{:?}", error.kind()),
+        ));
     }
     Ok(())
 }
@@ -601,7 +625,12 @@ where
     if authority
         .pending_activity_switch(session.admitted)
         .await
-        .map_err(|_| ServeEnd::server("state_projection_unavailable"))?
+        .map_err(|error| {
+            command::disconnected(
+                "refresh.chase.pending_activity_switch",
+                format_args!("{error:?}"),
+            )
+        })?
         .is_some()
     {
         return Ok(());
@@ -627,7 +656,7 @@ where
     .await
     .is_none()
     {
-        return Err(ServeEnd::server("state_projection_unavailable"));
+        return Err(command::disconnected("refresh.chase.relocation", "none"));
     }
     let now = tokio::time::Instant::now();
     session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
@@ -652,7 +681,7 @@ where
     // A return can retire the source during its map read. Release the
     // background grant before settling that handoff and let the serve loop
     // write the barrier for the exact pending successor.
-    if matches!(&result, Err(ServeEnd::Server { .. })) && step == "world_map" {
+    if matches!(&result, Err(ServeEnd::Disconnected)) && step == "world_map" {
         let source = session.admitted;
         if Box::pin(authority.settle_activity_connection(source))
             .await
@@ -682,14 +711,11 @@ where
     A: FreshAdmissionAuthority,
 {
     sounds(stream, authority, session).await?;
-    // Some health changes, including field and condition ticks, have no damage text.
-    *step = "creature_health";
-    creature_health(stream, authority, session).await?;
     *step = "inventory_pending";
-    let inventory_refresh_pending = session
-        .item_view
-        .as_ref()
-        .is_some_and(|view| view.inventory_refresh_pending);
+    let item_deadline_epoch = authority.item_deadline_epoch();
+    let inventory_refresh_pending = session.item_view.as_ref().is_some_and(|view| {
+        view.inventory_refresh_pending || view.item_deadline_epoch != item_deadline_epoch
+    });
     super::native_cues::refresh(stream, authority, session).await?;
     if let Some(view) = session.item_view.as_mut()
         && inventory_refresh_pending
@@ -704,7 +730,11 @@ where
             &mut session.sequence,
         )
         .await
-        .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+        .ok_or_else(|| {
+            command::disconnected("refresh.visibility_inner.container_refresh", "none")
+        })?;
+        // The refresh retains its pending flag if the inventory projection is unavailable.
+        view.item_deadline_epoch = item_deadline_epoch;
     }
     *step = "newhaven_inventory";
     refresh_newhaven_inventory(
@@ -717,7 +747,7 @@ where
         &mut session.sequence,
     )
     .await
-    .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+    .ok_or_else(|| command::disconnected("refresh.visibility_inner.spatial_refresh", "none"))?;
     *step = "player_trade";
     player_trade::refresh(stream, authority, session).await?;
     *step = "cyclopedia_tracker";
@@ -741,129 +771,29 @@ where
             view,
         )
         .await
-        .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
+        .map_err(|error| {
+            command::disconnected(
+                "refresh.visibility_inner.browse_refresh",
+                format_args!("{error:?}"),
+            )
+        })?;
         session.admitted.continuity.item_view = view.continuity();
         if let Some(delta) = refreshed {
-            let (sequence, frame) =
-                item_view_delta(session.generation, session.sequence, &delta)
-                    .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+            let (sequence, frame) = item_view_delta(session.generation, session.sequence, &delta)
+                .ok_or_else(|| {
+                command::disconnected("refresh.visibility_inner.browse_delta", "none")
+            })?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+            write_frame(stream, &frame).await.map_err(|error| {
+                command::disconnected(
+                    "refresh.visibility_inner.write_browse_delta",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
         }
     }
     // VIS-3: entities that moved, entered or left without this actor's step.
-    if session.visibility.is_none() {
-        return Ok(());
-    }
-    match visible_entities(stream, authority, session, step).await {
-        Ok(()) => {
-            *step = "party_skull";
-            party_skull::refresh(stream, authority, session).await?;
-            inventory_capacity::refresh(stream, authority, session).await?;
-            guild_emblem::refresh(stream, authority, session).await?;
-            // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
-            *step = "world_map";
-            if let (Some(view), Some(items)) =
-                (session.world_map.as_mut(), session.item_view.as_mut())
-            {
-                let update = world_map_frames(
-                    authority,
-                    session.actor,
-                    session.generation,
-                    session.sequence,
-                    view,
-                    items,
-                )
-                .await;
-                session.admitted.continuity.item_view = items.continuity();
-                let Some(update) = update else {
-                    return Err(ServeEnd::server("state_projection_unavailable"));
-                };
-                if let Some((next_sequence, frames)) = update {
-                    *step = "world_map_write";
-                    session.sequence = next_sequence;
-                    session.admitted.continuity.server_sequence = session.sequence;
-                    session.admitted.continuity.world_map_revision = view.revision();
-                    for frame in frames {
-                        if write_frame(stream, &frame).await.is_err() {
-                            return Err(ServeEnd::server("frame_write_refused"));
-                        }
-                    }
-                }
-            }
-        }
-        // The discarded candidate consumed no appearance, visibility or item
-        // cursor. Independent clock/weather deltas below still get their turn.
-        // A pending respawn fences the dead Character's appearance only until its
-        // placement; the next refresh observes it again.
-        Err(ObservationError::HolderBusy | ObservationError::RespawnPending) => {}
-        Err(ObservationError::Unavailable) => {
-            return Err(ServeEnd::server("state_projection_unavailable"));
-        }
-    }
-    *step = "world_clock";
-    // CLOCK-1 (§11.3): a due domain 18 delta, at most one per 10,000 ms.
-    if session
-        .selected_capabilities
-        .contains(CAPABILITY_WORLD_LIGHT_V1)
-    {
-        let Some(now) = authority.world_clock_utc_ms() else {
-            return Err(ServeEnd::server("state_projection_unavailable"));
-        };
-        if let Some(reading) = session.world_clock_pacer.due(&session.world_clock, now) {
-            let Some((delta_sequence, frame, to)) = world_clock_delta(
-                session.generation,
-                session.sequence,
-                session.admitted.continuity.world_clock_revision,
-                reading,
-            ) else {
-                return Err(ServeEnd::server("state_projection_unavailable"));
-            };
-            session.sequence = delta_sequence;
-            session.admitted.continuity.server_sequence = session.sequence;
-            session.admitted.continuity.world_clock_revision = to;
-            if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::server("frame_write_refused"));
-            }
-        }
-    }
-    *step = "weather";
-    // WEATHER-1: a full-replacement domain 22 delta only when the observation
-    // changed (a new absolute slot, or a lost or restored binding). Visual only: no
-    // gameplay owner is read or written.
-    if let (Some(sent), Some(here)) = (session.weather_sent, authority.observe(session.actor).await)
-    {
-        let observed = observe_weather(authority, here.actor_position);
-        if observed != sent {
-            let Some((delta_sequence, frame, to)) = world_weather_delta(
-                session.generation,
-                session.sequence,
-                session.admitted.continuity.world_weather_revision,
-                observed,
-            ) else {
-                return Err(ServeEnd::server("state_projection_unavailable"));
-            };
-            session.sequence = delta_sequence;
-            session.admitted.continuity.server_sequence = session.sequence;
-            session.admitted.continuity.world_weather_revision = to;
-            if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::server("frame_write_refused"));
-            }
-            session.weather_sent = Some(observed);
-        }
-    }
-    Ok(())
-}
-
-async fn visible_entities<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-    step: &mut &'static str,
-) -> Result<(), ObservationError> {
     let Some(view) = session.visibility.as_mut() else {
         return Ok(());
     };
@@ -891,74 +821,138 @@ async fn visible_entities<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             .await
         }
         Err(AdmissionRefusal::Unavailable) => Err(ObservationError::HolderBusy),
-        Err(_) => return Err(ObservationError::Unavailable),
-    };
-    let (sequence, revision) = projection?;
-    session.sequence = sequence;
-    session.revision = revision;
-    session.admitted.continuity.spatial_revision = revision;
-    Ok(())
-}
-
-async fn creature_health<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
-    stream: &mut S,
-    authority: &A,
-    session: &mut ServeState,
-) -> Result<(), ServeEnd> {
-    let Some(view) = session.visibility.as_mut() else {
-        return Ok(());
-    };
-    let Some(channel) = authority.observe_visible_entities(session.actor).await else {
-        return Ok(());
-    };
-    let mut delta = match view.refresh_creature_health(&channel) {
-        Ok(Some(delta)) => delta,
-        Ok(None) => return Ok(()),
-        Err(_) => {
-            return match Box::pin(visible_entities(
-                stream,
-                authority,
-                session,
-                &mut "creature_health",
-            ))
-            .await
-            {
-                Ok(()) | Err(ObservationError::HolderBusy | ObservationError::RespawnPending) => {
-                    Ok(())
-                }
-                Err(ObservationError::Unavailable) => {
-                    Err(ServeEnd::server("creature_health_projection_unavailable"))
-                }
-            };
+        Err(error) => {
+            return Err(command::disconnected(
+                "refresh.visibility_inner.world_map_owner",
+                format_args!("{error:?}"),
+            ));
         }
     };
+    match projection {
+        Ok((to_sequence, to_revision)) => {
+            session.sequence = to_sequence;
+            session.revision = to_revision;
+            session.admitted.continuity.spatial_revision = session.revision;
+            *step = "party_skull";
+            party_skull::refresh(stream, authority, session).await?;
+            inventory_capacity::refresh(stream, authority, session).await?;
+            guild_emblem::refresh(stream, authority, session).await?;
+            // MAP-WIRE-2: tiles in view changed by others (an item dropped, a door opened).
+            *step = "world_map";
+            if let (Some(view), Some(items)) =
+                (session.world_map.as_mut(), session.item_view.as_mut())
+            {
+                let update = world_map_frames(
+                    authority,
+                    session.actor,
+                    session.generation,
+                    session.sequence,
+                    view,
+                    items,
+                    true,
+                )
+                .await;
+                session.admitted.continuity.item_view = items.continuity();
+                let Some(update) = update else {
+                    return Err(command::disconnected(
+                        "refresh.visibility_inner.world_map_update",
+                        "none",
+                    ));
+                };
+                if let Some((next_sequence, frames)) = update {
+                    *step = "world_map_write";
+                    session.sequence = next_sequence;
+                    session.admitted.continuity.server_sequence = session.sequence;
+                    session.admitted.continuity.world_map_revision = view.revision();
+                    for frame in frames {
+                        if let Err(error) = write_frame(stream, &frame).await {
+                            return Err(command::disconnected(
+                                "refresh.visibility_inner.write_world_map",
+                                format_args!("{:?}", error.kind()),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        // The discarded candidate consumed no appearance, visibility or item
+        // cursor. Independent clock/weather deltas below still get their turn.
+        // A pending respawn fences the dead Character's appearance only until its
+        // placement; the next refresh observes it again.
+        Err(ObservationError::HolderBusy | ObservationError::RespawnPending) => {}
+        Err(ObservationError::Unavailable) => {
+            return Err(command::disconnected(
+                "refresh.visibility_inner.world_map_observation",
+                "unavailable",
+            ));
+        }
+    }
+    *step = "world_clock";
+    // CLOCK-1 (§11.3): a due domain 18 delta, at most one per 10,000 ms.
     if session
         .selected_capabilities
-        .contains(oteryn_protocol_oteryn::appearance::CAPABILITY_APPEARANCE_V1)
+        .contains(CAPABILITY_WORLD_LIGHT_V1)
     {
-        session
-            .appearances
-            .attach(&mut delta.update)
-            .ok_or_else(|| ServeEnd::server("creature_health_projection_unavailable"))?;
+        let Some(now) = authority.world_clock_utc_ms() else {
+            return Err(command::disconnected(
+                "refresh.visibility_inner.world_clock",
+                "none",
+            ));
+        };
+        if let Some(reading) = session.world_clock_pacer.due(&session.world_clock, now) {
+            let Some((delta_sequence, frame, to)) = world_clock_delta(
+                session.generation,
+                session.sequence,
+                session.admitted.continuity.world_clock_revision,
+                reading,
+            ) else {
+                return Err(command::disconnected(
+                    "refresh.visibility_inner.clock_delta",
+                    "none",
+                ));
+            };
+            session.sequence = delta_sequence;
+            session.admitted.continuity.server_sequence = session.sequence;
+            session.admitted.continuity.world_clock_revision = to;
+            if let Err(error) = write_frame(stream, &frame).await {
+                return Err(command::disconnected(
+                    "refresh.visibility_inner.write_clock",
+                    format_args!("{:?}", error.kind()),
+                ));
+            }
+        }
     }
-    let (frames, sequence, revision) = visibility_frames(
-        session.generation,
-        session.sequence,
-        session.revision,
-        session.selected_capabilities.as_slice(),
-        view.lights(),
-        &VisibilityUpdate::Delta(delta),
-    )
-    .ok_or_else(|| ServeEnd::server("creature_health_projection_unavailable"))?;
-    for frame in frames {
-        write_frame(stream, &frame)
-            .await
-            .map_err(|error| ServeEnd::Transport(TransportEnd::Write(error.kind())))?;
+    *step = "weather";
+    // WEATHER-1: a full-replacement domain 22 delta only when the observation
+    // changed (a new absolute slot, or a lost or restored binding). Visual only: no
+    // gameplay owner is read or written.
+    if let (Some(sent), Some(here)) = (session.weather_sent, authority.observe(session.actor).await)
+    {
+        let observed = observe_weather(authority, here.actor_position);
+        if observed != sent {
+            let Some((delta_sequence, frame, to)) = world_weather_delta(
+                session.generation,
+                session.sequence,
+                session.admitted.continuity.world_weather_revision,
+                observed,
+            ) else {
+                return Err(command::disconnected(
+                    "refresh.visibility_inner.weather_delta",
+                    "none",
+                ));
+            };
+            session.sequence = delta_sequence;
+            session.admitted.continuity.server_sequence = session.sequence;
+            session.admitted.continuity.world_weather_revision = to;
+            if let Err(error) = write_frame(stream, &frame).await {
+                return Err(command::disconnected(
+                    "refresh.visibility_inner.write_weather",
+                    format_args!("{:?}", error.kind()),
+                ));
+            }
+            session.weather_sent = Some(observed);
+        }
     }
-    session.sequence = sequence;
-    session.revision = revision;
-    session.admitted.continuity.server_sequence = sequence;
-    session.admitted.continuity.spatial_revision = revision;
     Ok(())
 }
 pub(super) async fn sounds<S, A>(
@@ -983,12 +977,8 @@ where
     if !presentation_selected && !ambient_selected && !item_selected {
         return Ok(());
     }
-    let Some(crate::gameplay_transport::connection::SoundObservation {
-        cursor,
-        mut events,
-        item_effect_decisions,
-    }) = authority
-        .observe_presentation(
+    let Some((cursor, mut events)) = authority
+        .observe_sounds(
             session.actor,
             session.admitted.game_session_id,
             session.sound_cursor,
@@ -1009,32 +999,37 @@ where
     if session.selected_capabilities.contains(290) {
         authority.cast_effects(session.admitted, &events).await;
     }
-    let mut item_events = Vec::new();
+    let item_events: Vec<_> = events
+        .iter()
+        .copied()
+        .filter(|event| {
+            item_selected && matches!(event.kind, wire::PresentationEventKind::MagicEffect { .. })
+        })
+        .collect();
     events.retain(|event| {
-        if item_selected
-            && item_effect_decisions
-                .binary_search(&event.decision_ordinal)
-                .is_ok()
-        {
-            item_events.push(*event);
-            return false;
-        }
         presentation_selected
             && !matches!(event.kind, wire::PresentationEventKind::AmbientSound { .. })
+            && !(item_selected
+                && matches!(event.kind, wire::PresentationEventKind::MagicEffect { .. }))
     });
+    for (index, event) in events.iter_mut().enumerate() {
+        event.decision_ordinal = u32::try_from(index + 1).map_err(|error| {
+            command::disconnected("refresh.sounds.decision_ordinal", format_args!("{error:?}"))
+        })?;
+    }
     if !events.is_empty() {
         let payload = wire::encode_presentation_batch(&events)
-            .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+            .map_err(|error| ServeEnd::failure("sound_presentation_encode", error))?;
         let revision = session
             .admitted
             .continuity
             .presentation_revision
             .checked_add(1)
-            .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+            .ok_or_else(|| command::disconnected("refresh.sounds.revision", "none"))?;
         let sequence = session
             .sequence
             .checked_add(1)
-            .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+            .ok_or_else(|| command::disconnected("refresh.sounds.sequence", "none"))?;
         let frame = encode_state_delta(
             session.generation,
             sequence,
@@ -1044,26 +1039,13 @@ where
             wire::DELTA_TYPE_WORLD_PRESENTATION_BATCH_V1,
             &payload,
         )
-        .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
+        .map_err(|error| ServeEnd::failure("sound_presentation_frame_encode", error))?;
         write_frame(stream, &frame)
             .await
-            .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+            .map_err(|error| ServeEnd::failure("sound_presentation_write", error.kind()))?;
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.admitted.continuity.presentation_revision = revision;
-        if events.iter().any(|event| {
-            matches!(
-                event.kind,
-                wire::PresentationEventKind::ValueText {
-                    kind: wire::PresentationValueKind::DamageDealt
-                        | wire::PresentationValueKind::DamageReceived
-                        | wire::PresentationValueKind::DamageOthers,
-                    ..
-                }
-            )
-        }) {
-            creature_health(stream, authority, session).await?;
-        }
     }
     if !item_events.is_empty() {
         item_effects(stream, session, &item_events).await?;
@@ -1084,16 +1066,20 @@ pub(super) async fn ambient_sound<S: AsyncRead + AsyncWrite + Unpin>(
         emission_ordinal: 1,
         kind: wire::PresentationEventKind::AmbientSound { cue_id },
     };
-    let payload = wire::encode_presentation_batch(&[event])
-        .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+    let payload = wire::encode_presentation_batch(&[event]).map_err(|error| {
+        command::disconnected(
+            "refresh.ambient_sound.encode_batch",
+            format_args!("{error:?}"),
+        )
+    })?;
     let revision = session
         .ambient_revision
         .checked_add(1)
-        .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+        .ok_or_else(|| command::disconnected("refresh.ambient_sound.revision", "none"))?;
     let sequence = session
         .sequence
         .checked_add(1)
-        .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+        .ok_or_else(|| command::disconnected("refresh.ambient_sound.sequence", "none"))?;
     let frame = encode_state_delta(
         session.generation,
         sequence,
@@ -1103,10 +1089,18 @@ pub(super) async fn ambient_sound<S: AsyncRead + AsyncWrite + Unpin>(
         1,
         &payload,
     )
-    .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
-    write_frame(stream, &frame)
-        .await
-        .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+    .map_err(|error| {
+        command::disconnected(
+            "refresh.ambient_sound.encode_delta",
+            format_args!("{error:?}"),
+        )
+    })?;
+    write_frame(stream, &frame).await.map_err(|error| {
+        command::disconnected(
+            "refresh.ambient_sound.write_delta",
+            format_args!("{:?}", error.kind()),
+        )
+    })?;
     session.ambient_revision = revision;
     session.sequence = sequence;
     session.admitted.continuity.server_sequence = sequence;
@@ -1119,16 +1113,20 @@ async fn item_effects<S: AsyncRead + AsyncWrite + Unpin>(
     events: &[oteryn_protocol_oteryn::presentation::PresentationEvent],
 ) -> Result<(), ServeEnd> {
     use oteryn_protocol_oteryn::presentation as wire;
-    let payload = wire::encode_item_effect_batch(events)
-        .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+    let payload = wire::encode_item_effect_batch(events).map_err(|error| {
+        command::disconnected(
+            "refresh.item_effects.encode_batch",
+            format_args!("{error:?}"),
+        )
+    })?;
     let revision = session
         .item_effects_revision
         .checked_add(1)
-        .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+        .ok_or_else(|| command::disconnected("refresh.item_effects.revision", "none"))?;
     let sequence = session
         .sequence
         .checked_add(1)
-        .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+        .ok_or_else(|| command::disconnected("refresh.item_effects.sequence", "none"))?;
     let frame = encode_state_delta(
         session.generation,
         sequence,
@@ -1138,10 +1136,18 @@ async fn item_effects<S: AsyncRead + AsyncWrite + Unpin>(
         1,
         &payload,
     )
-    .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
-    write_frame(stream, &frame)
-        .await
-        .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+    .map_err(|error| {
+        command::disconnected(
+            "refresh.item_effects.encode_delta",
+            format_args!("{error:?}"),
+        )
+    })?;
+    write_frame(stream, &frame).await.map_err(|error| {
+        command::disconnected(
+            "refresh.item_effects.write_delta",
+            format_args!("{:?}", error.kind()),
+        )
+    })?;
     session.sequence = sequence;
     session.admitted.continuity.server_sequence = sequence;
     session.item_effects_revision = revision;

@@ -11,5 +11,5 @@ match routing::depot::route(
 .await
 {
     Some(dispatch) => dispatch,
-    None => command_unavailable(command, "depot_outcome_unavailable"),
+    None => return Err(ServeEnd::Disconnected),
 }

@@ -357,9 +357,12 @@ pub(super) async fn relogin_into(
 // Shared lexical fixture: the controller, authority and owner borrow each other. Keeping
 // their setup in one macro preserves those lifetimes without copying setup into each case.
 macro_rules! world_scenario {
-    ($tag:literal, |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block $(, $book_text:expr)?) => {{
+    ($tag:literal, |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block) => {{
         use $crate::gameplay_transport::monk_save::postgres_tests::full_world_support::*;
         run(async |admin| {
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+        // These scenarios assert ordinary combat awards independently of the live calendar.
+        let _event_clock = test_clock::set(Schedule::default(), 0);
         reset();
         let $h = Harness::create_with_admission_seed(admin, $tag, false, false).await?;
         let version: String = sqlx::query_scalar("SHOW server_version").fetch_one(&$h.pool).await?;
@@ -435,21 +438,6 @@ macro_rules! world_scenario {
         };
         sector.tiles.extend((8..=12).map(|x| grass(x, 0)));
         sector.tiles.extend((6..=12).map(|x| grass(x, 1)));
-        $(
-            use oteryn_world_bundle::bundle::{Family, PaletteEntry};
-            use oteryn_world_bundle::sector::{Attrs, Item};
-            let key = "oteryn:item.tibia.i11441";
-            let palette = u32::try_from(bundle.manifest.palette.len())?;
-            bundle.manifest.palette.push(PaletteEntry {
-                key: key.into(), family: Family::Item, id: wire_id(key)?, terrain: None,
-            });
-            for (x, text) in [(9, $book_text), (11, "Observations about sea creatures")] {
-                sector.tiles.iter_mut().find(|tile| (tile.x, tile.y) == (x, 1))
-                    .ok_or("training book tile")?.items.push(Item {
-                        palette, depth: 0, attrs: Attrs { text: Some(text.into()), ..Attrs::default() },
-                    });
-            }
-        )?
         sector.tiles.sort_by_key(|tile| (tile.y, tile.x));
         let bytes =
             oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)

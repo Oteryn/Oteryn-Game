@@ -3,5 +3,5 @@ commands=3
 [route]
 match routing::spell::route(authority, session.actor, &session.admitted, command).await {
     Some(dispatch) => dispatch,
-    None => command_unavailable(command, "spell_outcome_unavailable"),
+    None => return Err(ServeEnd::Disconnected),
 }

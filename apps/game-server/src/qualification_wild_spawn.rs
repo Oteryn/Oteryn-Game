@@ -9,7 +9,10 @@ use crate::foundation::{
     ChannelRuntimeV1, CompanionSnapshot, GameSessionId, MovementLocalPosition,
 };
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
+#[cfg(feature = "qualification-spawn")]
 use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
+#[cfg(feature = "qualification-spawn")]
+use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use std::sync::atomic::{AtomicU16, Ordering};
 
@@ -24,14 +27,6 @@ pub(crate) const DECLARATION: &str = "oteryn:qualification.spawn/thalom-rat-r1";
 #[cfg(test)]
 const RAT_KEY: &str = "canary:creature/rat";
 
-pub(crate) const C18A_RAT_FIXTURE: &str = "qualification:c18a/fixed-rat";
-pub(crate) const C18A_RAT_POSITION: MovementLocalPosition = MovementLocalPosition {
-    x: 32491,
-    y: 32169,
-    floor: 7,
-};
-const C18A_RAT_KEY: &str = "oteryn:creature.rat";
-
 /// Spawn source ids of the `spawn` control command; the harness Rat keeps `u16::MAX`.
 const FIRST_COMMAND_SOURCE: u16 = 40_000;
 static NEXT_COMMAND_SOURCE: AtomicU16 = AtomicU16::new(FIRST_COMMAND_SOURCE);
@@ -39,14 +34,11 @@ static NEXT_COMMAND_SOURCE: AtomicU16 = AtomicU16::new(FIRST_COMMAND_SOURCE);
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SpawnRefusal {
     UnknownCreature,
+    #[cfg(feature = "qualification-spawn")]
+    IneligibleForgeCreature,
     SessionUnknown,
     NoFreeTile(String),
     Fence(String),
-    StaticTile(String),
-    ItemBlocked,
-    Occupied,
-    Physical(CarrierError),
-    ExactPlacement(String),
 }
 
 impl SpawnRefusal {
@@ -54,27 +46,18 @@ impl SpawnRefusal {
     pub(crate) const fn token(&self) -> &'static str {
         match self {
             Self::UnknownCreature => "unknown_creature",
+            #[cfg(feature = "qualification-spawn")]
+            Self::IneligibleForgeCreature => "ineligible_forge_creature",
             Self::SessionUnknown => "session_unknown",
             Self::NoFreeTile(_) => "no_free_tile",
             Self::Fence(_) => "fence",
-            Self::StaticTile(_) => "tile_ineligible",
-            Self::ItemBlocked => "tile_item_blocked",
-            Self::Occupied => "tile_occupied",
-            Self::Physical(CarrierError::PlanConflict) => "placement_conflict",
-            Self::Physical(CarrierError::CapacityExceeded) => "capacity_exceeded",
-            Self::Physical(_) => "placement_refused",
-            Self::ExactPlacement(_) => "c18a_exact_placement_refused",
         }
     }
 
     /// The refused rule, for the node's diagnostic line.
-    pub(crate) fn detail(&self) -> Option<std::borrow::Cow<'_, str>> {
+    pub(crate) fn detail(&self) -> Option<&str> {
         match self {
-            Self::NoFreeTile(message)
-            | Self::Fence(message)
-            | Self::StaticTile(message)
-            | Self::ExactPlacement(message) => Some(std::borrow::Cow::Borrowed(message)),
-            Self::Physical(error) => Some(std::borrow::Cow::Owned(error.to_string())),
+            Self::NoFreeTile(message) | Self::Fence(message) => Some(message),
             _ => None,
         }
     }
@@ -83,13 +66,12 @@ impl SpawnRefusal {
     fn into_message(self) -> String {
         match self {
             Self::UnknownCreature => "qualification spawn active Creature policies: unknown".into(),
+            #[cfg(feature = "qualification-spawn")]
+            Self::IneligibleForgeCreature => {
+                "qualification spawn creature is not Forge eligible".into()
+            }
             Self::SessionUnknown => "qualification spawn session has no positioned actor".into(),
-            Self::NoFreeTile(message)
-            | Self::Fence(message)
-            | Self::StaticTile(message)
-            | Self::ExactPlacement(message) => message,
-            Self::Physical(error) => error.to_string(),
-            Self::ItemBlocked | Self::Occupied => self.token().to_owned(),
+            Self::NoFreeTile(message) | Self::Fence(message) => message,
         }
     }
 }
@@ -154,15 +136,21 @@ fn require_policy(runtime: &ChannelRuntimeV1, key: &str) -> Result<(), SpawnRefu
         .map_err(|_| SpawnRefusal::UnknownCreature)
 }
 
-enum Placement {
+pub(crate) enum Placement {
     // Only the cfg(test) seam rat (realize_rat_in_transaction) places at a fixed cell.
     #[cfg_attr(not(test), allow(dead_code))]
     Fixed(MovementLocalPosition),
-    Session {
+    Adjacent(GameSessionId),
+    Exact {
         session: GameSessionId,
-        exact: Option<MovementLocalPosition>,
+        position: MovementLocalPosition,
     },
-    C18aRat(GameSessionId),
+    #[cfg(feature = "qualification-spawn")]
+    Forge {
+        session: GameSessionId,
+        position: MovementLocalPosition,
+        classification: ForgeCreature,
+    },
 }
 
 /// The Rat of the seam harness, at its Thalom cell, unchanged.
@@ -187,55 +175,24 @@ pub(crate) async fn realize_rat_in_transaction(
 }
 
 pub(crate) struct SpawnPlan {
-    exact_rat: bool,
     pin: ChannelContentPin,
     scope: crate::foundation::RuntimeScopeRefV1,
     scope_generation: u64,
-    exact: Option<MovementLocalPosition>,
     player: Option<(
         GameSessionId,
         crate::foundation::ExactActorRef,
         MovementLocalPosition,
     )>,
+    exact: bool,
     targets: Vec<(
         MovementLocalPosition,
         oteryn_gameplay_durability::durability::native_world_items::SpellGroundTarget,
     )>,
+    #[cfg(feature = "qualification-spawn")]
+    forge: Option<ForgeCreature>,
 }
 
-pub(crate) fn snapshot_session_spawn(
-    room: &QualifiedNativeEntryRoom,
-    native: &NativeGameplayState,
-    runtime: &mut ChannelRuntimeV1,
-    key: &str,
-    session: GameSessionId,
-    exact: Option<MovementLocalPosition>,
-) -> Result<SpawnPlan, SpawnRefusal> {
-    snapshot_spawn(
-        room,
-        native,
-        runtime,
-        key,
-        Placement::Session { session, exact },
-    )
-}
-
-pub(crate) fn snapshot_c18a_rat(
-    room: &QualifiedNativeEntryRoom,
-    native: &NativeGameplayState,
-    runtime: &mut ChannelRuntimeV1,
-    session: GameSessionId,
-) -> Result<SpawnPlan, SpawnRefusal> {
-    snapshot_spawn(
-        room,
-        native,
-        runtime,
-        C18A_RAT_KEY,
-        Placement::C18aRat(session),
-    )
-}
-
-fn snapshot_spawn(
+pub(crate) fn snapshot_spawn(
     room: &QualifiedNativeEntryRoom,
     native: &NativeGameplayState,
     runtime: &mut ChannelRuntimeV1,
@@ -265,34 +222,30 @@ fn snapshot_spawn(
             ))
         })?;
     require_policy(runtime, key)?;
-    let exact_rat = matches!(placement, Placement::C18aRat(_));
-    let (candidates, player, exact) = match placement {
-        Placement::Fixed(position) => (vec![position], None, None),
-        Placement::Session { session, .. } | Placement::C18aRat(session) => {
-            let exact = match placement {
-                Placement::Session { exact, .. } => exact,
-                _ => None,
-            };
-            let (actor, snapshot) = runtime
-                .positioned_player_for_session(session)
-                .map_err(|error| fence(format!("qualification spawn session actor: {error:?}")))?
-                .ok_or(SpawnRefusal::SessionUnknown)?;
-            let position = snapshot.position();
-            let candidates = if exact_rat {
-                vec![C18A_RAT_POSITION]
-            } else {
-                exact.map_or_else(|| adjacent_cells(position), |tile| vec![tile])
-            };
-            (candidates, Some((session, actor, position)), exact)
+    #[cfg(feature = "qualification-spawn")]
+    let forge = match placement {
+        Placement::Forge { classification, .. } => Some(classification),
+        _ => None,
+    };
+    let exact = matches!(placement, Placement::Exact { .. });
+    let (candidates, player) = match placement {
+        Placement::Fixed(position) => (vec![position], None),
+        Placement::Exact { session, position } => {
+            (vec![position], Some(positioned_player(runtime, session)?))
         }
+        Placement::Adjacent(session) => {
+            let player = positioned_player(runtime, session)?;
+            (adjacent_cells(player.2), Some(player))
+        }
+        #[cfg(feature = "qualification-spawn")]
+        Placement::Forge {
+            session, position, ..
+        } => (vec![position], Some(positioned_player(runtime, session)?)),
     };
     let mut targets = Vec::with_capacity(candidates.len());
     let mut skipped = "qualification spawn has no eligible cell".to_owned();
     for position in candidates {
         if let Err(reason) = static_cell_refusal(room, position) {
-            if exact.is_some() {
-                return Err(SpawnRefusal::StaticTile(reason));
-            }
             skipped = reason;
             continue;
         }
@@ -305,14 +258,35 @@ fn snapshot_spawn(
         return Err(SpawnRefusal::NoFreeTile(skipped));
     }
     Ok(SpawnPlan {
-        exact_rat,
         pin,
         scope: runtime.binding().runtime_scope(),
         scope_generation: runtime.binding().scope_generation().get(),
-        exact,
         player,
+        exact,
         targets,
+        #[cfg(feature = "qualification-spawn")]
+        forge,
     })
+}
+
+fn positioned_player(
+    runtime: &mut ChannelRuntimeV1,
+    session: GameSessionId,
+) -> Result<
+    (
+        GameSessionId,
+        crate::foundation::ExactActorRef,
+        MovementLocalPosition,
+    ),
+    SpawnRefusal,
+> {
+    let (actor, snapshot) = runtime
+        .positioned_player_for_session(session)
+        .map_err(|error| {
+            SpawnRefusal::Fence(format!("qualification spawn session actor: {error:?}"))
+        })?
+        .ok_or(SpawnRefusal::SessionUnknown)?;
+    Ok((session, actor, snapshot.position()))
 }
 
 pub(crate) async fn read_spawn_tiles(
@@ -351,8 +325,6 @@ pub(crate) async fn read_spawn_tiles(
             .any(|item| item.blocks_movement || item.immovable_block_solid)
         {
             eligible.push(*position);
-        } else if plan.exact.is_some() {
-            return Err(SpawnRefusal::ItemBlocked);
         }
     }
     if eligible.is_empty() {
@@ -389,72 +361,42 @@ pub(crate) fn publish_spawn(
         }) {
             return Err(SpawnRefusal::SessionUnknown);
         }
-        if let Some(tile) = plan.exact {
-            if !eligible.contains(&tile) {
-                return Err(SpawnRefusal::ItemBlocked);
-            }
-            if tile == position
-                || runtime
-                    .position_occupied_by_other(actor, tile)
-                    .map_err(SpawnRefusal::Physical)?
-            {
-                return Err(SpawnRefusal::Occupied);
-            }
-            return runtime
-                .realize_native_qualification_spawn_for_source(source, plan.pin, key, tile)
-                .map_err(SpawnRefusal::Physical);
-        }
     }
-    if plan.exact_rat {
-        return place_c18a_rat(runtime, eligible);
+    #[cfg(feature = "qualification-spawn")]
+    if let Some(kind) = plan.forge {
+        let [position] = eligible else {
+            return Err(SpawnRefusal::NoFreeTile(
+                "qualification Forge tile is no longer eligible".into(),
+            ));
+        };
+        return runtime
+            .realize_native_qualification_spawn_with_forge(
+                source,
+                plan.pin,
+                key,
+                *position,
+                Some(kind),
+            )
+            .map_err(|error| match error {
+                CarrierError::InvalidCreatureTarget => SpawnRefusal::IneligibleForgeCreature,
+                _ => SpawnRefusal::NoFreeTile(format!(
+                    "qualification spawn physical realization: {error:?}"
+                )),
+            });
+    }
+    if plan.exact {
+        let [tile] = eligible else {
+            return Err(SpawnRefusal::NoFreeTile(
+                "exact qualification tile is no longer eligible".into(),
+            ));
+        };
+        return runtime
+            .realize_native_qualification_spawn_for_source(source, plan.pin, key, *tile)
+            .map_err(|error| {
+                SpawnRefusal::NoFreeTile(format!("exact qualification spawn: {error:?}"))
+            });
     }
     place_first(runtime, &plan.pin, source, key, eligible)
-}
-
-fn place_c18a_rat(
-    runtime: &mut ChannelRuntimeV1,
-    eligible: &[MovementLocalPosition],
-) -> Result<CompanionSnapshot, SpawnRefusal> {
-    let refusal = SpawnRefusal::ExactPlacement;
-    if eligible != [C18A_RAT_POSITION] {
-        return Err(refusal(
-            "fixed tile failed the durable placement check".into(),
-        ));
-    }
-    let points = runtime.spawn_point_creatures();
-    let mut origins = points
-        .iter()
-        .filter(|(_, origin, _)| *origin == C18A_RAT_POSITION);
-    let Some((_, _, Some(rat))) = origins.next() else {
-        return Err(refusal(
-            "fixed native spawn has no live Rat generation".into(),
-        ));
-    };
-    let snapshot = runtime
-        .companion_snapshot(*rat)
-        .map_err(|error| refusal(format!("read exact Rat: {error:?}")))?;
-    if origins.next().is_some() || snapshot.state.policy.definition_key != C18A_RAT_KEY {
-        return Err(refusal("fixed native spawn is not one Rat".into()));
-    }
-    if runtime
-        .position_occupied_by_other(*rat, C18A_RAT_POSITION)
-        .map_err(|error| refusal(format!("read fixed occupancy: {error:?}")))?
-    {
-        return Err(refusal("fixed tile is occupied by another actor".into()));
-    }
-    if snapshot.position == C18A_RAT_POSITION {
-        return Ok(snapshot);
-    }
-    let before = runtime
-        .read_actor_position(*rat)
-        .map_err(|error| refusal(format!("read exact Rat position: {error:?}")))?;
-    runtime
-        .borrow_movement_position()
-        .commit_creature_relocation(*rat, before, C18A_RAT_POSITION)
-        .map_err(|error| refusal(format!("place exact Rat: {error:?}")))?;
-    runtime
-        .companion_snapshot(*rat)
-        .map_err(|error| refusal(format!("read placed Rat: {error:?}")))
 }
 
 /// The qualified tile and source-metadata rules of one spawn cell.
@@ -562,9 +504,7 @@ mod tests {
     }
 
     /// A Channel runtime whose only policy is `SPIDER` and whose one player stands at `PLAYER_AT`.
-    fn runtime_with_player_and_policy(
-        key: &str,
-    ) -> (ChannelRuntimeV1, ChannelContentPin, GameSessionId) {
+    fn runtime_with_player() -> (ChannelRuntimeV1, ChannelContentPin, GameSessionId) {
         let world = WorldId::decode(&uuid(1)).expect("world");
         let pin = ChannelContentPin::from_activation(
             world,
@@ -588,7 +528,7 @@ mod tests {
         )
         .expect("runtime");
         runtime
-            .install_companion_policies(policy(key, pin.server_artifact_digest()))
+            .install_companion_policies(policy(SPIDER, pin.server_artifact_digest()))
             .expect("policies");
         let session = GameSessionId::decode(&uuid(4)).expect("session");
         let reservation = runtime.reserve_fresh_session(session).expect("reservation");
@@ -607,54 +547,8 @@ mod tests {
     }
 
     #[test]
-    fn qualification_spawn_c18a_restores_only_the_authored_rat_generation() {
-        let (mut runtime, pin, _) = runtime_with_player_and_policy(C18A_RAT_KEY);
-        let other_origin = MovementLocalPosition {
-            x: C18A_RAT_POSITION.x - 1,
-            ..C18A_RAT_POSITION
-        };
-        let other = place_first(&mut runtime, &pin, 40_001, C18A_RAT_KEY, &[other_origin])
-            .expect("other Rat");
-        assert!(matches!(
-            place_c18a_rat(&mut runtime, &[C18A_RAT_POSITION]),
-            Err(SpawnRefusal::ExactPlacement(_))
-        ));
-        let authored = place_first(
-            &mut runtime,
-            &pin,
-            40_000,
-            C18A_RAT_KEY,
-            &[C18A_RAT_POSITION],
-        )
-        .expect("authored Rat");
-        let displaced = MovementLocalPosition {
-            y: C18A_RAT_POSITION.y + 1,
-            ..C18A_RAT_POSITION
-        };
-        let before = runtime
-            .read_actor_position(authored.actor)
-            .expect("position");
-        runtime
-            .borrow_movement_position()
-            .commit_creature_relocation(authored.actor, before, displaced)
-            .expect("displace authored Rat");
-        let placed =
-            place_c18a_rat(&mut runtime, &[C18A_RAT_POSITION]).expect("place authored Rat");
-        assert_eq!(placed.actor, authored.actor);
-        assert_eq!(placed.position, C18A_RAT_POSITION);
-        assert_eq!(placed.health, authored.health);
-        assert_eq!(
-            runtime
-                .read_actor_position(other.actor)
-                .expect("other Rat")
-                .position(),
-            other_origin
-        );
-    }
-
-    #[test]
     fn a_non_rat_creature_is_realised_adjacent_to_the_session_actor() {
-        let (mut runtime, pin, session) = runtime_with_player_and_policy(SPIDER);
+        let (mut runtime, pin, session) = runtime_with_player();
         let (_, actor) = runtime
             .positioned_player_for_session(session)
             .expect("session read")
@@ -679,7 +573,7 @@ mod tests {
 
     #[test]
     fn an_unknown_creature_key_is_refused_before_any_placement() {
-        let (runtime, _, _) = runtime_with_player_and_policy(SPIDER);
+        let (runtime, _, _) = runtime_with_player();
         assert_eq!(require_policy(&runtime, SPIDER), Ok(()));
         let refused = require_policy(&runtime, "fixture:not_a_creature");
         assert_eq!(refused, Err(SpawnRefusal::UnknownCreature));

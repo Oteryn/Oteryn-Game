@@ -1,5 +1,5 @@
 //! Claim an exact native Inbox item using the Platform-issued CLAIM identity.
-use super::{ComposedFreshAdmission, gameplay_fence, receipt_outbox, uuid_text, wire};
+use super::{ComposedFreshAdmission, command_fence, receipt_outbox, uuid_text, wire};
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
@@ -17,7 +17,7 @@ pub(super) async fn execute(
 ) -> Option<wire::StoreClaimReceipt> {
     let deadline = Instant::now() + FOREGROUND_PLATFORM_BUDGET;
     let account = admitted.controller?.account_id;
-    let fence = gameplay_fence(owner, admitted).await?;
+    let fence = command_fence(owner, admitted).await?;
     let world = *admitted.world_id.as_bytes();
     let character = *fence.character_id.as_bytes();
     let read = || {

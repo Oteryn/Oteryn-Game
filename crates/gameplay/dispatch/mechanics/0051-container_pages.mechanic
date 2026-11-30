@@ -12,5 +12,5 @@ match routing::container_view::route(
 .await
 {
     Some(dispatch) => dispatch,
-    None => command_unavailable(command, "container_pages_outcome_unavailable"),
+    None => return Err(ServeEnd::Disconnected),
 }

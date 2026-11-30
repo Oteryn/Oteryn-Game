@@ -21,6 +21,8 @@ mod idle;
 mod inbound;
 mod integrity;
 mod inventory_capacity;
+#[cfg(test)]
+pub(in crate::gameplay_transport) mod melee_tick_test;
 mod party_membership;
 mod party_skull;
 mod player_trade;
@@ -33,17 +35,28 @@ mod snapshot;
 mod spell_catalog;
 mod spell_repair;
 mod target_move;
-mod turn;
 use command::CommandOutcome;
+mod cooldowns;
 mod effects;
 mod native_cues;
-#[cfg(test)]
-pub(in crate::gameplay_transport) use native_cues::CooldownProjection;
 mod outbound;
 use outbound::write_frame;
 mod result;
 mod route;
 mod use_effects;
+
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct CommandCheckoutGate {
+    pub(in crate::gameplay_transport) ready: tokio::sync::Notify,
+    pub(in crate::gameplay_transport) proceed: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static COMMAND_CHECKOUT_GATE:
+        std::sync::Arc<CommandCheckoutGate>;
+}
 
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending
 /// event is emitted even if it never returns; normal fast calls remain silent.
@@ -78,7 +91,7 @@ async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output 
 // Fields drop in the reverse order of the original connection locals. In particular,
 // release the pacing claim before dropping the session command stream (which locks ingress).
 struct ServeState {
-    cooldowns: Option<native_cues::CooldownProjection>,
+    cooldowns: Option<cooldowns::CooldownFeed>,
     cast_chat_revision: u64,
     spell_catalog: Option<spell_catalog::SessionCatalog>,
     integrity: integrity::Integrity,
@@ -96,9 +109,7 @@ struct ServeState {
     step_holder: std::sync::Arc<()>,
     pacer: StepPacer,
     visibility_refresh: Option<tokio::time::Interval>,
-    turns: Option<tokio::sync::broadcast::Receiver<CommittedTurn>>,
     combat_refresh: Option<tokio::time::Interval>,
-    combat_unlock_due: Option<tokio::time::Instant>,
     npc_shown: Option<WireEntityRef>,
     npc_refresh: Option<tokio::time::Interval>,
     chat_refresh: Option<tokio::time::Interval>,
@@ -191,143 +202,132 @@ impl Drop for ServeState {
 
 enum ServeEnd {
     Transferred(Box<AdmittedSession>),
-    Server {
-        cause: &'static str,
-        source: &'static std::panic::Location<'static>,
+    Disconnected,
+    Failure {
+        command_id: Option<u64>,
+        source: &'static str,
+        error: String,
     },
-    Transport(TransportEnd),
     ControlLost(&'static str),
     LoggedOut,
     Closed(FoundationProtocolError),
 }
 
-enum TransportEnd {
-    Read(std::io::ErrorKind),
-    Write(std::io::ErrorKind),
-}
-
-impl From<super::super::tcp_tls::FrameFailure> for TransportEnd {
-    fn from(failure: super::super::tcp_tls::FrameFailure) -> Self {
-        use super::super::tcp_tls::FrameFailure;
-        match failure {
-            FrameFailure::Read(kind) => Self::Read(kind),
-            FrameFailure::Write(kind) => Self::Write(kind),
+impl From<CommandFailure> for ServeEnd {
+    fn from(failure: CommandFailure) -> Self {
+        Self::Failure {
+            command_id: None,
+            source: failure.stage,
+            error: failure.kind,
         }
     }
 }
 
-impl TransportEnd {
-    fn fields(&self) -> (&'static str, &'static str, std::io::ErrorKind) {
-        use std::io::ErrorKind;
-        let (path, kind) = match *self {
-            Self::Read(kind) => ("read", kind),
-            Self::Write(kind) => ("write", kind),
-        };
-        let reason = match (path, kind) {
-            (_, ErrorKind::ConnectionReset) => "peer_reset",
-            ("read", ErrorKind::UnexpectedEof) => "peer_eof",
-            ("write", ErrorKind::TimedOut) => "io_deadline",
-            ("read", _) => "read_error",
-            _ => "write_error",
-        };
-        (path, reason, kind)
-    }
+fn command_type_of(frame: &[u8]) -> Option<u32> {
+    let envelope = decode_wire_envelope(frame).ok()?;
+    envelope
+        .client_command(envelope.connection_generation())
+        .ok()
+        .map(|command| command.command_type)
 }
 
 impl ServeEnd {
-    #[track_caller]
-    fn server(cause: &'static str) -> Self {
-        match super::super::tcp_tls::FrameFailure::take() {
-            Some(io) => Self::Transport(io.into()),
-            None => Self::Server {
-                cause,
-                source: std::panic::Location::caller(),
-            },
+    fn in_phase(self, stage: &'static str) -> Self {
+        match self {
+            Self::Disconnected => CommandFailure::new(stage, "OutcomeUnavailable").into(),
+            end => end,
         }
+    }
+
+    fn log_command_close(
+        &self,
+        admitted: AdmittedSession,
+        command_type: Option<u32>,
+        phase: &'static str,
+    ) {
+        let (stage, kind) = match self {
+            Self::Failure { source, error, .. } => (*source, error.clone()),
+            Self::Closed(error) => (phase, format!("{error:?}")),
+            Self::Disconnected => (phase, "OutcomeUnavailable".to_owned()),
+            Self::ControlLost(stage) => (*stage, "ControlLost".to_owned()),
+            Self::LoggedOut => (phase, "LoggedOut".to_owned()),
+            Self::Transferred(_) => return,
+        };
+        let command = command_type.map_or_else(|| "unknown".to_owned(), |kind| kind.to_string());
+        operator_event(&format!(
+            "event=serve_command_close stage={stage} kind={kind} command={command} next_command_id={}",
+            admitted.continuity.next_command_id,
+        ));
+    }
+
+    fn failure(source: &'static str, error: impl std::fmt::Debug) -> Self {
+        CommandFailure::coded(source, error).into()
+    }
+
+    fn for_command(mut self, id: u64) -> Self {
+        if let Self::Failure { command_id, .. } = &mut self {
+            *command_id = Some(id);
+        }
+        self
     }
 
     #[track_caller]
     fn finish(self, admitted: AdmittedSession) -> ConnectionEnd {
-        self.finish_with_phase(admitted, None)
+        self.finish_with_command(admitted, None, None)
     }
 
     #[track_caller]
-    fn finish_with_phase(
+    fn finish_with_command(
         self,
         admitted: AdmittedSession,
         phase: Option<&'static str>,
+        command: Option<u32>,
     ) -> ConnectionEnd {
-        let (reason, detail, source) = match &self {
-            Self::Transferred(_) => (
-                "transferred",
-                " initiator=server".into(),
-                std::panic::Location::caller(),
-            ),
-            Self::Server { cause, source } => (
-                "server_close",
-                format!(" initiator=server cause={cause}"),
-                *source,
-            ),
-            Self::Transport(transport) => {
-                let (path, reason, kind) = transport.fields();
-                let initiator = match reason {
-                    "peer_eof" | "peer_reset" => "peer",
-                    "io_deadline" => "server",
-                    _ => "transport",
-                };
-                (
-                    reason,
-                    format!(" path={path} initiator={initiator} io_kind={kind:?}"),
-                    std::panic::Location::caller(),
-                )
-            }
-            Self::ControlLost(path) => (
-                "control_lost",
-                format!(" path={path} initiator=server"),
-                std::panic::Location::caller(),
-            ),
-            Self::LoggedOut => (
-                "logged_out",
-                " initiator=server".into(),
-                std::panic::Location::caller(),
-            ),
-            Self::Closed(_) => (
-                "protocol_error",
-                " initiator=server".into(),
-                std::panic::Location::caller(),
-            ),
+        self.log_command_close(admitted, command, phase.unwrap_or("serve"));
+        let reason = match &self {
+            Self::Transferred(_) => "transferred",
+            Self::Disconnected | Self::Failure { .. } => "disconnected",
+            Self::ControlLost(_) => "control_lost",
+            Self::LoggedOut => "logged_out",
+            Self::Closed(_) => "protocol_error",
         };
-        let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
-        let code = match &self {
-            Self::Closed(error) => format!(" reason_code={}", error.code()),
+        let path = match &self {
+            Self::ControlLost(path) => format!(" path={path}"),
             _ => String::new(),
         };
+        let cause = match &self {
+            Self::Failure {
+                command_id: Some(command_id),
+                source,
+                error,
+            } => {
+                operator_event(&format!(
+                    "event=serve_command_end error={error} command_id={command_id} source={source} next_command_id={}",
+                    admitted.continuity.next_command_id,
+                ));
+                format!(" command_id={command_id} error={error} failure_source={source}")
+            }
+            Self::Failure { source, error, .. } => {
+                format!(" error={error} failure_source={source}")
+            }
+            _ => String::new(),
+        };
+        let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
         operator_event(&format!(
-            "event=serve_end reason={reason}{detail}{phase}{code} source={source} next_command_id={} server_sequence={}",
-            admitted.continuity.next_command_id, admitted.continuity.server_sequence,
+            "event=serve_end reason={reason}{path}{phase}{cause} source={} next_command_id={} server_sequence={}",
+            std::panic::Location::caller(),
+            admitted.continuity.next_command_id,
+            admitted.continuity.server_sequence,
         ));
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Server { .. } | Self::Transport(_) => {
+            Self::Disconnected | Self::Failure { .. } => {
                 ConnectionEnd::AdmittedThenDisconnected(admitted)
             }
             Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
             Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
             Self::Closed(error) => ConnectionEnd::AdmittedThenClosed(admitted, error),
         }
-    }
-}
-
-#[track_caller]
-fn finish_held(end: ConnectionEnd, phase: &'static str) -> ConnectionEnd {
-    match end {
-        ConnectionEnd::AdmittedThenClosed(admitted, error) => {
-            ServeEnd::Closed(error).finish_with_phase(admitted, Some(phase))
-        }
-        ConnectionEnd::AdmittedThenDisconnected(admitted) => {
-            ServeEnd::server("held_session_ended").finish_with_phase(admitted, Some(phase))
-        }
-        end => end,
     }
 }
 
@@ -363,23 +363,29 @@ where
     let mut require_session_binding = false;
     let mut handoff_effect_start = None;
     loop {
+        crate::durability::set_holder_session_generations(
+            admitted.continuity.connection_generation,
+            admitted
+                .item_fence
+                .map(|fence| fence.character_lease_generation),
+        );
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         match authority.resolve_native_scope(admitted).await {
             Ok(Some(next)) => scoped_authority = Some(next),
             Ok(None) => {}
-            Err(()) => return ServeEnd::server("scope_resolution_failed").finish(admitted),
+            Err(()) => return ServeEnd::Disconnected.finish(admitted),
         }
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         // Resolve the admitted scope before checking its actor, including a
         // reconnect whose actor already belongs to an activity Instance.
         if !Box::pin(authority.staff_refresh(admitted)).await {
-            return ServeEnd::server("staff_refresh_failed").finish(admitted);
+            return ServeEnd::Disconnected.finish(admitted);
         }
         if !authority.remember_activity_connection(admitted) {
-            return ServeEnd::server("activity_connection_fence_failed").finish(admitted);
+            return ServeEnd::Disconnected.finish(admitted);
         }
         if !authority.prepare_quest_callback_resume(&mut admitted).await {
-            return ServeEnd::server("quest_resume_unavailable").finish(admitted);
+            return ServeEnd::Disconnected.finish(admitted);
         }
         if admitted.item_fence.is_some_and(|fence| {
             matches!(
@@ -423,18 +429,22 @@ where
         );
         let Some(actor) = admitted.runtime_actor.filter(|_| playable) else {
             record_join_progress("held_unplayable", admitted.first_entry);
-            return finish_held(
-                hold_refused(stream, admitted, policy).await,
-                "held_unplayable",
-            );
+            operator_event(&format!(
+                "event=join_refused phase=held_unplayable error={:?} command_id={}",
+                admitted.first_entry, admitted.continuity.next_command_id,
+            ));
+            if admitted.first_entry == FirstEntryOutcome::RefusedUnavailable {
+                let generation = admitted.continuity.connection_generation;
+                send_join_unavailable(stream, generation).await;
+                return ServeEnd::Closed(FoundationProtocolError::SessionJoinUnavailable)
+                    .finish_with_command(admitted, Some("held_unplayable"), None);
+            }
+            return hold_refused(stream, admitted, policy).await;
         };
         record_join_progress("baseline", admitted.first_entry);
         let Some(baseline) = authority.observe(actor).await else {
             record_join_progress("held_no_baseline", admitted.first_entry);
-            return finish_held(
-                hold_refused(stream, admitted, policy).await,
-                "held_no_baseline",
-            );
+            return hold_refused(stream, admitted, policy).await;
         };
         // Keep the join snapshot and its temporary session state out of the
         // connection coroutine, which also carries the live command path.
@@ -450,7 +460,18 @@ where
         .await
         {
             Ok(session) => session,
-            Err(end) => return end.finish(admitted),
+            Err(end) => {
+                let error = match &end {
+                    ServeEnd::Closed(error) => format!("{error:?}"),
+                    ServeEnd::ControlLost(path) => (*path).to_owned(),
+                    _ => "JoinEnded".into(),
+                };
+                operator_event(&format!(
+                    "event=join_refused phase=prepare error={error} command_id={}",
+                    admitted.continuity.next_command_id,
+                ));
+                return end.finish_with_command(admitted, Some("prepare"), None);
+            }
         };
         if let Some((frames, liveness, cadence)) = repaired_io {
             session.frames = frames;
@@ -477,13 +498,18 @@ where
                     session.admitted,
                 );
             if server_messages.is_none() {
-                return ServeEnd::server("admitted_owner_unavailable").finish(session.admitted);
+                return ServeEnd::Disconnected.finish(session.admitted);
             }
+        }
+        // Seed capacity after the snapshot and any mandatory activity acknowledgement.
+        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session).await {
+            authority.player_trade_disconnected(session.admitted.game_session_id);
+            return end.finish(authority.current_activity_connection(session.admitted));
         }
         let mut live_started = false;
         loop {
             if !authority.remember_activity_connection(session.admitted) {
-                return ServeEnd::server("admitted_owner_unavailable").finish(session.admitted);
+                return ServeEnd::Disconnected.finish(session.admitted);
             }
             match observed(
                 "activity_switch",
@@ -599,6 +625,20 @@ where
                 next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
             }
             let inbound_phase = next.phase();
+            let inbound_command = match &next {
+                poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, ..) => {
+                    command_type_of(frame)
+                }
+                _ => None,
+            };
+            if let poll::Next::Frame(Err(error)) = &next {
+                operator_event(&format!(
+                    "event=serve_read_failed phase={inbound_phase} error={:?} os_error={:?} command_id={}",
+                    error.kind(),
+                    error.raw_os_error(),
+                    session.admitted.continuity.next_command_id,
+                ));
+            }
             let received = observed(
                 inbound_phase,
                 Box::pin(inbound::receive(stream, authority, &mut session, next)),
@@ -609,12 +649,16 @@ where
                 Ok(None) => continue,
                 Err(end) => {
                     authority.player_trade_disconnected(session.admitted.game_session_id);
-                    return end.finish_with_phase(
+                    // A frame read error is transport loss. Required holder
+                    // expiry is returned later as a normal command result.
+                    return end.finish_with_command(
                         authority.current_activity_connection(session.admitted),
                         Some(inbound_phase),
+                        inbound_command,
                     );
                 }
             };
+            let command_type = command_type_of(&input.frame);
             if let Err(end) = observed(
                 "command",
                 Box::pin(command::execute(stream, authority, &mut session, input)),
@@ -630,64 +674,27 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
-                let error = match &end {
-                    ServeEnd::Closed(error) => format!("{error:?}"),
-                    ServeEnd::ControlLost(path) => format!("ControlLost({path})"),
-                    ServeEnd::Server { cause, .. } => format!("ServerClose({cause})"),
-                    ServeEnd::Transport(end) => {
-                        let (path, reason, kind) = end.fields();
-                        format!("Transport({path},{reason},{kind:?})")
+                if !matches!(
+                    end,
+                    ServeEnd::Failure {
+                        command_id: Some(_),
+                        ..
                     }
-                    ServeEnd::LoggedOut => "LoggedOut".to_owned(),
-                    ServeEnd::Transferred(_) => "Transferred".to_owned(),
-                };
-                operator_event(&format!(
-                    "event=serve_command_end error={error} next_command_id={}",
-                    session.admitted.continuity.next_command_id,
-                ));
+                ) {
+                    operator_event(&format!(
+                        "event=serve_command_end next_command_id={}",
+                        session.admitted.continuity.next_command_id,
+                    ));
+                }
                 authority.player_trade_disconnected(session.admitted.game_session_id);
-                return end.finish_with_phase(
+                return end.finish_with_command(
                     authority.current_activity_connection(session.admitted),
                     Some("command"),
+                    command_type,
                 );
             }
         }
     }
-}
-
-#[cfg(test)]
-#[test]
-fn serve_end_preserves_reset_io_errors_and_server_cause() -> Result<(), Box<dyn std::error::Error>>
-{
-    use super::super::tcp_tls::{FRAME_FAILURE, FrameFailure};
-    use std::io::ErrorKind;
-    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
-    runtime.block_on(FRAME_FAILURE.scope(std::cell::Cell::default(), async {
-        FrameFailure::Read(ErrorKind::ConnectionReset).record();
-        let ServeEnd::Transport(reset) = ServeEnd::server("state_projection_unavailable") else {
-            return Err("the projection dropped the original RST".into());
-        };
-        assert_eq!(
-            reset.fields(),
-            ("read", "peer_reset", ErrorKind::ConnectionReset)
-        );
-        assert_eq!(
-            TransportEnd::Write(ErrorKind::BrokenPipe).fields(),
-            ("write", "write_error", ErrorKind::BrokenPipe)
-        );
-        assert_eq!(
-            TransportEnd::Read(ErrorKind::InvalidData).fields(),
-            ("read", "read_error", ErrorKind::InvalidData)
-        );
-        assert!(matches!(
-            ServeEnd::server("command_outcome_unavailable"),
-            ServeEnd::Server {
-                cause: "command_outcome_unavailable",
-                ..
-            }
-        ));
-        Ok(())
-    }))
 }
 
 /// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
@@ -724,42 +731,6 @@ pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmiss
             _ => return Err("step router did not dispatch"),
         }
     }
-}
-
-/// Join a real observer, apply the action, then drain its pending presentation turn.
-#[cfg(test)]
-pub(in crate::gameplay_transport) async fn observe_test_spell_damage<A, F>(
-    authority: &A,
-    mut admitted: AdmittedSession,
-    action: F,
-) -> crate::bestiary_postgres_harness::TestResult<(F::Output, Vec<u8>)>
-where
-    A: FreshAdmissionAuthority,
-    F: std::future::Future,
-{
-    use tokio::io::AsyncReadExt;
-    let actor = admitted.runtime_actor.ok_or("spectator actor")?;
-    let baseline = authority.observe(actor).await.ok_or("spectator position")?;
-    let (mut server, mut reader) = tokio::io::duplex(1 << 20);
-    let mut session = setup::prepare(
-        &mut server,
-        &mut admitted,
-        authority,
-        IDLE_LIVENESS,
-        actor,
-        baseline,
-        integrity::Integrity::default(),
-    )
-    .await
-    .map_err(|_| "spectator join snapshot")?;
-    let result = action.await;
-    refresh::sounds(&mut server, authority, &mut session)
-        .await
-        .map_err(|_| "spectator presentation and health")?;
-    drop(server);
-    let mut frames = Vec::new();
-    reader.read_to_end(&mut frames).await?;
-    Ok((result, frames))
 }
 
 #[cfg(feature = "qualification-cast-evidence")]

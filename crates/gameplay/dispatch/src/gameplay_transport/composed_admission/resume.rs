@@ -114,6 +114,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Some(pending) = retained_house_input {
             admitted.continuity.house_input_pending = Some(pending);
+        } else if !recovered_transfer && admitted.continuity.house_input_pending.is_none() {
+            // The admitted identity has no House destination receipt to acknowledge.
+            admitted.continuity.house_input_pending = Some(false);
         }
         // NBGRANT: only the final spell repair was pending on this positioned actor.
         // Complete it under the new controller's current fence before making it playable;
@@ -167,8 +170,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // entry. Match ordinary optional observation refresh: missing
             // data cannot discard that current resumed controller.
             let _ = self.restore_house_admission_views(&admitted, None).await;
+            self.publish_resumed_house_clues(&admitted).await;
         } else {
             self.admit_quest_session(&admitted).await;
+            self.finish_recovered_terrain_use(&admitted).await;
         }
     }
 }

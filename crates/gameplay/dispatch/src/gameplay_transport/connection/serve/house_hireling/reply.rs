@@ -18,7 +18,7 @@ pub(in super::super) fn result(
         Dispatch::ServerModal(
             crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable,
         ) => {
-            return Err(ServeEnd::server("serve_state_unavailable"));
+            return Err(ServeEnd::Disconnected);
         }
         Dispatch::Logout(result) => (
             if result.is_rejected() {
@@ -26,12 +26,11 @@ pub(in super::super) fn result(
             } else {
                 CommandStatus::Accepted
             },
-            encode_logout_result(*result).map_err(|_| ServeEnd::server("frame_encode_failed"))?,
+            encode_logout_result(*result).map_err(|_| ServeEnd::Disconnected)?,
         ),
         Dispatch::NoLogout => (
             CommandStatus::Rejected,
-            encode_logout_result(LogoutResult::Busy)
-                .map_err(|_| ServeEnd::server("frame_encode_failed"))?,
+            encode_logout_result(LogoutResult::Busy).map_err(|_| ServeEnd::Disconnected)?,
         ),
         Dispatch::Step(outcome, wait) => (
             if matches!(
@@ -76,7 +75,7 @@ pub(in super::super) fn result(
                         )
                         }),
                     )
-                    .map_err(|_| ServeEnd::server("serve_state_unavailable"))?,
+                    .map_err(|_| ServeEnd::Disconnected)?,
                     outcome
                         .refusal_detail
                         .or(RefusalDetail::of_use(outcome.disposition)),
@@ -93,8 +92,7 @@ pub(in super::super) fn result(
             (
                 CommandStatus::Accepted,
                 detail(
-                    encode_use_result(disposition)
-                        .map_err(|_| ServeEnd::server("frame_encode_failed"))?,
+                    encode_use_result(disposition).map_err(|_| ServeEnd::Disconnected)?,
                     RefusalDetail::of_use(disposition),
                 ),
             )
@@ -110,7 +108,7 @@ pub(in super::super) fn result(
                         ..ItemMoveSelection::default()
                     },
                 )
-                .map_err(|_| ServeEnd::server("serve_state_unavailable"))?,
+                .map_err(|_| ServeEnd::Disconnected)?,
                 refusal.or(RefusalDetail::of_item_move(*outcome)),
             ),
         ),
@@ -128,16 +126,16 @@ pub(in super::super) fn result(
         ),
         Dispatch::Stash(reply) => {
             let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(reply)
-                .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+                .map_err(|_| ServeEnd::Disconnected)?;
             let decoded = oteryn_protocol_oteryn::stash::decode_stash_reply(&payload)
-                .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+                .map_err(|_| ServeEnd::Disconnected)?;
             if &decoded != reply {
-                return Err(ServeEnd::server("serve_state_unavailable"));
+                return Err(ServeEnd::Disconnected);
             }
             (CommandStatus::Accepted, payload)
         }
         Dispatch::Unregistered => (CommandStatus::Rejected, Vec::new()),
-        _ => return Err(ServeEnd::server("serve_state_unavailable")),
+        _ => return Err(ServeEnd::Disconnected),
     })
 }
 
@@ -172,10 +170,7 @@ mod tests {
                     selected,
                     &Dispatch::ServerModal(ServerModalOutcome::Unavailable)
                 ),
-                Err(ServeEnd::Server {
-                    cause: "serve_state_unavailable",
-                    ..
-                })
+                Err(ServeEnd::Disconnected)
             ),
             "uncertain durable completion cannot become a refusal or success receipt"
         );

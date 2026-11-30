@@ -88,10 +88,11 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
         authority.yield_chase_to_client(actor, id).await;
         match intent {
             TargetMoveIntent::Turn(direction) => {
-                match authority.turn_actor(actor, id, direction).await {
-                    Some(turn) => Dispatch::Turn(turn),
-                    None => reply(3),
-                }
+                reply(if authority.turn_actor(actor, id, direction).await {
+                    1
+                } else {
+                    3
+                })
             }
             TargetMoveIntent::Stop => {
                 let valid = authority.turn_actor_valid(actor, id).await;
@@ -131,7 +132,7 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
         }
     })
     .await
-    .map_err(|_| ServeEnd::server("serve_state_unavailable"))?;
+    .map_err(|_| command::disconnected("target_move.route.timeout", "elapsed"))?;
     Ok(reply)
 }
 
@@ -241,7 +242,7 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         Some(outcome)
     })
     .await
-    .map_err(|_| ServeEnd::server("serve_state_unavailable"))?;
+    .map_err(|_| command::disconnected("target_move.tick.timeout", "elapsed"))?;
     drop(input);
     if let Some(outcome) = result {
         effects::step(stream, authority, session, outcome).await?;
@@ -265,7 +266,7 @@ async fn no_way<S: AsyncWrite + Unpin>(
         ),
     )
     .await
-    .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))
+    .ok_or_else(|| command::disconnected("target_move.no_way.emit_notice", "none"))
 }
 
 #[cfg(test)]

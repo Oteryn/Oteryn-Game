@@ -65,7 +65,6 @@ fn error_codes_match_the_registry() {
         (E::SessionJoinUnavailable, "SESSION_JOIN_UNAVAILABLE"),
         (E::NotSupported, "NOT_SUPPORTED"),
         (E::SnapshotExpired, "SNAPSHOT_EXPIRED"),
-        (E::CommandRefused, "COMMAND_REFUSED"),
         (E::AdmissionGrantMalformed, "ADMISSION_GRANT_MALFORMED"),
         (
             E::AdmissionGrantAuthenticationFailed,
@@ -124,6 +123,7 @@ fn error_codes_match_the_registry() {
             E::RecoveryCapabilityRequired,
             "RECOVERY_CAPABILITY_REQUIRED",
         ),
+        (E::AdmissionRootUnavailable, "ADMISSION_ROOT_UNAVAILABLE"),
     ]
     .into_iter()
     .map(|(error, name)| {
@@ -191,7 +191,7 @@ fn admission_refusal_classes_match_the_registry() {
         );
         admission.push(code);
     }
-    assert_eq!(admission, (1100..=1118).collect::<Vec<_>>());
+    assert_eq!(admission, (1100..=1119).collect::<Vec<_>>());
     assert_eq!(
         ADMISSION_REFUSAL_ROWS
             .map(|(error, _, _)| error.code())
@@ -200,7 +200,7 @@ fn admission_refusal_classes_match_the_registry() {
     );
 }
 
-/// The 17 rows of §1.2 and the two ADMIT0 §5 rows, written out once more so a table edit cannot pass unnoticed.
+/// The assigned admission refusal rows, written out independently of the crate table.
 #[test]
 fn admission_refusal_class_table() {
     use AdmissionProgression::{Retryable as R, SecurityTerminal as S, Terminal as T};
@@ -225,12 +225,13 @@ fn admission_refusal_class_table() {
         (1116, T, ClientUpdateRequired),
         (1117, T, ClientUpdateRequired),
         (1118, T, ClientUpdateRequired),
+        (1119, R, TemporarilyUnavailable),
     ];
     for (code, progression, class) in rows {
         assert_eq!(admission_refusal_class(code), Some((progression, class)));
     }
     // Unassigned in range: generic, no retry. Outside the range: not an admission refusal.
-    for code in [1119, 1150, 1199] {
+    for code in [1120, 1150, 1199] {
         assert_eq!(
             admission_refusal_class(code),
             Some((T, TemporarilyUnavailable))

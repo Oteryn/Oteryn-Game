@@ -5,8 +5,6 @@ composed=coin_market
 authority=coin_market
 [route]
 {
- match authority.coin_market_command(session.admitted,command.command_id,command.payload).await {
-    Some(bytes) => Dispatch::Reply(CommandStatus::Accepted, bytes),
-    None => command_unavailable(command, "coin_market_outcome_unavailable"),
- }
+ let bytes=authority.coin_market_command(session.admitted,command.command_id,command.payload).await.ok_or(ServeEnd::Disconnected)?;
+ routing::Dispatch::Reply(oteryn_protocol_oteryn::CommandStatus::Accepted,bytes)
 }
