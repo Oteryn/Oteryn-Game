@@ -191,10 +191,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let mut capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
-    capabilities.push(wire::CAPABILITY_QUEST_MISSION_TRACKING_V1);
-    capabilities.sort_unstable();
-    let mut client = connect_character_with_capabilities(clients, 0xa1, 1, &capabilities).await?;
+    let mut client = connect_world(clients, 0xa1).await?;
 
     let initial = query(&mut client, &wire::QuestLogQuery::List).await?;
     let initial_list = match &initial.view {

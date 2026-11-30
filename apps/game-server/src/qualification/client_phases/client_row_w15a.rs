@@ -169,8 +169,18 @@ async fn talk_to_sam(
     Ok(conversation.lines)
 }
 
+async fn connect_journal(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
+    // This replay exercises the original quest-level journal tracker.
+    let capabilities: Vec<_> = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
+        .iter()
+        .copied()
+        .filter(|&id| id != oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1)
+        .collect();
+    connect_character_with_capabilities(clients, 0x86, 0, &capabilities).await
+}
+
 async fn prepare_journal(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
-    let mut client = connect_character(clients, 0x86, 0).await?;
+    let mut client = connect_journal(clients).await?;
     if backpack_count(&client)? != 0 {
         return Err("Sam setup character arrived with the old backpack".into());
     }
@@ -191,7 +201,7 @@ async fn prepare_journal(clients: &SeamClients<'_>) -> TestResult<DevClientSessi
     logout(&mut client).await?;
     drop(client);
 
-    let mut client = connect_character(clients, 0x86, 0).await?;
+    let mut client = connect_journal(clients).await?;
     if backpack_count(&client)? != 1 {
         return Err("Sam setup character did not receive exactly one old backpack".into());
     }
@@ -268,7 +278,7 @@ async fn prepare_journal(clients: &SeamClients<'_>) -> TestResult<DevClientSessi
     logout(&mut client).await?;
     drop(client);
 
-    let client = connect_character(clients, 0x86, 0).await?;
+    let client = connect_journal(clients).await?;
     if client.join_snapshot().game_session_id == hand_in_session || backpack_count(&client)? != 0 {
         return Err("fresh admission did not prove Sam durably consumed the old backpack".into());
     }

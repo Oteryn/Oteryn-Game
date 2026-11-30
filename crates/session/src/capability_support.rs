@@ -234,8 +234,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
-    property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+    property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -253,7 +253,6 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     CAPABILITY_ANALYSER_V1,
     oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
     CAPABILITY_CONTAINER_TREE_V1,
-    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
     quest_log::CAPABILITY_QUEST_LOG_V1,
     quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
     CAPABILITY_ATTACK_V1,
