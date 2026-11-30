@@ -39,6 +39,7 @@ pub(super) use rotten_flame::INTERRUPT_FLAME_VISUAL;
 mod scene;
 mod scene_actors;
 mod scene_items;
+mod scheduler;
 mod serpentine_lever;
 mod shared_gate;
 #[cfg(test)]
@@ -137,8 +138,8 @@ pub(super) struct PendingCallbacks {
     pub(super) lose_source_boss_commit_ack: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) interrupt_source_boss_before_projection: std::sync::atomic::AtomicBool,
-    timed: std::sync::Mutex<Vec<timed_encounter::TimedEncounter>>,
-    encounters: std::sync::Mutex<Vec<encounter::EncounterVisit>>,
+    timed: std::sync::Mutex<scheduler::QuestScheduler<timed_encounter::TimedEncounter>>,
+    encounters: std::sync::Mutex<encounter::EncounterVisits>,
     pub(super) cancelled_creature_uses: std::sync::Mutex<Vec<ExactActorRef>>,
     ground_use_cleanup: std::sync::Mutex<Vec<definition_target::GroundUseTurn>>,
     ground_uses: std::sync::Mutex<
@@ -258,12 +259,13 @@ impl PendingCallbacks {
 
 impl PendingCallbacks {
     pub(super) fn next_encounter_due_us(&self) -> Option<u64> {
-        self.timed
+        let timed = self.timed.lock().ok().and_then(|timed| timed.next_due_us());
+        let returns = self
+            .encounters
             .lock()
-            .ok()?
-            .iter()
-            .map(|pending| pending.next_due_us())
-            .min()
+            .ok()
+            .and_then(|visits| visits.next_due_us());
+        timed.into_iter().chain(returns).min()
     }
 }
 

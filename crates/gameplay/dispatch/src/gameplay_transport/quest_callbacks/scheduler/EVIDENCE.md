@@ -40,6 +40,16 @@
   [Crystal shovel](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/spike_tasks/actions_spirit_shovel.lua#L17-L30)
   [Canary shovel](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/spike_tasks/actions_spirit_shovel.lua#L17-L30)
 
+- Killing in the Name of uses the scheduler for the existing ten-minute boss
+  room return. Crystal and Canary both schedule this return from the entering
+  step and pass its origin. The BR API and English archived spoiler confirm
+  the hunt and boss access sequence. The ten-minute return comes from the
+  pinned scripts and the existing hunting-task bindings.
+  [Crystal](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/killing_in_the_name_of/movements_boss.lua#L390-L420)
+  [Canary](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/killing_in_the_name_of/movements_boss.lua#L390-L420)
+  [BR page 31695, revision 416322](https://www.tibiawiki.com.br/index.php?curid=31695&oldid=416322)
+  [English page 36696, revision 1206121](https://tibia.fandom.com/index.php?curid=36696&oldid=1206121)
+
 The English live API returned HTTP 402. English cross-checks used the retained
 Fandom wikitext archive and the revision IDs in
 `tools/content-schema/quest-authoring/samples/wiki-source-all373/source-specs-373.json`.
@@ -51,8 +61,8 @@ lifecycle are donor engine semantics.
 These are the 53 scheduler dependencies in
 `tools/content-schema/quest-authoring/samples/gap-triage/triage.json`
 (`quests[].owners_needed`). The triage uses older donor pins and supplies
-dependency names only. Existing timed encounter bindings are the first scheduler consumers.
-New per-quest callbacks, including delayed teleports, still need authored effect
+dependency names only. Existing timed encounter and boss-room return bindings use the scheduler.
+The remaining per-quest callbacks still need authored effect
 bindings with 15.30 source evidence. The callback registry belongs to the content
 lanes, so this change adds neither new entities nor new per-quest values.
 

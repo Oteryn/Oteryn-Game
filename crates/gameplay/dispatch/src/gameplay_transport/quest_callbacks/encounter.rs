@@ -1,6 +1,9 @@
 //! Source parties are the players standing on the exact staging tiles, not a social-party id.
 use super::super::grizzly_kills::{KosheiVisitClaim, PreparedEncounter};
-use super::*;
+use super::{
+    scheduler::{QuestScheduler, add_event_deadline},
+    *,
+};
 use crate::content::{CollisionClass, LogicalCell};
 use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
 use oteryn_gameplay_entities::carrier::encounter_access::{
@@ -85,7 +88,6 @@ tokio::task_local! {
 }
 
 struct RoomReturn {
-    due: u64,
     exit: MovementLocalPosition,
     scope: (
         crate::foundation::RuntimeScopeRefV1,
@@ -93,12 +95,34 @@ struct RoomReturn {
     ),
 }
 
-pub(super) struct EncounterVisit {
-    room_return: Option<RoomReturn>,
+struct EncounterVisit {
     room: oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
     native_claim: Option<Arc<KosheiVisitClaim>>,
+}
+
+struct ReturningVisit {
+    visit: EncounterVisit,
+    timer: RoomReturn,
+}
+
+#[derive(Default)]
+pub(super) struct EncounterVisits {
+    live: Vec<EncounterVisit>,
+    returns: QuestScheduler<ReturningVisit>,
+}
+
+impl EncounterVisits {
+    fn iter(&self) -> impl Iterator<Item = &EncounterVisit> {
+        self.live
+            .iter()
+            .chain(self.returns.iter().map(|pending| &pending.visit))
+    }
+
+    pub(super) fn next_due_us(&self) -> Option<u64> {
+        self.returns.next_due_us()
+    }
 }
 
 impl EncounterVisit {
@@ -865,15 +889,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // The timed return belongs to the exact STEP that entered the room.
+        let room_return = if let Some(delay) = encounter.return_after_ms {
+            let Ok(Some(exit)) = STEP_ORIGIN.try_with(|position| *position) else {
+                return UseDisposition::Rejected;
+            };
+            let Some(deadline) = add_event_deadline(self.owner_now().get(), delay) else {
+                return UseDisposition::Exhausted;
+            };
+            Some((
+                deadline,
+                RoomReturn {
+                    exit,
+                    scope: runtime.encounter_owner_scope(),
+                },
+            ))
+        } else {
+            None
+        };
         let has_defenders = !monsters.is_empty() || native_koshei.is_some();
         let mut visits = if encounter.phase.is_none() && has_defenders {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
-            visits.retain(|visit| visit.room_return.is_some() || visit.active(runtime));
-            if visits.len() >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
-                || visits.try_reserve(1).is_err()
+            visits.live.retain(|visit| visit.active(runtime));
+            if visits.live.len() + visits.returns.len()
+                >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
             {
+                return UseDisposition::Exhausted;
+            }
+            let reserved = if room_return.is_some() {
+                visits.returns.try_reserve_one()
+            } else {
+                visits.live.try_reserve(1)
+            };
+            if reserved.is_err() {
                 return UseDisposition::Exhausted;
             }
             Some(visits)
@@ -909,22 +959,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actors: actors.to_vec(),
                     roster,
                 })
-        };
-        // The timed return belongs to the exact STEP that entered the room.
-        let room_return = if let Some(delay) = encounter.return_after_ms {
-            let Ok(Some(exit)) = STEP_ORIGIN.try_with(|position| *position) else {
-                return UseDisposition::Rejected;
-            };
-            Some(RoomReturn {
-                due: self
-                    .owner_now()
-                    .get()
-                    .saturating_add(u64::from(delay) * 1_000),
-                exit,
-                scope: runtime.encounter_owner_scope(),
-            })
-        } else {
-            None
         };
         let paid = staged_source_boss.is_some();
         let result = if let Some(action) = staged_source_boss {
@@ -1002,24 +1036,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(phases);
         if let Some(visits) = &mut visits {
-            if let Some(timer) = &room_return {
-                // A hunter can finish a repeat hunt and enter again before
-                // the old timer fires. Only the new visit owns the return.
-                visits.retain(|visit| {
-                    visit.room != *encounter
-                        || visit
-                            .room_return
-                            .as_ref()
-                            .is_none_or(|previous| previous.scope != timer.scope)
-                });
-            }
-            visits.push(EncounterVisit {
-                room_return,
+            let visit = EncounterVisit {
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
                 native_claim,
-            });
+            };
+            if let Some((deadline, timer)) = room_return {
+                // A hunter can enter again before the old return fires.
+                visits.returns.cancel_where(|pending| {
+                    pending.visit.room == *encounter && pending.timer.scope == timer.scope
+                });
+                visits
+                    .returns
+                    .enqueue(deadline, ReturningVisit { visit, timer });
+                states.owner_wake.notify_one();
+            } else {
+                visits.live.push(visit);
+            }
         }
         drop(visits);
         // The ordinary spawn owner retains the ambient defender through both
@@ -1047,23 +1081,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let now = self.owner_now().get();
-        visits.retain_mut(|visit| {
-            let Some(timer) = &visit.room_return else {
-                return true;
-            };
-            let scope = runtime.encounter_owner_scope();
-            if timer.scope != scope {
-                return timer.scope.0 != scope.0;
-            }
-            if now < timer.due {
-                return true;
-            }
+        let scope = runtime.encounter_owner_scope();
+        let fire = |deadline, pending: &mut ReturningVisit| {
+            let ReturningVisit { visit, timer } = pending;
             visit.creatures.retain(|actor| {
                 runtime.contains_live_creature(*actor)
                     && runtime.remove_encounter_actor(*actor).is_err()
             });
             let [(actor, _)] = visit.participants.as_slice() else {
-                return !visit.creatures.is_empty();
+                return (!visit.creatures.is_empty()).then_some(deadline);
             };
             if let Ok(before) = runtime.read_actor_position(*actor)
                 && room_contains(&visit.room, before.position())
@@ -1079,10 +1105,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     timer.exit,
                     &doors,
                 ) else {
-                    return true;
+                    return Some(deadline);
                 };
                 let Ok(after) = runtime.commit_source_step(proof) else {
-                    return true;
+                    return Some(deadline);
                 };
                 self.project_encounter_movements(
                     runtime,
@@ -1092,8 +1118,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     vec![after],
                 );
             }
-            !visit.creatures.is_empty()
-        });
+            (!visit.creatures.is_empty()).then_some(deadline)
+        };
+        visits
+            .returns
+            .run_due(now, |pending| pending.timer.scope == scope, fire);
     }
 
     fn project_encounter_movements(
