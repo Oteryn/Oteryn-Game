@@ -810,6 +810,12 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         "post-loss-relog-temple",
         position,
     )?;
+    let admitted_badges = stored_badges(clients).await?;
+    expect(
+        admitted_badges == awarded,
+        "post-loss-relog-storage-before-query",
+        (&awarded, &admitted_badges),
+    )?;
     let after_loss_relog =
         reply_badges(clients, &mut fresh_peer, Some("p12b-after-loss.bin")).await?;
     expect(
