@@ -22,7 +22,11 @@ impl Default for Clock {
 }
 impl Clock {
     pub fn seconds(&self) -> u64 {
-        self.0.elapsed().as_secs()
+        self.elapsed().as_secs()
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.0.elapsed()
     }
 }
 

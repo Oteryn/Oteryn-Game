@@ -88,14 +88,17 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
         .insert(bevy::picking::Pickable::default())
         .observe(toggle_details)
         .id();
-    let premium = commands
+    let store = commands
         .spawn((
-            Name::new("blessings.premium"),
+            Name::new("blessings.store"),
             bevy::ui_widgets::Button,
-            source::text("Premium offers", source::font(skins.font.clone(), false)),
+            source::text(
+                oteryn_client_ui::tr!("Store"),
+                source::font(skins.font.clone(), false),
+            ),
         ))
         .insert(Pickable::default())
-        .observe(open_premium)
+        .observe(open_store)
         .id();
     let details = commands
         .spawn((
@@ -115,7 +118,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
         .id();
     commands
         .entity(root)
-        .add_children(&[title, toggle, premium, icons, details]);
+        .add_children(&[title, toggle, store, icons, details]);
     commands.entity(regions.equipment).add_child(root);
     commands
         .spawn((
@@ -133,7 +136,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
         ))
         .insert(TextLayout::default());
 }
-fn open_premium(
+fn open_store(
     event: On<Activate>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
@@ -143,7 +146,7 @@ fn open_premium(
         return;
     }
     if let Some(play) = &owner.play {
-        play.link.store_open_premium_time();
+        play.link.store_open_blessings();
     }
 }
 fn toggle_details(

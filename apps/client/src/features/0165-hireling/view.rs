@@ -39,10 +39,11 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                     .map_or_else(
                         || tr!("Select an owned hireling").to_owned(),
                         |entry| {
-                            let status = if entry.position.is_some() {
-                                tr!("Banker hireling: summoned")
-                            } else {
-                                tr!("In lamp")
+                            // The Banker service requires skill 1001 (bit zero).
+                            let status = match (entry.position.is_some(), entry.skills & 1 != 0) {
+                                (true, true) => tr!("Banker hireling: summoned"),
+                                (true, false) => tr!("Active"),
+                                (false, _) => tr!("In lamp"),
                             };
                             format!("{}\r\n{status}", entry.name)
                         },

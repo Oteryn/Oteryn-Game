@@ -2,6 +2,8 @@ use super::{CharacterTab, CyclopediaCharacterPanel, Tab};
 use oteryn_client_ui::cyclopedia_character as model;
 pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String> {
     match tab {
+        // The shared character titles form projects its own rows.
+        Tab::Titles => Vec::new(),
         Tab::General | Tab::Character(CharacterTab::GeneralStats) => model::overview_cards(panel)
             .into_iter()
             .map(|(name, value)| format!("{name}: {value}"))

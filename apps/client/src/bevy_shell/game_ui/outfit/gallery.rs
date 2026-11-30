@@ -52,7 +52,7 @@ pub(super) fn activate(action: &Action, link: &crate::play::PlayLink, state: &mu
         Action::Title => {
             gallery.title_visible = !gallery.title_visible;
             if gallery.title_visible && link.character_info_panel().own_titles.is_none() {
-                link.outfit_request_own_title();
+                link.request_own_character_title();
             }
         }
         Action::Page(intent) => {
