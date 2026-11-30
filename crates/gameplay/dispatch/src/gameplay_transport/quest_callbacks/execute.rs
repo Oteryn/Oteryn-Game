@@ -301,6 +301,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Occupied;
         }
+        if callback.effects.random_outcome.is_some()
+            && (selected_tool.is_none()
+                || callback.selector.appearance != Some(after.appearance_id))
+        {
+            return UseDisposition::StaleState;
+        }
         let before = after;
         if let Some(pair) = callback.lever {
             after.appearance_id = pair[usize::from(!close)];
@@ -324,7 +330,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Both lifecycle deadlines belong to this operation, even when preparing
         // its remote object read set takes time.
         let lifecycle_now = self.owner_now().get();
+        if callback.effects.random_outcome.is_some()
+            && callback.effects.reset_after_ms.is_some()
+            && expected_revision.checked_add(2).is_none()
+        {
+            return UseDisposition::Exhausted;
+        }
         if !close && let Some(delay) = callback.effects.reset_after_ms {
+            let restore = if let Some(outcome) = &callback.effects.random_outcome {
+                let Some(restore) = map
+                    .facts
+                    .quest_callback_replacement(key, outcome.base_appearance)
+                else {
+                    return UseDisposition::Rejected;
+                };
+                restore
+            } else {
+                before
+            };
             let Some(due) = lifecycle_now.checked_add(u64::from(delay) * 1_000) else {
                 return UseDisposition::Exhausted;
             };
@@ -345,10 +368,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             restore: before,
                         }
                     } else {
-                        crate::map::facts::QuestCallbackProjection::TimedTransform {
-                            due,
-                            restore: before,
-                        }
+                        crate::map::facts::QuestCallbackProjection::TimedTransform { due, restore }
                     },
                 );
             }
@@ -632,6 +652,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
                 && callback.lever.is_some())
                 || super::amphoras::is_strike(callback)
+                || callback.effects.random_outcome.is_some()
             {
                 Some(key)
             } else {
@@ -874,6 +895,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     3
                 } else if callback.effects.place_item.is_some()
                     || callback.effects.loot_merchant
+                    || (callback.effects.random_outcome.is_some() && projection.is_some())
                     || matches!(
                         &projection,
                         Some(crate::map::facts::QuestCallbackProjection::Scene {

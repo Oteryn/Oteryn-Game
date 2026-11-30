@@ -78,6 +78,8 @@ mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
 mod questpc7_compat;
+mod random_outcome;
+pub use random_outcome::RandomOutcome;
 #[cfg(test)]
 mod scripted_teleport_tests;
 #[cfg(test)]
@@ -90,7 +92,7 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
+    AnnualWindow, CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
     EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
     MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
     RewardDoor, TargetTransform,
@@ -898,6 +900,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/tibia-tales.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/tinder-box.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"
     ))?);
     callbacks.extend(super::carried_step::callbacks());
@@ -986,6 +991,9 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
     let mut keys = BTreeSet::new();
     let mut selectors = BTreeMap::<Vec<u8>, Vec<&Callback>>::new();
     for callback in callbacks {
+        if !random_outcome::valid_pair(callback, callbacks) {
+            return Err("invalid random callback pair".into());
+        }
         if let Some(fallback) = callback.vampire_coffin_fallback()
             && !callbacks.iter().any(|ordinary| {
                 ordinary.key == fallback
@@ -1041,6 +1049,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
                     || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
                 !coffin_pair
+                    && !random_outcome::paired(peer, callback)
                     && !phase::exclusive(peer, callback)
                     && !phase::disjoint(peer, callback)
                     && !guarded_routes::disjoint(callback, peer)
@@ -1147,7 +1156,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .any(|p| !valid_pos(*p) || Some(*p) == selector.position)
             || (!selector.position_aliases.is_empty()
                 && (selector.position.is_none()
-                    || callback.trigger == Trigger::Use
+                    || (callback.trigger == Trigger::Use && callback.effects.random_outcome.is_none())
                     || callback.native_rule.is_some()))
             || (selector.ordinal.is_some() && selector.position.is_none())
             || (callback.trigger != Trigger::Use
@@ -1689,14 +1698,9 @@ fn extend_callbacks(
             continue;
         }
         if published_markers::needs_marker(callback, &published) {
-            let digest: String =
-                Sha256::digest(serde_json::to_vec(&callback).map_err(|e| e.to_string())?)
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect();
             transitions.push(QuestTransition {
                 world_change: None,
-                key: format!("oteryn:quest-world-plan/{digest}"),
+                key: world_plan_key(callback)?,
                 quest: callback.quest.clone(),
                 effects: vec![QuestEffect {
                     track: callback
@@ -1720,6 +1724,57 @@ fn extend_callbacks(
     }
     QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
         .map_err(|e| format!("{e:?}"))
+}
+
+fn world_plan_key(callback: &Callback) -> Result<String, String> {
+    let digest: String = Sha256::digest(serde_json::to_vec(callback).map_err(|e| e.to_string())?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(format!("oteryn:quest-world-plan/{digest}"))
+}
+
+/// Admit the exact summit-only definition for players already on the western approach.
+pub(super) fn retain_tinder_box_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.tinder_box_quest_chyllfroest";
+    const CLAIM: &str = "oteryn:quest-callback/authored-tinder-box-bones";
+    const COOLDOWN: &str = "oteryn:quest-progress/chosen/tinder-box/claimed-at";
+    const OBEDIENCE: &str = "oteryn:quest-progress/chosen/tinder-box/obedience";
+    let Some(mut claim) = load()?.into_iter().find(|row| row.key == CLAIM) else {
+        return Err("missing Tinder Box summit callback".into());
+    };
+    let current_marker = world_plan_key(&claim)?;
+    claim.storage[0].maximum = 1;
+    claim.state_ops.clear();
+    claim.effects.annual_window = None;
+    claim.effects.item_reward_cycle = None;
+    claim.failure_message = None;
+    claim
+        .sources
+        .retain(|source| !source.starts_with("crystal:201189f871d23597b82caf88fd611454a2ddefb8:"));
+    let mut transitions = catalogue.transitions.clone();
+    let mut tracks = catalogue.tracks.clone();
+    let mut marker = transitions
+        .remove(&current_marker)
+        .ok_or("missing summit marker")?;
+    marker.key = world_plan_key(&claim)?;
+    transitions.insert(marker.key.clone(), marker);
+    transitions.retain(|key, _| !key.starts_with("oteryn:quest-callback/tinder-box/"));
+    transitions.insert(CLAIM.into(), primary_transition(&claim)?);
+    tracks.remove(COOLDOWN);
+    tracks.remove(OBEDIENCE);
+    let hash = super::definition_hash(QUEST, &tracks, &transitions);
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
 }
 
 pub(super) const TOWER_BROTHERHOOD_RANK: &str =

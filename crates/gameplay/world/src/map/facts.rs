@@ -427,7 +427,7 @@ impl BundleFacts {
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         let mut movement_solidities = BTreeMap::new();
-        let movement_definitions: BTreeMap<_, _> = [
+        let mut movement_definitions: BTreeMap<_, _> = [
             188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473, 6474,
             7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186,
             10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064,
@@ -454,10 +454,38 @@ impl BundleFacts {
             ))
         })
         .collect();
-        let movement_blocks = movement_definitions
+        let mut movement_blocks: BTreeMap<_, _> = movement_definitions
             .keys()
             .filter_map(|id| Some((*id, item(&format!("oteryn:item.tibia.i{id}"))?.solid?)))
             .collect();
+        // These source-backed appearances have no base placements or movable Item policy.
+        const CHYLLFROEST_APPEARANCES: &str = include_str!(
+            "../../../../../content/quests/world-callbacks/tinder-box-appearances.json"
+        );
+        if let Ok(replacements) =
+            serde_json::from_str::<Vec<(u16, bool, bool)>>(CHYLLFROEST_APPEARANCES)
+        {
+            for (appearance, solid, blocks_projectile) in replacements {
+                let Some(definition) = item(&format!("oteryn:item.tibia.i{appearance}")) else {
+                    continue;
+                };
+                movement_definitions.insert(
+                    appearance,
+                    EntryFacts {
+                        definition: MapDefinition::Item(definition.reference),
+                        terrain_kind: None,
+                        appearance_id: appearance,
+                        blocks_projectile,
+                        pickupable: false,
+                        bound: false,
+                        count: 1,
+                        sub_type: 0,
+                    },
+                );
+                movement_blocks.insert(appearance, solid);
+                movement_solidities.insert(appearance, solid);
+            }
+        }
         Ok(Self {
             palette,
             movement_definitions,

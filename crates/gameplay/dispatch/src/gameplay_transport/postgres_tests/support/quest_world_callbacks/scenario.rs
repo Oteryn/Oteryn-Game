@@ -56,6 +56,7 @@ fn scenario_case(
 ) -> TestResult {
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
+    let tinder_ice = name == "tinder-box/ice-3-20358-crack";
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
         Some(case) => ("questpc7-grave", Some(case)),
         None => (name, None),
@@ -215,7 +216,9 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if vampire_coffin {
+    let start = if tinder_ice {
+        Position { x: trigger.x + 1, ..trigger }
+    } else if vampire_coffin {
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
         let reverse = if name.ends_with("-climb") {
@@ -1206,7 +1209,15 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if hot_cuisine_books {
+        let world = if tinder_ice {
+            use crate::map::overlay::TilePos;
+            super::super::source_world_crop::compiled_region(
+                TilePos { x: trigger.x - 1, y: trigger.y - 1, floor: trigger.floor },
+                TilePos { x: trigger.x + 1, y: trigger.y + 1, floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Chyllfroest native content")?,
+            )?
+        } else if hot_cuisine_books {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::world(
                 TilePos { x: 33064, y: 32529, floor: -5 },
@@ -3339,12 +3350,18 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if tinder_ice {
+            Box::pin(super::super::questpc8_authored_programmes_fixtures::exercise_tinder_ice(
+                &mut owner, &mut admitted, &h, &callback,
+            ))
+            .await?;
         } else if name == "authored-tinder-box" {
             Box::pin(
                 super::super::questpc8_authored_programmes_fixtures::exercise_tinder_box(
                     &mut owner,
                     &mut admitted,
                     &h,
+                    variant == "repeat",
                 ),
             )
             .await?;

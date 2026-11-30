@@ -185,7 +185,10 @@ pub(super) async fn exercise_tinder_box(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    repeat: bool,
 ) -> TestResult {
+    // The seasonal selector and SQL cooldown share this fixture clock.
+    h.root.set_test_quest_clock(if repeat { 1_775_001_599 } else { 1_775_001_600 })?;
     let target = object_target(
         owner,
         TilePos {
@@ -207,12 +210,17 @@ pub(super) async fn exercise_tinder_box(
     assert_eq!(stage, -1);
     step(owner, admitted, 3, StepDirection::West).await?;
     step(owner, admitted, 4, StepDirection::East).await?;
+    if repeat {
+        assert_eq!(use_target(owner, admitted, 5, &target).await?, UseDisposition::Rejected);
+        h.root.advance_test_quest_clock(1)?;
+    }
+    let first_claim = if repeat { 6 } else { 5 };
     assert_eq!(
-        use_target(owner, admitted, 5, &target).await?,
+        use_target(owner, admitted, first_claim, &target).await?,
         UseDisposition::Committed
     );
     assert_eq!(
-        use_target(owner, admitted, 5, &target).await?,
+        use_target(owner, admitted, first_claim, &target).await?,
         UseDisposition::Committed
     );
     let target = object_target(
@@ -225,13 +233,32 @@ pub(super) async fn exercise_tinder_box(
         1,
     )?;
     assert_eq!(
-        use_target(owner, admitted, 6, &target).await?,
+        use_target(owner, admitted, first_claim + 1, &target).await?,
         UseDisposition::Rejected
     );
     let quantity: i64 = sqlx::query_scalar("SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i20357' AND lifecycle=1").fetch_one(&h.pool).await?;
     assert_eq!(quantity, 1);
     let complete: bool = sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.tinder_box_quest_chyllfroest'").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     assert!(complete);
+    if repeat {
+        h.root.advance_test_quest_clock(72_000)?;
+        assert_eq!(
+            use_target(owner, admitted, first_claim + 2, &target).await?,
+            UseDisposition::Rejected
+        );
+        h.root.advance_test_quest_clock(1)?;
+        assert_eq!(
+            use_target(owner, admitted, first_claim + 3, &target).await?,
+            UseDisposition::Committed
+        );
+        let quantity: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(quantity),0)::bigint FROM game_item_instances              WHERE definition_production_key='oteryn:item.tibia.i20357' AND lifecycle=1",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(quantity, 2);
+    }
+
     Ok(())
 }
 
@@ -248,4 +275,107 @@ pub(super) fn object_target(
         placement,
         expected_revision: map.facts.object_revision(key),
     })
+}
+
+pub(super) async fn exercise_tinder_ice(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    callback: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
+    };
+
+    h.root.set_test_quest_clock(1_775_001_600)?;
+    let key = callback.item_on_target.as_ref().ok_or("melting horn")?.item.as_str();
+    let pos = callback.selector.position.ok_or("ice position")?;
+    let ordinal = u8::try_from(callback.selector.ordinal.ok_or("ice ordinal")?)?;
+    let target = TilePos { x: pos.x, y: pos.y, floor: pos.floor };
+    let stand = oteryn_gameplay_quests::quest::world_callbacks::Position { x: pos.x + 1, ..pos };
+    let carried_horns = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1",
+        )
+        .bind(key)
+        .fetch_one(&h.pool)
+    };
+    let reference = owner.active_generation.and_then(|g| g.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|items| items.definition_ref("Item", key, "definition-r1"))
+        .ok_or("horn definition")?;
+    let placement_key = crate::map::view::placement_key(target, ordinal).ok_or("ice placement")?;
+    let original = owner.bundle_map().ok_or("map")?.overlay.base()
+        .tile(pos.x, pos.y, pos.floor).ok_or("ice tile")?.ids()[usize::from(ordinal)];
+    let base_appearance = callback.selector.appearance.ok_or("frozen appearance")?;
+    let cracked = callback.effects.transform.ok_or("cracked appearance")?;
+    for (index, (roll, appearance, count)) in [
+        (1, cracked, 0),
+        (100, base_appearance + 1, 1),
+        (100, base_appearance + 2, 1),
+        (100, cracked, 0),
+    ].into_iter().enumerate() {
+        if index < 2 {
+            let pair = ["oteryn:item.tibia.i20357", "oteryn:item.tibia.i20356"];
+            for (offset, item) in pair.into_iter().enumerate() {
+                let fence = owner.current_quest_fence(admitted.game_session_id).await
+                    .map_err(|()| "quest fence")?.ok_or("quest fence")?;
+                quest_world_callbacks::input_item(
+                    owner, fence.item_fence(),
+                    &Offering { position: stand, item: item.into(), count: 1 },
+                    401 + u64::try_from(index * pair.len() + offset)?, true,
+                ).await?;
+            }
+            let definitions = owner.active_generation.and_then(|g| g.native_gameplay())
+                .and_then(|native| native.item_index()).ok_or("craft definition index")?;
+            let tinder = definitions.definition_ref("Item", pair[0], "definition-r1").ok_or("tinder box")?;
+            let fireproof = definitions.definition_ref("Item", pair[1], "definition-r1").ok_or("fireproof horn")?;
+            let craft = encode_item_use_intent(&UseIntent {
+                target: UseTarget::ItemByDefinition(tinder),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            }).map_err(debug)?;
+            let (next, result, _) = super::item_craft_fixtures::exchange_carried(
+                owner, *admitted, admitted.continuity.next_command_id, &craft, Some(tinder), Some(fireproof),
+            ).await?;
+            *admitted = next;
+            assert_eq!(result, UseDisposition::Committed);
+            assert_eq!(carried_horns().await?, 1);
+        }
+        owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("callback clock")?;
+        owner.states.quest_callbacks.fixture_outcome_roll.store(roll, std::sync::atomic::Ordering::Relaxed);
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::ItemByDefinition(reference),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Object(object_target(owner, target, ordinal)?)),
+            use_with_position: None,
+        }).map_err(debug)?;
+        let (next, result, _) = super::item_craft_fixtures::exchange(
+            owner, *admitted, admitted.continuity.next_command_id, &payload, Some(reference),
+        ).await?;
+        *admitted = next;
+        assert_eq!(result, UseDisposition::Committed);
+        assert_eq!(carried_horns().await?, count);
+        let map = owner.bundle_map().ok_or("ice map")?;
+        assert_eq!(map.facts.base_entry(target, ordinal, original).ok_or("live ice")?.appearance_id, appearance);
+        if appearance == cracked {
+            let revision = map.facts.object_revision(placement_key);
+            let due = map.facts.next_movement_decay_time().ok_or("ice reset")?;
+            assert_eq!(map.facts.expire_movement_items(due - 1), 0);
+            assert_eq!(map.facts.expire_movement_items(due), 1);
+            assert_eq!(map.facts.object_revision(placement_key), revision + 1);
+            assert_eq!(map.facts.base_entry(target, ordinal, original).ok_or("reset ice")?.appearance_id, base_appearance);
+        }
+    }
+    let eligible: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1",
+    )
+    .bind("oteryn:content.mount.ursagrodon/quest-grant")
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(eligible, 1);
+    Ok(())
 }

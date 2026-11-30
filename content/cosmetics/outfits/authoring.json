@@ -25114,6 +25114,16 @@
         "compatible_provenance": [
           "crystal-9f5a72c-quest-rewards-v1"
         ]
+      },
+      {
+        "grant_key": "oteryn:content.mount.ursagrodon/quest-grant",
+        "target": {
+          "kind": "Mount",
+          "mount_key": "oteryn:content.mount.ursagrodon"
+        },
+        "compatible_provenance": [
+          "crystal-9f5a72c-quest-rewards-v1"
+        ]
       }
     ],
     "item_acquisitions": [
@@ -41302,6 +41312,16 @@
           "target": {
             "kind": "Mount",
             "mount_key": "oteryn:content.mount.reliable_ram"
+          },
+          "compatible_provenance": [
+            "crystal-9f5a72c-quest-rewards-v1"
+          ]
+        },
+        {
+          "grant_key": "oteryn:content.mount.ursagrodon/quest-grant",
+          "target": {
+            "kind": "Mount",
+            "mount_key": "oteryn:content.mount.ursagrodon"
           },
           "compatible_provenance": [
             "crystal-9f5a72c-quest-rewards-v1"
