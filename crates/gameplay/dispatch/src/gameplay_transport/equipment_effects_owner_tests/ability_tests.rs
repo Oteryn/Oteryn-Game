@@ -441,7 +441,7 @@ const PROFILE_ADDITIONS: &[(&str, usize)] = &[
     // both pinned appearance banks; no original key is removed or relabeled.
     ("SEASON-W18-HOUSE", 1959),
     // Merged main1ae39c7fb adds53 distinct QENGINE reward identities from
-    // The source-qualified QENGINE2 Item identities are pinned by the generated witness below.
+    // QENGINE2 captures 308 source-qualified Items (qengine_reward_item_profiles.IDS).
     // Exact nonzero and unknown source speeds are checked below.
     ("QENGINE-REWARDS", 53),
     // W05d:48 canonical seasonal profiles;35 further keys are new after the
@@ -509,7 +509,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         assert!(added_keys.contains(format!("oteryn:item.tibia.i{id}").as_str()));
     }
     // QENGINE2 identities: generated begin
-    assert_eq!(added_keys.len(), 298);
+    assert_eq!(added_keys.len(), 308);
     assert_eq!(
         added_keys,
         std::collections::BTreeSet::from([
@@ -668,6 +668,13 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i25980",
             "oteryn:item.tibia.i25981",
             "oteryn:item.tibia.i25982",
+            "oteryn:item.tibia.i27263",
+            "oteryn:item.tibia.i27264",
+            "oteryn:item.tibia.i27265",
+            "oteryn:item.tibia.i27266",
+            "oteryn:item.tibia.i27267",
+            "oteryn:item.tibia.i27268",
+            "oteryn:item.tibia.i27269",
             "oteryn:item.tibia.i27565",
             "oteryn:item.tibia.i27654",
             "oteryn:item.tibia.i28792",
@@ -730,6 +737,8 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i36544",
             "oteryn:item.tibia.i36545",
             "oteryn:item.tibia.i3661",
+            "oteryn:item.tibia.i36810",
+            "oteryn:item.tibia.i36813",
             "oteryn:item.tibia.i37002",
             "oteryn:item.tibia.i37003",
             "oteryn:item.tibia.i37058",
@@ -809,6 +818,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
             "oteryn:item.tibia.i9041",
             "oteryn:item.tibia.i9093",
             "oteryn:item.tibia.i9106",
+            "oteryn:item.tibia.i939",
             "oteryn:item.tibia.i9527",
             "oteryn:item.tibia.i9605",
         ])
@@ -987,7 +997,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
         .sum::<usize>();
     assert_eq!(later_main_profiles, 2599);
     const QENGINE2_BASE_PROFILES: usize = 53;
-    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 245);
+    assert_eq!(additions.len(), QENGINE2_BASE_PROFILES + 255);
     let baseline = ORIGINAL_PROFILES
         + PROFILE_ADDITIONS.iter().map(|(_, n)| n).sum::<usize>()
         + QENGINE2_BASE_PROFILES
@@ -1050,7 +1060,7 @@ fn equipment_effects_owner_pinned_production_speed_matches_all_raw_attributes() 
     for (path, expected_count) in [
         ("house-decoration-profiles.json", 2126),
         ("seasonal-item-profiles.json", 52),
-        ("qengine-reward-item-profiles.json", 298),
+        ("qengine-reward-item-profiles.json", 308),
     ] {
         let source: serde_json::Value = serde_json::from_slice(&std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))

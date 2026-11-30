@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator, ValidationError
 # These runtime journeys have their own stages in addition to the chosen
 # recipe steps. Only overlapping non-terminal TALK steps belong to this plan.
 NATIVE_JOURNEY_OWNERS = {
+    "podzilla.json": "oteryn:quest.authored.podzilla_quest",
     "the-ape-city.json": "oteryn:quest.the_ape_city_quest",
     "the-explorer-society.json": "oteryn:quest.the_explorer_society_quest",
     "the-new-frontier.json": "oteryn:quest.the_new_frontier_quest",
@@ -132,7 +133,7 @@ def planned_talk_bindings(root, stages, definitions):
                 native_journey = NATIVE_JOURNEY_OWNERS.get(path.name) == key[0]
                 if native_journey and (planned is None or stage["completes"] is True):
                     continue
-                require(planned is not None, "Registered TALK stage has no canonical plan owner")
+                require(planned is not None, f"Registered TALK stage has no canonical plan owner: {key} in {path.name}")
                 if planned["event_identity_associations"]["kind"] != "talk":
                     continue  # Completion/other trigger consumers retain their own policy.
                 callbacks = [trigger["callback"]["key"]] + [c["key"] for c in trigger.get("alternatives", [])]

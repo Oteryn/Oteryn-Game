@@ -2107,6 +2107,9 @@
           "family": "Item",
           "key": "candidate:item/939",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Tools"
         }
       },
       "semantics": {
@@ -2226,15 +2229,17 @@
         }
       },
       "attributes": {
-        "spell_augments": [],
-        "speed_bonus": 0,
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "immovable_block_solid": false,
-        "has_height": false,
-        "field_replaceable": null,
         "field_condition": null,
-        "rune_consumption": null
+        "field_replaceable": null,
+        "has_height": false,
+        "immovable_block_solid": false,
+        "rune_consumption": null,
+        "speed_bonus": 0,
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,
@@ -44541,6 +44546,9 @@
           "family": "Item",
           "key": "candidate:item/27263",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Rubbish"
         }
       },
       "semantics": {
@@ -44641,6 +44649,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -44684,6 +44694,9 @@
           "family": "Item",
           "key": "candidate:item/27264",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Rubbish"
         }
       },
       "semantics": {
@@ -44784,6 +44797,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -44827,6 +44842,9 @@
           "family": "Item",
           "key": "candidate:item/27265",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Rubbish"
         }
       },
       "semantics": {
@@ -44927,6 +44945,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -44970,6 +44990,9 @@
           "family": "Item",
           "key": "candidate:item/27266",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Rubbish"
         }
       },
       "semantics": {
@@ -45070,6 +45093,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -45113,6 +45138,9 @@
           "family": "Item",
           "key": "candidate:item/27267",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Keys"
         }
       },
       "semantics": {
@@ -45213,6 +45241,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -45256,6 +45286,9 @@
           "family": "Item",
           "key": "candidate:item/27268",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Keys"
         }
       },
       "semantics": {
@@ -45356,6 +45389,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -45399,6 +45434,9 @@
           "family": "Item",
           "key": "candidate:item/27269",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Keys"
         }
       },
       "semantics": {
@@ -45499,6 +45537,8 @@
         }
       },
       "attributes": {
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
         "field_condition": null,
@@ -51173,6 +51213,9 @@
           "family": "Item",
           "key": "candidate:item/36810",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Containers"
         }
       },
       "semantics": {
@@ -51280,15 +51323,17 @@
         }
       },
       "attributes": {
-        "spell_augments": [],
-        "speed_bonus": 0,
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "immovable_block_solid": false,
-        "has_height": true,
-        "field_replaceable": null,
         "field_condition": null,
-        "rune_consumption": null
+        "field_replaceable": null,
+        "has_height": true,
+        "immovable_block_solid": false,
+        "rune_consumption": null,
+        "speed_bonus": 0,
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,
@@ -51323,6 +51368,9 @@
           "family": "Item",
           "key": "candidate:item/36813",
           "revision": "spell-p2-r21"
+        },
+        "taxonomy": {
+          "primary": "Containers"
         }
       },
       "semantics": {
@@ -51430,15 +51478,17 @@
         }
       },
       "attributes": {
-        "spell_augments": [],
-        "speed_bonus": 0,
+        "always_on_top": false,
+        "always_on_top_order": 0,
         "blocks_movement": false,
         "blocks_projectile": false,
-        "immovable_block_solid": false,
-        "has_height": false,
-        "field_replaceable": null,
         "field_condition": null,
-        "rune_consumption": null
+        "field_replaceable": null,
+        "has_height": false,
+        "immovable_block_solid": false,
+        "rune_consumption": null,
+        "speed_bonus": 0,
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,
