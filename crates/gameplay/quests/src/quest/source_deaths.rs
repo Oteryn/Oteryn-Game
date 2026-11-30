@@ -26,6 +26,8 @@ pub struct Comparison {
     kind: String,
     #[serde(default)]
     value: i64,
+    #[serde(default)]
+    maximum: i64,
 }
 impl Comparison {
     fn comparison(&self) -> Result<QuestComparison, String> {
@@ -36,6 +38,9 @@ impl Comparison {
             "lt" => Ok(QuestComparison::Lt(self.value)),
             "le" => Ok(QuestComparison::Le(self.value)),
             "ge" => Ok(QuestComparison::Ge(self.value)),
+            "between" if self.value <= self.maximum => {
+                Ok(QuestComparison::Between(self.value, self.maximum))
+            }
             _ => Err("unknown source death comparison".into()),
         }
     }
@@ -47,6 +52,7 @@ impl Comparison {
             "lt" => value < self.value,
             "le" => value <= self.value,
             "ge" => value >= self.value,
+            "between" => (self.value..=self.maximum).contains(&value),
             _ => false,
         }
     }
@@ -69,6 +75,10 @@ pub struct Rule {
     #[serde(default)]
     pub top_damage_party: bool,
     define_transition: bool,
+    #[serde(default)]
+    pub encounter_only: bool,
+    #[serde(default)]
+    pub achievement: Option<String>,
     #[serde(default)]
     refine_computed: bool,
     /// Only mission-start guards are revision predecessors for cumulative counters.
@@ -184,6 +194,9 @@ const DOCUMENTS: &[&[u8]] = &[
         "../../../../../content/quests/native-death-bindings/quest-batch3-c-the_primal_ordeal.json"
     ),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
+    include_bytes!(
+        "../../../../../content/quests/native-death-bindings/the-new-frontier-arena.json"
+    ),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
 ];
 fn documents() -> Result<Vec<Document>, String> {
@@ -224,6 +237,7 @@ fn documents() -> Result<Vec<Document>, String> {
                     from: Comparison {
                         kind: "lt".into(),
                         value: 1,
+                        maximum: 0,
                     },
                     set: Some(1),
                     add: None,
@@ -233,6 +247,8 @@ fn documents() -> Result<Vec<Document>, String> {
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
+                encounter_only: false,
+                achievement: None,
                 refine_computed: false,
                 epoch_tracks: None,
                 quest: String::new(),
@@ -279,6 +295,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         from: Comparison {
             kind: kind.into(),
             value,
+            maximum: 0,
         },
         set: Some(set),
         add: None,
@@ -293,6 +310,8 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
+        encounter_only: false,
+        achievement: None,
         refine_computed: false,
         epoch_tracks: None,
         quest: ARBAZILOTH_QUEST.into(),
@@ -330,6 +349,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         from: Comparison {
             kind: kind.into(),
             value,
+            maximum: 0,
         },
         set,
         add,
@@ -344,6 +364,8 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
+        encounter_only: false,
+        achievement: None,
         refine_computed: false,
         epoch_tracks: Some(vec![DOOR.into()]),
         quest: ARBAZILOTH_QUEST.into(),
@@ -451,7 +473,11 @@ pub fn rule(key: &str) -> Option<&'static Rule> {
     rules().ok()?.iter().find(|rule| rule.transition == key)
 }
 pub fn tracks_creature(creature: &str) -> bool {
-    rules().is_ok_and(|rules| rules.iter().any(|rule| rule.matches_creature(creature)))
+    rules().is_ok_and(|rules| {
+        rules
+            .iter()
+            .any(|rule| !rule.encounter_only && rule.matches_creature(creature))
+    })
 }
 
 #[cfg(test)]
@@ -514,7 +540,9 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
         |rules| {
             rules
                 .iter()
-                .filter(|r| r.creature != ARBAZILOTH_ENRAGED && r.active(tracks))
+                .filter(|r| {
+                    !r.encounter_only && r.creature != ARBAZILOTH_ENRAGED && r.active(tracks)
+                })
                 .map(|r| r.transition.as_str())
                 .collect()
         },

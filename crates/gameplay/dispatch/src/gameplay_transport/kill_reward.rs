@@ -3042,7 +3042,17 @@ fn accept_encounter_kill(
 
     let target = entry.target;
     let creature = entry.creature.clone();
+    let sequence_death = entry
+        .grizzly
+        .as_ref()
+        .filter(|frozen| frozen.sequence_terminal)
+        .map(|_| entry.facts.death);
     let outcome = queue.append(entry);
+    if let (AppendOutcome::Full, Some(states), Some(death)) = (&outcome, states, sequence_death) {
+        states
+            .encounter_phases
+            .finish_sequence_death(target, death, false);
+    }
     match &outcome {
         AppendOutcome::Queued | AppendOutcome::Parked(_) => {
             // The pins become those of the held entries, at most KILLRW-RL-01, so this one

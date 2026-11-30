@@ -2198,6 +2198,17 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
+                    if let Some(super::native_events::NativeQuestEvent::Death(death)) = &native
+                        && let Some(achievement) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+                            .and_then(|rule| rule.achievement.as_deref())
+                    {
+                        let QuestCause::CreatureDeath(occurrence) = request.cause else {
+                            return Err(DurabilityError::InvalidStoredState);
+                        };
+                        super::super::account_achievement::grant_missing(
+                            &mut tx, fence.character_id, &[achievement], "oteryn:quest-encounter-death", occurrence.as_bytes(),
+                        ).await?;
+                    }
                     if let Some(world) = &callback && !world.achievements.is_empty() {
                         let (cause, ordinal) = request.cause.key();
                         let occurrence = serde_json::to_vec(&(cause, ordinal, &world.key)).map_err(|_| DurabilityError::InvalidStoredState)?;

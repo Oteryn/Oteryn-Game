@@ -387,6 +387,71 @@ pub struct Encounter {
     /// Source phases run on the shared encounter owner after atomic party admission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<EncounterPhase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<EncounterSequence>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterSequence {
+    /// The initial wave is admitted atomically with the staged players.
+    pub waves: Vec<EncounterWave>,
+    pub timeout_ms: u32,
+    pub timeout_exit: Position,
+    pub victory_exit: Position,
+    pub death_transition: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterWave {
+    pub after_ms: u32,
+    pub monsters: Vec<EncounterMonster>,
+}
+
+impl EncounterSequence {
+    pub fn wave_deadline(&self, started_us: u64, index: usize) -> Option<u64> {
+        started_us.checked_add(u64::from(self.waves.get(index)?.after_ms) * 1000)
+    }
+
+    pub fn timeout(&self, started_us: u64) -> Option<u64> {
+        started_us.checked_add(u64::from(self.timeout_ms) * 1000)
+    }
+
+    fn valid(&self, encounter: &Encounter, in_room: impl Fn(Position) -> bool) -> bool {
+        (1..=16).contains(&self.waves.len())
+            && !encounter.monsters.is_empty()
+            && encounter.phase.is_none()
+            && encounter.timing.is_none()
+            && (1..=3_600_000).contains(&self.timeout_ms)
+            && (-15..=0).contains(&self.timeout_exit.floor)
+            && (-15..=0).contains(&self.victory_exit.floor)
+            && !in_room(self.timeout_exit)
+            && !in_room(self.victory_exit)
+            && self
+                .waves
+                .last()
+                .is_some_and(|wave| wave.monsters.len() == 1)
+            && self
+                .waves
+                .windows(2)
+                .all(|pair| pair[0].after_ms < pair[1].after_ms)
+            && self.waves.iter().all(|wave| {
+                (1..self.timeout_ms).contains(&wave.after_ms)
+                    && (1..=8).contains(&wave.monsters.len())
+                    && wave
+                        .monsters
+                        .iter()
+                        .map(|m| m.position)
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                        == wave.monsters.len()
+                    && wave.monsters.iter().all(|monster| {
+                        in_room(monster.position)
+                            && super::super::valid_quest_key(&monster.creature)
+                    })
+            })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1078,6 +1143,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && effects.item_reward.is_none()
             && effects.outfit_reward.is_none()
     });
+    let sequence = effects
+        .encounter
+        .as_ref()
+        .and_then(|room| room.sequence.as_ref());
     if operations > 1
         || (operations > 0
             && ((!personal_encounter
@@ -1087,6 +1156,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::exact_timed_encounter(callback)
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
+                && sequence.is_none()
                 && !shared_offering
                 && (!lever
                     || (effects.scene.is_none()
@@ -1194,11 +1264,27 @@ pub(super) fn valid(callback: &Callback) -> bool {
         {
             return false;
         }
+        let sequence_invalid = encounter.sequence.as_ref().is_some_and(|sequence| {
+            callback.trigger != Trigger::Use
+                || callback.has_personal_state()
+                || !callback.offerings.is_empty()
+                || callback.item_on_target.is_some()
+                || !sequence.valid(encounter, in_room)
+                || super::super::source_deaths::rule(&sequence.death_transition).is_none_or(
+                    |rule| {
+                        !rule.encounter_only
+                            || rule.quest != callback.quest
+                            || sequence.waves.last().is_none_or(|wave| {
+                                !rule.matches_creature(&wave.monsters[0].creature)
+                            })
+                    },
+                )
+        });
         let foreign_podzilla = !podzilla_room
             && encounter
                 .phase
                 .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
-        if foreign_podzilla
+        if foreign_podzilla || sequence_invalid
             || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0
