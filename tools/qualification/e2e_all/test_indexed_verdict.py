@@ -1,6 +1,9 @@
 """Composition guards for indexed rows and their real-capture consumers."""
 from pathlib import Path
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -74,6 +77,38 @@ class IndexedVerdictTests(unittest.TestCase):
                 self.assertRegex(source, r'-p ' + package + r'(?:\s|$)')
         self.assertIn('export E2E_ALL_CAPTURE_DIR=', source)
         self.assertIn('client_status=$?', source)
+
+    def test_selected_i06_client_cannot_pass_with_a_skipped_or_projection_only_replay(self):
+        runner = ROOT / 'tools/qualification/e2e_all/run.sh'
+        with tempfile.TemporaryDirectory() as workspace:
+            root = Path(workspace)
+            path = root / 'tools/qualification/e2e_all'
+            node = path.parent / 'node_boot/run.sh'
+            path.mkdir(parents=True)
+            node.parent.mkdir()
+            (path / 'run.sh').write_text(runner.read_text())
+            (path / 'report.py').write_text(
+                'import sys\nraise SystemExit(int(sys.argv[sys.argv.index("--client-status") + 1]))\n'
+            )
+            cargo = root / 'cargo'
+            cargo.write_text('#!/usr/bin/env bash\nprintf "test result: ok. 1 passed; 0 failed; 0 ignored;\\n"\n')
+            cargo.chmod(0o700)
+            for batch, node_log, expected in [
+                ('117:1', '', 1),
+                ('all', '', 1),
+                ('116:2', 'SEAM_EVIDENCE I06_CAPTURE_READY diagnostic-only', 1),
+                ('117:1', 'SEAM_EVIDENCE e2e_all scenario=I06.client status=FAIL seconds=0', 1),
+                ('118:1', '', 0),
+            ]:
+                with self.subTest(batch=batch, node_log=node_log):
+                    node.write_text(f"printf '%s\\n' '{node_log}'\n")
+                    completed = subprocess.run(
+                        ['bash', str(path / 'run.sh')],
+                        env={**os.environ, 'CARGO': str(cargo), 'NODE_BOOT_E2E_ONLY': 'rows',
+                             'OTERYN_E2E_ROW_BATCH': batch},
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(completed.returncode, expected, completed.stdout + completed.stderr)
 
     def test_real_c16_captures_do_not_write_fabricated_ids_or_repeat_full_packets(self):
         source = (PHASES / 'client_row_c16c.rs').read_text()

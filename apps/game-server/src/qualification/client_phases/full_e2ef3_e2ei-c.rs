@@ -157,6 +157,7 @@ impl Hunt<'_> {
         client: &mut DevClientSession,
         deadline: Instant,
         sources: &BTreeSet<&str>,
+        allow_alternate_spawn: bool,
     ) -> TestResult<(WorldSpatialEntity, ItemHandle, oteryn_dev_client::EntityRef)> {
         let names: Vec<_> = sources
             .iter()
@@ -240,6 +241,11 @@ impl Hunt<'_> {
                 })
                 .await?;
             } else if Instant::now() >= search_again {
+                if !allow_alternate_spawn {
+                    return Err(
+                        format!("no attackable Rat at the selected approach {here:?}").into(),
+                    );
+                }
                 approaches.retain(|cell| {
                     cell.floor != here.floor
                         || cell.x.abs_diff(here.x).max(cell.y.abs_diff(here.y)) > 8
@@ -373,7 +379,9 @@ impl Hunt<'_> {
         // Rat drops are random. Another real kill is the ordinary route after an empty roll.
         for _ in 0..5 {
             *step = kill_step;
-            let killed = self.kill(client, deadline, &BTreeSet::from([RAT])).await?;
+            let killed = self
+                .kill(client, deadline, &BTreeSet::from([RAT]), true)
+                .await?;
             *step = open_step;
             let corpse = Self::open(client, killed).await?;
             if !corpse.entries.is_empty() {
@@ -388,7 +396,7 @@ impl Hunt<'_> {
         deadline: Instant,
         sources: &BTreeSet<&str>,
     ) -> TestResult<Corpse> {
-        let killed = self.kill(client, deadline, sources).await?;
+        let killed = self.kill(client, deadline, sources, true).await?;
         Self::open(client, killed).await
     }
 
@@ -467,13 +475,25 @@ async fn decay(
     step: &mut &'static str,
 ) -> TestResult {
     let live = client.as_mut().ok_or("connection closed")?;
-    let corpse = hunt
-        .lootable(live, step, "kill", "leave-loot", loot_deadline())
+    *step = "kill";
+    let killed = hunt
+        .kill(live, loot_deadline(), &BTreeSet::from([RAT]), false)
         .await?;
+    *step = "leave-loot";
+    let before = live
+        .inventory()
+        .cloned()
+        .ok_or("I06 inventory unavailable")?;
+    let corpse = Hunt::open(live, killed).await?;
+    if live.inventory() != Some(&before) {
+        return Err("I06 first corpse USE changed inventory".into());
+    }
+    if corpse.entries.is_empty() {
+        return Err("I06 first corpse USE published no loot to retire".into());
+    }
     let receipt =
         super::super::client_row_i06::CorpseReceipt::load(clients, &corpse.entity, corpse.target)
             .await?;
-    let before = quantities(live)?;
     let at = tile(corpse.entity.position)?;
     let stationary = live.world_spatial().actor_position;
     *step = "observe-decay";
@@ -484,18 +504,24 @@ async fn decay(
         if position != stationary {
             return Err(format!("actor left the decay observation cell;expected={stationary:?};observed={position:?}").into());
         }
-        if let Some(_sequence) = live
-            .take_events()
-            .into_iter()
-            .find_map(|event| match event {
-                SessionEvent::WorldSpatialEntities(delta)
-                    if delta.value.leave.contains(&corpse.entity.entity) =>
+        let mut retired = false;
+        for event in live.take_events() {
+            match event {
+                SessionEvent::WorldSpatialEntities(frame)
+                    if frame.value.leave.contains(&corpse.entity.entity) =>
                 {
-                    Some(delta.server_sequence)
+                    if retired {
+                        return Err("I06 duplicate corpse retirement".into());
+                    }
+                    retired = true;
                 }
-                _ => None,
-            })
-        {
+                SessionEvent::Inventory(frame) if frame.value != before => {
+                    return Err(format!("I06 retirement changed inventory: {frame:?}").into());
+                }
+                _ => {}
+            }
+        }
+        if retired {
             break;
         }
         if Instant::now() >= deadline {
@@ -526,12 +552,8 @@ async fn decay(
             return Err(format!("retired loot MOVE handle={} reply={reply:?}", item.handle).into());
         }
     }
-    if quantities(live)? != before {
-        return Err(format!(
-            "retired loot changed inventory;before={before:?};after={:?}",
-            quantities(live)?
-        )
-        .into());
+    if live.inventory() != Some(&before) {
+        return Err("I06 retired handle probes changed inventory".into());
     }
     *step = "relogin-retirement";
     let session_id = live.join_snapshot().game_session_id;
@@ -559,7 +581,7 @@ async fn decay(
             return Err("I06 retired corpse reappeared before logout".into());
         }
     }
-    if quantities(live)? != before {
+    if live.inventory() != Some(&before) {
         return Err("I06 inventory changed while waiting for combat release".into());
     }
     let logout = live.session_mut().logout().await?;
@@ -586,7 +608,9 @@ async fn decay(
     if fresh.join_snapshot().game_session_id == session_id {
         return Err("I06 fresh admission reused the released session".into());
     }
-    travel(fresh, hunt.world, |cell| nearby(cell, at)).await?;
+    if fresh.world_spatial().actor_position != stationary {
+        return Err("I06 fresh admission did not retain the retirement observation cell".into());
+    }
     if fresh
         .world_entities()
         .ok_or("fresh spatial projection absent")?
@@ -595,11 +619,13 @@ async fn decay(
             entity.kind == EntityKind::Corpse
                 && entity.entity.identity == corpse.entity.entity.identity
         })
-        || quantities(fresh)? != before
+        || !fresh
+            .inventory()
+            .is_some_and(|after| super::super::client_row_i06::same_inventory(&before, after))
     {
         return Err(format!(
             "fresh admission restored corpse or loot;cell={at:?};inventory={:?}",
-            quantities(fresh)?
+            fresh.inventory()
         )
         .into());
     }
@@ -1327,11 +1353,13 @@ fn result(row: &str, started: Instant, pass: &str, gap: Option<(&str, &str, &ver
     }
 }
 
-fn setup_failure(started: Instant, error: &(dyn std::error::Error + 'static)) {
+fn setup_failure(started: Instant, i06_reported: bool, error: &(dyn std::error::Error + 'static)) {
     let cause = verdict::classify(error);
     let observed = error.to_string();
     for (row, step) in [(I06, "kill"), (I07, "manual-click")] {
-        result(row, started, "", Some((step, &observed, &cause)));
+        if row != I06 || !i06_reported {
+            result(row, started, "", Some((step, &observed, &cause)));
+        }
     }
 }
 
@@ -1372,16 +1400,41 @@ pub(super) async fn run(
     clients: &SeamClients<'_>,
 ) -> TestResult<DevClientSession> {
     let started = Instant::now();
+    let mut i06_reported = super::i06_selected_in_rows();
     let live = match starter {
         Ok(client) => client,
         // The parent observation owns the session and drops it on error.
-        Err(_) => match connect_world(clients, 0xc5).await {
-            Ok(client) => client,
-            Err(error) => {
-                setup_failure(started, error.as_ref());
-                return Err(error);
+        Err(error) => {
+            if !i06_reported {
+                result(
+                    I06,
+                    started,
+                    "",
+                    Some((
+                        "setup",
+                        &error.to_string(),
+                        &verdict::classify(error.as_ref()),
+                    )),
+                );
+                i06_reported = true;
             }
-        },
+            match connect_world(clients, 0xc5).await {
+                Ok(client) => client,
+                Err(error) => {
+                    result(
+                        I07,
+                        started,
+                        "",
+                        Some((
+                            "setup",
+                            &error.to_string(),
+                            &verdict::classify(error.as_ref()),
+                        )),
+                    );
+                    return Err(error);
+                }
+            }
+        }
     };
     let loaded = (|| {
         let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -1398,7 +1451,7 @@ pub(super) async fn run(
     let (metadata, world) = match loaded {
         Ok(value) => value,
         Err(error) => {
-            setup_failure(started, error.as_ref());
+            setup_failure(started, i06_reported, error.as_ref());
             return Ok(live);
         }
     };
@@ -1408,7 +1461,7 @@ pub(super) async fn run(
         spawns: &metadata.spawns,
     };
     let mut client = Some(live);
-    if !super::i06_selected_in_rows() {
+    if !i06_reported {
         let mut step = "kill";
         match decay(&mut client, clients, &hunt, &mut step).await {
             Ok(()) => result(

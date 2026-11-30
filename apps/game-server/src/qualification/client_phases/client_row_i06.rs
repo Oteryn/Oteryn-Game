@@ -135,7 +135,7 @@ fn assert_rat_lifetime(materialized_at: i64, deadline: i64, occurred_at: i64) ->
     Ok(())
 }
 
-fn same_inventory(
+pub(super) fn same_inventory(
     before: &oteryn_protocol_oteryn::item_view::CharacterInventory,
     after: &oteryn_protocol_oteryn::item_view::CharacterInventory,
 ) -> bool {
@@ -537,8 +537,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) -> TestResult {
-    verdict::observe(journey(clients)).await?;
-    Err("I06 capture projection lacks native frame replay evidence".into())
+    let error = match verdict::observe(journey(clients)).await {
+        Ok(()) => "I06 capture projection lacks native frame replay evidence".into(),
+        Err(error) => error,
+    };
+    evidence(&format!(
+        "e2e_all scenario=I06.client status=FAIL evidence={error}"
+    ));
+    Err(error)
 }
 
 #[cfg(test)]
