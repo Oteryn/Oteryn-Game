@@ -101,6 +101,33 @@ impl super::DurabilityRoot {
         permit: &SpellLanePermit,
         context: QuestWorldContext,
     ) -> Result<bool, super::character_progression::CharacterProgressionError> {
+        self.check_character_world_callback_gate(
+            authority,
+            node,
+            fence,
+            callback_key,
+            catalogue,
+            permit,
+            context,
+        )
+        .await
+        .map(|gate| gate == WorldCallbackGate::Allowed)
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the read owner requires the same authority and world context as callback writes"
+    )]
+    pub async fn check_character_world_callback_gate(
+        &self,
+        authority: &super::character_authority::ReconciledCharacterAuthority<'_, '_>,
+        node: &super::runtime_scope_assignment::NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        callback_key: &str,
+        catalogue: std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>,
+        permit: &SpellLanePermit,
+        context: QuestWorldContext,
+    ) -> Result<WorldCallbackGate, super::character_progression::CharacterProgressionError> {
         use super::character_authority::assert_recovery_fence;
         use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
         use super::db::{begin_semantic_transaction, lock_admission_relations};
@@ -126,7 +153,7 @@ impl super::DurabilityRoot {
                     return Ok(Err(error));
                 }
                 if !context_is_current(&mut tx, permit, fence, context).await? {
-                    return Ok(Ok(false));
+                    return Ok(Ok(WorldCallbackGate::StateRefused));
                 }
                 let current: Option<String> = sqlx::query_scalar(
                     "SELECT content_revision FROM game_character_progression_state \
@@ -198,14 +225,34 @@ impl super::DurabilityRoot {
                         .or_else(|| venore_predecessor::inherited_value(&storage.track, &legacy))
                         .unwrap_or(track.initial);
                     if !(storage.minimum..=storage.maximum).contains(&value) {
-                        return Ok(Ok(false));
+                        return Ok(Ok(WorldCallbackGate::StateRefused));
                     }
                 }
+                let gate = if let Some(head) = callback.head_equipment() {
+                    let equipped: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM game_character_equipment_slots s
+                         JOIN game_item_instances i USING(item_instance_id,world_id)
+                         WHERE s.character_id=encode($1,'hex')::uuid
+                           AND s.world_id=encode($2,'hex')::uuid AND s.slot=1
+                           AND i.lifecycle=1 AND i.definition_family='Item'
+                           AND i.definition_production_key=ANY($3::text[]))",
+                    ).bind(fence.character_id.as_bytes().as_slice())
+                        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                        .bind(&head.items).fetch_one(&mut *tx).await?;
+                    if equipped { WorldCallbackGate::Allowed } else { WorldCallbackGate::HeadEquipmentRefused }
+                } else { WorldCallbackGate::Allowed };
                 commit_semantic_read(tx, deadline).await?;
-                Ok(Ok(true))
+                Ok(Ok(gate))
             })
         }).await?
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldCallbackGate {
+    Allowed,
+    StateRefused,
+    HeadEquipmentRefused,
 }
 
 fn read_only_pin_allows(

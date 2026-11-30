@@ -1168,6 +1168,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && !callback.is_read_only()
             && !(close && callback.opening_only);
         let mut fresh_effects = !durable;
+        let mut committed_effect = None;
         let mut success_message = if !durable {
             callback.success_message.clone()
         } else {
@@ -1512,6 +1513,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) => {
                     fresh_effects = fresh;
                     if fresh {
+                        committed_effect = callback.committed_effect(&committed.changes);
                         success_message = callback.committed_message(&committed.changes).map(str::to_owned);
                         // Crystal action_mead.lua:8-11 says both lines on the winning sip.
                         if callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
@@ -2022,7 +2024,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for position in restored_trees {
             map.facts.emit_movement_effect(position, 13);
         }
-        for effect in &callback.effects {
+        for effect in (&callback.effects)
+            .into_iter()
+            .chain(committed_effect.as_ref())
+        {
             // Presentation uses the existing bounded movement occurrence stream;
             // it cannot turn a committed movement into a failed command.
             map.facts

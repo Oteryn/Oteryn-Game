@@ -454,6 +454,16 @@ pub struct Admission {
     pub promotion: bool,
     #[serde(default)]
     pub premium: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head_equipment: Option<HeadEquipment>,
+}
+
+/// Exact item identities accepted in the head slot for a fenced passage.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct HeadEquipment {
+    pub items: Vec<String>,
+    pub failure_message: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -563,6 +573,10 @@ pub struct Callback {
 }
 
 impl Callback {
+    pub fn head_equipment(&self) -> Option<&HeadEquipment> {
+        self.admission.as_ref()?.head_equipment.as_ref()
+    }
+
     pub fn operations(&self) -> impl Iterator<Item = &super::reward_callbacks::StateOperation> {
         self.state_ops.iter().chain(&self.state_operations)
     }
@@ -938,6 +952,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/sea-serpent.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/tibia-tales.json"
@@ -1330,6 +1347,21 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .disguise
                 .as_ref()
                 .is_some_and(|rule| !rule.valid_for(callback))
+            || callback.head_equipment().is_some_and(|head| {
+                !callback.is_read_only()
+                    || callback.admission.as_ref().is_some_and(|a| a.regular_blessings || a.promotion || a.premium)
+                    || callback.trigger != Trigger::StepIn
+                    || callback.actor_kind != ActorKind::Player
+                    || head.items.is_empty()
+                    || head.items.len() > 8
+                    || head.items.iter().collect::<std::collections::BTreeSet<_>>().len() != head.items.len()
+                    || head.items.iter().any(|item| {
+                        !item.starts_with("oteryn:item.") || !super::valid_quest_key(item)
+                    })
+                    || head.failure_message.is_empty()
+                    || head.failure_message.len() > 256
+                    || head.failure_message.contains(['\n', '\r', '\0'])
+            })
             || callback.effects.native_teleport_from.is_some_and(|from| {
                 !valid_pos(from)
                     || !callback.is_read_only()
@@ -1472,7 +1504,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .minimum_level
                 .is_some_and(|level| level == 0 || !callback.has_personal_state())
             || callback.admission.as_ref().is_some_and(|a| {
-                (!a.regular_blessings && !a.promotion && !a.premium)
+                (!a.regular_blessings && !a.promotion && !a.premium && a.head_equipment.is_none())
                     || callback.actor_kind != ActorKind::Player
                     || !callback.has_personal_state()
                     || callback.reversible
@@ -1717,6 +1749,25 @@ fn extend_callbacks(
     let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
     let published = published_markers::keys()?;
     super::ice_islands_seals::catalogue::declare(&mut tracks, callbacks)?;
+    if callbacks
+        .iter()
+        .any(|callback| callback.native_rule == Some(NativeRule::SeaSerpentTelescope))
+    {
+        for (index, (key, (_, max))) in super::sea_serpent::TRACKS
+            .into_iter()
+            .zip(super::sea_serpent::RANGES)
+            .enumerate()
+        {
+            let initial = if index == 0 { -1 } else { 0 };
+            tracks.push(QuestTrack {
+                key: key.into(),
+                quest: super::sea_serpent::QUEST.into(),
+                initial,
+                min: initial,
+                max: if index == 0 { 2 } else { max },
+            });
+        }
+    }
     for callback in callbacks.iter().filter(|c| c.requires_durable_commit()) {
         for storage in &callback.storage {
             let maximum = if storage.increment {

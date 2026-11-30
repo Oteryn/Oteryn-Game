@@ -101,6 +101,8 @@ IDS |= {3460, 12171, 12173}
 IDS |= {12186, 12260}
 # M12 selected daily harvest: existing Juicy Roots identity, exact portable facts.
 IDS |= {21291}
+# Captain Haba sells the portable bait consumed at the Sea Serpent crane.
+IDS |= {939}
 # Black Bert sells the source-priced portable Dust of Arthei.
 IDS |= {8720}
 # Storkus takes stackable lord tokens and grants a portable Vampire Doll.
