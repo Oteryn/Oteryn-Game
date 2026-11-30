@@ -143,6 +143,11 @@ struct Track {
     min: i64,
     max: i64,
 }
+const DREFIA_SERVANT_TRACK: &str =
+    "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission57";
+const DREFIA_SERVANT_TRANSITION: &str =
+    "oteryn:quest-transition/quest/u10_10/the_gravedigger_of_drefia/mission57/creature_event_1";
+
 const DOCUMENTS: &[&[u8]] = &[
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
@@ -219,6 +224,34 @@ fn documents() -> Result<Vec<Document>, String> {
                 quest: String::new(),
             })
             .collect(),
+    });
+    // Reuse the published Mission57 transition for each damaging player.
+    documents.push(Document {
+        schema: 1,
+        runtime_enabled: true,
+        quest: "oteryn:quest.the_gravedigger_of_drefia_quest".into(),
+        rules: vec![Rule {
+            creature: "oteryn:creature.necromancer_servant".into(),
+            creature_aliases: Vec::new(),
+            transition: DREFIA_SERVANT_TRANSITION.into(),
+            effects: vec![Effect {
+                track: DREFIA_SERVANT_TRACK.into(),
+                default: 0,
+                from: Comparison {
+                    kind: "lt".into(),
+                    value: 1,
+                },
+                set: Some(1),
+                add: None,
+            }],
+            room: None,
+            top_damage_only: false,
+            top_damage_party: false,
+            define_transition: false,
+            epoch_tracks: None,
+            quest: String::new(),
+        }],
+        tracks: Vec::new(),
     });
     Ok(documents)
 }
@@ -595,6 +628,35 @@ pub(super) fn retain_overlord_predecessor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_gravedigger_of_drefia_kill_credit_advances_stage() -> Result<(), String> {
+        let book = crate::quest::loader::load_embedded_quest_state("drefia-death-credit")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = book.catalogue();
+        let track = DREFIA_SERVANT_TRACK;
+        let key = DREFIA_SERVANT_TRANSITION;
+        let rule = rule(key).ok_or("missing Necromancer Servant death binding")?;
+        assert!(rule.matches_creature("oteryn:creature.necromancer_servant"));
+        assert!(rule.recipient([0, 0, 0], true));
+        assert!(!rule.recipient([0, 0, 0], false));
+
+        let mut tracks = BTreeMap::new();
+        assert!(active(&tracks).contains(&key));
+        let changes = catalogue
+            .evaluate(
+                catalogue.transition(key).ok_or("missing transition")?,
+                &tracks,
+                0,
+            )
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].track, track);
+        assert_eq!(changes[0].after, 1);
+        tracks.insert(track.into(), changes[0].after);
+        assert!(!active(&tracks).contains(&key));
+        Ok(())
+    }
 
     #[test]
     fn renegade_orc_credit_depends_only_on_quest_door() {
