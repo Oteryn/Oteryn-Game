@@ -258,6 +258,7 @@ fn scenario(
                     grimvale_full_moon: false,
                     items: vec![(13842, (target_pos.x, target_pos.y, -target_pos.floor))],
                     trader: None,
+                    variants: None,
                 })
             } else {
                 checked

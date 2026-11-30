@@ -9,10 +9,15 @@ pub(super) fn valid(key: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
     }
-    if let Some((family, city)) = key.split_once('/') {
-        return family == "fury_gates"
-            && !city.is_empty()
-            && city.bytes().all(|byte| byte.is_ascii_lowercase());
+    if let Some((family, variant)) = key.split_once('/') {
+        return !variant.is_empty()
+            && match family {
+                "fury_gates" => variant.bytes().all(|byte| byte.is_ascii_lowercase()),
+                "nomads" => variant
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_'),
+                _ => false,
+            };
     }
     key.bytes()
         .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
@@ -29,6 +34,7 @@ mod tests {
             "fury_gates",
             "fury_gates/thais",
             "fury_gates/libertybay",
+            "nomads/northeast_ancient_ruins_tomb",
         ] {
             assert!(super::valid(key), "{key}");
         }
@@ -46,6 +52,8 @@ mod tests {
             "fury_gates/thais/exit",
             "fury_gates/../thais",
             "grimvale/thais",
+            "nomads/../south_tarpit_tomb",
+            "nomads/",
             "fury_gates/thais@1",
             " fury_gates/thais",
         ] {

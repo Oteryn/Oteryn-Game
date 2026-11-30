@@ -993,7 +993,7 @@
       "key": "nomads",
       "title": "Nomads Mini World Change",
       "quest": "oteryn:quest.authored.nomads_mini_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1030,10 +1030,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76252&oldid=1128611"
         }
       ],
-      "reason": "W 15/D 1055 fixes 799 permille, four camps and equal weights 1. Native camp/spawn/chest membership and selection-to-map binding are absent; base Nomad spawns do not establish camp variants.",
-      "missing_facts": [
-        "W 15/D 1055 fixes 799 permille, four camps and equal weights 1. Native camp/spawn/chest membership and selection-to-map binding are absent; base Nomad spawns do not establish camp variants."
-      ],
+      "reason": "W15/D1055 assigns equal weights to four donor-derived camp variants; the committed reset selection projects camp tiles, spawns and authored cache callbacks.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 799,

@@ -9,3 +9,4 @@ pub mod rounds;
 pub mod rules;
 pub mod scenario;
 pub mod scheduled;
+pub mod variants;

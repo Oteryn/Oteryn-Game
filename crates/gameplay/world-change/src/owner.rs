@@ -156,6 +156,9 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     if day.reset_epoch == 0 {
         return false;
     }
+    if let Some(camp) = key.strip_prefix("nomads/") {
+        return day.nomads.is_some_and(|selected| selected.key() == camp);
+    }
     if let Some((key, stage)) = key.rsplit_once('@') {
         return crate::counter::CounterKind::from_key(key).is_some_and(|kind| {
             counter_admitted(kind)
@@ -184,6 +187,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         };
     }
     match key {
+        "nomads" => day.nomads.is_some(),
         "thawing" => day.thawing,
         "their_masters_voice" => day.their_masters_voice,
         "oriental_trader" => day.oriental_trader.is_some(),

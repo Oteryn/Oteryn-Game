@@ -81,6 +81,7 @@ REGISTRY = (
 EXTRA_DERIVED = (
     "content/dialogues/quest-rules-supplemental/q115-kilmaresh-investigation.json",
     "content/encounters/bosses/kilmaresh-urmahlullu.json",
+    "content/encounters/world-changes/nomads-camps.json",
     "content/world/placements/index.json",
     "content/world/spawns/held-bosses.json",
     "content/world/spawns/index.json",
@@ -148,7 +149,10 @@ AUTHORING_TOOLS = (
     "tools/content-migration/qengine_equipment_audit.py",
 )
 
+NOMADS_CAMPS_GENERATOR = "tools/content-schema/world-authoring/build_nomads_camps.py"
+
 CHECKS = (
+    ["python3", NOMADS_CAMPS_GENERATOR, "--check"],
     ["python3", "tools/content-migration/regional_npc_prices.py", "--check"],
     [
         "python3",
@@ -1059,6 +1063,7 @@ def main() -> int:
         )
         run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
         run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
+    run(["python3", NOMADS_CAMPS_GENERATOR])
         refresh_quest_callback_proof()
         run(["python3", "tools/content-migration/register_spell_families.py"])
         run(["python3", "tools/content-migration/qengine_equipment_audit.py", "content"])

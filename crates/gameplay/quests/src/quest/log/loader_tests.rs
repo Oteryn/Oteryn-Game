@@ -130,6 +130,61 @@ fn quest_log_content_rejects_corrupt_captured_prose() {
 }
 
 #[test]
+fn nomads_cache_journey_registers_ordered_progress_rewards_and_journal() -> Result<(), String> {
+    use super::super::super::{loader::load_embedded_quest_state, world_callbacks};
+    let lowered = load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
+    let quest = "oteryn:quest.authored.nomads_mini_world_change";
+    let mut callbacks: Vec<_> = world_callbacks::load_for(lowered.catalogue())?
+        .into_iter()
+        .filter(|row| row.quest == quest)
+        .collect();
+    callbacks.sort_by_key(|row| row.storage[0].set);
+    let log = load_embedded_quest_log(&lowered)?;
+    let mission = &log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|entry| entry.key == quest)
+        .ok_or("Nomads journal")?
+        .missions[0];
+    let QuestJournal::PerStage(journal) = &mission.journal else {
+        return Err("Nomads stage descriptions".into());
+    };
+    assert_eq!(journal.len(), callbacks.len());
+    for (stage, row) in callbacks.iter().enumerate() {
+        let stage = i64::try_from(stage).map_err(|e| e.to_string())?;
+        assert_eq!(row.storage[0].track, mission.track);
+        assert_eq!(
+            (
+                row.storage[0].minimum,
+                row.storage[0].maximum,
+                row.storage[0].set
+            ),
+            (stage - 1, stage - 1, stage)
+        );
+        assert!(
+            row.world_change
+                .as_deref()
+                .is_some_and(|key| key.starts_with("nomads/"))
+        );
+        assert!(row.selector.action.is_some() && row.premium_required);
+        assert_eq!(row.item_reward.is_some(), stage % 2 == 1);
+        assert_eq!(row.completes, stage == mission.end_value);
+    }
+    let terminal = callbacks.last().ok_or("terminal callback")?;
+    assert_eq!(terminal.achievements, ["oteryn:achievement/chest_robber"]);
+    assert!(
+        lowered
+            .catalogue()
+            .transition(&terminal.key)
+            .ok_or("terminal transition")?
+            .completes
+    );
+    Ok(())
+}
+
+#[test]
 fn measuring_tibia_journal_uses_the_admitted_charos_report_track() -> Result<(), String> {
     use super::super::QuestJournal;
 
