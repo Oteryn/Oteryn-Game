@@ -321,7 +321,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             doors: check.doors,
                             except: Some(check.actor),
                             retain_hireling_overlap: false,
-                            valid: false,
                         }
                         .validates(read)
                     },

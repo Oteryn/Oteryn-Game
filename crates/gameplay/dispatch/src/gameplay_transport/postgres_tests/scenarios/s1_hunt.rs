@@ -335,15 +335,23 @@ fn scenario() -> TestResult {
             .map_err(debug)?
             .ok_or("loot")?;
         let loot = contents.first().ok_or("rat loot")?;
-        owner
-            .take_corpse_entry(
+        {
+        let spell_state = owner.states.spell_states.lock().await;
+        let take = owner.take_corpse_entry(
                 actor,
                 command(admitted, 950),
                 ItemKey::Entity(corpse.identity),
                 ItemKey::Instance(loot.item.item_instance_id),
-            )
-            .await
-            .map_err(debug)?;
+            );
+        tokio::pin!(take);
+        let pending = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(take.as_mut(), cx).is_pending())
+        }).await;
+        assert!(pending, "pickup reached the occupied spell owner");
+        assert!(owner.runtime.try_lock().is_ok(), "pickup must leave the runtime open");
+        drop(spell_state);
+        take.await.map_err(debug)?;
+        }
         let location:(i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid),(SELECT quantity::bigint FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid)").bind(loot.item.item_instance_id.as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(location, (1, i64::from(loot.item.quantity)));
         let looted = snapshot(&h).await?;

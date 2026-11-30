@@ -149,7 +149,7 @@ pub(super) async fn legal_player_field(
         .door
         .try_lock()
         .map_err(|_| DurabilityError::Unavailable)?;
-    if !tiles.door_current(&objects)
+    if !tiles.door_cells_current(&objects, [preflight.from, preflight.to])
         || pvp_preflight(
             &runtime,
             &states,

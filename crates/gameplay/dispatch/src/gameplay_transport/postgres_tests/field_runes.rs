@@ -136,6 +136,83 @@ fn field_runes_postgres_step_waits_for_peer_position_reader() -> TestResult {
 }
 
 #[test]
+fn entry_room_postgres_step_survives_peer_using_unrelated_door() -> TestResult {
+    large_stack(|| run(async |admin| {
+        use crate::gameplay_transport::actor_spell::BEFORE_STEP_ACTOR_REACQUIRE;
+        use crate::gameplay_transport::connection::UseCommand;
+        use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+        let h = Harness::create_with_admission_seed(admin, "entry_door_step", true, false).await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&h, &authority);
+        let session = deps.admitted.game_session_id;
+        let peer_session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+        let peer = {
+            let mut runtime = owner.runtime.lock().await;
+            let slot = runtime.reserve_fresh_session(peer_session).map_err(debug)?;
+            let peer = runtime.commit_fresh_session(slot).map_err(debug)?;
+            runtime.initialize_first_entry_position(peer).map_err(debug)?;
+            for _ in 0..2 {
+                let from = runtime.read_actor_position(peer).map_err(debug)?;
+                let mut to = from.position();
+                to.x += 1;
+                runtime.borrow_movement_position().commit_cardinal(from, to).map_err(debug)?;
+            }
+            runtime.initialize_first_entry_position(deps.actor).map_err(debug)?;
+            let from = runtime.read_actor_position(deps.actor).map_err(debug)?;
+            let mut to = from.position();
+            to.x += 1;
+            runtime.borrow_movement_position().commit_cardinal(from, to).map_err(debug)?;
+            peer
+        };
+        let door = {
+            let door = owner.door.lock().await;
+            WorldObjectTarget {
+                placement: door.placement_key().as_str().as_bytes().to_vec(),
+                expected_revision: door.revision(),
+            }
+        };
+        let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let step = BEFORE_STEP_ACTOR_REACQUIRE.scope(barrier.clone(),
+            owner.ordinary_paced_step(deps.actor, session, StepDirection::West, None, None));
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::pin!(step);
+            tokio::select! {
+                () = barrier.0.notified() => {}
+                result = &mut step => return Err(format!("STEP never detached: {result:?}")),
+            }
+            let used = owner.use_object(peer, UseCommand {
+                game_session_id: peer_session, command_id: 1, item_fence: None,
+            }, door).await;
+            assert_eq!(used.disposition, UseDisposition::Committed);
+            barrier.1.notify_one();
+            assert_eq!(step.await.0.disposition, StepDisposition::Moved);
+            Ok(())
+        }).await??;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    }))
+}
+
+#[test]
+fn field_runes_postgres_follow_refuses_when_target_leaves_during_step() -> TestResult {
+    large_stack(|| run(async |admin| {
+        field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::FollowTargetGone).await
+    }))
+}
+
+#[test]
+fn field_runes_postgres_soul_reward_waits_for_committed_field_recovery() -> TestResult {
+    large_stack(|| run(async |admin| {
+        field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::PendingSoulReward).await
+    }))
+}
+
+#[test]
 fn field_runes_postgres_parked_player_entry_retries_contended_replacement() -> TestResult {
     large_stack(|| {
         run(async |admin| {
@@ -369,6 +446,8 @@ enum Scenario {
     EntryRecoveryContended,
     StepActorContended,
     StepTileContended,
+    FollowTargetGone,
+    PendingSoulReward,
     EntryRecoveryStale,
     DestroyField,
     DestroyFar,
@@ -1838,7 +1917,7 @@ async fn field_scenario_inner(
     })??;
     eprintln!("FIELD-RUNES transport complete rune={rune} scenario={scenario:?}");
     let entry_damage_applied = harmful && scenario != Scenario::EntryRecoveryStale;
-    if destroy_scenario(scenario) || matches!(scenario, Scenario::GiftOfLife(_)) {
+    if destroy_scenario(scenario) || matches!(scenario, Scenario::GiftOfLife(_) | Scenario::FollowTargetGone | Scenario::PendingSoulReward) {
         drop(owner);
         drop(authority);
         drop(seal);
@@ -3108,6 +3187,61 @@ async fn drive_player_field(
     if let Scenario::GiftOfLife(rollback) = scenario {
         return drive_gift_field_entry(owner, harness, admitted, target, rollback).await;
     }
+    if scenario == Scenario::FollowTargetGone {
+        use crate::gameplay_transport::actor_spell::BEFORE_STEP_ACTOR_REACQUIRE;
+        let (peer, position, origin) = {
+            let (runtime, states) = owner.field_actors().await;
+            let peer = states.actors.iter()
+                .find(|(_, held, _)| *held == creator_session)
+                .map(|(actor, _, _)| *actor)
+                .ok_or("follow target")?;
+            (peer, runtime.read_actor_position(peer).map_err(debug)?, runtime.read_actor_position(target).map_err(debug)?)
+        };
+        let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let step = BEFORE_STEP_ACTOR_REACQUIRE.scope(barrier.clone(), owner.tutorial_paced_step_from(
+            target, session, StepDirection::West, Some(origin), Some((peer, position)),
+        ));
+        tokio::pin!(step);
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::select! {
+                () = barrier.0.notified() => {}
+                result = &mut step => return Err(format!("follow never detached: {result:?}").into()),
+            }
+            owner.runtime.lock().await.remove_terminal_session(creator_session, peer).map_err(debug)?;
+            barrier.1.notify_one();
+            let (outcome, _) = step.await;
+            assert_eq!(outcome.disposition, StepDisposition::Rejected);
+            assert_eq!(owner.runtime.lock().await.read_actor_position(target).map_err(debug)?, origin);
+            Ok::<_, Box<dyn std::error::Error>>(())
+        }).await??;
+        return Ok(());
+    }
+    if scenario == Scenario::PendingSoulReward {
+        use crate::gameplay_transport::field_removal::faults;
+        use oteryn_gameplay_characters::soul::SoulKillHook;
+        let before = {
+            let (runtime, mut states) = owner.field_actors().await;
+            let state = states.get_mut(&runtime, target, session).ok_or("victim")?;
+            assert!(state.character_facts().max_soul > 0);
+            state.restore_bed_rest([0; 4], owner.owner_now().get()).ok_or("spent soul")?;
+            state.vitals().health
+        };
+        owner.root.await_ready().await?;
+        let mut lost_ack = faults::arm(faults::PLAYER, true);
+        let (step, _) = owner.ordinary_paced_step(target, session, StepDirection::West, None, None).await;
+        assert_eq!(step.disposition, StepDisposition::Moved);
+        assert_eq!(lost_ack.try_recv(), Ok(()), "damage committed before acknowledgement was lost");
+        assert_eq!(player_health(owner, target, session).await?, before);
+        let character = admitted.item_fence.ok_or("victim item fence")?.character_id;
+        owner.states.soul_kills.mark([(character, SoulKillHook::OpenWindow { seconds: 240 })]);
+        owner.apply_soul_kills(target, session).await;
+        drop(owner.spell_lane_permit().await.ok_or("recover durable field hit")?);
+        assert_eq!(player_health(owner, target, session).await?, before - equipped_hit(scenario, output, 0));
+        owner.apply_soul_kills(target, session).await;
+        let (runtime, states) = owner.field_actors().await;
+        assert!(states.get(&runtime, target, session).ok_or("victim")?.soul_window().is_some());
+        return Ok(());
+    }
     if scenario == Scenario::Death {
         owner.admit_progression_session(&mut admitted).await;
         assert!(
@@ -3241,6 +3375,7 @@ async fn drive_player_field(
                     crate::movement::CardinalStep::West,
                     &blocking,
                     None,
+                    None,
                 )
                 .await;
             assert!(matches!(
@@ -3280,6 +3415,7 @@ async fn drive_player_field(
                 crate::movement::CardinalStep::West,
                 &blocking,
                 None,
+                None,
             )
             .await;
         assert!(result.is_ok(), "released holder must move: {result:?}");
@@ -3311,7 +3447,7 @@ async fn drive_player_field(
             let states = owner.states.spell_states.lock().await;
             owner.step_with_field_ingress(
                 &mut permit, pass, (runtime, states), target, session,
-                owner.owner_now().get(), crate::movement::CardinalStep::West, &blocking, None,
+                owner.owner_now().get(), crate::movement::CardinalStep::West, &blocking, None, None,
             ).await.map_err(debug)
         };
         if scenario == Scenario::EntryRecoveryContended {

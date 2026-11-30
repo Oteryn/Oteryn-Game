@@ -1749,6 +1749,23 @@ impl<'room> CombatTileReads<'room> {
         self.entry_blockers.is_none() || self.door_revision == objects.revision()
     }
 
+    pub(in crate::gameplay_transport) fn door_cells_current(
+        &self,
+        objects: &LocalObjectRuntime,
+        positions: impl IntoIterator<Item = crate::foundation::MovementLocalPosition>,
+    ) -> bool {
+        self.entry_blockers.as_ref().is_none_or(|before| {
+            positions.into_iter().all(|position| {
+                let cell = crate::content::LogicalCell {
+                    x: position.x,
+                    y: position.y,
+                    z: i32::from(position.floor),
+                };
+                before.contains(&cell) == objects.blocking_cells().contains(&cell)
+            })
+        })
+    }
+
     pub(in crate::gameplay_transport) async fn read_static(
         &self,
         tx: &mut Transaction<'_, Postgres>,

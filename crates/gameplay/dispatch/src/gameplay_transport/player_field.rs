@@ -488,7 +488,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                             .door
                             .try_lock()
                             .map_err(|_| DurabilityError::Unavailable)?;
-                        if !tiles.door_current(&objects) {
+                        if !tiles.door_cells_current(&objects, [position]) {
                             return Err(DurabilityError::Unavailable);
                         }
                         !tile.flags().protection_zone && tile.no_pvp_zone() == Some(false)

@@ -69,15 +69,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Applies the Character's pending hook to its live actor at the owner's clock. Promotion
     /// is the stored value read at admission; the fast cadence also needs live Premium.
     pub(super) async fn apply_soul_kills(&self, actor: ExactActorRef, session: GameSessionId) {
+        // A live or parked field commit installs its entire spell-state
+        // successor. Defer the reward hook until the lane can accept a mutation.
+        let Some(_permit) = self.spell_lane.try_acquire_available() else {
+            return;
+        };
         let now = self.owner_now();
-        let runtime = self.runtime.lock().await;
+        let (runtime, mut states) = self.field_actors().await;
         let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
             return;
         };
         let Ok(character) = CharacterId::from_bytes(*lease.character_id().as_bytes()) else {
             return;
         };
-        let mut states = self.states.spell_states.lock().await;
         // A pending cast commit installs its own successor; the hook waits for the next tick.
         if states.has_pending_spell_commit(actor, session) {
             return;

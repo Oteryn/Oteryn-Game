@@ -695,39 +695,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = crate::gameplay_transport::item_fence_of(current) else {
             return Ok(false);
         };
-        let runtime = self.runtime.lock().await;
-        let Ok(state) = runtime.house_actor_state(actor, session) else {
-            return Ok(false);
+        let (state, record) = {
+            let runtime = self.runtime.lock().await;
+            let Ok(state) = runtime.house_actor_state(actor, session) else {
+                return Ok(false);
+            };
+            if state.scope != fence.runtime_scope
+                || state.generation != fence.scope_ownership_generation
+                || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || state.lease.generation() != fence.character_lease_generation
+            {
+                return Ok(false);
+            }
+            let record = self
+                .placed_record(&runtime, movement(state.position))
+                .record;
+            (state, record)
         };
-        if state.scope != fence.runtime_scope
-            || state.generation != fence.scope_ownership_generation
-            || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
-            || state.lease.generation() != fence.character_lease_generation
-        {
-            return Ok(false);
-        }
         let Some(house) = HouseId::new(self.world_id, &state.house) else {
             return Ok(false);
         };
-        let doors = self.door.lock().await.blocking_cells().clone();
-        let record = self
-            .placed_record(&runtime, movement(state.position))
-            .record;
-        let mut context = PlacementCheck {
-            owner: self,
-            runtime: &runtime,
-            candidate: &state,
-            record: &record,
-            doors: &doors,
-            except: Some(actor),
-            retain_hireling_overlap: true,
-            valid: false,
-        };
+        let mut context = (
+            self,
+            state,
+            record,
+            Err(crate::durability::DurabilityError::Unavailable),
+        );
         let request = HouseStepReadRequest {
             fence,
             origin_channel: *self.channel_id.as_bytes(),
             house,
-            content_digest: runtime.content_pin().server_artifact_digest(),
+            content_digest: record.server_artifact_digest,
         };
         let result = self
             .root
@@ -736,19 +734,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 request,
                 &mut context,
-                |read, context| {
-                    context.valid =
-                        context.validates(crate::durability::house_transfer::HouseAdmissionRead {
+                move |read, (owner, state, record, valid)| {
+                    // A busy runtime is retryable. A changed actor is also
+                    // retryable: the caller must read its new position.
+                    let (Ok(runtime), Ok(doors)) =
+                        (owner.runtime.try_lock(), owner.door.try_lock())
+                    else {
+                        return false;
+                    };
+                    if runtime.house_actor_state(actor, session).as_ref().ok() != Some(state) {
+                        return false;
+                    }
+                    let check = PlacementCheck {
+                        owner,
+                        runtime: &runtime,
+                        candidate: state,
+                        record,
+                        doors: doors.blocking_cells(),
+                        except: Some(actor),
+                        retain_hireling_overlap: true,
+                    };
+                    *valid = Ok(check.validates(
+                        crate::durability::house_transfer::HouseAdmissionRead {
                             interior: read.interior,
                             hirelings: read.hirelings,
-                        });
+                        },
+                    ));
                     false
                 },
             )
             .await;
         match result {
             Err(crate::durability::DurabilityError::CommitRejected) => Ok(false),
-            otherwise => otherwise.map(|_| context.valid),
+            otherwise => otherwise.and(context.3),
         }
     }
 }
@@ -761,7 +779,6 @@ pub(super) struct PlacementCheck<'a, 'root, 'authority, 'scope> {
     pub doors: &'a BTreeSet<LogicalCell>,
     pub except: Option<ExactActorRef>,
     pub retain_hireling_overlap: bool,
-    pub valid: bool,
 }
 impl PlacementCheck<'_, '_, '_, '_> {
     pub(super) fn validates(

@@ -488,7 +488,7 @@ pub(super) struct LostControl {
 /// Shutdown cancels it; a durable decision already in flight stays atomic.
 pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
     authority: &A,
-    lost: LostControl,
+    mut lost: LostControl,
     shutdown: &CancellationToken,
 ) {
     // Cancellation may fall between durable handoff and barrier publication.
@@ -500,19 +500,20 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
             let settled = connection::join_stage(
                 Some(deadline),
                 Box::pin(async {
-                    let session = match lost.pending_join.as_deref() {
-                        Some(pending) => {
-                            authority
-                                .settle_unpublished_join(pending, lost.session)
-                                .await?
+                    if let Some(pending) = lost.pending_join.as_deref_mut() {
+                        let session = authority
+                            .settle_unpublished_join(pending, lost.session)
+                            .await?;
+                        if session.runtime_actor.is_none() {
+                            return Ok(None);
                         }
-                        None => lost.session,
-                    };
-                    if lost.pending_join.is_some() && session.runtime_actor.is_none() {
-                        return Ok(None);
+                        // Activity settlement has its own retries. Once this
+                        // join settles, carry the exact successor into them.
+                        lost.session = session;
+                        lost.pending_join = None;
                     }
                     authority
-                        .settle_activity_connection(session)
+                        .settle_activity_connection(lost.session)
                         .await
                         .map(Some)
                 }),

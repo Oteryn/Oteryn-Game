@@ -9,7 +9,7 @@ use crate::gameplay_transport::connection::join_recovery::{
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn reconcile_unpublished_join(
         &self,
-        pending: &UnpublishedJoin,
+        pending: &mut UnpublishedJoin,
         ended: AdmittedSession,
     ) -> Result<AdmittedSession, ()> {
         let store = FreshAdmissionStore::from_root(self.root.clone());
@@ -54,6 +54,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .commit_fresh_session_at(*reservation, self.owner_now().get())
                     .map_err(|_| ())?,
             };
+            // Recovery can be cancelled in finish_channel_entry after the slot
+            // is committed. Keep its exact actor in the retained join first.
+            pending.source.runtime_actor = Some(actor);
             source.runtime_actor = Some(actor);
             if fence.runtime_scope != actor.runtime_scope() {
                 return Err(());
@@ -347,7 +350,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 doors: doors.blocking_cells(),
                                 except: Some(actor),
                                 retain_hireling_overlap: false,
-                                valid: false,
                             };
                             check.validates(crate::durability::house_transfer::HouseAdmissionRead {
                                 interior: read.interior,

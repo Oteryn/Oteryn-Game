@@ -33,7 +33,7 @@ pub trait FreshAdmissionAuthority {
     #[doc(hidden)]
     fn settle_unpublished_join(
         &self,
-        pending: &UnpublishedJoin,
+        pending: &mut UnpublishedJoin,
         ended: AdmittedSession,
     ) -> impl Future<Output = Result<AdmittedSession, ()>> {
         let _ = pending;

@@ -59,6 +59,40 @@ fn snowbunny_progress_operation(
     })
 }
 
+pub(super) fn step_target_current(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    states: &super::actor_spell::ChannelSpellStates,
+    target: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
+) -> bool {
+    target.is_none_or(|(target, expected)| {
+        !states.is_dead(target)
+            && (runtime.contains_live_creature(target)
+                || runtime
+                    .visible_entities()
+                    .players
+                    .iter()
+                    .any(|player| player.actor == target))
+            && runtime.read_movement_actor_position(target) == Ok(expected)
+    })
+}
+
+fn reject_stale_step() -> (StepOutcome, Option<Duration>) {
+    operator_event("event=step_rejected_stale_position");
+    (StepOutcome::rejected(), None)
+}
+
+struct EntryDoorBlocker<'a>(&'a tokio::sync::Mutex<crate::world_runtime::LocalObjectRuntime>);
+
+impl crate::map::floor::CellBlocker for EntryDoorBlocker<'_> {
+    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
+        // Door USE holds the runtime through the toggle. Movement queries this
+        // blocker under that same runtime, including after detached SQL reads.
+        self.0
+            .try_lock()
+            .map_or(true, |door| door.blocking_cells().contains(&cell))
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn ordinary_paced_step(
         &self,
@@ -150,26 +184,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // USE-AUTOWALK-1: a relocation (even away and back) invalidates the queued step.
         // Compare while holding the same owner lock as the movement commit.
-        if follow.is_some_and(|(target, expected)| {
-            states.is_dead(target)
-                || (!runtime.contains_live_creature(target)
-                    && !runtime
-                        .visible_entities()
-                        .players
-                        .iter()
-                        .any(|player| player.actor == target))
-                || runtime.borrow_movement_position().read(target) != Ok(expected)
-        }) || states.is_dead(actor)
+        if !step_target_current(&runtime, &states, follow)
+            || states.is_dead(actor)
             || expected.is_some_and(|expected| {
                 runtime.borrow_movement_position().read(actor) != Ok(expected)
             })
         {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
-            operator_event("event=step_rejected_stale_position");
             drop((states, runtime));
             let _ = Self::return_unused_field_step_pass(field_pass).await;
-            return (StepOutcome::rejected(), None);
+            return reject_stale_step();
         }
         if states.has_pending_spell_commit(actor, session) {
             #[cfg(test)]
@@ -254,7 +279,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             bundle_doors = player_bundle_doors(&map.facts, &states, &runtime, actor, session);
             &bundle_doors
         } else {
-            legacy = self.door.lock().await.blocking_cells().clone();
+            legacy = EntryDoorBlocker(&self.door);
             &legacy
         };
         let pvp_blocking = super::pvp_live::PvpBlocker {
@@ -359,9 +384,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 operator_event("event=step_rejected_field_pass_return");
                 return (StepOutcome::rejected(), None);
             }
+            #[cfg(test)]
+            super::actor_spell::pause_before_step_actor_reacquire().await;
             let (mut runtime, mut states) = self.field_actors().await;
-            if runtime.read_actor_position(actor).ok() != origin {
-                return (StepOutcome::rejected(), None);
+            if runtime.read_actor_position(actor).ok() != origin
+                || states.is_dead(actor)
+                || !step_target_current(&runtime, &states, follow)
+            {
+                return reject_stale_step();
             }
             let outcome = states.step_with_non_player_field_contact(
                 &mut runtime,
@@ -389,6 +419,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     cardinal,
                     blocking,
                     equipped_speed_delta,
+                    follow,
                 )
                 .await;
             let (runtime, states) = self.field_actors().await;
@@ -624,6 +655,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             .count(),
         1
     );
+    assert_eq!(body.matches("return reject_stale_step();").count(), 2);
     assert_eq!(body.matches("StepOutcome::rejected()").count(), 11);
     assert_eq!(body.matches("operator_event(").count(), 11);
     Ok(())

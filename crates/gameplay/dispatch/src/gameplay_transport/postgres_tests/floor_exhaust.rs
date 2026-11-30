@@ -20,7 +20,7 @@ fn floor_exhaust_postgres_real_session_step_then_aggressive_cast() -> TestResult
     std::thread::Builder::new()
         .name("floor-exhaust-postgres".into())
         .stack_size(SCENARIO_STACK_BYTES)
-        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "floor exhaust scenario thread panicked")?
         .map_err(Into::into)
@@ -28,10 +28,15 @@ fn floor_exhaust_postgres_real_session_step_then_aggressive_cast() -> TestResult
 
 #[test]
 fn floor_exhaust_postgres_same_floor_teleport_uses_commit_time() -> TestResult {
-    super::item_look_fixtures::large_stack(|| scenario(true))
+    super::item_look_fixtures::large_stack(|| scenario(true, false))
 }
 
-fn scenario(teleport: bool) -> TestResult {
+#[test]
+fn bundle_step_postgres_logs_stale_origin_after_releasing_the_runtime() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(false, true))
+}
+
+fn scenario(teleport: bool, stale_origin: bool) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "floor_exhaust", true, false).await?;
         eprintln!("POSTGRES_STARTED FLOOR-EXHAUST-1");
@@ -96,6 +101,43 @@ fn scenario(teleport: bool) -> TestResult {
                 .ok_or("spell state")?;
         }
         let session = deps.admitted.game_session_id;
+        if stale_origin {
+            use crate::gameplay_transport::actor_spell::BEFORE_STEP_ACTOR_REACQUIRE;
+            let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            let step = BEFORE_STEP_ACTOR_REACQUIRE.scope(
+                barrier.clone(),
+                owner.paced_step(deps.actor, session, StepDirection::East),
+            );
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::pin!(step);
+                tokio::select! {
+                    () = barrier.0.notified() => {}
+                    result = &mut step => return Err(format!("bundle STEP never detached: {result:?}").into()),
+                }
+                let mut runtime = owner.runtime.lock().await;
+                let from = runtime.read_actor_position(deps.actor).map_err(debug)?;
+                let mut to = from.position();
+                to.x += 1;
+                runtime.borrow_movement_position().commit_cardinal(from, to).map_err(debug)?;
+                drop(runtime);
+                barrier.1.notify_one();
+                let (result, events) = std::future::poll_fn(|cx| {
+                    let mut result = std::task::Poll::Pending;
+                    let events = oteryn_error_codes::capture(|| {
+                        result = std::future::Future::poll(step.as_mut(), cx);
+                    });
+                    std::task::Poll::Ready((result, events))
+                }).await;
+                assert!(matches!(result, std::task::Poll::Ready((outcome, None))
+                    if outcome.disposition == StepDisposition::Rejected));
+                assert!(events.iter().any(|line| line.contains("event=step_rejected_stale_position")));
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }).await??;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let intent = SpellCastIntent {
             spell: NonZeroU32::new(1).ok_or("index")?,
             target: SpellTarget::None,
@@ -344,6 +386,7 @@ fn pz_exit_scenario(case: PzExit) -> TestResult {
                     0,
                     crate::movement::CardinalStep::North,
                     &std::collections::BTreeSet::new(),
+                    None,
                     None,
                 )
                 .await

@@ -236,7 +236,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn settle_unpublished_join(
         &self,
-        pending: &super::UnpublishedJoin,
+        pending: &mut super::UnpublishedJoin,
         ended: AdmittedSession,
     ) -> Result<AdmittedSession, ()> {
         self.reconcile_unpublished_join(pending, ended).await

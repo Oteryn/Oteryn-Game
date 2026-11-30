@@ -351,6 +351,14 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static BEFORE_STEP_ACTOR_REACQUIRE: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+#[cfg(test)]
+pub(in crate::gameplay_transport) async fn pause_before_step_actor_reacquire() {
+    if let Ok(barrier) = BEFORE_STEP_ACTOR_REACQUIRE.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A bypassed field read still returns its checked-out holder observably
     /// before a subsequent movement callback acquires current authority.
@@ -409,35 +417,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         direction: CardinalStep,
         blocking: &dyn crate::map::floor::CellBlocker,
         equipment_delta: Option<i32>,
+        follow: Option<(ExactActorRef, MovementPositionSnapshot)>,
     ) -> super::actor_movement::StepInChannel {
         use super::actor_movement::step_in_channel_with_source_step;
         let (runtime_guard, states_guard) = actors;
         let (runtime, states) = (&*runtime_guard, &*states_guard);
         let fail = || Err(MovementError::NotQualified);
-        // The entry-room movement blocker was observed under the initial
-        // runtime guard. A legacy door may change while SQL is in flight.
-        let legacy_door_revision = if self.bundle_map().is_none()
-            && !self
-                .rooms()
-                .gate_source_world()
-                .is_some_and(|room| room.source_world().is_some())
-        {
-            Some(
-                self.door
-                    .try_lock()
-                    .map_err(|_| MovementError::NotQualified)?
-                    .revision(),
-            )
-        } else {
-            None
-        };
-        let door_current = |owner: &Self| {
-            legacy_door_revision.is_none_or(|revision| {
-                owner
-                    .door
-                    .try_lock()
-                    .is_ok_and(|door| door.revision() == revision)
-            })
+        let current_step = |runtime: &ChannelRuntimeV1, states: &ChannelSpellStates, origin| {
+            runtime.read_actor_position(actor).ok() == origin
+                && !states.is_dead(actor)
+                && super::super::paced_movement::step_target_current(runtime, states, follow)
         };
 
         let Some(source) = self
@@ -447,8 +436,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let origin = runtime.read_actor_position(actor).ok();
             drop((runtime_guard, states_guard));
             Self::return_unused_field_step_pass(pass).await?;
+            #[cfg(test)]
+            pause_before_step_actor_reacquire().await;
             let (mut runtime, mut states) = self.field_actors().await;
-            if runtime.read_actor_position(actor).ok() != origin || !door_current(self) {
+            if !current_step(&runtime, &states, origin) {
                 return fail();
             }
             return step_in_channel_with_source_step(
@@ -489,8 +480,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let origin = runtime.read_actor_position(actor).ok();
             drop((runtime_guard, states_guard));
             Self::return_unused_field_step_pass(pass).await?;
+            #[cfg(test)]
+            pause_before_step_actor_reacquire().await;
             let (mut runtime, mut states) = self.field_actors().await;
-            if runtime.read_actor_position(actor).ok() != origin || !door_current(self) {
+            if !current_step(&runtime, &states, origin) {
                 return fail();
             }
             return step_in_channel_with_source_step(
@@ -532,13 +525,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut tx=crate::durability::spell_item_transaction::begin_field_owner_transaction(holder,deadline).await?;
             let current=FreshAdmissionStore::from_root(owner.root.clone()).current_session_in_transaction(&mut tx,session).await?;
             #[cfg(test)]
-            if let Ok(barrier) = BEFORE_STEP_ACTOR_REACQUIRE.try_with(std::sync::Arc::clone) {
-                barrier.0.notify_one();
-                barrier.1.notified().await;
-            }
+            pause_before_step_actor_reacquire().await;
             let (runtime_guard, states_guard) = owner.field_actors().await;
             let (runtime,states)=(&*runtime_guard,&*states_guard);
-            if runtime.read_actor_position(actor).ok() != Some(origin)
+            if !current_step(runtime, states, Some(origin))
                 || states.get(runtime, actor, session) != before.as_ref()
                 || states.has_pending_spell_commit(actor, session)
             {
@@ -617,7 +607,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let world_data=if read.items().iter().any(|item|item.field_origin.is_some()) || read.items().iter().any(|item|matches!(item.definition.production_key.as_str(),"oteryn:item.tibia.i10181"|"oteryn:item.tibia.i10182")){crate::durability::spell_field_policy::read_world_field_policy_in_transaction(&mut tx,owner.root,fence.runtime_scope,fence.scope_ownership_generation.get()).await?}else{None};
             let (runtime_guard, states_guard) = owner.field_actors().await;
             let (runtime, states) = (&*runtime_guard, &*states_guard);
-            if !tile_reader.current_for(runtime) || find_creator(states) != candidate {
+            if !current_step(runtime, states, Some(origin)) || !tile_reader.current_for(runtime) || find_creator(states) != candidate {
                 return Err(crate::durability::DurabilityError::Unavailable);
             }
             let creator = match (historical, candidate, fresh) {
@@ -659,6 +649,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if let Some(item) = removal {
                         crate::durability::field_removal::remove_field_in_transaction(&mut tx,owner.root,&read,item,None,None,None).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                     }
+                    let uses_static_step = prepared.is_none();
                     let proof = if let Some(prepared) = prepared {
                         Some(crate::movement::source_floor_change::bind_current_source_step(&mut tx, prepared)
                             .await.map_err(|_| crate::durability::DurabilityError::Unavailable)?)
@@ -667,10 +658,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                     let (mut runtime_guard, mut states_guard) = owner.field_actors().await;
                     let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
-                    if runtime.read_actor_position(actor).ok() != Some(origin)
+                    if !current_step(runtime, states, Some(origin))
                         || states.get(runtime, actor, session) != before.as_ref()
                         || states.has_pending_spell_commit(actor, session)
-                        || !door_current(owner)
+                        || (uses_static_step
+                            && self::destination(runtime, owner.movement_cells(), actor, session, origin, direction, *blocking)
+                                != Ok(destination))
                         || !tile_reader.current_for(runtime)
                         || player.as_ref().is_some_and(|field| !field.staging_players_current(runtime, states))
                     {

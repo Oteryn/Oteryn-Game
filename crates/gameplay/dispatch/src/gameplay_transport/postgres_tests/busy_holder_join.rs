@@ -246,17 +246,27 @@ async fn exercise(h: &Harness, expire: bool, ambiguous: bool) -> TestResult {
         "the expired committed join preserves its original grant receipt"
     );
     if ambiguous {
-        let pending = recovery.ok_or("fresh COMMIT lost its reconciliation owner")?;
+        let mut pending = recovery.ok_or("fresh COMMIT lost its reconciliation owner")?;
         assert!(!pending.committed && pending.source.runtime_actor.is_none());
-        let settled = owner.settle_unpublished_join(&pending, pending.source).await
+        let ended = pending.source;
+        let settled = owner.settle_unpublished_join(&mut pending, ended).await
             .map_err(|()| "reconcile ambiguous COMMIT")?;
         assert_eq!(settled.game_session_id, pending.source.game_session_id);
         assert!(settled.runtime_actor.is_some() && settled.item_fence.is_some());
+        let retried = owner
+            .settle_unpublished_join(&mut pending, ended)
+            .await
+            .map_err(|()| "retry ambiguous COMMIT after installing the slot")?;
+        assert_eq!(retried.runtime_actor, settled.runtime_actor);
+        assert_eq!(
+            owner.lose_control(retried, Duration::ZERO, None).await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded,
+        );
         return Ok(());
     }
-    if let (ConnectionEnd::AdmittedThenDisconnected(ended), Some(pending)) = (end, recovery) {
+    if let (ConnectionEnd::AdmittedThenDisconnected(ended), Some(mut pending)) = (end, recovery) {
         let ended = owner
-            .settle_unpublished_join(&pending, ended)
+            .settle_unpublished_join(&mut pending, ended)
             .await
             .map_err(|()| "settle committed join")?;
         assert_eq!(

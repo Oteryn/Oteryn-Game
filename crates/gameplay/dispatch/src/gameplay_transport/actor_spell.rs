@@ -58,7 +58,9 @@ mod familiar_defense;
 #[path = "field_step_ingress.rs"]
 mod field_step_ingress;
 #[cfg(test)]
-pub(super) use field_step_ingress::BEFORE_STEP_ACTOR_REACQUIRE;
+pub(super) use field_step_ingress::{
+    BEFORE_STEP_ACTOR_REACQUIRE, pause_before_step_actor_reacquire,
+};
 #[path = "native_combat_cast.rs"]
 pub(in crate::gameplay_transport) mod native_combat_cast;
 #[path = "parameter_cast.rs"]
