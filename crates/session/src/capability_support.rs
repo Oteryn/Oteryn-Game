@@ -235,6 +235,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+    oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -306,6 +307,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2,
     oteryn_protocol_oteryn::daily_boost::CAPABILITY_DAILY_BOOST_V1,
     oteryn_protocol_oteryn::item_forge::CAPABILITY_ITEM_FORGE_V1,
+    oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
     oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
     oteryn_protocol_oteryn::store::CAPABILITY_STORE_V1,
     hireling::CAPABILITY_HIRELING_V1,

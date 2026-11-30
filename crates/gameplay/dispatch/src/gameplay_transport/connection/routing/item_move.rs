@@ -58,7 +58,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         None,
                     ));
                 }
-                let step = item_move::item_move_with_house_capacity(
+                let retry_until = tokio::time::Instant::now() + transport::COMMAND_HOLDER_WINDOW;
+                let step = loop {
+                    let result = item_move::item_move_with_house_capacity(
                     authority,
                     actor,
                     UseCommand {
@@ -73,6 +75,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     view,
                 )
                 .await;
+                    if result != ItemMoveStep::Retry || tokio::time::Instant::now() >= retry_until {
+                        break result;
+                    }
+                    tokio::time::sleep(transport::HOLDER_RETRY_FLOOR).await;
+                };
                 admitted.continuity.item_view = view.continuity();
                 match step {
                     ItemMoveStep::Result(outcome, mut deltas) => {
@@ -99,7 +106,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     ItemMoveStep::Refused(outcome, detail) => {
                         Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
                     }
-                    ItemMoveStep::Disconnect => {
+                    ItemMoveStep::Retry | ItemMoveStep::Disconnect => {
                         return None;
                     }
                 }
