@@ -129,7 +129,7 @@ pub(super) async fn run(
             .remove_test_actor(target)
             .map_err(debug)?;
         let command = retained.continuity.next_command_id;
-        super::super::super::mount_taming::test_draw::set(0);
+        crate::gameplay_transport::mount_taming::test_draw::set(0);
         let (results, next) =
             wire::exchange(owner, retained, std::slice::from_ref(&payload)).await?;
         assert_eq!(results, [UseDisposition::Committed], "{}", rule.mount_key);
