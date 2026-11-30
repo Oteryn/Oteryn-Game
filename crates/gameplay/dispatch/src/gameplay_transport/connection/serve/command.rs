@@ -305,6 +305,7 @@ where
             .is_ok())
             || (command.command_type == 11 && decode_attack_target_intent(command.payload).is_ok())
             || (command.command_type == 23 && decode_logout_intent(command.payload).is_ok())
+            || forge_world_open
             || walk_target.is_some())
     {
         session.target_walk = None;

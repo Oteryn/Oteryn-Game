@@ -1,9 +1,12 @@
 use super::*;
 use crate::durability::DurabilityError;
+use crate::durability::spell_owner_commit::SpellLane;
+use crate::foundation::{ChannelRuntimeV1, MovementPositionSnapshot, NodeId};
 use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
-use crate::gameplay_transport::forge_world_open::{inspect_tile, reachable_tile};
+use crate::gameplay_transport::forge_world_open::{inspect_tile, reachable_tile, stack_projection};
 use crate::gameplay_transport::item_view::ViewItem;
 use crate::gameplay_transport::session_ingress::SessionCommands;
+use crate::gameplay_transport::{AutoWalkRoute, AutoWalkTarget, loop_move::LoopGroundCache};
 use crate::map::{
     overlay::TilePos,
     view::{ComposedEntry, ComposedTile, EntryFacts, EntrySource},
@@ -15,10 +18,15 @@ use oteryn_protocol_oteryn::{
     },
     item_forge::CAPABILITY_ITEM_FORGE_V1,
     item_view::EquipmentSlot,
+    target_move::{
+        CAPABILITY_TARGET_MOVE_V1, COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent,
+        encode_target_move_intent,
+    },
     world_map::MapDefinition,
-    world_spatial::ActorPosition,
+    world_spatial::{ActorPosition, CAPABILITY_PACED_MOVEMENT_V1, StepDirection, StepDisposition},
 };
 use std::num::NonZeroU32;
+use std::sync::Arc;
 
 const FORGE: u16 = 37122;
 const CHEST: u16 = 2472;
@@ -44,6 +52,12 @@ struct ForgeAuthority {
     input_calls: Cell<usize>,
     calls: Cell<usize>,
     training_calls: Cell<usize>,
+    walk: Option<WalkProbe>,
+}
+
+struct WalkProbe {
+    position: MovementPositionSnapshot,
+    steps: Cell<usize>,
 }
 
 impl FreshAdmissionAuthority for ForgeAuthority {
@@ -99,6 +113,51 @@ impl FreshAdmissionAuthority for ForgeAuthority {
             Ok(pos) => inspect_tile(self.tiles.iter().find(|tile| tile.pos == pos), request),
             Err(status) => status,
         })
+    }
+
+    async fn item_walk_route(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: AutoWalkTarget,
+    ) -> Result<Option<AutoWalkRoute>, ()> {
+        Ok(self.walk.as_ref().map(|walk| AutoWalkRoute {
+            deferred: false,
+            follow: None,
+            expected: walk.position,
+            steps: [StepDirection::East].into(),
+        }))
+    }
+
+    async fn item_walk_valid(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        expected: MovementPositionSnapshot,
+    ) -> bool {
+        self.walk
+            .as_ref()
+            .is_some_and(|walk| walk.position == expected)
+    }
+
+    async fn item_walk_step(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: MovementPositionSnapshot,
+        _: StepDirection,
+        _: Option<(ExactActorRef, MovementPositionSnapshot)>,
+    ) -> (
+        StepOutcome,
+        Option<std::time::Duration>,
+        Option<MovementPositionSnapshot>,
+    ) {
+        let mut outcome = StepOutcome::rejected();
+        if let Some(walk) = &self.walk {
+            walk.steps.set(walk.steps.get() + 1);
+            outcome.disposition = StepDisposition::Moved;
+        }
+        (outcome, None, None)
     }
 
     async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
@@ -208,6 +267,7 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
+                        walk: None,
                     };
                     let mut admitted = positioned()?;
                     admitted.continuity.selected_capabilities =
@@ -301,6 +361,7 @@ fn resumed_malformed_forge(
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
+                        walk: None,
                     };
                     let mut admitted = resumed_positioned()?;
                     admitted.continuity.selected_capabilities =
@@ -366,4 +427,205 @@ fn resumed_malformed_forge(
             .map_err(|_| "resumed forge dispatch thread")?
             .map_err(Into::into)
     })
+}
+
+fn channel_runtime(admitted: AdmittedSession) -> Result<ChannelRuntimeV1, Box<dyn Error>> {
+    ChannelRuntimeV1::from_committed_assignment(
+        admitted.world_id,
+        admitted.channel_id,
+        NodeId::decode(admitted.world_id.as_bytes())?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        2,
+        crate::content::channel_content_pin::ChannelContentPin::test(admitted.world_id),
+    )
+    .map_err(|error| format!("{error:?}").into())
+}
+
+#[test]
+fn forge_world_open_cancels_target_walk() -> Result<(), Box<dyn Error + Send + Sync>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                tokio::time::pause();
+                for (valid, expected_steps) in [(false, 1), (true, 0)] {
+                    let mut admitted = positioned()?;
+                    let mut supported = FULL.to_vec();
+                    supported.extend([CAPABILITY_PACED_MOVEMENT_V1, 31, CAPABILITY_TARGET_MOVE_V1]);
+                    supported.sort_unstable();
+                    admitted.continuity.selected_capabilities =
+                        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+                            .ok_or("Forge and target walk capabilities")?;
+                    assert!(
+                        admitted
+                            .continuity
+                            .selected_capabilities
+                            .command_selected(COMMAND_TYPE_TARGET_MOVE_INTENT),
+                        "target walk command must be negotiated before sending it"
+                    );
+
+                    let mut runtime = channel_runtime(admitted)?;
+                    let reservation = runtime
+                        .reserve_fresh_session(admitted.game_session_id)
+                        .map_err(|error| format!("{error:?}"))?;
+                    let actor = runtime
+                        .commit_fresh_session(reservation)
+                        .map_err(|error| format!("{error:?}"))?;
+                    runtime
+                        .initialize_first_entry_position(actor)
+                        .map_err(|error| format!("{error:?}"))?;
+                    let position = runtime
+                        .borrow_movement_position()
+                        .read(actor)
+                        .map_err(|error| format!("{error:?}"))?;
+
+                    let at = ActorPosition {
+                        x: 100,
+                        y: 100,
+                        floor: 7,
+                    };
+                    let authority = ForgeAuthority {
+                        at,
+                        tiles: [tile(FORGE_POS)?, tile(FORGE_POS)?, tile(FORGE_POS)?],
+                        holder_busy: false,
+                        commands: SessionCommands::default(),
+                        input_calls: Cell::new(0),
+                        calls: Cell::new(0),
+                        training_calls: Cell::new(0),
+                        walk: Some(WalkProbe {
+                            position,
+                            steps: Cell::new(0),
+                        }),
+                    };
+                    let walk = encode_target_move_intent(TargetMoveIntent::Walk(ActorPosition {
+                        x: at.x + 5,
+                        ..at
+                    }))
+                    .map_err(|error| format!("{error:?}"))?;
+                    let forge = payload(FORGE_POS, 1, FORGE)?;
+                    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                    for (command_id, command_type, payload) in [
+                        (1, COMMAND_TYPE_TARGET_MOVE_INTENT, walk.as_slice()),
+                        (
+                            2,
+                            COMMAND_TYPE_FORGE_WORLD_OPEN,
+                            &forge[..if valid { 8 } else { 7 }],
+                        ),
+                    ] {
+                        let frame = encode_client_command(
+                            admitted.continuity.connection_generation,
+                            &ClientCommandValue {
+                                command_type,
+                                command_id,
+                                payload,
+                            },
+                        )?;
+                        client.write_all(&framed(&frame)).await?;
+                    }
+
+                    // Keep the peer open through the liveness window so a leftover route
+                    // reaches its due tick. The malformed case proves the route can step.
+                    let mut output = Vec::new();
+                    let (_, read) = tokio::join!(
+                        async {
+                            let end = serve_admitted(&mut server, admitted, &authority, FAST).await;
+                            drop(server);
+                            end
+                        },
+                        client.read_to_end(&mut output),
+                    );
+                    read?;
+                    let mut cursor = output.as_slice();
+                    let mut results = Vec::new();
+                    while !cursor.is_empty() {
+                        let length = u32::from_be_bytes(cursor[..4].try_into()?) as usize;
+                        let envelope = decode_wire_envelope(&cursor[4..4 + length])?;
+                        if envelope.message_type() == MessageType::CommandResult {
+                            results.push(decode_command_result(envelope.payload())?);
+                        }
+                        cursor = &cursor[4 + length..];
+                    }
+                    assert_eq!(results.len(), 2);
+                    assert_eq!(
+                        (results[0].command_id, results[0].status, results[0].payload),
+                        (1, CommandStatus::Accepted, &[8, 1][..])
+                    );
+                    let opened = Status::Opened.encode();
+                    let expected = if valid {
+                        (2, CommandStatus::Accepted, opened.as_slice())
+                    } else {
+                        (2, CommandStatus::Rejected, &[][..])
+                    };
+                    assert_eq!(
+                        (results[1].command_id, results[1].status, results[1].payload),
+                        expected
+                    );
+                    assert_eq!(
+                        authority.walk.as_ref().ok_or("walk probe")?.steps.get(),
+                        expected_steps
+                    );
+                }
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Forge target walk thread")??;
+    Ok(())
+}
+
+#[test]
+fn forge_world_open_lookup_returns_busy_without_running_recovery()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    // Keep the composed entry on the synchronous projection path. A writer
+    // permit resolves unrelated parked work even when the Ground cache is empty.
+    let source = include_str!("../../forge_world_open.rs");
+    assert!(!source.contains("spell_lane_permit("));
+    assert!(!source.contains("loop_ground("));
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let admitted = positioned()?;
+                let runtime = channel_runtime(admitted)?;
+                let (bytes, pins) = crate::map::boot::tests::bundle();
+                let base = Arc::new(
+                    crate::map::load(&bytes, &pins).map_err(|error| format!("{error:?}"))?,
+                );
+                let cache = LoopGroundCache::default();
+                let lane = SpellLane::new(admitted.world_id, admitted.channel_id);
+                let lookup = || stack_projection(&lane, &runtime, &cache, &base);
+
+                assert!(matches!(lookup(), Err(Status::Busy)), "cold projection");
+                let mut permit = lane.acquire().await.map_err(|_| "fresh lane")?;
+                assert!(
+                    matches!(lookup(), Err(Status::Busy)),
+                    "lane held by a writer"
+                );
+
+                let attempt = crate::foundation::CommandRef::new(
+                    admitted.game_session_id,
+                    crate::foundation::CommandId::new(admitted.continuity.next_command_id)?,
+                );
+                permit
+                    .open_commit_window(attempt, |attempt| Box::new(attempt))
+                    .park();
+                drop(permit);
+                assert!(matches!(lookup(), Err(Status::Busy)), "parked writer");
+                let Err(unresolved) = lane.acquire().await else {
+                    return Err("Forge lookup consumed the parked attempt".into());
+                };
+                let (_, parked) = unresolved.into_resolution();
+                assert_eq!(parked.downcast_ref(), Some(&attempt));
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Forge lookup thread")??;
+    Ok(())
 }
