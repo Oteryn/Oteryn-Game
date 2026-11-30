@@ -173,10 +173,12 @@ pub enum ChatDisposition {
     NotAllowed = 10,
     /// Capability 80: no invitation to the private channel, or no such channel.
     NotInvited = 11,
+    /// Public-room access facts could not be read. Retry after `wait_seconds`.
+    RetryLater = 12,
 }
 
 impl ChatDisposition {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Ok,
         Self::Muted,
         Self::Exhausted,
@@ -188,15 +190,16 @@ impl ChatDisposition {
         Self::Rejected,
         Self::NotAllowed,
         Self::NotInvited,
+        Self::RetryLater,
     ];
 
     const fn waits(self) -> bool {
-        matches!(self, Self::Muted | Self::Exhausted)
+        matches!(self, Self::Muted | Self::Exhausted | Self::RetryLater)
     }
 }
 
 /// `ChatIntentResultV1`: `wait_seconds` is `1..=`[`MAX_CHAT_WAIT_SECONDS`] with `Muted` and
-/// `Exhausted` and 0 otherwise.
+/// `Exhausted` and `RetryLater`, and 0 otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChatIntentResult {
     pub disposition: ChatDisposition,

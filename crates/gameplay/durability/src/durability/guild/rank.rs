@@ -1,3 +1,4 @@
+use crate::durability::db::commit_semantic_read;
 use super::*;
 impl DurabilityRoot {
     /// Only a new move into level2 consumes the actual TARGET Account's Premium decision.
@@ -90,7 +91,7 @@ impl DurabilityRoot {
         let pre_node = node;
         let pre_request = request;
         let pre_binding = binding;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        self.issue_command_semantic_pass().await?.run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
                 let result = async {
@@ -114,7 +115,7 @@ impl DurabilityRoot {
                     Ok(GuildTargetPreflight::Fresh(uuid_text(&actor)?,account))
                 }.await;
                 match result {
-                    Ok(value) => { commit_semantic_transaction(tx, deadline).await?; Ok(Ok(value)) }
+                    Ok(value) => { commit_semantic_read(tx, deadline).await?; Ok(Ok(value)) }
                     Err(GuildError::Unavailable(error)) => Err(error),
                     Err(error) => Ok(Err(error)),
                 }

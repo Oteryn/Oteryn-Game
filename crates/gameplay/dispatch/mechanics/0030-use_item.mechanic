@@ -1,7 +1,7 @@
 name=use_item
 commands=2
 [route]
-match routing::use_item::route(
+routing::use_item::route(
     authority,
     session.actor,
     &mut session.admitted,
@@ -10,8 +10,4 @@ match routing::use_item::route(
     &mut session.container_views,
     &session.visibility,
 )
-.await
-{
-    Some(dispatch) => dispatch,
-    None => return Err(ServeEnd::Disconnected),
-}
+.await?

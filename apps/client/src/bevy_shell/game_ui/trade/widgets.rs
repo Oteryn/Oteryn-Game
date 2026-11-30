@@ -1,10 +1,10 @@
-use super::*;
+use super::{super::projection::ItemArtwork, *};
 use bevy::{
     input_focus::tab_navigation::TabGroup,
     ui::InteractionDisabled,
     ui_widgets::{Button, ScrollArea},
 };
-use oteryn_client_ui::player_trade::{picker, player_trade::Offer};
+use oteryn_client_ui::player_trade::{offer_artwork, picker, player_trade::Offer};
 
 pub(super) fn build(
     commands: &mut Commands,
@@ -286,7 +286,7 @@ fn button(
     caption: &str,
     width: f32,
     panel: &PlayerTradePanel,
-) {
+) -> Entity {
     let mut button = commands.spawn((source::button(skins.buttons.clone(), width), action));
     if matches!(action.kind, Kind::Inspect(..)) {
         button.insert(Node {
@@ -313,6 +313,7 @@ fn button(
     }
     commands.entity(button).add_child(label);
     commands.entity(parent).add_child(button);
+    button
 }
 fn slot(
     commands: &mut Commands,
@@ -343,19 +344,44 @@ fn slot(
     let slot = slot.id();
     commands.entity(parent).add_child(slot);
     if let Some(offer) = offer {
-        // The trade projection has no custody handle or appearance ID. Never synthesize an ItemEntry.
-        label_text(commands, skins, slot, "?");
-        if offer.count > 1 {
-            let count = label_text(commands, skins, slot, &offer.count.to_string());
-            commands.entity(count).insert(Node {
-                position_type: PositionType::Absolute,
-                bottom: px(2.),
-                right: px(2.),
-                ..default()
-            });
+        if let Some(icon) = artwork(commands, offer, true) {
+            commands.entity(slot).add_child(icon);
+        } else {
+            label_text(commands, skins, slot, "?");
+            if offer.count > 1 {
+                let count = label_text(commands, skins, slot, &offer.count.to_string());
+                commands.entity(count).insert(Node {
+                    position_type: PositionType::Absolute,
+                    bottom: px(2.),
+                    right: px(2.),
+                    ..default()
+                });
+            }
         }
     }
 }
+fn artwork(commands: &mut Commands, offer: Offer, show_count: bool) -> Option<Entity> {
+    let key = offer_artwork(offer)?;
+    Some(
+        commands
+            .spawn((
+                ItemArtwork { key, show_count },
+                ImageNode {
+                    color: Color::NONE,
+                    ..default()
+                },
+                Node {
+                    width: px(32.),
+                    height: px(32.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .id(),
+    )
+}
+
 fn status(panel: &PlayerTradePanel) -> String {
     let mut lines = Vec::new();
     if panel.pending || panel.items.pending {
@@ -412,7 +438,7 @@ fn contents(
         let Ok(index) = u8::try_from(index) else {
             return;
         };
-        button(
+        let button = button(
             commands,
             skins,
             parent,
@@ -425,6 +451,9 @@ fn contents(
             76.,
             panel,
         );
+        if let Some(icon) = artwork(commands, node.item, false) {
+            commands.entity(button).insert_children(0, &[icon]);
+        }
         let nested = commands
             .spawn(Node {
                 flex_direction: FlexDirection::Column,
