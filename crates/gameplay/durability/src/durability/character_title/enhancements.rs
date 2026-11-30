@@ -39,7 +39,7 @@ pub(super) fn source() -> Option<&'static Source> {
     static SOURCE: LazyLock<Option<Source>> = LazyLock::new(|| {
         let proficiency = import_committed_weapon_proficiency_data().ok()?;
         let mut weapons = BTreeMap::new();
-        for (key, binding) in proficiency.bindings() {
+        for (key, binding) in proficiency.effective_bindings().ok()? {
             let definition = proficiency
                 .definitions()
                 .get(&binding.profile_binding.key)?;
@@ -52,7 +52,7 @@ pub(super) fn source() -> Option<&'static Source> {
                 ProficiencyTrackShape::new(class, u8::try_from(definition.levels.len()).ok()?)
                     .ok()?;
             weapons.insert(
-                key.clone(),
+                key,
                 Weapon {
                     definition: definition.identity.key.clone(),
                     revision: definition.identity.revision.clone(),

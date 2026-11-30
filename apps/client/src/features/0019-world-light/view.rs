@@ -15,11 +15,12 @@ impl PlayView {
             return Ok(());
         }
         let graphics = self.preferences().graphics;
+        let underground = self.floor.saturating_abs() > oteryn_session::world_map::SURFACE_FLOOR;
         self.scene.set_ambient(
             graphics.ambient_rgb(
                 self.world_clock
                     .map_or([255; 3], oteryn_client_ui::world_light::ambient_rgb),
-                self.floor > 7 || self.scene.has_roof(),
+                underground || self.scene.has_roof(),
                 self.world_weather,
             ).map(|channel| channel.max((u16::from(self.preferences().ambient_brightness) * 255 / 100) as u8)),
         )?;

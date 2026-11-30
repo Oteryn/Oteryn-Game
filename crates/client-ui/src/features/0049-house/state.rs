@@ -6,6 +6,10 @@ use oteryn_client_runtime::{
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
     pub selected: bool,
+    pub guild_acl_selected: bool,
+    pub auction_order_selected: bool,
+    /// The ordering of the currently displayed page and its continuation cursor.
+    pub auction_order: bool,
     pub open: bool,
     pub pending: Option<FeatureCommand>,
     pub pending_acl: bool,
@@ -29,6 +33,7 @@ impl Panel {
         }
         self.pending = None;
         let after = self.pending_after.take();
+        let acl_write = std::mem::take(&mut self.pending_acl);
         let acl_read = std::mem::take(&mut self.pending_acl_read);
         if !matches!(
             reply.status,
@@ -47,25 +52,45 @@ impl Panel {
                     }
                     self.acl_snapshot = Some(snapshot);
                 })
-        } else if command.kind == 57 {
-            house::page(&reply.payload).and_then(|mut page| {
+        } else if matches!(
+            command.kind,
+            house::COMMAND_TYPE_HOUSE_QUERY | house::COMMAND_TYPE_HOUSE_AUCTION_LIST
+        ) {
+            let auction_order = command.kind == house::COMMAND_TYPE_HOUSE_AUCTION_LIST;
+            let decoded = if auction_order {
+                house::auction_page(&reply.payload)
+            } else {
+                house::page(&reply.payload)
+            };
+            decoded.and_then(|mut page| {
                 if self.collecting
                     && let Some(cursor) = after.as_ref()
                 {
-                    if self.page.cursor.as_ref() != Some(cursor)
-                        || page
-                            .rows
+                    let invalid_next = if auction_order {
+                        page.cursor.as_ref() == Some(cursor)
+                    } else {
+                        page.rows
                             .first()
                             .is_some_and(|first| first.house <= *cursor)
+                    };
+                    if self.auction_order != auction_order
+                        || self.page.cursor.as_ref() != Some(cursor)
+                        || invalid_next
                     {
                         return Err("Invalid house catalogue continuation");
                     }
                     if self.page.rows.len().saturating_add(page.rows.len()) > 16_384 {
                         return Err("House catalogue exceeds the browse limit");
                     }
+                    if auction_order {
+                        // Auctions may close mid-browse and move behind the cursor.
+                        page.rows
+                            .retain(|row| !self.page.rows.iter().any(|old| old.house == row.house));
+                    }
                     self.page.rows.append(&mut page.rows);
                     self.page.cursor = page.cursor;
                 } else {
+                    self.auction_order = auction_order;
                     self.page_after = after;
                     self.page = page;
                     self.index = 0;
@@ -84,7 +109,7 @@ impl Panel {
                     });
                 }
                 if let Some(row) = self.page.rows.get_mut(self.pending_index)
-                    && self.pending_acl
+                    && acl_write
                     && revision != 0
                 {
                     row.acl_revision = revision;
@@ -107,6 +132,10 @@ impl Panel {
         self.ended();
         self.world = world;
         self.selected = capabilities.contains(&49);
+        self.guild_acl_selected =
+            self.selected && capabilities.contains(&house::CAPABILITY_HOUSE_GUILD_ACL_V1);
+        self.auction_order_selected =
+            self.selected && capabilities.contains(&house::CAPABILITY_HOUSE_AUCTION_ORDER_V1);
     }
     pub fn ended(&mut self) {
         *self = Self::default();

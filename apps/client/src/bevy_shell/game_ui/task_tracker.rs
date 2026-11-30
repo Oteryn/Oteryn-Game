@@ -10,7 +10,7 @@ use bevy::{
 };
 use oteryn_client_ui::{prey, task_board};
 use oteryn_client_ui_bevy as source;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 #[cfg(test)]
 mod tests;
 const REFRESH: Duration = Duration::from_secs(5);
@@ -56,7 +56,11 @@ fn progress(name: &str, current: u32, required: u32) -> String {
         }
     )
 }
-fn content(board: &task_board::TaskBoardPanel, prey: &prey::PreyPanel, now: u64) -> String {
+fn content(
+    board: &task_board::TaskBoardPanel,
+    prey: &prey::PreyPanel,
+    server_time: Option<Duration>,
+) -> String {
     let mut rows = vec!["Task tracker".to_owned()];
     if !prey.selected {
         rows.push("Prey unavailable in this session".into());
@@ -72,11 +76,11 @@ fn content(board: &task_board::TaskBoardPanel, prey: &prey::PreyPanel, now: u64)
                 "Hunting time: {}",
                 duration(u64::from(slot.hunting_seconds))
             ));
-            if slot.free_reroll_at > now {
-                rows.push(format!(
-                    "Free reroll in {}",
-                    duration(slot.free_reroll_at - now)
-                ));
+            if let Some(remaining) = super::prey::reroll_remaining(slot.free_reroll_at, server_time)
+                && !remaining.is_zero()
+            {
+                let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+                rows.push(format!("Free reroll in {}", duration(seconds)));
             }
         }
         if !active {
@@ -193,14 +197,11 @@ fn project(
             play.link.prey_request(prey::Intent::Refresh);
         }
     }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+    let server_time = super::prey::server_time_at(&play.link, Instant::now());
     let text = if state.collapsed {
         String::new()
     } else {
-        content(&board, &prey, now)
+        content(&board, &prey, server_time)
     };
     if state.root.is_some() && state.text == text {
         return;

@@ -271,7 +271,7 @@ fn scenario(partial: bool) -> TestResult {
         sqlx::query("UPDATE game_item_instances SET quantity=20 WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(72).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
             .execute(&h.pool)
             .await?;
         tokio::time::sleep(std::time::Duration::from_millis(1050)).await;

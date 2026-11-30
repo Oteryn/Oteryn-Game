@@ -59,6 +59,44 @@ impl ImportedWeaponProficiencyData {
     pub fn bindings(&self) -> &BTreeMap<String, ImportedWeaponProficiencyBinding> {
         &self.bindings
     }
+    /// Published per-weapon tables take precedence over the staged client bindings.
+    pub fn effective_bindings(
+        &self,
+    ) -> Result<BTreeMap<String, ImportedWeaponProficiencyBinding>, ProjectError> {
+        let published: Vec<ImportedWeaponProficiencyBinding> =
+            serde_json::from_value(self.progression_ruleset["weapon_bindings"].clone())
+                .map_err(|error| ProjectError::InvalidJson(error.to_string()))?;
+        let mut overrides = BTreeMap::new();
+        for binding in published {
+            let item = &binding.item;
+            let profile = &binding.profile_binding;
+            let definition = self
+                .definitions
+                .get(&profile.key)
+                .ok_or_else(|| invalid("unresolved published proficiency binding"))?;
+            let item_id = item
+                .key
+                .strip_prefix("oteryn:item.tibia.i")
+                .and_then(|id| id.parse::<u32>().ok())
+                .ok_or_else(|| invalid("invalid published proficiency item ID"))?;
+            if item.family != ProjectV2Family::Item
+                || item_id == 0
+                || item.key != format!("oteryn:item.tibia.i{item_id}")
+                || item.revision.is_empty()
+                || profile.family != ProjectV2Family::Proficiency
+                || profile.revision != definition.identity.revision
+                || overrides.insert(item.key.clone(), binding).is_some()
+            {
+                return Err(invalid(
+                    "invalid or duplicate published proficiency binding",
+                ));
+            }
+        }
+        let mut bindings = self.bindings.clone();
+        bindings.extend(overrides);
+        Ok(bindings)
+    }
+
     pub fn progress_thresholds(&self) -> &BTreeMap<String, [u32; 9]> {
         &self.progress_thresholds
     }
