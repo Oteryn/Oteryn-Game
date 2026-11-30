@@ -226,7 +226,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "NODE_BOOT_CONTROL_SOCKET",
         uuid_text(setup_id.as_bytes()),
         "--profile",
-        "knight".into(),
+        Some("knight".to_owned()),
     )
     .await?;
     harness_support::asserted_logout(&mut setup, clients.url).await?;
