@@ -274,6 +274,8 @@ pub(super) async fn exercise(
         .strip_prefix("qengine-rewards-l12-")
         .and_then(|s| s.strip_suffix("-story"))
         .ok_or("trial")?;
+    let boss_story = label == "fire-fighter-boss";
+    let label = if boss_story { "fire-fighter" } else { label };
     if label == "demon-wars" {
         return demon_wars_trial(owner, admitted, h).await;
     }
@@ -340,6 +342,13 @@ pub(super) async fn exercise(
         .install_companion_policies(&mut *owner.runtime.lock().await)
         .map_err(debug)?;
     let root = format!("oteryn:quest-progress/chosen-trial/{family}/");
+    if boss_story {
+        death(owner, admitted, "oteryn:creature.magma_bubble", 20000).await?;
+        assert_eq!(count(h, &format!("{root}phase")).await?, 0);
+        super::qengine_voucher_stories_fixtures::mask(owner, admitted, "oteryn:outfit.fire_fighter", 0).await?;
+        let mut ordinal = 30000;
+        return fire_fighter_addons(owner, admitted, h, &mut ordinal).await;
+    }
     death(owner, admitted, creatures[0].1, 20000).await?;
     assert_eq!(
         count(h, &format!("{root}{}", creatures[0].0)).await?,
@@ -407,16 +416,7 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Rejected
     );
     if label == "fire-fighter" {
-        for (index, item) in [39545, 39544].into_iter().enumerate() {
-            super::qengine_voucher_stories_fixtures::mint(owner, admitted, item, 1, &mut ordinal).await?;
-            super::questpc7_outfit_items_fixtures::use_token(owner, admitted, u32::from(item)).await?;
-            super::qengine_voucher_stories_fixtures::mask(
-                owner, admitted, &outfit, if index == 0 { 2 } else { 3 },
-            ).await?;
-            let awards:i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/friendly_fire'")
-                .fetch_one(&h.pool).await?;
-            assert_eq!(awards, i64::try_from(index)?, "both token USE receipts earn Friendly Fire");
-        }
+        fire_fighter_addons(owner, admitted, h, &mut ordinal).await?;
     } else if label == "cave-explorer" {
         for bit in 1..=2 {
             let callback = find(if bit == 1 { "first" } else { "second" })?;
@@ -449,6 +449,25 @@ pub(super) async fn exercise(
                 assert_eq!(grants, i64::from(bit == 2), "only the full outfit grants the achievement");
             }
         }
+    }
+    Ok(())
+}
+
+async fn fire_fighter_addons(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    ordinal: &mut u64,
+) -> TestResult {
+    for (index, item) in [39545, 39544].into_iter().enumerate() {
+        super::qengine_voucher_stories_fixtures::mint(owner, admitted, item, 1, ordinal).await?;
+        super::questpc7_outfit_items_fixtures::use_token(owner, admitted, u32::from(item)).await?;
+        super::qengine_voucher_stories_fixtures::mask(
+            owner, admitted, "oteryn:outfit.fire_fighter", if index == 0 { 2 } else { 3 },
+        ).await?;
+        let awards:i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/friendly_fire'")
+            .fetch_one(&h.pool).await?;
+        assert_eq!(awards, i64::try_from(index)?, "both token USE receipts earn Friendly Fire");
     }
     Ok(())
 }

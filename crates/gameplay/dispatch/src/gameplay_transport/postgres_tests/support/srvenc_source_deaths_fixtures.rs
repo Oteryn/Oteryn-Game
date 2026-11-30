@@ -88,7 +88,11 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         mode,
         "overlordcr_ended_secondary_xp" | "overlordcr_ended_secondary_no_xp"
     );
-    let rewards = if matches!(mode, "overlordcr_rowless" | "overlordcr_ended_secondary_no_xp") {
+    let fire_fighter = matches!(mode, "q115_fire_fighter" | "q115_fire_fighter_rowless_atomic");
+    let fire_fighter_atomic = mode == "q115_fire_fighter_rowless_atomic";
+    let rewards = if fire_fighter_atomic
+        || matches!(mode, "overlordcr_rowless" | "overlordcr_ended_secondary_no_xp")
+    {
         &without_rewards
     } else {
         native.reward_table()
@@ -360,7 +364,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     let disabled_after_death = mode == "nomad_shared_xp_disabled_after_death";
     let leader_changed_party = kicked_by_leader || shared_xp_disabled;
     let mut death_peers = Vec::new();
-    let peer_source = if nomad || rule.creature.ends_with("_overlord") {
+    let peer_source = if fire_fighter || nomad || rule.creature.ends_with("_overlord") {
         Some(super::house_transfer_fixtures::RecoverySource::start(h).await?)
     } else {
         None
@@ -958,6 +962,37 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 .execute(&h.pool)
                 .await?;
         }
+        if fire_fighter_atomic {
+            sqlx::raw_sql(
+                "CREATE SEQUENCE q115_grant_attempt;
+                 CREATE FUNCTION q115_refuse_second_grant() RETURNS trigger LANGUAGE plpgsql AS $$
+                 BEGIN
+                   IF nextval('q115_grant_attempt') = 2 THEN
+                     RAISE EXCEPTION 'q115 second grant failed' USING ERRCODE='23514';
+                   END IF;
+                   RETURN NEW;
+                 END $$;
+                 CREATE TRIGGER q115_refuse_second_grant BEFORE INSERT
+                   ON game_account_appearance_unlock_receipts FOR EACH ROW
+                   WHEN (NEW.unlock_key='oteryn:outfit.fire_fighter/quest-grant/0')
+                   EXECUTE FUNCTION q115_refuse_second_grant();",
+            ).execute(&h.pool).await?;
+            assert_eq!(owner.drain_kill_rewards(drain_session).await, DrainOutcome::Deferred);
+            let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM q115_grant_attempt")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(attempts, 2, "the failure followed the first recipient's write");
+            let counts: (i64, i64) = sqlx::query_as(
+                "SELECT
+                    (SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key=$1),
+                    (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1)",
+            )
+            .bind("oteryn:outfit.fire_fighter/quest-grant/0")
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(counts, (0, 0), "every receipt and unlock rolled back");
+            sqlx::query("DROP TRIGGER q115_refuse_second_grant ON game_account_appearance_unlock_receipts")
+                .execute(&h.pool).await?;
+        }
         let drained = owner.drain_kill_rewards(drain_session).await;
         if drained != DrainOutcome::Drained {
             let roots: Vec<(String, String)> = sqlx::query_as(
@@ -1062,6 +1097,11 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
         owner.drain_kill_rewards(drain_session).await,
         DrainOutcome::Drained
     );
+    if fire_fighter {
+        let mut expected = vec![id(41).to_vec(), death_peers[0].2.to_vec()];
+        expected.sort_unstable();
+        assert_eq!(fire_fighter_grants(h).await?, expected, "both damagers and no observer");
+    }
     for effect in &rule.effects {
         let value:Option<i64>=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
             .bind(id(41).as_slice()).bind(&effect.track).fetch_optional(&h.pool).await?;
@@ -1223,6 +1263,19 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
     Ok(())
 }
 
+
+async fn fire_fighter_grants(h: &Harness) -> TestResult<Vec<Vec<u8>>> {
+    Ok(sqlx::query_scalar(
+        "SELECT uuid_send(receipt.granting_character_id)
+         FROM game_account_appearance_unlock_receipts AS receipt
+         JOIN game_account_appearance_unlocks AS unlock
+           USING (account_id, unlock_key, grant_occurrence_id)
+         WHERE receipt.unlock_key='oteryn:outfit.fire_fighter/quest-grant/0'
+         ORDER BY receipt.granting_character_id",
+    )
+    .fetch_all(&h.pool)
+    .await?)
+}
 
 async fn seed_conflicting_overlord_receipt(
     h: &Harness,
