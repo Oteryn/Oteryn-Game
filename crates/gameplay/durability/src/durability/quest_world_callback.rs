@@ -530,6 +530,17 @@ pub(super) async fn consume(
     if !context_is_current(tx, permit, fence, context).await? {
         return Ok(false);
     }
+    if !super::world_event::minigame::apply_callback(
+        tx,
+        (world_id, channel_id),
+        context.reset_epoch,
+        fence.character_id,
+        callback,
+    )
+    .await?
+    {
+        return Ok(false);
+    }
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
         return Ok(false);
     }
