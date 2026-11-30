@@ -93,7 +93,7 @@ impl Console {
 
     /// A new session starts its own sequences and notices.
     pub fn reset_extensions(&mut self) {
-        self.reset_transcript_cutoffs();
+        self.reset_chat_history();
         self.owners.clear();
         self.participants.clear();
         self.channel_notices.clear();

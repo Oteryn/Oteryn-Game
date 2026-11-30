@@ -82,6 +82,8 @@ impl ComposerMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Console {
     cleared: Vec<clear::Cutoff>,
+    unread_local: bool,
+    unread_channels: Vec<ChannelTab>,
     npc_serial: u64,
     pub display: super::ConsoleDisplay,
     pub metadata: super::Metadata,
@@ -126,6 +128,8 @@ impl Default for Console {
     fn default() -> Self {
         Self {
             cleared: Vec::new(),
+            unread_local: false,
+            unread_channels: Vec::new(),
             npc_serial: 0,
             display: Default::default(),
             metadata: Default::default(),
@@ -156,14 +160,50 @@ impl Default for Console {
     }
 }
 impl Console {
-    pub(super) fn reset_transcript_cutoffs(&mut self) {
+    pub(super) fn reset_chat_history(&mut self) {
         self.cleared.clear();
+        self.unread_local = false;
+        self.unread_channels.clear();
+    }
+    /// Unread state for an opened channel, or for Local Chat when no channel is given.
+    pub fn tab_unread(&self, channel: Option<&ChannelTab>) -> bool {
+        channel.map_or(self.unread_local, |tab| self.unread_channels.contains(tab))
+    }
+    /// Record an incoming line at receipt time, while the current selection is known.
+    pub fn receive_line(&mut self, line: &oteryn_client_runtime::chat::ChatLine, own_name: &str) {
+        use oteryn_client_runtime::chat::ChatLine;
+        if matches!(line, ChatLine::Dropped)
+            || super::display::speaker(line).is_some_and(|name| name.eq_ignore_ascii_case(own_name))
+            || !self.communication.visible(line)
+            || !self.presentation.shows(line)
+            || !self.filters.visible(self.tab, line)
+        {
+            return;
+        }
+        if let Some(channel) = self
+            .channels
+            .iter()
+            .find(|tab| super::view::channel_line(tab, line, None))
+        {
+            if self.current.as_ref() != Some(channel) && !self.unread_channels.contains(channel) {
+                self.unread_channels.push(channel.clone());
+            }
+        } else if self.current.is_some() || self.tab != ConsoleTab::All {
+            self.unread_local = true;
+        }
     }
     pub fn select(&mut self, tab: ConsoleTab) {
         self.tab_filters[self.tab as usize] = self.show_messages;
         self.tab = tab;
         self.current = None;
         self.show_messages = self.tab_filters[tab as usize];
+        if tab == ConsoleTab::All {
+            self.unread_local = false;
+        }
+    }
+    fn select_channel(&mut self, channel: ChannelTab) {
+        self.unread_channels.retain(|tab| *tab != channel);
+        self.current = Some(channel);
     }
     /// Open a channel tab (once) and select it.
     pub fn open_channel(&mut self, channel: ChannelTab) {
@@ -173,10 +213,10 @@ impl Console {
             }
             _ => **tab == channel,
         }) {
-            self.current = Some(existing.clone());
+            self.select_channel(existing.clone());
         } else {
             self.channels.push(channel.clone());
-            self.current = Some(channel);
+            self.select_channel(channel);
         }
     }
     /// Close the selected channel tab and fall back to its left neighbour. The fixed tabs,
@@ -185,11 +225,13 @@ impl Console {
         let closed = self.current.take()?;
         let at = self.channels.iter().position(|tab| *tab == closed)?;
         self.channels.remove(at);
+        self.unread_channels.retain(|tab| *tab != closed);
         self.cleared
             .retain(|cut| cut.channel.as_ref() != Some(&closed));
-        match at.checked_sub(1) {
-            Some(left) => self.current = self.channels.get(left).cloned(),
-            None => self.select(self.tab),
+        if let Some(left) = at.checked_sub(1) {
+            self.select_channel(self.channels[left].clone());
+        } else {
+            self.select(self.tab);
         }
         self.close_mirror_of(&closed);
         Some(closed)
@@ -200,6 +242,7 @@ impl Console {
             self.close_current();
         } else {
             self.channels.retain(|tab| tab != channel);
+            self.unread_channels.retain(|tab| tab != channel);
             self.cleared
                 .retain(|cut| cut.channel.as_ref() != Some(channel));
             self.close_mirror_of(channel);
@@ -241,7 +284,7 @@ impl Console {
             .get(index.wrapping_sub(FIXED_TABS.len()))
             .cloned()
         {
-            self.current = Some(channel);
+            self.select_channel(channel);
         } else {
             return false;
         }
@@ -277,7 +320,7 @@ impl Console {
             }
             if rooms.contains(room) && self.focus == Some(PendingFocus::Tab(tab.clone())) {
                 self.focus = None;
-                self.current = Some(tab);
+                self.select_channel(tab);
             }
         }
     }
