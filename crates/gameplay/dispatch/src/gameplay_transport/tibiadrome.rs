@@ -168,7 +168,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     request,
                     payload.to_vec(),
                     purchase,
-                    &super::item_ref_admission::NativeItemWeights(native),
+                    &super::item_ref_admission::NativeItemWeights(native)
+                        .with_suspended_imbuements(self, None),
                 )
                 .await
                 .ok();

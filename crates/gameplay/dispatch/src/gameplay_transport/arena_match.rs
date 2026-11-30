@@ -571,7 +571,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     category,
                                     choice,
                                     payload.to_vec(),
-                                    &super::item_ref_admission::NativeItemWeights(native),
+                                    &super::item_ref_admission::NativeItemWeights(native).with_suspended_imbuements(self, None),
                                 )
                                 .await;
                             return match result {

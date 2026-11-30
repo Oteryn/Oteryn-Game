@@ -234,6 +234,7 @@ pub(super) enum ShopScenario {
     Rashid,
     Bulk,
     WeightLimit,
+    SuspendedCapacity,
     MissingProfile,
     PackedBuy,
     EquippedSale,
@@ -244,7 +245,8 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
     let packed = matches!(case, ShopScenario::PackedBuy);
     let equipped = matches!(case, ShopScenario::EquippedSale);
     let bulk = matches!(case, ShopScenario::Bulk) || packed;
-    let weight_limit = matches!(case, ShopScenario::WeightLimit);
+    let suspended = matches!(case, ShopScenario::SuspendedCapacity);
+    let weight_limit = suspended || matches!(case, ShopScenario::WeightLimit);
     run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "npc_shop_wire", true, false).await?;
@@ -511,6 +513,9 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         )
         .ok_or("npc shop selection")?;
         if weight_limit {
+            if suspended {
+                super::suspended_capacity_fixture::suspend(&h.pool, &owner, admitted, false).await?;
+            }
             let before = footprint(&h).await?;
             let inventory = carried(&h).await?;
             let (_, inventory_delta) = bulk_exchange(
@@ -532,6 +537,12 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
                     .await?,
                 1000
             );
+            if suspended {
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let (_, accepted) = bulk_exchange(
                 &owner,
                 &mut admitted,

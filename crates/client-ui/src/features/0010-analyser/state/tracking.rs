@@ -1,13 +1,14 @@
 //! Local tracker selection over confirmed drop facts; recent entries have bounded retention.
-#[path = "pending_drops.rs"]
-mod pending_drops;
-pub use pending_drops::PendingDropGroups;
+#[path = "drop_alerts.rs"]
+mod drop_alerts;
+pub use drop_alerts::DropAlerts;
 
 use super::Panel;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeSet, VecDeque},
     fmt::Write,
     num::NonZeroU32,
+    sync::Arc,
     time::Duration,
 };
 pub const MAX_TRACKED: usize = 128;
@@ -20,6 +21,7 @@ pub struct Drop {
     pub count: u64,
     pub seconds: u64,
     receipt: u64,
+    received_at: Duration,
     expires_at: Option<Duration>,
 }
 #[derive(Debug, Clone, Copy)]
@@ -28,16 +30,118 @@ pub struct DropAlert {
     pub race: Option<NonZeroU32>,
 }
 
-#[derive(Debug, Clone)]
-pub struct PendingDropGroup {
-    pub(super) receipt: u64,
-    pub(super) received_at: Duration,
-    pub(super) race: Option<NonZeroU32>,
-    pub(super) items: Vec<u32>,
-    pub(super) threshold: u64,
-    // The screenshot counter tracks corpses, including those with more than one tracked item.
-    pub(super) counted: bool,
+pub const MAX_DEFERRED_RECEIPTS: usize = 16_384;
+
+#[derive(Debug, Clone, Default)]
+pub struct DeferredReceipts(Arc<VecDeque<Receipt>>);
+
+/// Deferred receipts omitted when the FIFO is full.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DeferredReceiptOmissions(u64);
+
+impl DeferredReceiptOmissions {
+    pub fn clear(&mut self) {
+        self.0 = 0;
+    }
+
+    pub fn count(&self) -> u64 {
+        self.0
+    }
 }
+
+#[derive(Debug, Clone)]
+struct Receipt {
+    sequence: u64,
+    race: Option<NonZeroU32>,
+    items: VecDeque<(u32, Qualification)>,
+    counted: bool,
+    alert_epoch: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Qualification {
+    Earned,
+    Known(bool),
+    NeedsIdentity {
+        threshold: u64,
+        non_currency_qualifies: bool,
+    },
+}
+
+impl Qualification {
+    fn capture(panel: &Panel, item: u32) -> Self {
+        if panel.loot_tracked.contains(&item) {
+            return Self::Earned;
+        }
+        let threshold = panel.auto_track_value;
+        if threshold == 0 {
+            return Self::Known(false);
+        }
+        if let Some(info) = panel.item_info.get(&item) {
+            let value = if info.coin_worth == 0 {
+                panel.loot_unit_value(item)
+            } else {
+                Some(info.coin_worth)
+            };
+            return Self::Known(value.is_some_and(|value| value >= threshold));
+        }
+        Self::NeedsIdentity {
+            threshold,
+            non_currency_qualifies: panel
+                .loot_prices
+                .get(&item)
+                .is_some_and(|price| *price >= threshold),
+        }
+    }
+
+    fn qualifies(self, panel: &Panel, item: u32) -> Option<bool> {
+        match self {
+            Self::Earned => Some(true),
+            Self::Known(qualifies) => Some(qualifies),
+            Self::NeedsIdentity {
+                threshold,
+                non_currency_qualifies,
+            } => {
+                let info = panel.item_info.get(&item)?;
+                Some(if info.coin_worth == 0 {
+                    non_currency_qualifies
+                } else {
+                    info.coin_worth >= threshold
+                })
+            }
+        }
+    }
+}
+
+impl DeferredReceipts {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(super) fn missing_head_items<'a>(
+        &'a self,
+        panel: &'a Panel,
+    ) -> impl Iterator<Item = u32> + 'a {
+        self.0.front().into_iter().flat_map(|receipt| {
+            receipt.items.iter().filter_map(|&(item, qualification)| {
+                qualification
+                    .qualifies(panel, item)
+                    .is_none()
+                    .then_some(item)
+            })
+        })
+    }
+}
+
+pub(super) type TrackedEntries = BTreeSet<(u64, u32)>;
 
 pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
     let Some(item) = value.trim().parse::<u32>().ok().filter(|id| *id != 0) else {
@@ -54,12 +158,9 @@ pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
         ));
         return false;
     }
-    if panel.pending_drop_values.remove(&item) {
-        panel.pending_drop_groups.remove_item(item);
-    }
-    panel.auto_tracked.remove(&item);
     select_confirmed(panel, item, tracked)
 }
+
 /// Update the tracker for an item resolved by a confirmed catalogue or drop reply.
 pub fn select_confirmed(panel: &mut Panel, item: u32, tracked: bool) -> bool {
     if item == 0 {
@@ -74,127 +175,158 @@ pub fn select_confirmed(panel: &mut Panel, item: u32, tracked: bool) -> bool {
     } else {
         panel.loot_tracked.remove(&item);
     }
+    panel.auto_tracked.remove(&item);
+    cancel_pending_automatic(panel, Some(item));
     panel.feedback = None;
     true
 }
-fn meets_threshold(panel: &Panel, item: u32, threshold: u64) -> bool {
-    panel.item_info.get(&item).is_some_and(|info| {
-        let value = if info.coin_worth > 0 {
-            Some(info.coin_worth)
-        } else {
-            panel.loot_unit_value(item)
-        };
-        value.is_some_and(|value| value >= threshold)
-    })
+
+/// Clear automatic selection and pending claims, retaining manual selection for a new hunt.
+pub fn clear_selection(panel: &mut Panel, keep_manual: bool) {
+    if keep_manual {
+        panel
+            .loot_tracked
+            .retain(|item| !panel.auto_tracked.contains(item));
+    } else {
+        panel.loot_tracked.clear();
+    }
+    panel.auto_tracked.clear();
+    cancel_pending_automatic(panel, None);
+    panel.feedback = None;
 }
 
-fn try_auto_track(panel: &mut Panel, item: u32, threshold: u64) -> bool {
-    if threshold == 0
-        || panel.loot_tracked.contains(&item)
-        || panel.loot_tracked.len() >= MAX_TRACKED
-        || !meets_threshold(panel, item, threshold)
-    {
-        return false;
+fn cancel_pending_automatic(panel: &mut Panel, item: Option<u32>) {
+    if panel.pending_drop_groups.is_empty() {
+        return;
     }
-    panel.loot_tracked.insert(item);
-    panel.auto_tracked.insert(item);
-    true
-}
-
-/// Returns whether this receipt must wait for the catalogue value.
-pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) -> bool {
-    if panel.loot_tracked.contains(&item) {
-        return false;
-    }
-    if panel.pending_drop_values.contains(&item) {
-        return true;
-    }
-    if threshold == 0 || panel.loot_tracked.len() >= MAX_TRACKED {
-        return false;
-    }
-    if panel.item_info.contains_key(&item) {
-        try_auto_track(panel, item, threshold);
-        return false;
-    }
-    if panel.pending_drop_values.len() >= super::state::items::MAX_ITEM_DETAILS {
-        return false;
-    }
-    panel.pending_drop_values.insert(item);
-    true
-}
-
-pub(super) fn queue_pending(panel: &mut Panel, group: PendingDropGroup) {
-    panel.pending_drop_groups.receipts.push_back(group);
-}
-
-pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Option<NonZeroU32>) {
-    if alerts.len() == MAX_TRACKED {
-        alerts.pop_front();
-    }
-    alerts.push_back(DropAlert { item, race });
-}
-
-fn replay_items(
-    panel: &mut Panel,
-    items: &mut Vec<u32>,
-    threshold: u64,
-    mut qualifying: impl FnMut(&mut Panel, u32),
-) {
-    items.retain(|&item| {
-        if panel.pending_drop_values.contains(&item) {
-            return true;
-        }
-        if panel.auto_tracked.contains(&item) || try_auto_track(panel, item, threshold) {
-            qualifying(panel, item);
-        }
-        false
+    Arc::make_mut(&mut panel.pending_drop_groups.0).retain_mut(|receipt| {
+        receipt.items.retain(|&(id, qualification)| {
+            matches!(qualification, Qualification::Earned)
+                || item.is_some_and(|edited| id != edited)
+        });
+        !receipt.items.is_empty()
     });
+    resolve_pending(panel);
+}
+
+/// Capture prices and emitted item order once, before catalogue or UI updates can change them.
+pub(super) fn receive(
+    panel: &mut Panel,
+    sequence: u64,
+    race: Option<NonZeroU32>,
+    items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
+    tracked_entries: &mut TrackedEntries,
+) {
+    let items: VecDeque<_> = items
+        .iter()
+        .map(|row| row.item_type.get())
+        .map(|item| (item, Qualification::capture(panel, item)))
+        .collect();
+    if items.is_empty() {
+        return;
+    }
+    let mut receipt = Receipt {
+        sequence,
+        race,
+        items,
+        counted: false,
+        alert_epoch: panel.pending_drop_alerts.epoch(),
+    };
+    if panel.pending_drop_groups.is_empty() && advance(panel, &mut receipt, tracked_entries) {
+        return;
+    }
+    let queue = Arc::make_mut(&mut panel.pending_drop_groups.0);
+    if queue.len() < MAX_DEFERRED_RECEIPTS {
+        queue.push_back(receipt);
+        return;
+    }
+    queue.pop_front();
+    queue.push_back(receipt);
+    panel.pending_drop_values.0 = panel.pending_drop_values.0.saturating_add(1);
+
+    let mut deferred = std::mem::take(&mut panel.pending_drop_groups);
+    drain(panel, Arc::make_mut(&mut deferred.0), tracked_entries);
+    panel.pending_drop_groups = deferred;
+}
+
+/// Consume a contiguous prefix of the head. An incomplete receipt stays in the same queue slot.
+fn advance(panel: &mut Panel, receipt: &mut Receipt, tracked_entries: &mut TrackedEntries) -> bool {
+    while let Some(&(item, qualification)) = receipt.items.front() {
+        // A preceding automatic claim can qualify subsequent FIFO entries for that item.
+        let earned = if matches!(qualification, Qualification::Earned)
+            || panel.auto_tracked.contains(&item)
+        {
+            true
+        } else if panel.loot_tracked.len() >= MAX_TRACKED {
+            false
+        } else {
+            let Some(qualifies) = qualification.qualifies(panel, item) else {
+                return false;
+            };
+            if qualifies {
+                panel.loot_tracked.insert(item);
+                panel.auto_tracked.insert(item);
+            }
+            qualifies
+        };
+        receipt.items.pop_front();
+        if earned {
+            if !receipt.counted {
+                panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
+                receipt.counted = true;
+            }
+            panel.pending_drop_alerts.push(
+                receipt.alert_epoch,
+                DropAlert {
+                    item,
+                    race: receipt.race,
+                },
+            );
+            tracked_entries.insert((receipt.sequence, item));
+        }
+    }
+    true
+}
+
+fn drain(panel: &mut Panel, queue: &mut VecDeque<Receipt>, tracked_entries: &mut TrackedEntries) {
+    while let Some(receipt) = queue.front_mut() {
+        if !advance(panel, receipt, tracked_entries) {
+            break;
+        }
+        queue.pop_front();
+    }
 }
 
 pub(super) fn resolve_pending(panel: &mut Panel) {
-    let mut groups = std::mem::take(&mut panel.pending_drop_groups);
-    let mut deadlines = BTreeMap::new();
-    // Only receipts still present in a report can need a display expiry.
-    let oldest_displayed = panel
-        .loot_drops
-        .front()
-        .into_iter()
-        .chain(
-            panel
-                .reports
-                .values()
-                .filter_map(|report| report.loot_drops.front()),
-        )
-        .map(|drop| drop.receipt)
-        .min();
-    groups.receipts.retain_mut(|group| {
-        replay_items(panel, &mut group.items, group.threshold, |panel, item| {
-            if !group.counted {
-                panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
-                group.counted = true;
-            }
-            queue_alert(&mut panel.pending_drop_alerts, item, group.race);
-            if oldest_displayed.is_some_and(|oldest| oldest <= group.receipt) {
-                deadlines.insert(
-                    (group.receipt, item),
-                    group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
-                );
-            }
-        });
-        !group.items.is_empty()
-    });
-    panel.pending_drop_groups = groups;
-    if deadlines.is_empty() {
+    if panel.pending_drop_groups.is_empty() {
         return;
     }
+    let mut deferred = std::mem::take(&mut panel.pending_drop_groups);
+    let mut tracked_entries = TrackedEntries::new();
+    drain(panel, Arc::make_mut(&mut deferred.0), &mut tracked_entries);
+    panel.pending_drop_groups = deferred;
+    update_deadlines(panel, &tracked_entries);
+}
 
-    let reports = panel
-        .reports
-        .values_mut()
-        .flat_map(|report| &mut report.loot_drops);
-    for drop in panel.loot_drops.iter_mut().chain(reports) {
-        if let Some(&deadline) = deadlines.get(&(drop.receipt, drop.item)) {
-            drop.expires_at = Some(deadline);
+pub(super) fn update_deadlines(panel: &mut Panel, tracked_entries: &TrackedEntries) {
+    if tracked_entries.is_empty() {
+        return;
+    }
+    for history in std::iter::once(&mut panel.loot_drops).chain(
+        panel
+            .reports
+            .values_mut()
+            .map(|report| &mut report.loot_drops),
+    ) {
+        if history
+            .iter()
+            .any(|drop| tracked_entries.contains(&(drop.receipt, drop.item)))
+        {
+            for drop in Arc::make_mut(history) {
+                if tracked_entries.contains(&(drop.receipt, drop.item)) {
+                    drop.expires_at = Some(drop.received_at.saturating_add(TRACKED_DROP_LIFETIME));
+                }
+            }
         }
     }
 }
@@ -206,22 +338,22 @@ pub(super) fn record(
     now: Duration,
     race: Option<NonZeroU32>,
     receipt: u64,
+    tracked: bool,
 ) {
-    if panel.loot_drops.len() == MAX_RECENT {
-        panel.loot_drops.pop_front();
+    let drops = Arc::make_mut(&mut panel.loot_drops);
+    if drops.len() == MAX_RECENT {
+        drops.pop_front();
         panel.omitted_drops = panel.omitted_drops.saturating_add(1);
     }
-    panel.loot_drops.push_back(Drop {
+    drops.push_back(Drop {
         item,
         race,
         count,
         seconds: now.as_secs(),
         receipt,
         // Observed history predates tracking and remains available for later selection.
-        expires_at: panel
-            .loot_tracked
-            .contains(&item)
-            .then(|| now.saturating_add(TRACKED_DROP_LIFETIME)),
+        received_at: now,
+        expires_at: tracked.then(|| now.saturating_add(TRACKED_DROP_LIFETIME)),
     });
 }
 pub fn text(panel: &Panel, now: Duration) -> String {
@@ -306,6 +438,13 @@ pub fn text(panel: &Panel, now: Duration) -> String {
             text,
             "Earlier recent entries omitted: {}. Item counters and minute charts remain available.\r\n",
             panel.omitted_drops
+        );
+    }
+    if panel.pending_drop_values.count() != 0 {
+        let _ = lwrite!(
+            text,
+            "Deferred loot receipts omitted: {}\r\n",
+            panel.pending_drop_values.count()
         );
     }
     if panel.omitted_items != 0 {

@@ -115,7 +115,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence,
                 request.clone(),
                 native,
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(self, None),
                 true,
             )
             .await
@@ -266,7 +266,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence,
                 request,
                 native,
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(self, None),
                 false,
             )
             .await
