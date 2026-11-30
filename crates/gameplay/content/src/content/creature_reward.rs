@@ -818,7 +818,7 @@ const SOURCE_PLAIN_CORPSES: &[(&str, &str)] = &[
 ];
 
 // Crystal keeps rewardBoss enabled, with a plain physical corpse and no private loot table.
-const ISLE_PLAIN_CORPSES: &[(&str, &str)] = &[
+pub(super) const ISLE_PLAIN_CORPSES: &[(&str, &str)] = &[
     ("oteryn:creature.boogey", "oteryn:item.tibia.i9407"),
     ("oteryn:creature.dirtbeard", "oteryn:item.tibia.i9403"),
     ("oteryn:creature.doctor_perhaps", "oteryn:item.tibia.i9402"),
@@ -1657,6 +1657,10 @@ mod protected_loot_tests {
         let mut refused = Vec::new();
         let mut settled = 0;
         for creature in selected {
+            if ISLE_PLAIN_CORPSES.iter().any(|(key, _)| *key == creature) {
+                assert!(bindings[creature].is_none(), "{creature}: unexpected loot");
+                continue;
+            }
             let reference =
                 bindings[creature].ok_or_else(|| format!("{creature}: missing loot"))?;
             let entries = &tables[reference].entries;

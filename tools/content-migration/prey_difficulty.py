@@ -467,9 +467,13 @@ def run_simulation(root, profiles, model):
                         "--creature-profiles", str(creature_path)], cwd=root, check=True)
 
 
-def regenerate(root):
-    """World-tree registration calls this after rebuilding its source shards."""
-    profiles = fresh_profiles(root, refresh_loot=True)
+def regenerate(root, generated=None):
+    """Refresh the model against the current registration candidates."""
+    if generated is None:
+        profiles = fresh_profiles(root, refresh_loot=True)
+    else:
+        profiles = json.loads(generated[PROFILES])
+        (root / LOOT).write_bytes(generated[LOOT])
     model = model_input(root, profiles)
     result = root / RESULTS
     if not result.is_file() or read(root, RESULTS).get("input_sha256") != model["input_sha256"]:

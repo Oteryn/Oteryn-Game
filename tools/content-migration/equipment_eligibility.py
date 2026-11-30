@@ -23,10 +23,22 @@ CLAW_MOVEEVENT_SHA256 = (
 
 
 def load_facts(root):
+    from quest_callback_profiles import canonical_source_inputs
+
     document = json.loads((root / FACTS).read_bytes())
     if document["schema"] != SCHEMA:
         raise ValueError("EQUIPMENT_ELIGIBILITY_FACTS_SCHEMA")
-    return document["records"]
+    # The authenticated Lion's Heart equip event declares only a necklace slot.
+    _, items = canonical_source_inputs(root)
+    (lion_heart,) = [item for item in items if item.get("id") == "21439"]
+    (event,) = lion_heart.findall("attribute[@key='script']")
+    (slot,) = list(event)
+    if event.get("value") != "moveevent" or slot.attrib != {"key": "slot", "value": "necklace"}:
+        raise ValueError("LIONS_HEART_EQUIPMENT_DRIFT")
+    return document["records"] + [{
+        "key": "oteryn:item.tibia.i21439", "pattern_id": 1, "slot": "AMULET",
+        "level": 0, "vocations": [],
+    }]
 
 
 def complete(document, facts):

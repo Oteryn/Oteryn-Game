@@ -640,15 +640,15 @@ def project_spell_catalog(root: Path, generated: dict[str, bytes]) -> None:
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
 
 
-def outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes]:
+def outputs(root: Path = ROOT, *, include_prey: bool = True, regenerate_prey: bool = False) -> dict[str, bytes]:
     from native_profile_composition import compact_native_profile_scope
     from qualification_inputs import appearance_input_scope
 
     with appearance_input_scope(), compact_native_profile_scope():
-        return _outputs(root, include_prey=include_prey)
+        return _outputs(root, include_prey=include_prey, regenerate_prey=regenerate_prey)
 
 
-def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes]:
+def _outputs(root: Path = ROOT, *, include_prey: bool = True, regenerate_prey: bool = False) -> dict[str, bytes]:
     """Prepare the entire registration before writing any file.
 
     Legacy shard counts describe legacy definitions only. Imported collections have
@@ -2060,6 +2060,8 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     if include_prey:
         import prey_difficulty
 
+        if regenerate_prey:
+            prey_difficulty.regenerate(root, generated)
         prey_difficulty.apply_native(root, generated, spell_import.canonical_bytes)
 
     descriptors = spell_import.descriptors(root, generated)
@@ -2126,9 +2128,11 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--regenerate-prey", action="store_true")
     args = parser.parse_args()
-    generated = outputs()
+    generated = outputs(regenerate_prey=args.regenerate_prey)
     if args.check:
         drift = [
             path

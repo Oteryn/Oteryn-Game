@@ -87,9 +87,18 @@ def bind_creatures(generated, creature_path, manifest_path, canonical):
         if name in CORPSES:
             found.add(name)
             details = profile["data"]["profile"]["details"]
-            details["corpse_item"] = dict(
+            corpse = dict(
                 family="Item", key=f"oteryn:item.tibia.i{CORPSES[name]}", revision="definition-r1",
             )
+            if closure := record.get("attack_definitions"):
+                (closure_profile,) = [
+                    candidate for candidate in closure["profiles"]
+                    if candidate["target"] == profile["target"]
+                ]
+                if closure_profile != profile:
+                    raise ValueError(f"Isle of Evil attack closure Creature drift: {name}")
+                closure_profile["data"]["profile"]["details"]["corpse_item"] = corpse
+            details["corpse_item"] = corpse
             if not details["system_eligibility"]["reward_boss"]:
                 raise ValueError(f"Isle of Evil rewardBoss flag drift: {name}")
     if found != CORPSES.keys():

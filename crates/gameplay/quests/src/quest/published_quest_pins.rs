@@ -408,6 +408,72 @@ const CITATION_REFRESHES: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"daec3ae8d16f98a0793bb3fdee1d20baacb36333f8f28bfa06b9f810d7a5c1be"),
         GRAVE_DANGER_PRE_ZELOS,
     ),
+    // The q115 merged content regeneration refreshed source and placement citations.
+    (
+        "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+        hash(b"f4cf57c7e1c006655cecd7fb340d6d0f7a8487f0d0f96b207cc3c70400f79088"),
+        hash(b"7fe3e9a53f0506dce4db177fbffbf995d3a7b5c30f6ae1650910ecff9acf05ce"),
+    ),
+    (
+        "oteryn:quest.ferumbras_ascension_quest",
+        hash(b"54c650f33f7dd5b9d2ef97f5c83420b5ab32a0adf8da185840fdd5e5e826ab3d"),
+        hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"9e97dd8374983aeee32a0d811a16d9fc45bbe9def6dfa00a1ed33a0a2a368687"),
+        hash(b"2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f"),
+    ),
+    (
+        "oteryn:quest.formogar_mine_hoist",
+        hash(b"8e1638b9598278834c2798fea9db3a84692428ac8592af3992f9da749bd8a662"),
+        hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
+    ),
+    (
+        "oteryn:quest.giant_smithhammer_quest",
+        hash(b"057ec8054126e4d616244535e1e8721335ea20c15fdf5673a67173ec95265e14"),
+        hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
+    ),
+    (
+        "oteryn:quest.goblin_merchant_quest",
+        hash(b"806144238d4503de1afea1bf3870b27e75fb4e78dbb91ed6e301c6f7bafd3b2c"),
+        hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
+        hash(b"40d4e2bbcfd283cbc5163c98429878b1ae52a7cd6e8e2aa0565aafec25cc470d"),
+        hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
+        hash(b"1e5998bbe90d9e80ee6a515a13947e4d398e89ae91d639537dbb704d25696151"),
+        GRAVE_DANGER_PRE_ZELOS,
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        hash(b"968531e538613c7a0ad1fd95b356fca10ace91bd26014dae1904ce5c8df72b97"),
+        hash(b"d5d2674b5443b88874c4b864bc012815adc5ef6d89d99da93f00e72dc63525cd"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        hash(b"98057d7f96a33ef342107aede31747ad1ef2625a747fa75147129296e89a6ffe"),
+        hash(b"faab6766a35836e4f9ee56374c2d111e262375ea8fbe03da6c6f531ac98e1bfa"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        hash(b"3fb2b45524d77679297545a73d2a7c172e0ddfa309513610d06f138615a25a5d"),
+        hash(b"64adbc090f3a6fb5d23717f20df5a460637154420ef736f9c01d710d5f4a0867"),
+    ),
+    (
+        "oteryn:quest.hidden_threats_quest",
+        hash(b"10c5f23aa4c9a8b475cb48360a33b12763069ef9eb8371d57e5ea797a0edfac4"),
+        hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
+    ),
+    (
+        "oteryn:quest.hydra_egg_quest",
+        hash(b"f9d81f9438bc0bf6cb5428c9bb761fac29eaeee1aa69486a081d92325d9ccfc7"),
+        hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
+    ),
 ];
 
 type GameplayPredecessors = (&'static str, DefinitionHash, &'static [DefinitionHash]);

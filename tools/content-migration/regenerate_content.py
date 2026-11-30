@@ -141,11 +141,14 @@ AUTHORING_TOOLS = (
     "tools/content-schema/charm-authoring/charm_authoring.py",
     "tools/content-schema/proficiency-authoring/proficiency_authoring.py",
     "tools/content-schema/reward-claim-authoring/reward_claim_authoring.py",
-    "tools/content-schema/encounters/kilmaresh_activity.py",
-    "tools/content-schema/quest-authoring/kilmaresh_investigation.py",
     "tools/content-schema/quest-authoring/first_dragon_activity.py",
     "tools/content-schema/starter-kit-authoring/starter_kit_authoring.py",
     "tools/content-migration/qengine_equipment_audit.py",
+)
+
+ROOT_AUTHORING_TOOLS = (
+    "tools/content-schema/encounters/kilmaresh_activity.py",
+    "tools/content-schema/quest-authoring/kilmaresh_investigation.py",
 )
 
 CHECKS = (
@@ -233,6 +236,7 @@ CHECKS = (
     ["python3", "tools/content-census/item_key_references.py"],
     ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
     *(["python3", tool, "content", "--check"] for tool in AUTHORING_TOOLS),
+    *(["python3", tool, "--check"] for tool in ROOT_AUTHORING_TOOLS),
     ["python3", "tools/content-schema/item-authoring/test_engine_items.py"],
     [
         "python3",
@@ -1200,6 +1204,8 @@ def main() -> int:
             )
         if (ROOT / tool).is_file():
             run(["python3", tool, "content"])
+    for tool in ROOT_AUTHORING_TOOLS:
+        run(["python3", tool])
     # Lower the final Quest tree before its kill bindings and container closure
     # are consumed by native qualification. Completion evidence must see the
     # branch-owned chest transitions in the resulting Claim bodies.
@@ -1234,7 +1240,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/qmech_m24_kill_bindings.py"])
     # Claims above may add complete native container recipes. Rebuild their
     # Item closure only after those final claims exist, before census and pins.
-    run(["python3", "tools/content-migration/register_spell_families.py"])
+    run(["python3", "tools/content-migration/register_spell_families.py", "--regenerate-prey"])
     # Store admission checks the regenerated native Item profiles.
     run(
         [

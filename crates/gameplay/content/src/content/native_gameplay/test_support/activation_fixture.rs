@@ -284,7 +284,7 @@ fn boss_slot_loot_fixture_compiles_kneebiter_row() {
 fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability()
 -> Result<(), String> {
     use crate::content::creature_reward::{
-        LootTablesSection, NoSettlementReason, expected_zamulosh_private_loot,
+        ISLE_PLAIN_CORPSES, LootTablesSection, NoSettlementReason, expected_zamulosh_private_loot,
     };
     use oteryn_gameplay_domain::domain::loot_data::{LootDefinitionRef, LootSelectionAlgorithm};
     let supplied = manifest_input();
@@ -510,16 +510,16 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 }
             }
         }
-        // Glitterscale's body is plain Ground custody. Its loot goes to the
-        // personal chest and does not need a container on the corpse.
+        // Glitterscale and the Isle bosses have plain Ground bodies.
         let plain_body = corpse.filter(|corpse| {
-            policy.definition_key == "oteryn:creature.glitterscale"
-                && corpse.key == "oteryn:item.tibia.i11589"
+            let pair = (policy.definition_key.as_str(), corpse.key.as_str());
+            pair == ("oteryn:creature.glitterscale", "oteryn:item.tibia.i11589")
+                || ISLE_PLAIN_CORPSES.contains(&pair)
         });
         if let Some(corpse) = plain_body {
             let body = source
                 .item_policy(&corpse.key, &corpse.revision)
-                .ok_or("Glitterscale plain corpse policy")?
+                .ok_or("plain reward-boss corpse policy")?
                 .record();
             assert!(body.admission.materializable);
             assert_eq!(
