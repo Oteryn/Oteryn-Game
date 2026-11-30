@@ -402,9 +402,58 @@ pub(super) fn lower_embedded_quest_state(
         .map_err(QuestLoadError::Json)?;
     super::rottin_walls::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    retain_wrath_payback_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
+}
+
+/// Payback adds three transitions over existing tracks and leaves their bounds intact.
+fn retain_wrath_payback_predecessor(catalogue: &mut QuestStateCatalogue) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+
+    let quest = "oteryn:quest.wrath_of_the_emperor_quest";
+    let death = super::death_objectives::load()?
+        .iter()
+        .find(|row| row.key == "oteryn:quest-death/authored-wrath-payback-zalamon")
+        .ok_or("Payback terminal objective")?;
+    let npc = super::reward_callbacks::load()?
+        .into_iter()
+        .find(|row| row.key == "oteryn:quest-reward/chosen/wrath/payback-report")
+        .ok_or("Payback report")?;
+    let digest: String = Sha256::digest(serde_json::to_vec(death).map_err(|e| e.to_string())?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let death_plan = format!("oteryn:quest-death-plan/{digest}");
+    let npc_plan = super::reward_callbacks::reward_rule_key(&npc)?;
+    let mut previous: BTreeMap<_, _> = catalogue
+        .transitions
+        .iter()
+        .filter(|(_, transition)| transition.quest == quest)
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    for key in [
+        "oteryn:quest-callback/authored-wrath-payback-entrance".to_owned(),
+        death.key.clone(),
+        death_plan,
+        npc.key,
+        npc_plan,
+    ] {
+        if previous.remove(&key).is_none() {
+            return Err(format!("missing Payback transition {key}"));
+        }
+    }
+    let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
 }
 
 fn restrict_runtime_scope(
@@ -1139,6 +1188,7 @@ mod tests {
             ),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!("../../../../../content/quests/world-callbacks/wrath-payback.json"),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
         ];
         let mut expected = std::collections::BTreeSet::new();

@@ -626,6 +626,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/too-hot-to-handle.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tower-defence.json"),
     include_str!("../../../../../content/quests/npc-callbacks/vampire-hunter.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/wrath-payback.json"),
 ];
 
 const OUTFIT_COMPLETIONS: &str =
@@ -1668,7 +1669,7 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
     }
 }
 
-fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
+pub(super) fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
     let digest: String = Sha256::digest(value_plan(callback)?)
         .iter()
         .map(|b| format!("{b:02x}"))

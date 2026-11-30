@@ -60,6 +60,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../content/quests/npc-callbacks/tibia-tales.json"),
+    include_str!("../../../../content/quests/npc-callbacks/wrath-payback.json"),
 ];
 #[cfg(test)]
 mod m09_rookie_tests;

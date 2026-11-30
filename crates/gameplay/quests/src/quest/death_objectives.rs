@@ -176,6 +176,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
         for source in [
             include_str!("../../../../../content/quests/authored-death-objectives.json"),
             include_str!("../../../../../content/quests/questpc7-death-objectives.json"),
+            include_str!("../../../../../content/quests/wrath-payback-death-objectives.json"),
         ] {
             for objective in parse(source)? {
                 if !keys.insert(objective.key.clone()) {
