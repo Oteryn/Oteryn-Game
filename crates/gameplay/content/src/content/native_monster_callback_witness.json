@@ -16068,6 +16068,655 @@
           "revision": "definition-r1"
         }
       }
+    },
+    {
+      "attack_definitions": {
+        "profiles": [
+          {
+            "data": {
+              "kind": "Ability",
+              "profile": {
+                "details": {
+                  "effects": [
+                    {
+                      "effect": {
+                        "family": "Effect",
+                        "key": "oteryn:effect.creature.zarcorix_of_yalahar.attack-1",
+                        "revision": "definition-r1"
+                      },
+                      "kind": "Executable"
+                    }
+                  ],
+                  "impact_cue": "canary.sound:effect/102",
+                  "kind": "Melee",
+                  "needs_direction": false,
+                  "needs_target": true,
+                  "range_tiles": 1
+                }
+              }
+            },
+            "target": {
+              "family": "Ability",
+              "key": "oteryn:ability.creature.zarcorix_of_yalahar.attack-1",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Behavior",
+              "profile": {
+                "attacks": [
+                  {
+                    "ability": {
+                      "family": "Ability",
+                      "key": "oteryn:ability.creature.zarcorix_of_yalahar.attack-1",
+                      "revision": "definition-r1"
+                    },
+                    "chance_ppm": 1000000,
+                    "interval_ms": 2000
+                  }
+                ],
+                "movement": {
+                  "can_walk": true,
+                  "pass_through": false,
+                  "push_creatures": false,
+                  "push_items": true,
+                  "pushable": false,
+                  "walks_on_energy": false,
+                  "walks_on_fire": false,
+                  "walks_on_poison": false
+                },
+                "targeting": {
+                  "can_target": true,
+                  "change_target": {
+                    "chance_ppm": 80000,
+                    "interval_ms": 5000
+                  },
+                  "flee_health": 0,
+                  "hostile": true,
+                  "sense_invisible": true,
+                  "static_attack_chance_ppm": 900000,
+                  "strategy_weights": {
+                    "damage": 10,
+                    "health": 10,
+                    "nearest": 70,
+                    "random": 10
+                  },
+                  "target_distance_tiles": 1
+                }
+              }
+            },
+            "target": {
+              "family": "Behavior",
+              "key": "oteryn:behavior.creature.zarcorix_of_yalahar",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Creature",
+              "profile": {
+                "abilities": [
+                  {
+                    "family": "Ability",
+                    "key": "oteryn:ability.creature.zarcorix_of_yalahar.attack-1",
+                    "revision": "definition-r1"
+                  }
+                ],
+                "armor": 0,
+                "details": {
+                  "condition_immunities": [
+                    "invisible",
+                    "paralyze"
+                  ],
+                  "corpse_item": {
+                    "family": "Item",
+                    "key": "oteryn:item.tibia.i18269",
+                    "revision": "definition-r1"
+                  },
+                  "critical_chance_ppm": 0,
+                  "damage_reflection": [
+                    {
+                      "damage_type": "death",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    },
+                    {
+                      "damage_type": "drowning",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    },
+                    {
+                      "damage_type": "earth",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    },
+                    {
+                      "damage_type": "energy",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    },
+                    {
+                      "damage_type": "fire",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    },
+                    {
+                      "damage_type": "holy",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    },
+                    {
+                      "damage_type": "ice",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    },
+                    {
+                      "damage_type": "life_drain",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    },
+                    {
+                      "damage_type": "mana_drain",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    },
+                    {
+                      "damage_type": "physical",
+                      "percent": {
+                        "denominator": 1,
+                        "numerator": 300
+                      }
+                    }
+                  ],
+                  "death_residue": {
+                    "fluid_type": "blood",
+                    "item": {
+                      "family": "Item",
+                      "key": "oteryn:item.tibia.i2886",
+                      "revision": "definition-r1"
+                    }
+                  },
+                  "defense": 0,
+                  "display_name": "Zarcorix Of Yalahar",
+                  "flags": {
+                    "attackable": true,
+                    "health_hidden": false,
+                    "illusionable": false
+                  },
+                  "inspection": "Zarcorix Of Yalahar",
+                  "reference_level": null,
+                  "spawn_eligibility": {
+                    "blocked_by_nearby_players": false,
+                    "ignore_period_underground": false,
+                    "period": "All"
+                  },
+                  "summoning": {
+                    "convinceable": false,
+                    "is_familiar": false,
+                    "summonable": false
+                  },
+                  "system_eligibility": {
+                    "exclusive_prey": false,
+                    "forge": true,
+                    "prey": true,
+                    "reward_boss": false
+                  }
+                },
+                "experience": 0,
+                "health": 99999999,
+                "mitigation": {
+                  "denominator": 100,
+                  "numerator": 191
+                },
+                "resistances": [
+                  {
+                    "damage_type": "death",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 100
+                    }
+                  },
+                  {
+                    "damage_type": "earth",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 100
+                    }
+                  },
+                  {
+                    "damage_type": "energy",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 100
+                    }
+                  },
+                  {
+                    "damage_type": "fire",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 100
+                    }
+                  },
+                  {
+                    "damage_type": "holy",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 100
+                    }
+                  },
+                  {
+                    "damage_type": "ice",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 100
+                    }
+                  },
+                  {
+                    "damage_type": "physical",
+                    "percent": {
+                      "denominator": 1,
+                      "numerator": 100
+                    }
+                  }
+                ],
+                "speed": 100
+              }
+            },
+            "target": {
+              "family": "Creature",
+              "key": "oteryn:creature.zarcorix_of_yalahar",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Effect",
+              "profile": {
+                "damage_type": "physical",
+                "mitigated_by": [
+                  "Armor",
+                  "Shield"
+                ]
+              }
+            },
+            "target": {
+              "family": "Effect",
+              "key": "oteryn:effect.creature.zarcorix_of_yalahar.attack-1",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "data": {
+              "kind": "Formula",
+              "profile": {
+                "formula": "Range",
+                "maximum": 400,
+                "minimum": 0
+              }
+            },
+            "target": {
+              "family": "Formula",
+              "key": "oteryn:formula.creature.zarcorix_of_yalahar.attack-1-1",
+              "revision": "definition-r1"
+            }
+          }
+        ],
+        "records": [
+          {
+            "effects": [
+              {
+                "family": "Effect",
+                "key": "oteryn:effect.creature.zarcorix_of_yalahar.attack-1",
+                "revision": "definition-r1"
+              }
+            ],
+            "identity": {
+              "family": "Ability",
+              "key": "oteryn:ability.creature.zarcorix_of_yalahar.attack-1",
+              "revision": "definition-r1"
+            },
+            "kind": "Ability"
+          },
+          {
+            "client_projection": "ServerOnly",
+            "identity": {
+              "family": "Behavior",
+              "key": "oteryn:behavior.creature.zarcorix_of_yalahar",
+              "revision": "definition-r1"
+            },
+            "kind": "Generic"
+          },
+          {
+            "behavior": {
+              "family": "Behavior",
+              "key": "oteryn:behavior.creature.zarcorix_of_yalahar",
+              "revision": "definition-r1"
+            },
+            "client_projection": "ClientSafe",
+            "identity": {
+              "family": "Creature",
+              "key": "oteryn:creature.zarcorix_of_yalahar",
+              "revision": "definition-r1"
+            },
+            "kind": "Creature",
+            "loot": null,
+            "presentation": {
+              "family": "Presentation",
+              "key": "oteryn:presentation.creature.zarcorix_of_yalahar",
+              "revision": "definition-r1"
+            }
+          },
+          {
+            "client_projection": "ServerOnly",
+            "effect_family": "Damage",
+            "formula": {
+              "family": "Formula",
+              "key": "oteryn:formula.creature.zarcorix_of_yalahar.attack-1-1",
+              "revision": "definition-r1"
+            },
+            "identity": {
+              "family": "Effect",
+              "key": "oteryn:effect.creature.zarcorix_of_yalahar.attack-1",
+              "revision": "definition-r1"
+            },
+            "kind": "Effect"
+          },
+          {
+            "identity": {
+              "family": "Formula",
+              "key": "oteryn:formula.creature.zarcorix_of_yalahar.attack-1-1",
+              "revision": "definition-r1"
+            },
+            "kind": "Formula"
+          }
+        ]
+      },
+      "behavior": {
+        "data": {
+          "kind": "Behavior",
+          "profile": {
+            "attacks": [
+              {
+                "ability": {
+                  "family": "Ability",
+                  "key": "oteryn:ability.creature.zarcorix_of_yalahar.attack-1",
+                  "revision": "definition-r1"
+                },
+                "chance_ppm": 1000000,
+                "interval_ms": 2000
+              }
+            ],
+            "movement": {
+              "can_walk": true,
+              "pass_through": false,
+              "push_creatures": false,
+              "push_items": true,
+              "pushable": false,
+              "walks_on_energy": false,
+              "walks_on_fire": false,
+              "walks_on_poison": false
+            },
+            "targeting": {
+              "can_target": true,
+              "change_target": {
+                "chance_ppm": 80000,
+                "interval_ms": 5000
+              },
+              "flee_health": 0,
+              "hostile": true,
+              "sense_invisible": true,
+              "static_attack_chance_ppm": 900000,
+              "strategy_weights": {
+                "damage": 10,
+                "health": 10,
+                "nearest": 70,
+                "random": 10
+              },
+              "target_distance_tiles": 1
+            }
+          }
+        },
+        "target": {
+          "family": "Behavior",
+          "key": "oteryn:behavior.creature.zarcorix_of_yalahar",
+          "revision": "definition-r1"
+        }
+      },
+      "monster_melee": {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.zarcorix_of_yalahar.attack-1",
+          "revision": "definition-r1"
+        },
+        "chance_ppm": 1000000,
+        "execution_status": "approximate_nonlethal_physical_melee",
+        "interval_ms": 2000,
+        "maximum": 400,
+        "minimum": 0,
+        "source_path": "data-otservbr-global/monster/quests/cults_of_tibia/bosses/zarcorix_of_yalahar.lua",
+        "source_repository": "opentibiabr/canary",
+        "source_revision": "04b83b512114bfd888000d6e1433ed8ecaec7c5b",
+        "source_sha256": "6e331d1d57304434e7ba4675d20a67c707fa59f33caa1c036192c5bf4456587d"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.zarcorix_of_yalahar",
+        "revision": "definition-r1"
+      },
+      "profile": {
+        "data": {
+          "kind": "Creature",
+          "profile": {
+            "abilities": [
+              {
+                "family": "Ability",
+                "key": "oteryn:ability.creature.zarcorix_of_yalahar.attack-1",
+                "revision": "definition-r1"
+              }
+            ],
+            "armor": 0,
+            "details": {
+              "condition_immunities": [
+                "invisible",
+                "paralyze"
+              ],
+              "corpse_item": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i18269",
+                "revision": "definition-r1"
+              },
+              "critical_chance_ppm": 0,
+              "damage_reflection": [
+                {
+                  "damage_type": "death",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                },
+                {
+                  "damage_type": "drowning",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                },
+                {
+                  "damage_type": "earth",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                },
+                {
+                  "damage_type": "energy",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                },
+                {
+                  "damage_type": "fire",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                },
+                {
+                  "damage_type": "holy",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                },
+                {
+                  "damage_type": "ice",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                },
+                {
+                  "damage_type": "life_drain",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                },
+                {
+                  "damage_type": "mana_drain",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                },
+                {
+                  "damage_type": "physical",
+                  "percent": {
+                    "denominator": 1,
+                    "numerator": 300
+                  }
+                }
+              ],
+              "death_residue": {
+                "fluid_type": "blood",
+                "item": {
+                  "family": "Item",
+                  "key": "oteryn:item.tibia.i2886",
+                  "revision": "definition-r1"
+                }
+              },
+              "defense": 0,
+              "display_name": "Zarcorix Of Yalahar",
+              "flags": {
+                "attackable": true,
+                "health_hidden": false,
+                "illusionable": false
+              },
+              "inspection": "Zarcorix Of Yalahar",
+              "reference_level": null,
+              "spawn_eligibility": {
+                "blocked_by_nearby_players": false,
+                "ignore_period_underground": false,
+                "period": "All"
+              },
+              "summoning": {
+                "convinceable": false,
+                "is_familiar": false,
+                "summonable": false
+              },
+              "system_eligibility": {
+                "exclusive_prey": false,
+                "forge": true,
+                "prey": true,
+                "reward_boss": false
+              }
+            },
+            "experience": 0,
+            "health": 99999999,
+            "mitigation": {
+              "denominator": 100,
+              "numerator": 191
+            },
+            "resistances": [
+              {
+                "damage_type": "death",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 100
+                }
+              },
+              {
+                "damage_type": "earth",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 100
+                }
+              },
+              {
+                "damage_type": "energy",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 100
+                }
+              },
+              {
+                "damage_type": "fire",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 100
+                }
+              },
+              {
+                "damage_type": "holy",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 100
+                }
+              },
+              {
+                "damage_type": "ice",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 100
+                }
+              },
+              {
+                "damage_type": "physical",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 100
+                }
+              }
+            ],
+            "speed": 100
+          }
+        },
+        "target": {
+          "family": "Creature",
+          "key": "oteryn:creature.zarcorix_of_yalahar",
+          "revision": "definition-r1"
+        }
+      }
     }
   ],
   "profiles": [
@@ -33744,6 +34393,201 @@
     },
     {
       "data": {
+        "kind": "Creature",
+        "profile": {
+          "abilities": [
+            {
+              "family": "Ability",
+              "key": "oteryn:ability.creature.zarcorix_of_yalahar.attack-1",
+              "revision": "definition-r1"
+            }
+          ],
+          "armor": 0,
+          "details": {
+            "condition_immunities": [
+              "invisible",
+              "paralyze"
+            ],
+            "corpse_item": {
+              "family": "Item",
+              "key": "oteryn:item.tibia.i18269",
+              "revision": "definition-r1"
+            },
+            "critical_chance_ppm": 0,
+            "damage_reflection": [
+              {
+                "damage_type": "death",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              },
+              {
+                "damage_type": "drowning",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              },
+              {
+                "damage_type": "earth",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              },
+              {
+                "damage_type": "energy",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              },
+              {
+                "damage_type": "fire",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              },
+              {
+                "damage_type": "holy",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              },
+              {
+                "damage_type": "ice",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              },
+              {
+                "damage_type": "life_drain",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              },
+              {
+                "damage_type": "mana_drain",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              },
+              {
+                "damage_type": "physical",
+                "percent": {
+                  "denominator": 1,
+                  "numerator": 300
+                }
+              }
+            ],
+            "death_residue": {
+              "fluid_type": "blood",
+              "item": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i2886",
+                "revision": "definition-r1"
+              }
+            },
+            "defense": 0,
+            "display_name": "Zarcorix Of Yalahar",
+            "flags": {
+              "attackable": true,
+              "health_hidden": false,
+              "illusionable": false
+            },
+            "inspection": "Zarcorix Of Yalahar",
+            "reference_level": null,
+            "spawn_eligibility": {
+              "blocked_by_nearby_players": false,
+              "ignore_period_underground": false,
+              "period": "All"
+            },
+            "summoning": {
+              "convinceable": false,
+              "is_familiar": false,
+              "summonable": false
+            },
+            "system_eligibility": {
+              "exclusive_prey": false,
+              "forge": true,
+              "prey": true,
+              "reward_boss": false
+            }
+          },
+          "experience": 0,
+          "health": 99999999,
+          "mitigation": {
+            "denominator": 100,
+            "numerator": 191
+          },
+          "resistances": [
+            {
+              "damage_type": "death",
+              "percent": {
+                "denominator": 1,
+                "numerator": 100
+              }
+            },
+            {
+              "damage_type": "earth",
+              "percent": {
+                "denominator": 1,
+                "numerator": 100
+              }
+            },
+            {
+              "damage_type": "energy",
+              "percent": {
+                "denominator": 1,
+                "numerator": 100
+              }
+            },
+            {
+              "damage_type": "fire",
+              "percent": {
+                "denominator": 1,
+                "numerator": 100
+              }
+            },
+            {
+              "damage_type": "holy",
+              "percent": {
+                "denominator": 1,
+                "numerator": 100
+              }
+            },
+            {
+              "damage_type": "ice",
+              "percent": {
+                "denominator": 1,
+                "numerator": 100
+              }
+            },
+            {
+              "damage_type": "physical",
+              "percent": {
+                "denominator": 1,
+                "numerator": 100
+              }
+            }
+          ],
+          "speed": 100
+        }
+      },
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.zarcorix_of_yalahar",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "data": {
         "kind": "Effect",
         "profile": {
           "damage_type": "physical",
@@ -48385,6 +49229,20 @@
   "source_definitions_sha256": "8a2111d4812a7026bbe9447284f1f27ff13f1f17fb642082ed4e618927d50955",
   "source_events": [
     {
+      "name": "YalahariHealth",
+      "path": "data-global/scripts/quests/cults_of_tibia/creaturescripts_zarcorix_reflect_damage.lua",
+      "repository": "zimbadev/crystalserver",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "4e38e0b4f3cb7bd62dc4cf41ce29d8e91daddcfc1da31ac585bf21069ee59745"
+    },
+    {
+      "name": "CultsFinalLever",
+      "path": "data-global/scripts/quests/cults_of_tibia/actions_bosses_levers.lua",
+      "repository": "zimbadev/crystalserver",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "2a7a50923f2c045de091566c27b6f82d04801f5a8a5485c659682b32b2787fce"
+    },
+    {
       "name": "OutburstCharge",
       "path": "data-otservbr-global/scripts/quests/heart_of_destruction/creaturescripts_outburst_charge.lua",
       "repository": "opentibiabr/canary",
@@ -49376,6 +50234,18 @@
       "target": {
         "family": "Creature",
         "key": "oteryn:creature.zamulosh",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
+      "external_id": "quests/cults_of_tibia/bosses/zarcorix_of_yalahar",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.zarcorix_of_yalahar",
         "revision": "definition-r1"
       }
     },
