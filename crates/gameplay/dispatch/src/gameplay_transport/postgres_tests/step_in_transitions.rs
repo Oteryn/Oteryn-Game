@@ -2,9 +2,13 @@ use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures::{callback, local, wire, world_cells};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
-use crate::foundation::{ChannelRuntimeV1, GameSessionId, NodeId};
+use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
+use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, GameSessionId, NodeId};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
-use oteryn_gameplay_quests::quest::{loader, world_callbacks::Position};
+use oteryn_gameplay_quests::quest::{
+    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
+    world_callbacks::Position,
+};
 use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
     encode_step_intent,
@@ -175,21 +179,57 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             .bind(server.as_slice()).bind(client.as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
-        owner.admit_quest_session(&admitted).await;
         if eligible {
             let guard = callback.storage.first().ok_or("Counterspell guard")?;
-            let inserted = sqlx::query(
-                "INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision)
-                 SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
-            )
-            .bind(fence.character_id.as_bytes().as_slice())
-            .bind(&guard.track)
-            .bind(&callback.quest)
-            .bind(guard.minimum)
-            .execute(&h.pool)
-            .await?;
-            assert_eq!(inserted.rows_affected(), 1);
+            let key = "oteryn:quest-transition/fixture/counterspell-completed";
+            let catalogue = owner.quest_catalogue.as_deref().ok_or("quest catalogue")?;
+            let catalogue = std::sync::Arc::new(
+                catalogue
+                    .with_fixture_transition(QuestTransition {
+                        world_change: None,
+                        key: key.into(),
+                        quest: callback.quest.clone(),
+                        effects: vec![QuestEffect {
+                            track: guard.track.clone(),
+                            from: QuestComparison::Any,
+                            effect: QuestEffectKind::Set(guard.minimum),
+                        }],
+                        completes: false,
+                        experience: None,
+                    })
+                    .map_err(debug)?,
+            );
+            let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+            let seeded = slot
+                .commit_quest_transition(
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    QuestTransitionRequest {
+                        transition_key: key.into(),
+                        cause: QuestCause::Command(CommandRef::new(
+                            session,
+                            CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+                        )),
+                    },
+                    catalogue.clone(),
+                )
+                .await
+                .map_err(debug)?;
+            assert!(matches!(seeded, QuestTransitionOutcome::Committed(_)));
+            drop(slot);
+            owner.quest_catalogue = Some(catalogue);
+            admitted.item_fence = Some(
+                owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(|()| "fence")?
+                    .ok_or("seeded Counterspell fence")?
+                    .item_fence(),
+            );
         }
+        owner.admit_quest_session(&admitted).await;
         let before = h
             .root
             .read_character_quest_state(&authority, fence.character_id)
