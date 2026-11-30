@@ -1747,7 +1747,7 @@ pub fn movement_speed_with(
             .conditions
             .speed_delta_at(now)
             .saturating_add(other_delta),
-        equipment_speed,
+        equipment_speed.saturating_add(i64::from(state.imbuement_speed)),
     )
 }
 
@@ -1855,6 +1855,12 @@ pub fn is_presentation_only(profile: &EffectProfile) -> bool {
 }
 
 impl PlayerSpellState {
+    /// Replace the contribution from a current, fenced worn equipment snapshot.
+    pub fn install_equipped_imbuement_bonuses(&mut self, skills: [u32; 8], speed: i32) {
+        self.imbuement_skills = skills;
+        self.imbuement_speed = speed;
+    }
+
     pub fn owned_skill_adjustments(
         &self,
         now_us: u64,
@@ -1865,6 +1871,7 @@ impl PlayerSpellState {
             .ok_or(SpellCastDisposition::Rejected)?;
         let wheel = self.wheel_effects_at(now_us);
         Ok(OwnedSkillAdjustments {
+            imbuement_skills: self.imbuement_skills,
             wheel_skills: std::array::from_fn(|index| {
                 wheel.map_or(0, |effects| effects.skill_bonus(index))
             }),
@@ -1928,6 +1935,7 @@ impl PlayerSpellState {
 /// Every percent delta is computed from the independently provided immutable base.
 #[derive(Debug, Clone, Copy)]
 pub struct OwnedSkillAdjustments {
+    imbuement_skills: [u32; 8],
     wheel_skills: [u32; 7],
     wheel_magic: u32,
     native: oteryn_gameplay_foundation::foundation::condition::SkillAdjustments,
@@ -1935,6 +1943,11 @@ pub struct OwnedSkillAdjustments {
     source: oteryn_gameplay_domain::domain::condition::attributes::AttributeModifiers,
 }
 impl OwnedSkillAdjustments {
+    pub fn with_imbuement_skills(mut self, skills: [u32; 8]) -> Self {
+        self.imbuement_skills = skills;
+        self
+    }
+
     /// Casts replace the actor cache with their same-transaction Wheel/Atelier projection.
     pub fn with_wheel(
         mut self,
@@ -1949,6 +1962,7 @@ impl OwnedSkillAdjustments {
     fn adjust(
         base: u32,
         native: i32,
+        imbuement: u32,
         modifier: Option<oteryn_gameplay_domain::domain::condition::attributes::AttributeModifier>,
     ) -> Option<u32> {
         use oteryn_gameplay_domain::domain::condition::attributes::AttributeModifier;
@@ -1962,15 +1976,22 @@ impl OwnedSkillAdjustments {
                 i128::from(base) * (i128::from(percent) - 100) / 100
             }
         };
-        u32::try_from((i128::from(base) + i128::from(native) + source).max(0)).ok()
+        u32::try_from(
+            (i128::from(base) + i128::from(native) + i128::from(imbuement) + source).max(0),
+        )
+        .ok()
     }
     pub fn adjust_magic_level(self, base: u32) -> Option<u32> {
-        Self::adjust(base, self.native.magic_level, self.source.magic_points)?
-            .checked_add(self.wheel_magic)
+        Self::adjust(
+            base,
+            self.native.magic_level,
+            self.imbuement_skills[7],
+            self.source.magic_points,
+        )?
+        .checked_add(self.wheel_magic)
     }
     pub fn adjust_shielding(self, base: u32) -> Option<u32> {
-        Self::adjust(base, self.native.shielding, self.source.shielding)?
-            .checked_add(self.wheel_skills[5])
+        self.adjust_skill(base, 5)
     }
     pub fn adjust_skill(self, base: u32, index: usize) -> Option<u32> {
         let (native, modifier) = match index {
@@ -1981,8 +2002,9 @@ impl OwnedSkillAdjustments {
             6 => (0, self.source.fishing),
             _ => return None,
         };
-        let value =
-            Self::adjust(base, native, modifier)?.checked_add(*self.wheel_skills.get(index)?)?;
+        let imbuement = self.imbuement_skills[index];
+        let value = Self::adjust(base, native, imbuement, modifier)?
+            .checked_add(self.wheel_skills[index])?;
         if index == 0 {
             value.checked_add(base.checked_mul(self.justice_percent)? / 100)
         } else {

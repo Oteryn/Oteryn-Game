@@ -60,10 +60,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         let mut clocks = self.states.timed_items.imbuements.lock().await;
-        let has_combat_effects = observed
+        let has_equipment_effects = observed
             .iter()
             .chain(clocks.get(&session).into_iter().flat_map(|c| &c.observed))
-            .any(|b| matches!(b.category, 0 | 2..=7 | 10..=12 | 20..=25));
+            .any(|b| matches!(b.category, 0 | 2..=7 | 9..=25));
         let clock = clocks.entry(session).or_insert_with(|| ImbuementClock {
             at_ms: now,
             observed: observed.clone(),
@@ -156,7 +156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         clock.at_ms = now;
         drop(clocks);
-        if !has_combat_effects {
+        if !has_equipment_effects {
             return true;
         }
         self.refresh_clock_equipment_effects(

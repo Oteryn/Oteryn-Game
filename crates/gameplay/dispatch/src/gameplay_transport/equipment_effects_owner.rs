@@ -14,6 +14,7 @@ use oteryn_gameplay_domain::domain::death::EquipmentSlot;
 use oteryn_gameplay_items::equipment_effects::{
     EquipmentEffectInput, EquipmentEffects, derive_equipment_effects,
 };
+use oteryn_gameplay_items::imbuement::{ImbuementBonus, imbuement_bonus};
 
 /// Durable slot codes are neither wire discriminants nor death draw indexes.
 fn canonical_slot(slot: u8) -> Option<(EquipmentSlot, ReferenceEquipmentSlot)> {
@@ -82,6 +83,8 @@ fn equipment_effects_inner(
     if equipment.content_digest != content.source_digest() {
         return None;
     }
+    let mut imbuement_skills = [0_u32; 8];
+    let mut imbuement_speed = 0_i32;
     let inputs = equipment
         .items
         .iter()
@@ -139,9 +142,31 @@ fn equipment_effects_inner(
                 .filter(|b| b.item == item.item_instance_id && b.remaining_ms > 0)
             {
                 use crate::content::ReferenceResistanceKind as Kind;
-                use oteryn_gameplay_content::content::item_abilities::ItemAbility;
-                // Durable categories are the native catalogue family minus one, not Canary's
-                // XML category ids. Only the six admitted protection families contribute.
+                use oteryn_gameplay_content::content::item_abilities::{AbilitySkill, ItemAbility};
+                if input.contributes_speed()
+                    && let Some(bonus) = imbuement_bonus(installed.category, installed.tier)
+                {
+                    match bonus {
+                        ImbuementBonus::Speed(points) => {
+                            imbuement_speed = imbuement_speed.checked_add(points)?;
+                        }
+                        ImbuementBonus::Skill { skill, points } => {
+                            let index = match skill {
+                                AbilitySkill::Fist => 0,
+                                AbilitySkill::Club => 1,
+                                AbilitySkill::Sword => 2,
+                                AbilitySkill::Axe => 3,
+                                AbilitySkill::Distance => 4,
+                                AbilitySkill::Shield => 5,
+                                AbilitySkill::MagicLevel => 7,
+                            };
+                            imbuement_skills[index] =
+                                imbuement_skills[index].checked_add(points)?;
+                        }
+                        ImbuementBonus::CapacityPercent(_) => continue,
+                    }
+                }
+                // Durable categories are the native catalogue family minus one.
                 let element = match installed.category {
                     2 => Kind::Death,
                     3 => Kind::Earth,
@@ -172,7 +197,10 @@ fn equipment_effects_inner(
             Some(input)
         })
         .collect::<Option<Vec<_>>>()?;
-    derive_equipment_effects(inputs)
+    let mut effects = derive_equipment_effects(inputs)?;
+    effects.imbuement_skills = imbuement_skills;
+    effects.imbuement_speed = imbuement_speed;
+    Some(effects)
 }
 
 fn in_own_slot(
@@ -634,6 +662,7 @@ fn equipped_offence_inner(
 /// The 413 equippable production profiles have known zero raw speed. The two potion profiles
 /// (i266, i285) have unknown native attributes and are never equippable, so never contribute.
 /// Preserve unavailable speed on contributors; the raw value never supplies a sum.
+/// The live imbuement term is installed separately by the fenced equipment owner.
 pub(in crate::gameplay_transport) fn speed_term(
     equipment: &EquipmentSnapshot,
     content: &NativeGameplayState,
@@ -909,6 +938,7 @@ fn install_prepared_effects(
     mantra: u32,
 ) {
     state.install_equipped_mantra(mantra);
+    state.install_equipped_imbuement_bonuses(effects.imbuement_skills, effects.imbuement_speed);
     state.install_equipped_physical_protection(physical_protection(&effects));
     use crate::content::ReferenceResistanceKind as Kind;
     for kind in [

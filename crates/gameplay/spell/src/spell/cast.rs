@@ -131,6 +131,8 @@ pub struct PlayerSpellState {
     pub(super) stance_key: Option<String>,
     pub(super) pending_stance: Option<Box<super::stance_execution::PreparedStance>>,
     pub(super) owned_skills: Option<[u16; 7]>,
+    pub(super) imbuement_skills: [u32; 8],
+    pub(super) imbuement_speed: i32,
     /// Projection of the current committed Wheel allocation and gem vessels.
     pub(super) wheel_effects: oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects,
     /// Exact hand facts from the existing committed equipment owner.
@@ -244,6 +246,8 @@ impl PlayerSpellState {
                 virtue_party: Default::default(),
                 equipped_mantra: 0,
                 equipped_armor: 0,
+                imbuement_skills: [0; 8],
+                imbuement_speed: 0,
                 equipped_mana_shield: false,
                 equipped_invisible: false,
                 equipped_defence: None,

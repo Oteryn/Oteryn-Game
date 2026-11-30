@@ -384,6 +384,8 @@ impl PlayerSpellState {
             && self.premium_current == before.premium_current
             && self.premium_valid_until_micros == before.premium_valid_until_micros
             && self.owned_skills == before.owned_skills
+            && self.imbuement_skills == before.imbuement_skills
+            && self.imbuement_speed == before.imbuement_speed
             && self.wheel_effects == before.wheel_effects
             && self.wheel_gift == before.wheel_gift
             && self.wheel_equipment == before.wheel_equipment

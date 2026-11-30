@@ -129,7 +129,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let now = self.owner_now().get();
                     let (effects, _, _, _, _, equipment) = equipment.as_ref()?;
                     state.owned_effective_skills(&build, now).ok()?;
-                    let adjustments = state.owned_skill_adjustments(now).ok()?;
+                    let adjustments = state
+                        .owned_skill_adjustments(now)
+                        .ok()?
+                        .with_imbuement_skills(effects.imbuement_skills);
                     let mut values = [0; 8];
                     values[0] = adjustments.adjust_magic_level(u32::from(loyalty_levels[0]))?;
                     for (index, (value, loyal)) in
