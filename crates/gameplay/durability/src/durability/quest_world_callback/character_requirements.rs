@@ -3,6 +3,7 @@
 //! requirements. Promotion uses the permanent purchase owner, not a session vocation.
 use crate::{domain::CharacterId, durability::DurabilityError};
 use oteryn_gameplay_quests::quest::world_callbacks::CharacterRequirements;
+use oteryn_protocol_oteryn::item_view::{EquipmentSlot, durable_slot};
 
 pub(super) async fn satisfied(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -20,6 +21,32 @@ pub(super) async fn satisfied(
         .fetch_one(&mut **tx)
         .await?;
     Ok(usize::try_from(held).ok() == Some(requirements.blessings.len()))
+}
+
+pub(super) async fn equipped_head_matches(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: super::CurrentCharacterGameplayFence,
+    appearances: &[u16],
+) -> Result<bool, DurabilityError> {
+    let keys = appearances
+        .iter()
+        .map(|appearance| format!("oteryn:item.tibia.i{appearance}"))
+        .collect::<Vec<_>>();
+    let head = durable_slot(EquipmentSlot::Head).ok_or(DurabilityError::InvalidStoredState)?;
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_equipment_slots s
+         JOIN game_item_instances i USING (item_instance_id)
+         WHERE s.character_id=encode($1,'hex')::uuid AND s.slot=$2
+         AND s.world_id=encode($3,'hex')::uuid AND i.world_id=s.world_id
+         AND i.lifecycle=1 AND i.definition_family='Item'
+         AND i.definition_production_key=ANY($4::text[]))",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(i16::from(head))
+    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+    .bind(&keys)
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 /// The existing Premium owner evaluates its native account fence inside this transaction.
@@ -117,7 +144,7 @@ mod tests {
                 // The production quest writer already owns this root before consume().
                 sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
                     .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                let mut requirements = CharacterRequirements { premium: false, promoted: true, blessings: vec![] };
+                let mut requirements = CharacterRequirements { premium: false, promoted: true, blessings: vec![], equipped_head_any_of: None };
                 assert!(!satisfied(&mut tx, character, &requirements).await?);
                 // A deferred purchase FK is deliberately never committed: this fixture
                 // tests observation, not the independent promotion purchase owner.

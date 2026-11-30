@@ -16,6 +16,9 @@ pub struct CharacterRequirements {
     pub promoted: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blessings: Vec<String>,
+    /// Accepted native item appearances in the currently equipped head slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipped_head_any_of: Option<Vec<u16>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_any: Option<StepAny>,
 }
@@ -67,10 +70,33 @@ pub(super) fn step_any_admitted(callback: &super::Callback) -> bool {
 }
 
 impl CharacterRequirements {
+    pub(super) fn has_equipped_head(&self) -> bool {
+        self.equipped_head_any_of.is_some()
+    }
+
+    pub(super) fn admits(&self, callback: &super::Callback) -> bool {
+        self.valid()
+            && callback.actor_kind == super::ActorKind::Player
+            && if self.step_any.is_some() {
+                step_any_admitted(callback)
+            } else if self.has_equipped_head() {
+                callback.trigger == super::Trigger::StepIn
+                    && callback.is_read_only()
+                    && !callback.requires_world_admission
+                    && !callback.reversible
+                    && !self.premium
+                    && !self.promoted
+                    && self.blessings.is_empty()
+            } else {
+                callback.requires_world_admission
+            }
+    }
+
     pub(super) fn valid(&self) -> bool {
         if let Some(gate) = &self.step_any {
             return !self.premium
                 && !self.promoted
+                && !self.has_equipped_head()
                 && self.blessings.is_empty()
                 && (1..=4).contains(&gate.carried_items.len())
                 && gate.carried_items.iter().collect::<BTreeSet<_>>().len()
@@ -79,7 +105,12 @@ impl CharacterRequirements {
                     key.starts_with("oteryn:item.") && crate::quest::valid_quest_key(key)
                 });
         }
-        (self.premium || self.promoted || !self.blessings.is_empty())
+        (self.premium || self.promoted || !self.blessings.is_empty() || self.has_equipped_head())
+            && self.equipped_head_any_of.as_ref().is_none_or(|items| {
+                (1..=8).contains(&items.len())
+                    && !items.contains(&0)
+                    && items.iter().collect::<BTreeSet<_>>().len() == items.len()
+            })
             && self.blessings.len() <= 8
             && self.blessings.iter().all(|key| {
                 key.len() <= 128
@@ -222,6 +253,62 @@ pub(super) fn entry_initial(callback: &super::Callback, storage: &super::Storage
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn calassa_dive_is_a_read_only_equipped_head_step() -> Result<(), String> {
+        let dive = super::super::load()?
+            .into_iter()
+            .find(|callback| callback.key == "oteryn:quest-callback/explorer-society-calassa-dive")
+            .ok_or("missing Calassa dive")?;
+        assert_eq!(dive.trigger, super::super::Trigger::StepIn);
+        assert_eq!(dive.selector.action, Some(2070));
+        assert_eq!(
+            dive.character_requirements
+                .as_ref()
+                .and_then(|requirements| requirements.equipped_head_any_of.as_deref()),
+            Some([5460, 11585, 13995].as_slice())
+        );
+        assert!(dive.return_on_failure);
+        assert!(dive.is_read_only());
+        assert!(!dive.requires_durable_commit());
+        Ok(())
+    }
+
+    #[test]
+    fn equipped_head_step_rejects_invalid_requirements_and_triggers() -> Result<(), String> {
+        use serde_json::json;
+        let dive = super::super::load()?
+            .into_iter()
+            .find(|callback| callback.has_equipped_head_requirement())
+            .ok_or("missing equipped head callback")?;
+        let original = serde_json::to_value(dive).map_err(|error| error.to_string())?;
+        for items in [
+            json!([]),
+            json!([0]),
+            json!([5460, 5460]),
+            json!([1, 2, 3, 4, 5, 6, 7, 8, 9]),
+        ] {
+            let mut row = original.clone();
+            row["character_requirements"]["equipped_head_any_of"] = items;
+            assert!(
+                super::super::parse(&json!({"schema": 1, "callbacks": [row]}).to_string()).is_err()
+            );
+        }
+        for (field, value) in [
+            ("trigger", json!("use")),
+            ("return_on_failure", json!(false)),
+        ] {
+            let mut row = original.clone();
+            row[field] = value;
+            assert!(
+                super::super::parse(&json!({"schema": 1, "callbacks": [row]}).to_string()).is_err()
+            );
+        }
+        assert!(
+            super::super::parse(&json!({"schema": 1, "callbacks": [original]}).to_string()).is_ok()
+        );
+        Ok(())
+    }
+
     #[test]
     fn step_any_erayo_entry_is_registered() -> Result<(), String> {
         let callbacks = super::super::embedded_callbacks()?;

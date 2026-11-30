@@ -650,10 +650,16 @@ impl Callback {
     /// A pure quest-state predicate, with no Quest mutation or receipt.
     #[must_use]
     pub fn is_read_only(&self) -> bool {
-        !self.storage.is_empty()
+        (!self.storage.is_empty() || self.has_equipped_head_requirement())
             && self.operation_count() == 0
             && (self.storage.iter().all(|storage| storage.read_only)
                 || self.legacy_phantom_army_passage())
+    }
+
+    pub fn has_equipped_head_requirement(&self) -> bool {
+        self.character_requirements
+            .as_ref()
+            .is_some_and(CharacterRequirements::has_equipped_head)
     }
 
     // Crystal movements_teleport.lua:8-25 only reads the access flag. Main-era
@@ -1229,6 +1235,12 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 .effects
                 .teleport_effect
                 .is_some_and(|effect| effect == 0 || effect > 255 || (callback.teleport.is_none() && callback.step_any().is_none()))
+            || callback.effects.failure_teleport_effect.is_some_and(|effect| {
+                !(1..=255).contains(&effect)
+                    || callback.trigger != Trigger::StepIn
+                    || !callback.return_on_failure
+                    || callback.teleport.is_none()
+            })
             || (callback.actor_kind == ActorKind::Monster
                 && (callback.selector.position.is_none()
                     || callback.trigger == Trigger::Use
@@ -1360,7 +1372,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         })
                 })
             })
-            || ((callback.legacy_phantom_army_passage()
+            || ((callback.has_equipped_head_requirement()
+                || callback.legacy_phantom_army_passage()
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
@@ -1468,15 +1481,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || callback
                 .character_requirements
                 .as_ref()
-                .is_some_and(|requirements| {
-                    !requirements.valid()
-                        || if requirements.step_any.is_some() {
-                            !character_requirements::step_any_admitted(callback)
-                        } else {
-                            !callback.requires_world_admission
-                                || callback.actor_kind != ActorKind::Player
-                        }
-                })
+                .is_some_and(|requirements| !requirements.admits(callback))
             || callback.present.len() > MAX_EFFECTS
             || callback
                 .present

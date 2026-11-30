@@ -3270,6 +3270,50 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/explorer-society-calassa-dive",
+      "quest": "oteryn:quest.the_explorer_society_quest",
+      "trigger": "step_in",
+      "selector": {
+        "action": 2070,
+        "appearance": 470
+      },
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 31914,
+        "y": 32713,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "character_requirements": {
+        "equipped_head_any_of": [
+          5460,
+          11585,
+          13995
+        ]
+      },
+      "return_on_failure": true,
+      "failure_message": "You must wear an underwater exploration helmet in order to dive.",
+      "success_message": "You enter the realm of Calassa.",
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 31914,
+            "y": 32713,
+            "floor": -12
+          },
+          "effect": 54
+        },
+        "teleport_effect": 12,
+        "failure_teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/movements_calassa.lua:3-25",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:350-357"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/explorer-society-charge-25018-1",
       "quest": "oteryn:quest.the_explorer_society_quest",
       "trigger": "use",

@@ -48,6 +48,30 @@
   "bindings": [
     {
       "position": [
+        31914,
+        32716,
+        6
+      ],
+      "item": 470,
+      "attribute": "action",
+      "action": 2070,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 351
+    },
+    {
+      "position": [
+        31915,
+        32716,
+        6
+      ],
+      "item": 470,
+      "attribute": "action",
+      "action": 2070,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 351
+    },
+    {
+      "position": [
         31973,
         32905,
         10
