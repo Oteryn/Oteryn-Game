@@ -117,10 +117,15 @@ fn event_and_store_boost_add_before_stamina() {
     );
     assert_eq!(
         hunting_experience_for_shares(1400, (700, 0), 40, 50, 2520, true, 50),
-        Ok(3_045)
+        Ok(3_255)
     );
     assert_eq!(
         hunting_experience_for_shares(1400, (700, 350), 40, 50, 2520, true, 50),
-        Ok(3_570)
+        Ok(3_780)
+    );
+    // Ordinary: 101 * 1.4 * (1 + .75 + .5). Add 101 event XP before green stamina.
+    assert_eq!(
+        hunting_experience_for_shares(202, (101, 0), 40, 75, 2520, true, 26),
+        Ok(628)
     );
 }

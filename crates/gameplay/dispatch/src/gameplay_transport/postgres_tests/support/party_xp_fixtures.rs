@@ -1670,9 +1670,9 @@ async fn scenario(
         .sum::<i64>();
     // Every Character here is level 1: the Global low-level bonus (+100%) doubles each award.
     if event_modifiers {
-        // The second member's 40% Prey, 50% Store and low-level bonuses
-        // use the neutral share. Low stamina halves the combined award.
-        assert_eq!((first_award, second_award), (8, 5));
+        // The second member's neutral share is 3. Apply 40% Prey, then
+        // 50% Store and 100% low-level bonuses, add 2 event XP and halve for stamina.
+        assert_eq!((first_award, second_award), (8, 6));
     } else if double_experience {
         // The event share rounds to 7 before the low-level bonus adds the neutral share of 4.
         assert_eq!((first_award, second_award), (11, 11));

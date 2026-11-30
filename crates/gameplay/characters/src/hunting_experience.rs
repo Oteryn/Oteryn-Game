@@ -96,12 +96,11 @@ fn hunting_experience_from_shares(
     let prey = i128::from(prey_percent);
     let boost = i128::from(xp_boost_percent);
     let low_level = low_level_bonus_1200ths(level);
-    let numerator = if let Some((event_share, world_bonus)) = event {
-        (event_share + i128::from(world_bonus) * 100) * 1200
-            + share * (1200 * (prey + boost) + 100 * low_level)
-    } else {
-        share * (100 + prey) * (1200 + 12 * boost + low_level)
-    };
+    let ordinary_numerator = share * (100 + prey) * (1200 + 12 * boost + low_level);
+    let event_delta = event.map_or(0, |(event_share, world_bonus)| {
+        (event_share - share * 100 + i128::from(world_bonus) * 100) * 1200
+    });
+    let numerator = ordinary_numerator + event_delta;
     let (stamina_numerator, stamina_denominator) = if stamina_minutes == 0 {
         (0, 1)
     } else if stamina_minutes <= 840 {
