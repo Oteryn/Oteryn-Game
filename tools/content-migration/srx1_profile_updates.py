@@ -10,6 +10,91 @@ MAX_ITEM_PROFILES = 20 * 1024 * 1024  # native_gameplay::MAX_ITEM_PROFILES
 LEGACY_ITEM_PROFILE_ENCODING_LIMIT = 16 * 1024 * 1024
 
 
+# Crystal 201189f8 items.xml:7326-7338,7365-7379,7490-7503. The canonical
+# definitions already carry the durations and equip/deequip targets.
+CONDITION_RINGS = {
+    3086: (3049, [("INVISIBILITY", "BOOLEAN", True)]),
+    3089: (3052, [
+        ("HEALTH_GAIN", "SIGNED_POINTS", 2),
+        ("HEALTH_TICKS", "MILLISECONDS", 6000),
+        ("MANA_GAIN", "SIGNED_POINTS", 8),
+        ("MANA_TICKS", "MILLISECONDS", 6000),
+    ]),
+    3100: (3098, [
+        ("HEALTH_GAIN", "SIGNED_POINTS", 6),
+        ("HEALTH_TICKS", "MILLISECONDS", 6000),
+        ("MANA_GAIN", "SIGNED_POINTS", 24),
+        ("MANA_TICKS", "MILLISECONDS", 6000),
+    ]),
+}
+
+
+def condition_ring_updates(root, base):
+    def key(item):
+        return f"oteryn:item.tibia.i{item}"
+
+    def known(value):
+        return {"state": "KNOWN", "value": value}
+
+    active_keys = {key(item) for item in CONDITION_RINGS}
+    definitions = {}
+    for path in (root / "content/items/definitions").glob("items-*.json"):
+        for row in json.loads(path.read_bytes())["records"]:
+            definition = row["definition"]
+            if definition["identity"]["key"] in active_keys:
+                definitions[definition["identity"]["key"]] = definition
+    bindings = json.loads((root / "imports/crystalserver/bindings/items.json").read_bytes())
+    exact = {
+        row["target"]["key"]: row for row in bindings["bindings"]
+        if row["disposition"] == "EXACT" and row["target"]["key"] in active_keys
+    }
+    profiles = {row["production_definition"]["production_key"]: row for row in base["records"]}
+    updates = []
+    for active, (inactive, modifiers) in CONDITION_RINGS.items():
+        carried = profiles[key(inactive)]
+        definition = definitions[key(active)]
+        identity = definition["identity"]
+        if exact[key(active)]["target"] != identity:
+            raise ValueError(f"CONDITION_RING_BINDING:{active}")
+        # Reuse the qualified base slot, eligibility and physical admission.
+        # Preserve any existing worn-form attributes and provenance.
+        source = profiles.get(key(active), carried)
+        row = copy.deepcopy(source)
+        semantics = copy.deepcopy(definition["semantics"])
+        for field in ("equipment", "physical", "container", "stack", "charges"):
+            semantics[field] = copy.deepcopy(carried["semantics"][field])
+        semantics["temporal"]["value"]["decay_target"] = {"state": "NOT_APPLICABLE"}
+        semantics["skill_modifiers"] = known({"modifiers": known([
+            {
+                "kind": kind,
+                "parameter": known({"kind": parameter, "value": value}),
+                "evaluation_phase": {"state": "UNKNOWN"},
+                "priority": {"state": "UNKNOWN"},
+                "target_domain": {"state": "UNKNOWN"},
+            }
+            for kind, parameter, value in modifiers
+        ])})
+        row["authoring"]["item"] = identity
+        row["semantics"] = semantics
+        row["production_definition"] = {
+            "family": identity["family"], "production_key": identity["key"],
+            "revision_ref": identity["revision"],
+        }
+        row["production_binding"] = exact[key(active)]
+        updates.append(compact_item_record(row))
+    return updates
+
+
+def with_condition_ring_updates(root, base, updates, order):
+    ring_updates = condition_ring_updates(root, base)
+    keys = {row["production_definition"]["production_key"] for row in ring_updates}
+    return sorted(
+        [row for row in updates if row["production_definition"]["production_key"] not in keys]
+        + ring_updates,
+        key=order,
+    )
+
+
 def compact_item_record(row):
     """Omit only facts that the native decoder defaults to the same value."""
     attributes = row["attributes"]
@@ -177,7 +262,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     document = {
         "schema": "OTERYN_NATIVE_ITEM_UPDATES/v1",
         "base_sha256": hashlib.sha256(base).hexdigest(),
-        "records": sorted(updates, key=order),
+        "records": with_condition_ring_updates(root, original_document, updates, order),
     }
 
     def encode_updates():
@@ -213,3 +298,47 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     }
     generated[PATH] = data
     generated[manifest_path] = canonical(manifest)
+
+
+if __name__ == "__main__":
+    # Scoped refresh for ring-only changes against the existing profile supplement.
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--write-rings", action="store_true")
+    mode.add_argument("--check-rings", action="store_true")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[2]
+    manifest_path = root / "content/spells.manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    update_path = root / PATH
+    base_bytes = (root / "content" / manifest["item_profiles"]["path"]).read_bytes()
+    current = update_path.read_bytes()
+    updates = json.loads(current)
+    if hashlib.sha256(base_bytes).hexdigest() != updates["base_sha256"]:
+        raise ValueError("SRX1_ITEM_UPDATE_BASE")
+    if hashlib.sha256(current).hexdigest() != manifest["item_profile_updates"]["sha256"]:
+        raise ValueError("SRX1_ITEM_UPDATE_PIN")
+
+    def order(row):
+        number = int(row["production_definition"]["production_key"].rsplit(".i", 1)[1])
+        return number == 40450, number
+
+    def canonical(value):
+        return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+    updates["records"] = with_condition_ring_updates(
+        root, json.loads(base_bytes), updates["records"], order
+    )
+    data = canonical(updates)
+    if len(data) > 200_000 or len(updates["records"]) > 128:
+        raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
+    if args.write_rings:
+        manifest["item_profile_updates"]["sha256"] = hashlib.sha256(data).hexdigest()
+        update_path.write_bytes(data)
+        manifest_path.write_bytes(canonical(manifest))
+    elif data != current:
+        raise SystemExit("Condition ring profiles need regeneration")
+    print("Condition ring profiles and manifest pin verified")

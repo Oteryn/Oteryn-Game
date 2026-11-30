@@ -61,6 +61,10 @@ pub struct ToolRefusal {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<super::ConditionEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creature_removal: Option<super::CreatureRemoval>,
     /// Feedback when only this storage guard refuses the selected carried tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_refusal: Option<ToolRefusal>,

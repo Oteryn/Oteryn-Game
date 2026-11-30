@@ -31,7 +31,7 @@ pub const BLANK_IMBUEMENT_SCROLL_ITEM_ID: u32 = 51_442;
 pub const BLANK_IMBUEMENT_SCROLL_GOLD: u64 = 25_000;
 pub const BLANK_IMBUEMENT_SCROLL_TOMES: u32 = 5;
 
-/// The recipe carried by a filled scroll. Basic imbuements have no scroll on Global.
+/// The recipe carried by a filled scroll.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImbuementScroll {
     pub item_id: u32,
@@ -39,7 +39,8 @@ pub struct ImbuementScroll {
     pub tier: u8,
 }
 
-/// All 24 Powerful and 24 Intricate scrolls; ids from pinned Canary items.xml.
+/// All 24 Powerful and 24 Intricate scrolls available for shrine inscription.
+/// IDs are from pinned Canary items.xml.
 /// Ordered by (family, tier), as required by the shrine wire window.
 pub const IMBUEMENT_SCROLLS: [ImbuementScroll; 48] = [
     ImbuementScroll {
@@ -287,10 +288,12 @@ pub const IMBUEMENT_SCROLLS: [ImbuementScroll; 48] = [
 pub fn imbuement_scroll(item_id: u32) -> Option<ImbuementScroll> {
     IMBUEMENT_SCROLLS
         .iter()
+        .chain(&catalogue::BASIC_IMBUEMENT_SCROLLS)
         .copied()
         .find(|scroll| scroll.item_id == item_id)
 }
 
+/// Find a filled scroll that the shrine can inscribe.
 pub fn scroll_for_imbuement(family: u8, tier: u8) -> Option<ImbuementScroll> {
     IMBUEMENT_SCROLLS
         .iter()
