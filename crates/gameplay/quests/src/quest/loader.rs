@@ -1242,6 +1242,7 @@ mod tests {
         let registries = [
             crate::quest::world_callbacks::EMBEDDED,
             // QMECH source cohorts retain their separate registration owners.
+            include_str!("../../../../../content/quests/world-callbacks/bigfoot-gnomebase.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
             include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),

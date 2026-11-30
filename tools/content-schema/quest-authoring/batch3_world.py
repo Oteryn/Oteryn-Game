@@ -12,12 +12,34 @@ from pathlib import Path
 
 WORLD = 'content/quests/world-callbacks.json'
 INDEX = 'content/quests/world-callbacks/batch3-index.json'
+GNOMEBASE = 'content/quests/world-callbacks/bigfoot-gnomebase.json'
 SCHEMA = 'OTERYN_QUESTS3_WORLD_INDEX/v1'
 PIN = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:'
 
 
 def read(path):
     return json.loads(path.read_text(encoding='utf-8'))
+
+
+def gnomebase_output(root):
+    source = 'content/quests/world-callbacks-held/batch3-a-bigfoot_burden.json'
+    key = 'oteryn:quest-callback/batch3/bigfoot_burden/gnomebase-18'
+    row, = (row for row in read(root / source)['callbacks'] if row['key'] == key)
+    guard, = row['storage']
+    if not guard['read_only'] or guard['minimum'] != 1:
+        raise ValueError(f'Gnomebase refusal requires the single QuestLine threshold: {key}')
+    # Both donor QuestLine checks have the same threshold on this portal, so
+    # only the first refusal is reachable. The shared schema puts it on the callback.
+    row['failure_message'] = guard.pop('failure_message')
+    row['effects'] = [
+        {'position': position, 'effect': 11}
+        for position in (row['selector']['position'], row['teleport'])
+    ]
+    row['sources'] += [
+        PIN + 'data-global/scripts/quests/bigfoot_burden/movements_gnomebase_teleport.lua:78-84,100-103,120-123',
+        PIN + 'src/utils/utils_definitions.hpp:66',
+    ]
+    return json.dumps({'schema': 1, 'callbacks': [row]}, ensure_ascii=False, indent=2) + '\n'
 
 
 def compile_callbacks(existing, previous, shards):
@@ -104,15 +126,17 @@ def outputs(root):
         shards[name] = {'schema': 1, 'callbacks': callbacks}
     world, index = compile_callbacks(read(root / WORLD), index, shards)
     encode = lambda value: json.dumps(value, ensure_ascii=False, indent=2) + '\n'
-    return {WORLD: encode(world), INDEX: encode(index)}
+    return {WORLD: encode(world), INDEX: encode(index), GNOMEBASE: gnomebase_output(root)}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--gnomebase-only', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
-    for name, text in outputs(root).items():
+    documents = {GNOMEBASE: gnomebase_output(root)} if args.gnomebase_only else outputs(root)
+    for name, text in documents.items():
         path = root / name
         if args.check:
             if not path.exists() or path.read_text(encoding='utf-8') != text:
