@@ -1847,7 +1847,11 @@ async fn field_scenario_inner(
         locks,
         i64::from(
             committed
-                && (!harmful || matches!(scenario, Scenario::Hardcore | Scenario::DepartedCaster))
+                && (!harmful
+                    || matches!(
+                        scenario,
+                        Scenario::Hardcore | Scenario::DepartedCaster | Scenario::EntryRecoveryStale
+                    ))
         ),
         "a cast holds PZ without granting a skull"
     );
