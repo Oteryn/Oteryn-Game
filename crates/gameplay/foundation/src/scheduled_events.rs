@@ -288,7 +288,7 @@ pub fn content_schedule() -> &'static Schedule {
 /// The rates at a captured UTC second, for settlement against the original event window.
 pub fn rates_at(unix_seconds: i64) -> EventRates {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(rates) = test_clock::rates(Some(unix_seconds)) {
+    if let Some(rates) = test_clock::rates(unix_seconds) {
         return rates;
     }
     content_schedule().rates_at(unix_seconds)
@@ -305,16 +305,20 @@ pub fn skill_percent_micros(start: i64, end: i64) -> u128 {
 
 /// The rates in force now: the content schedule at the current UTC second.
 pub fn current_rates() -> EventRates {
+    rates_at(current_unix_micros().div_euclid(1_000_000))
+}
+
+/// The UTC clock used by the event schedule, including its test override.
+pub fn current_unix_micros() -> i64 {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(rates) = test_clock::rates(None) {
-        return rates;
+    if let Some(now) = test_clock::now() {
+        return now.saturating_mul(1_000_000);
     }
-    let now = std::time::SystemTime::now()
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
-        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
-        .unwrap_or(0);
-    content_schedule().rates_at(now)
+        .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok())
+        .unwrap_or(0)
 }
 
 /// Experience, a loot chance or skill tries under `percent` (floor).
@@ -416,12 +420,16 @@ pub mod test_clock {
         })
     }
 
-    pub(super) fn rates(unix_seconds: Option<i64>) -> Option<EventRates> {
+    pub(super) fn now() -> Option<i64> {
+        CLOCK.with(|clock| clock.borrow().as_ref().map(|(_, now)| *now))
+    }
+
+    pub(super) fn rates(unix_seconds: i64) -> Option<EventRates> {
         CLOCK.with(|clock| {
             clock
                 .borrow()
                 .as_ref()
-                .map(|(schedule, now)| schedule.rates_at(unix_seconds.unwrap_or(*now)))
+                .map(|(schedule, _)| schedule.rates_at(unix_seconds))
         })
     }
 }
@@ -531,13 +539,13 @@ mod tests {
     }
 
     #[test]
-    fn w05d_content_schedule_parses_and_is_neutral_now() {
+    fn w05d_content_schedule_parses_and_is_neutral_at_a_fixed_instant() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
         // The donor's two example events (2024, every rate 100) leave every rate neutral.
         assert_eq!(schedule.events.len(), 2);
         assert_eq!(schedule.rates_at(1_704_067_200), EventRates::default());
-        let _clock = test_clock::set(schedule.clone(), 1_704_067_200);
+        let _clock = test_clock::set(schedule, 1_704_067_200);
         assert_eq!(current_rates(), EventRates::default());
     }
 

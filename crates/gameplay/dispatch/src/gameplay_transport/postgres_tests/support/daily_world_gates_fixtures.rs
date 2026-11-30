@@ -214,6 +214,25 @@ pub(super) fn scenario(
     expected: MovementLocalPosition,
     eligible: bool,
 ) -> TestResult {
+    scenario_at_level(
+        action,
+        unique,
+        layer,
+        active,
+        expected,
+        eligible.then_some(60),
+    )
+}
+
+pub(super) fn scenario_at_level(
+    action: Option<u16>,
+    unique: Option<u16>,
+    layer: &str,
+    active: bool,
+    expected: MovementLocalPosition,
+    premium_promoted_level: Option<u32>,
+) -> TestResult {
+    let eligible = premium_promoted_level.is_some();
     let world = world(action, unique, layer, active)?;
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "daily_world_gates", eligible, false)
@@ -336,7 +355,7 @@ pub(super) fn scenario(
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
-        if eligible {
+        if let Some(level) = premium_promoted_level {
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), session);
             super::atelier_fixtures::fixture::eligible(&h.pool).await?;
@@ -374,7 +393,7 @@ pub(super) fn scenario(
                 )
                 .await
                 .map_err(debug)?;
-            let crate::gameplay_transport::CastFactsLoad::Ready { facts, .. } =
+            let crate::gameplay_transport::CastFactsLoad::Ready { mut facts, .. } =
                 crate::gameplay_transport::load_character_cast_facts(
                     &h.root,
                     &authority,
@@ -384,6 +403,7 @@ pub(super) fn scenario(
             else {
                 return Err("SQL cast facts".into());
             };
+            facts.level = level;
             {
                 let runtime = deps.runtime.lock().await;
                 let mut states = owner.states.spell_states.lock().await;
@@ -412,7 +432,7 @@ pub(super) fn scenario(
             let state = states
                 .get(&runtime, deps.actor, session)
                 .ok_or("current state")?;
-            assert_eq!(state.character_facts().level, 60);
+            assert_eq!(state.character_facts().level, level);
             assert!(state.wheel_promoted());
         } else {
             deps.initialize(&owner).await;
@@ -447,7 +467,7 @@ pub(super) fn scenario(
             expected.x
         );
         eprintln!(
-            "W05B_DAILY_GATE_POSTGRES_CASE_COMPLETED action={action:?} unique={unique:?} active={active} eligible={eligible} destination={expected:?}"
+            "W05B_DAILY_GATE_POSTGRES_CASE_COMPLETED action={action:?} unique={unique:?} active={active} premium_promoted_level={premium_promoted_level:?} destination={expected:?}"
         );
         drop(owner);
         drop(authority);
