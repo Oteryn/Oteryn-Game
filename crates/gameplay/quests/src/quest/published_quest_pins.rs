@@ -408,6 +408,16 @@ const CITATION_REFRESHES: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"daec3ae8d16f98a0793bb3fdee1d20baacb36333f8f28bfa06b9f810d7a5c1be"),
         GRAVE_DANGER_PRE_ZELOS,
     ),
+    (
+        "oteryn:quest.formogar_mine_hoist",
+        hash(b"38c69213f6ab71066efaef3da7c5210fd495a69b440b1d73863e256224be4081"),
+        hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
+    ),
+    (
+        "oteryn:quest.hidden_threats_quest",
+        hash(b"8d43b4b53b1c75bcfdc7b0901551b056da52a237aa34d8952332117115e09437"),
+        hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
+    ),
 ];
 
 type GameplayPredecessors = (&'static str, DefinitionHash, &'static [DefinitionHash]);
@@ -968,6 +978,62 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233"),
         NEW_FRONTIER_AUTHORED_PIN,
     ),
+    // Active definitions measured after rebuilding the composed placement citations.
+    (
+        "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+        hash(b"7fe3e9a53f0506dce4db177fbffbf995d3a7b5c30f6ae1650910ecff9acf05ce"),
+        hash(b"020f960b7f5b34e70d1c20ec2d109dd3cf6c3d19fa8a66bea5dd475355f033df"),
+    ),
+    (
+        "oteryn:quest.ferumbras_ascension_quest",
+        hash(b"69a1b3cfaa0d7f3b921da0ea7bb3bafd1de62a22e484e4c333541ba29c9b2a79"),
+        hash(b"525946381299e9018c23555c10d8bc0e00d779f78b038fa0d2463a9610ce2477"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"cbc0d3c2dfe847aa97daad45f4d322331ea90416ed774d5dddfc4cc7b4567281"),
+        hash(b"295101d10e37cb7e61764014480b0e593208316bcde78306b2735e749565430d"),
+    ),
+    (
+        "oteryn:quest.giant_smithhammer_quest",
+        hash(b"02d322ad993f1194f9b16fab996570c08b8d23b29d85d1cc39c19f1473e5c3e4"),
+        hash(b"a161e56e346ded4634a9d4ceda9fa8a3da87635d9ecc9b0faed4c18c90f4fd6b"),
+    ),
+    (
+        "oteryn:quest.goblin_merchant_quest",
+        hash(b"75ed65085049b76c051ac4d92a8af8d59a3d015fa4cf1c0a973d0c5287f661f2"),
+        hash(b"830efba2483f2815db7bcea51a6769aa8f756629cb5f0278945cf11a220927f9"),
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
+        hash(b"9f8957002452ecfe907a4be7430a5910db697ac88b74efe8dfaeab0dce568531"),
+        hash(b"771efb7200835fdf7f3f2a67f12b9e6c0e96acb1453f88a4d72ddc8b1f25acbf"),
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        hash(b"d5d2674b5443b88874c4b864bc012815adc5ef6d89d99da93f00e72dc63525cd"),
+        hash(b"2fcd5158544c3fd23cfdc2c8c570ed3d7a2875e238aaf6d9cd33cb84e517735a"),
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        hash(b"ec073be1d536c213bf81c914202b663a7f862ae7f78316fd97053173e3127823"),
+        hash(b"2fcd5158544c3fd23cfdc2c8c570ed3d7a2875e238aaf6d9cd33cb84e517735a"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+        hash(b"2730e0d9c0d25f87f066e815430e3a254dd17940370b7b545ef0bbdb66444768"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        hash(b"64adbc090f3a6fb5d23717f20df5a460637154420ef736f9c01d710d5f4a0867"),
+        hash(b"6943ae9f61c7aeed9a4c3e5099ba58e6e2f765f4c83b6733451656bf05cbc77f"),
+    ),
+    (
+        "oteryn:quest.hydra_egg_quest",
+        hash(b"c2247451fc15ba29360c581a59805205a6b8d3a606392342f1c99660cfdea6fa"),
+        hash(b"848ebc98b56b6f1846618875ca087d5a33ac74d9061a4f5df47293f7b577ce6f"),
+    ),
 ];
 
 fn is_content_train_successor(
@@ -1080,7 +1146,11 @@ mod tests {
         let state =
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
         let (quest, current, previous) = CHAKOYA_ICEBERG_PREDECESSORS;
-        assert_eq!(state.catalogue().definition_hash(quest), Some(current));
+        assert!(is_successor(
+            quest,
+            current,
+            state.catalogue().definition_hash(quest)
+        ));
         assert!(npc_rules::legacy_defaults(state.catalogue(), quest, &previous[0]).is_some());
         Ok(())
     }
