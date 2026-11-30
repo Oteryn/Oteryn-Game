@@ -2,12 +2,118 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from questpc7_world_seal import refresh
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "tools/content-schema/npc-authoring/regional-offer-prices.json"
+QUEST_TRADE_SOURCE = "imports/tibiawiki/npc-trade-prices/quest-shops.json"
+QUEST_TRADE_DATA = "content/npcs/farmine-quest-shops.json"
+
+
+def quest_shops(root: Path, *, check: bool) -> None:
+    packet = json.loads((root / QUEST_TRADE_SOURCE).read_bytes())
+    path = root / QUEST_TRADE_DATA
+    document = json.loads(path.read_bytes())
+    callbacks = {
+        row["key"]: row
+        for row in json.loads((root / packet["quest_callbacks"]).read_bytes())["callbacks"]
+    }
+    declarations = json.loads(
+        (root / "content/world/definitions/declarations.json").read_bytes()
+    )
+    npcs = {
+        row["identity"]["key"]
+        for row in declarations["records"]
+        if row["kind"] == "NPC"
+    }
+    reference = json.loads(
+        (root / "content/world/definitions/reference.json").read_bytes()
+    )
+    items = {
+        row["identity"]["key"]: row["identity"]
+        for row in reference["records"]
+        if row["identity"]["family"] == "Item"
+    }
+    profiles = json.loads(
+        (root / "content/items/definitions/spell-native-profiles.json").read_bytes()
+    )
+    carried_items = {
+        (row["production_definition"]["production_key"], row["production_definition"]["revision_ref"])
+        for row in profiles["records"]
+        if row["admission"]["materializable"]
+        and "CharacterInventory" in row["admission"]["legal_destinations"]
+        and row["admission"]["stack_class"] != "Unknown"
+        and row["semantics"]["physical"].get("value", {}).get("weight", {}).get("state") == "KNOWN"
+    }
+    authored = {}
+    for shop in packet["shops"]:
+        npc = shop["npc"]
+        if npc not in npcs or npc in authored:
+            raise ValueError(f"{npc}: expected a unique NPC declaration")
+        callback = callbacks[shop["unlock_callback"]]
+        (unlock,) = (
+            entry for entry in callback["storage"] if entry["track"] == shop["track"]
+        )
+        if (
+            not callback["completes"]
+            or unlock.get("preserve")
+            or unlock["set"] <= unlock["maximum"]
+        ):
+            raise ValueError(f"{npc}: expected a completion unlock")
+        requirement = {
+            "quest": callback["quest"],
+            "track": unlock["track"],
+            "initial": unlock["minimum"],
+            "minimum": unlock["set"],
+            "maximum": unlock["set"],
+        }
+        offers = []
+        sources = [*shop["sources"], f"{packet['quest_callbacks']}#{callback['key']}"]
+        seen = set()
+        for row in shop["offers"]:
+            item = items[row["item"]]
+            identity = (row["item"], row["direction"])
+            if (
+                identity in seen
+                or (item["key"], item["revision"]) not in carried_items
+                or row["direction"] not in {"BuyFromPlayer", "SellToPlayer"}
+                or type(row["price"]) is not int
+                or not 0 < row["price"] <= (2**64 - 1) // 100
+                or not row["sources"]
+            ):
+                raise ValueError(f"{npc}: invalid quest shop offer {row}")
+            seen.add(identity)
+            offers.append({
+                "direction": row["direction"],
+                "item": item,
+                "unit_price": row["price"],
+                "requirements": [requirement],
+            })
+            sources.extend(row["sources"])
+        if not 0 < len(offers) <= 128:
+            raise ValueError(f"{npc}: quest shop offer count out of range")
+        authored[npc] = {
+            "npc": npc,
+            "service": npc.replace("oteryn:npc.", "oteryn:service.quest_shop.", 1),
+            "sources": list(dict.fromkeys(sources)),
+            "offers": offers,
+        }
+    installed = {shop["npc"]: shop for shop in document["shops"]}
+    if check:
+        for npc, shop in authored.items():
+            if installed.get(npc) != shop:
+                raise ValueError(f"{npc}: NPC and item references do not resolve to the expected shop")
+            print(f"{npc}: resolved {len(shop['offers'])} quest-gated offers")
+    else:
+        installed.update(authored)
+        document["shops"] = [installed[npc] for npc in sorted(installed)]
+        path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def install(root: Path, package: Path, *, check: bool = False) -> None:
@@ -67,6 +173,13 @@ def install(root: Path, package: Path, *, check: bool = False) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--write-quest-shops", action="store_true")
     args = parser.parse_args()
-    install(ROOT, ROOT / "content/world", check=args.check)
+    if args.write_quest_shops:
+        quest_shops(ROOT, check=False)
+    else:
+        if args.check:
+            quest_shops(ROOT, check=True)
+        install(ROOT, ROOT / "content/world", check=args.check)
