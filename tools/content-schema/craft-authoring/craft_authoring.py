@@ -191,6 +191,8 @@ def build():
     import tainted_souls
     recipes.extend(roshamuul.rows(item, operand, fixed, MESSAGES))
     recipes.append(tainted_souls.row(item, operand, fixed, MESSAGES))
+    import thornfire_item_profiles
+    recipes.append(load(ROOT / thornfire_item_profiles.PATH)["prepared_bucket_recipe"])
     return sorted(recipes, key=lambda r: r["identity"]["key"])
 
 

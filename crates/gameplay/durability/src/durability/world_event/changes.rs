@@ -232,6 +232,9 @@ pub(super) async fn record(
         timestamp.max(0) as u64,
     )
     .await?;
+    if epoch != 0 {
+        selected.thornfire_stage = counters::new_thornfire_stage(tx, world).await?;
+    }
     counters::project(tx, world, &mut selected).await?;
     let decision =
         serde_json::to_value(selected).map_err(|_| DurabilityError::InvalidStoredState)?;

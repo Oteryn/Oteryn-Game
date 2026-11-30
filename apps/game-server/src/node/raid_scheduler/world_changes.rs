@@ -37,7 +37,8 @@ pub(in crate::node) fn project(
         }
     }
     use oteryn_gameplay_world::terrain_tools;
-    use oteryn_gameplay_world_change::counter::CounterKind;
+    use oteryn_gameplay_world_change::{counter::CounterKind, phase};
+    let thornfire = CounterKind::Thornfire.index();
     let voice = CounterKind::TheirMastersVoice.index();
     let draw = |ordinal: u8| {
         let mut hash = Sha256::new();
@@ -96,6 +97,18 @@ pub(in crate::node) fn project(
             });
         }
 
+        if base == phase::OVERSEER
+            && let Some((key, _)) = cohort
+            && let Some(bit) = phase::home_credit(key, base).and_then(phase::home_bit)
+            && day.counter_progress[thornfire][0] & bit != 0
+        {
+            return Some(WorldSpawnProjection {
+                change_key: key.to_owned(),
+                generation: day.counter_generations[thornfire],
+                creature: None,
+            });
+        }
+
         let rule = bindings.spawn_rule(base, (at.x, at.y, at.floor))?;
         if !day.counter_enabled(rule.kind)
             || !oteryn_gameplay_world_change::owner::counter_admitted(rule.kind)
@@ -119,9 +132,8 @@ pub(in crate::node) fn project(
     })?;
     runtime.install_world_change_cycles(
         day.reset_epoch,
-        counters::CounterKind::ALL
-            .into_iter()
-            .map(|kind| (kind.key().to_owned(), day.counter_generations[kind.index()]))
+        day.counter_cycles()
+            .map(|(key, generation)| (key.to_owned(), generation))
             .collect(),
     )?;
     Ok(())

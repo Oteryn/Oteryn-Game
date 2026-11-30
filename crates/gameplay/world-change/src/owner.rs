@@ -259,6 +259,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         return match kind {
             crate::counter::CounterKind::FireEarth => day.counter_stages[kind.index()] == 1,
             crate::counter::CounterKind::FireFeathered => day.counter_stages[kind.index()] == 3,
+            crate::counter::CounterKind::Thornfire => day.thornfire_stage == crate::phase::BURNING,
             crate::counter::CounterKind::Overhunting => day.counter_stages[kind.index()] == 2,
             crate::counter::CounterKind::DemonWars => {
                 (1..=5).contains(&day.counter_stages[kind.index()])

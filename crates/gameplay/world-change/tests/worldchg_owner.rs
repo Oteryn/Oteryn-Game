@@ -73,6 +73,9 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                     _ => 1,
                 };
             }
+            if key == "thornfire" {
+                active.thornfire_stage = 1;
+            }
             if key == "swamp_fever" {
                 active.swamp_fever =
                     Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
@@ -90,7 +93,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified, contribution_services), (1, 19, 1));
+    assert_eq!((ready, qualified, contribution_services), (1, 20, 1));
     assert_eq!(entries.len(), 45);
     for key in [
         "river_runs_deep",

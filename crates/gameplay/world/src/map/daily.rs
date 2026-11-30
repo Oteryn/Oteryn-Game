@@ -1,6 +1,7 @@
 //! SP02: reset-epoch map projection, before collision, floor, spell and view owners are built.
 //! Source: Crystal 201189f world_changes/{their_masters_voice,oriental_trader}.lua.
 use super::*;
+use oteryn_gameplay_world_change::phase;
 use oteryn_world_bundle::sector::{Attrs, Item, Tile};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -10,6 +11,7 @@ use std::collections::BTreeMap;
 pub struct DailyMap {
     pub seed: [u8; 32],
     pub fungus: bool,
+    pub thornfire_stage: u8,
     pub grimvale_full_moon: bool,
     /// Reset-selected map Items appended to existing non-House source tiles.
     pub items: Vec<(u16, (u16, u16, i8))>,
@@ -241,6 +243,37 @@ fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>
     Ok(out)
 }
 
+fn thornfire(manifest: &Manifest, sector: &mut Sector, stage: u8) -> Result<(), Error> {
+    if stage != phase::RESTORED {
+        return Ok(());
+    }
+    let data = phase::membership().ok_or_else(|| refusal("Shadowthorn membership"))?;
+    for tile in &mut sector.tiles {
+        if tile.house != 0 {
+            continue;
+        }
+        for appearance in data.tile_stations((tile.x, tile.y, -sector.floor)) {
+            if appearance == phase::BOG {
+                continue;
+            }
+            let present = tile.items.iter().position(|item| {
+                item.depth == 0
+                    && manifest
+                        .palette
+                        .get(item.palette as usize)
+                        .and_then(|entry| palette_appearance(&entry.key))
+                        == Some(appearance)
+            });
+            if let Some(index) = present
+                && tile.items.get(index + 1).is_none_or(|item| item.depth == 0)
+            {
+                tile.items.remove(index);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn fungus(manifest: &Manifest, sector: &mut Sector, daily: &DailyMap) -> Result<(), Error> {
     if !daily.fungus || sector.floor != -9 {
         return Ok(());
@@ -382,6 +415,7 @@ fn project(
             sector.tiles = tiles.into_values().collect();
         }
         fungus(manifest, &mut sector, daily)?;
+        thornfire(manifest, &mut sector, daily.thornfire_stage)?;
         for (appearance, (x, y, z)) in &daily.items {
             if sector.floor != -*z || sector.sx != x / 32 || sector.sy != y / 32 {
                 continue;

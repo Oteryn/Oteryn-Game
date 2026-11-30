@@ -104,7 +104,7 @@
     },
     "item_conversion": {
       "index": "content/craft/index.json",
-      "records": 133
+      "records": 131
     }
   },
   "managed_files": [
@@ -1067,7 +1067,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 8323,
+          "record_count": 8320,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1075,7 +1075,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "a62e13acd0a9bb985ed07da40252e555c55f483cc59b866611f6c15b61acdf64"
+          "sha256": "692fe7b92b5c0c22ea0909096e6b9e42981aae42c190aafde90ce172e83bf8ae"
         },
         {
           "creates_canonical_identities": false,

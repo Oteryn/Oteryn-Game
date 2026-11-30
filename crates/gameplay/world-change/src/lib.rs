@@ -7,6 +7,7 @@ pub mod daily;
 pub mod decision;
 pub mod escort;
 pub mod owner;
+pub mod phase;
 pub mod rotating_passage;
 pub mod rules;
 pub mod scheduled;

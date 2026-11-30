@@ -128,7 +128,7 @@ async fn states(
         .bind(limit)
         .fetch_all(&mut **tx)
         .await?;
-    if rows.len() != COUNTER_COUNT {
+    if !(COUNTER_COUNT - 1..=COUNTER_COUNT).contains(&rows.len()) {
         return Err(DurabilityError::InvalidStoredState);
     }
     let mut values = [CounterState::new(CounterKind::Deeplings, 0, false); COUNTER_COUNT];
@@ -147,6 +147,9 @@ async fn states(
         }
         seen[kind.index()] = true;
         values[kind.index()] = value;
+    }
+    if CounterKind::ALL.into_iter().any(|kind| kind != CounterKind::Thornfire && !seen[kind.index()]) {
+        return Err(DurabilityError::InvalidStoredState);
     }
     Ok(values)
 }
@@ -191,6 +194,11 @@ pub(super) async fn at_reset(
     }
     Ok(())
 }
+
+pub(super) async fn new_thornfire_stage(tx: &mut Transaction<'_, Postgres>, world: WorldId) -> Result<u8, DurabilityError> {
+    Ok(states(tx, world, false).await?[CounterKind::Thornfire.index()].stage)
+}
+
 pub(super) async fn project(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
@@ -209,6 +217,9 @@ pub(super) async fn project(
     let values = states(tx, world, false).await?;
     for kind in CounterKind::ALL {
         let value = values[kind.index()];
+        if kind == CounterKind::Thornfire && day.thornfire_stage == 0 {
+            continue;
+        }
         if value.epoch != day.reset_epoch {
             return Err(DurabilityError::InvalidStoredState);
         }
@@ -258,7 +269,10 @@ pub async fn credit(
                 | (4, Credit::MissionComplete)
         )
     });
-    if !source_matches || event.character.is_none() {
+    if !source_matches || event.character.is_none()
+        || (event.credits.iter().any(|(kind, _)| *kind == CounterKind::Thornfire)
+            && !matches!(authority.scope, RuntimeScopeRefV1::Channel { .. }))
+    {
         return Ok(CreditOutcome::Refused);
     }
     if event.source_kind == 1 {
@@ -300,8 +314,8 @@ pub async fn credit(
     }
     let mut values = states(tx, world, true).await?;
     // Preserve the receipt digest for events issued before this counter was added.
-    let mut generations = event.counter_generations[..CounterKind::Roshamuul.index()].to_vec();
-    for kind in [CounterKind::Roshamuul, CounterKind::Nimmersatt, CounterKind::PoacherCaves] {
+    let mut generations = event.counter_generations[..CounterKind::Thornfire.index()].to_vec();
+    for kind in [CounterKind::Thornfire, CounterKind::Roshamuul, CounterKind::Nimmersatt, CounterKind::PoacherCaves] {
         if event.credits.iter().any(|(credited, _)| *credited == kind) {
             generations.push(event.counter_generations[kind.index()]);
         }
@@ -611,4 +625,18 @@ pub async fn voice_eligible(
     sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_change_personal_counters p JOIN game_world_change_counters c USING(world_id,change_key) WHERE p.world_id=encode($1,'hex')::uuid AND p.change_key='their_masters_voice' AND p.character_id=encode($2,'hex')::uuid AND c.reset_epoch=$3::text::numeric AND p.counter>=25 AND p.period_deadline_ms=(c.state->>'deadline_ms')::bigint AND p.period_deadline_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint LIMIT 1)")
         .bind(world.as_bytes().as_slice()).bind(character.as_bytes().as_slice()).bind(epoch.to_string())
         .fetch_one(&mut **tx).await.map_err(Into::into)
+}
+
+/// Called only by the current carried-craft owner after a successful terrain CAS.
+pub(crate) async fn record_extinction(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+) -> Result<(), DurabilityError> {
+    let kind = CounterKind::Thornfire;
+    let before = states(tx, world, true).await?[kind.index()];
+    if before.epoch != epoch { return Err(DurabilityError::InvalidStoredState); }
+    let after = before.credit(kind, Credit::Extinguished, &bindings()?.parameters, 0)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    store(tx, world, kind, after).await
 }

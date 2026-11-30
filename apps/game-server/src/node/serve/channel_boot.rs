@@ -311,14 +311,9 @@ pub(super) async fn prepare_channel(
     // NPC-LOAD-1: the bundle's NPC actors take their cells at Channel start, before any creature.
     bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
     if daily.world_counters {
-        let cycles = oteryn_gameplay_world_change::counter::CounterKind::ALL
-            .into_iter()
-            .map(|kind| {
-                (
-                    kind.key().to_owned(),
-                    daily.counter_generations[kind.index()],
-                )
-            })
+        let cycles = daily
+            .counter_cycles()
+            .map(|(key, generation)| (key.to_owned(), generation))
             .collect();
         channel_runtime
             .install_world_change_cycles(daily.reset_epoch, cycles)
@@ -411,7 +406,14 @@ pub(super) async fn prepare_channel(
         ));
     }
     let (spawned_monsters, spawn_windows) = match &bundle {
-        Some(world) => match realize_bundle_spawns(&mut channel_runtime, world, signalled).await? {
+        Some(world) => match realize_bundle_spawns(
+            &mut channel_runtime,
+            world,
+            daily.thornfire_stage,
+            signalled,
+        )
+        .await?
+        {
             Some(realized) => realized,
             None => {
                 stopped_before_ready();
@@ -477,6 +479,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         noodles_state: None,
         fire_from_the_earth: false,
         world_counters: false,
+        thornfire_stage: 0,
         swamp_fever: None,
         poacher_caves: false,
         counter_stages: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],

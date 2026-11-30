@@ -17,6 +17,8 @@ pub struct NativeDecision {
     grimvale_full_moon: bool,
     flower_month: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    thornfire_stage: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     swamp_fever: Option<crate::owner::ContributionPhase>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     down_the_drain: Option<bool>,
@@ -39,6 +41,7 @@ impl NativeDecision {
             }),
             grimvale_full_moon: day.grimvale_full_moon,
             flower_month: day.flower_month,
+            thornfire_stage: (day.thornfire_stage != 0).then_some(day.thornfire_stage),
             swamp_fever: day.swamp_fever,
             down_the_drain: day.down_the_drain,
         }
@@ -96,6 +99,7 @@ impl NativeDecision {
             noodles_state: None,
             fire_from_the_earth: false,
             world_counters: false,
+            thornfire_stage: self.thornfire_stage.unwrap_or_default(),
             poacher_caves: false,
             counter_stages: [0; crate::counter::COUNTER_COUNT],
             counter_generations: [0; crate::counter::COUNTER_COUNT],

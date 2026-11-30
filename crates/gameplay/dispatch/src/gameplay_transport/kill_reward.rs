@@ -2326,6 +2326,10 @@ pub fn record_creature_kill(
                         CounterKind::TheirMastersVoice,
                         Credit::VoiceServant { wave, ordinal },
                     ));
+                } else if let Some(ordinal) =
+                    oteryn_gameplay_world_change::phase::home_credit(key, &creature)
+                {
+                    credits.push((CounterKind::Thornfire, Credit::Kill(ordinal)));
                 } else if key == "their_masters_voice.mage" {
                     credits.push((CounterKind::TheirMastersVoice, Credit::VoiceMage));
                 }
@@ -2335,11 +2339,17 @@ pub fn record_creature_kill(
             }
             let mut generations = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
             for kind in crate::durability::world_event::changes::counters::CounterKind::ALL {
-                generations[kind.index()] = *cycles.get(kind.key())?;
+                generations[kind.index()] = match cycles.get(kind.key()) {
+                    Some(generation) => *generation,
+                    None if kind == CounterKind::Thornfire => 0,
+                    None => return None,
+                };
             }
             if let Some((key, generation, _)) = cohort {
                 let kind = if key.starts_with("their_masters_voice.") {
                     Some(CounterKind::TheirMastersVoice)
+                } else if key.starts_with("thornfire.home.") {
+                    Some(CounterKind::Thornfire)
                 } else {
                     CounterKind::from_key(key)
                 };

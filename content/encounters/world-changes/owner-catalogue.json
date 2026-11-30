@@ -1956,7 +1956,7 @@
       "key": "thornfire",
       "title": "Thornfire World Change",
       "quest": "oteryn:quest.thornfire_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1989,10 +1989,10 @@
           "url": "https://tibia.fandom.com/index.php?curid=54126&oldid=1020842"
         }
       ],
-      "reason": "Native global fire/spawn membership, water/action credit, release condition and reset transition are absent.",
-      "missing_facts": [
-        "Native global fire/spawn membership, water/action credit, release condition and reset transition are absent."
-      ]
+      "reason": "The shared counter owns restored and burning rosters, epoch-scoped fire credit, and save-time restoration. The 500-use World goal is native authoring based on the documented personal achievement count. The three Overseers represent prison release.",
+      "binding": {
+        "native_callbacks": "crates/gameplay/world-change/src/phase.rs"
+      }
     },
     {
       "key": "twisted_waters",

@@ -197,6 +197,9 @@ pub struct DailyWorldChanges {
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    /// Committed reset selection. Zero is the legacy inactive decision.
+    #[serde(default, skip_serializing_if = "thornfire_inactive")]
+    pub thornfire_stage: u8,
     /// Admitted by a server save. Legacy immutable decisions omit this field.
     #[serde(default, skip_serializing_if = "is_false")]
     pub poacher_caves: bool,
@@ -226,10 +229,15 @@ fn is_false(value: &bool) -> bool {
     !value
 }
 
+const fn thornfire_inactive(stage: &u8) -> bool {
+    *stage == 0
+}
+
 impl DailyWorldChanges {
     pub fn counter_enabled(&self, kind: crate::counter::CounterKind) -> bool {
         self.world_counters
             && (kind != crate::counter::CounterKind::PoacherCaves || self.poacher_caves)
+            && (kind != crate::counter::CounterKind::Thornfire || self.thornfire_stage != 0)
     }
 
     /// Rolls the day after the reset `reset_epoch`, on the UTC calendar `month` and `day`.
@@ -310,9 +318,10 @@ impl DailyWorldChanges {
             noodles_state: None,
             fire_from_the_earth,
             world_counters: true,
+            thornfire_stage: 0,
             swamp_fever: None,
             poacher_caves: true,
-            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 1, 0, 1],
+            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 0, 1, 0, 1],
             counter_generations: [1; crate::counter::COUNTER_COUNT],
             counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
             counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
@@ -329,6 +338,15 @@ impl DailyWorldChanges {
             grimvale_full_moon: day == GRIMVALE_DAY,
             flower_month: FLOWER_MONTH.contains(month, day),
         }
+    }
+
+    /// Unbound legacy saves omit the new cohort until their first committed reset.
+    pub fn counter_cycles(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
+        use crate::counter::CounterKind;
+        CounterKind::ALL
+            .into_iter()
+            .filter(|kind| *kind != CounterKind::Thornfire || self.thornfire_stage != 0)
+            .map(|kind| (kind.key(), self.counter_generations[kind.index()]))
     }
 
     /// Compiled entrance layers selected for this epoch, never paths loaded by the runtime.
@@ -500,9 +518,10 @@ mod tests {
                 fire_from_the_earth: false,
                 down_the_drain: Some(false),
                 world_counters: true,
+                thornfire_stage: 0,
                 swamp_fever: None,
                 poacher_caves: true,
-                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 1, 0, 1],
+                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1],
                 counter_generations: [1; crate::counter::COUNTER_COUNT],
                 counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
                 counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
