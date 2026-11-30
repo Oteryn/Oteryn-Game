@@ -216,5 +216,6 @@ fn personal_map_caption_renders_unicode_without_graphics_bundle()
     }
     assert_ne!(columns[0], columns[1]);
     assert_eq!(columns[0], [0, 14, 0, 31, 31, 1, 31, 0]);
+    assert_ne!(caption_glyph('ł', None), caption_glyph('�', None));
     Ok(())
 }
