@@ -376,6 +376,174 @@ fn selected_chat_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn 
 }
 
 #[test]
+fn deferred_exercise_stop_returns_typed_wire_refusals() -> Result<(), Box<dyn Error>> {
+    use crate::gameplay_transport::{
+        capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES, item_view::ViewItem,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, actor_spell, container_tree, hotkey_equip, item_view, world_object,
+    };
+    use std::num::NonZeroU32;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                struct BusyExercise(Cell<usize>);
+                impl FreshAdmissionAuthority for BusyExercise {
+                    async fn admit(
+                        &self,
+                        _: FreshAdmissionAttempt<'_>,
+                    ) -> Result<AdmittedSession, AdmissionRefusal> {
+                        Err(AdmissionRefusal::Rejected)
+                    }
+
+                    async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+                        Some(at(0))
+                    }
+
+                    async fn observe_character_inventory(
+                        &self,
+                        _: ExactActorRef,
+                        _: GameSessionId,
+                    ) -> Option<InventoryItems> {
+                        Some(InventoryItems::default())
+                    }
+
+                    async fn observe_character_equipment(
+                        &self,
+                        _: ExactActorRef,
+                        _: GameSessionId,
+                    ) -> Option<Vec<(item_view::EquipmentSlot, ViewItem)>> {
+                        Some(Vec::new())
+                    }
+
+                    async fn training_activity(&self, _: AdmittedSession, _: u32) -> Option<bool> {
+                        self.0.set(self.0.get() + 1);
+                        Some(false)
+                    }
+                }
+
+                let mut admitted = positioned()?;
+                let capabilities = [
+                    item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+                    CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                    item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+                    container_tree::CAPABILITY_CONTAINER_TREE_V1,
+                    item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
+                    hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
+                    actor_spell::CAPABILITY_SPELL_AIM_MODE_V1,
+                ];
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &capabilities)
+                        .ok_or("capabilities")?;
+                assert_eq!(
+                    admitted.continuity.selected_capabilities.as_slice(),
+                    capabilities
+                );
+                let spell = actor_spell::SpellCastIntent {
+                    spell: NonZeroU32::MIN,
+                    target: actor_spell::SpellTarget::None,
+                    aim_at_target: false,
+                };
+                let item_move = item_view::encode_item_move_intent(&item_view::ItemMoveIntent {
+                    source: item_view::ItemHandle::MIN,
+                    destination: item_view::ItemMoveDestination::MainBackpack,
+                })
+                .map_err(|error| format!("move intent: {error:?}"))?;
+                let mut counted_move = item_move.clone();
+                counted_move.extend([0x30, 2]); // Command 9 count field.
+                let use_intent = world_object::COMMAND_TYPE_USE_INTENT;
+                let cast_intent = actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT;
+                let move_intent = item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
+                let equip_intent = hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
+                let commands = [
+                    (
+                        use_intent,
+                        world_object::encode_use_item_intent(item_view::ItemHandle::MIN),
+                    ),
+                    (cast_intent, actor_spell::encode_spell_cast_intent(&spell)),
+                    (
+                        cast_intent,
+                        actor_spell::encode_aimed_spell_cast_intent(
+                            &actor_spell::AimedSpellCastIntent {
+                                intent: spell,
+                                aim_mode: Some(actor_spell::SpellAimMode::Facing),
+                            },
+                        )
+                        .map_err(|error| format!("aimed intent: {error:?}"))?,
+                    ),
+                    (move_intent, item_move),
+                    (move_intent, counted_move),
+                    (
+                        equip_intent,
+                        hotkey_equip::Request {
+                            definition: NonZeroU32::MIN,
+                        }
+                        .encode()
+                        .to_vec(),
+                    ),
+                ];
+                let frames = commands
+                    .iter()
+                    .zip(1..)
+                    .map(|((command_type, payload), command_id)| {
+                        oteryn_protocol_oteryn::encode_client_command(
+                            admitted.continuity.connection_generation,
+                            &ClientCommandValue {
+                                command_id,
+                                command_type: *command_type,
+                                payload,
+                            },
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let authority = BusyExercise(Cell::new(0));
+                let (_, replies) = drive_session(&authority, admitted, &frames).await?;
+                assert_eq!(authority.0.get(), commands.len());
+                let results = replies
+                    .iter()
+                    .map(|frame| decode_wire_envelope(frame))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .into_iter()
+                    .filter(|envelope| envelope.message_type() == MessageType::CommandResult)
+                    .map(|envelope| {
+                        oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                let use_reply =
+                    encode_use_result(UseDisposition::Rejected).map_err(|_| "Use result")?;
+                let cast_reply = encode_spell_cast_result(SpellCastDisposition::Rejected);
+                let move_reply =
+                    item_view::encode_item_move_result(item_view::ItemMoveOutcome::Rejected)
+                        .map_err(|error| format!("move result: {error:?}"))?;
+                let expected = [
+                    (CommandStatus::Rejected, &use_reply),
+                    (CommandStatus::Rejected, &cast_reply),
+                    (CommandStatus::Rejected, &cast_reply),
+                    (CommandStatus::Accepted, &move_reply),
+                    (CommandStatus::Accepted, &move_reply),
+                    (CommandStatus::Accepted, &move_reply),
+                ];
+                assert_eq!(results.len(), expected.len());
+                for ((result, (status, payload)), command_id) in
+                    results.iter().zip(expected).zip(1..)
+                {
+                    assert_eq!(
+                        (result.command_id, result.status, result.payload),
+                        (command_id, status, payload.as_slice())
+                    );
+                }
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "exercise deferral test thread panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn unselected_chat_and_unknown_command_keep_empty_guard_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootUnavailable,

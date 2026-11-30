@@ -432,7 +432,7 @@ where
     session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
-    // Encode a typed refusal without running STEP or CHAT post-dispatch effects.
+    // Encode the command's typed refusal without running post-dispatch effects.
     let result = if guard_deferred
         && matches!(dispatch, Dispatch::Unregistered)
         && session
@@ -441,6 +441,16 @@ where
     {
         let mut refusal = match command.command_type {
             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => Dispatch::Step(StepOutcome::rejected(), 0),
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
+                Dispatch::Use(UseOutcome::rejected())
+            }
+            oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT => {
+                Dispatch::Spell(SpellCastOutcome::rejected())
+            }
+            oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+            | oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP => {
+                Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
+            }
             COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
                 ChatIntentResult {
                     disposition: ChatDisposition::Rejected,
