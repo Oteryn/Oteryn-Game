@@ -1,0 +1,378 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/new-frontier-arena-door",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33080,
+          "y": 31019,
+          "floor": -2
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9865
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33080,
+        "y": 31018,
+        "floor": -2
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 15,
+          "maximum": 25,
+          "set": 15,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission09_1",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/chrak.lua:83-87",
+        "content/world/placements/region-z02-x129-y121.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/new-frontier-mortal-combat",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33079,
+          "y": 31014,
+          "floor": -2
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2773
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": {
+          "minimum_level": 1,
+          "players": [
+            {
+              "from": {
+                "x": 33080,
+                "y": 31014,
+                "floor": -2
+              },
+              "to": {
+                "x": 33059,
+                "y": 31032,
+                "floor": -3
+              }
+            },
+            {
+              "from": {
+                "x": 33081,
+                "y": 31014,
+                "floor": -2
+              },
+              "to": {
+                "x": 33057,
+                "y": 31034,
+                "floor": -3
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.baron_brute",
+              "position": {
+                "x": 33065,
+                "y": 31033,
+                "floor": -3
+              }
+            },
+            {
+              "creature": "oteryn:creature.the_axeorcist",
+              "position": {
+                "x": 33066,
+                "y": 31037,
+                "floor": -3
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33053,
+            "y": 31024,
+            "floor": -3
+          },
+          "room_max": {
+            "x": 33073,
+            "y": 31044,
+            "floor": -3
+          },
+          "sequence": {
+            "waves": [
+              {
+                "after_ms": 90000,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.menace",
+                    "position": {
+                      "x": 33065,
+                      "y": 31035,
+                      "floor": -3
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.fatality",
+                    "position": {
+                      "x": 33068,
+                      "y": 31034,
+                      "floor": -3
+                    }
+                  }
+                ]
+              },
+              {
+                "after_ms": 180000,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.incineron",
+                    "position": {
+                      "x": 33065,
+                      "y": 31035,
+                      "floor": -3
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.coldheart",
+                    "position": {
+                      "x": 33068,
+                      "y": 31034,
+                      "floor": -3
+                    }
+                  }
+                ]
+              },
+              {
+                "after_ms": 270000,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.dreadwing",
+                    "position": {
+                      "x": 33065,
+                      "y": 31035,
+                      "floor": -3
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.doomhowl",
+                    "position": {
+                      "x": 33068,
+                      "y": 31034,
+                      "floor": -3
+                    }
+                  }
+                ]
+              },
+              {
+                "after_ms": 360000,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.haunter",
+                    "position": {
+                      "x": 33065,
+                      "y": 31035,
+                      "floor": -3
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.the_dreadorian",
+                    "position": {
+                      "x": 33068,
+                      "y": 31034,
+                      "floor": -3
+                    }
+                  }
+                ]
+              },
+              {
+                "after_ms": 450000,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.rocko",
+                    "position": {
+                      "x": 33065,
+                      "y": 31035,
+                      "floor": -3
+                    }
+                  },
+                  {
+                    "creature": "oteryn:creature.tremorak",
+                    "position": {
+                      "x": 33068,
+                      "y": 31034,
+                      "floor": -3
+                    }
+                  }
+                ]
+              },
+              {
+                "after_ms": 540000,
+                "monsters": [
+                  {
+                    "creature": "oteryn:creature.tirecz",
+                    "position": {
+                      "x": 33065,
+                      "y": 31035,
+                      "floor": -3
+                    }
+                  }
+                ]
+              }
+            ],
+            "timeout_ms": 1800000,
+            "timeout_exit": {
+              "x": 33049,
+              "y": 31017,
+              "floor": -2
+            },
+            "victory_exit": {
+              "x": 33062,
+              "y": 31029,
+              "floor": -7
+            },
+            "death_transition": "oteryn:quest-transition/new-frontier/mortal-combat-won"
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_arena.lua:1-89",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/creaturescripts_tirecz_kill.lua:19-38",
+        "content/world/placements/region-z02-x129-y121.b3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/new-frontier-passage-to-strife",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33158,
+          "y": 31225,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 8813
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33102,
+        "y": 31056,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 15,
+          "maximum": 27,
+          "set": 15,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/zurak.lua:57-71",
+        "oteryn-authored:the-new-frontier/mortal-combat-dock-access"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/new-frontier-passage-to-zao",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33102,
+          "y": 31058,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2110
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33158,
+        "y": 31227,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 15,
+          "maximum": 27,
+          "set": 15,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/zurak_arena.lua:57-71",
+        "oteryn-authored:the-new-frontier/mortal-combat-dock-access"
+      ]
+    }
+  ]
+}

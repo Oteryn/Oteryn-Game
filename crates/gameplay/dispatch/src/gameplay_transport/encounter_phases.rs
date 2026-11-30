@@ -12,6 +12,8 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use std::sync::Mutex;
 
+pub(super) mod sequence;
+
 const MAX_ENCOUNTERS: usize = 64;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
@@ -35,6 +37,7 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    Sequence(Box<sequence::Fight>),
 }
 
 impl Fight {
@@ -43,6 +46,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::Sequence(fight) => fight.is_current(runtime),
         }
     }
 
@@ -51,6 +55,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::Sequence(_) => false,
         }
     }
 
@@ -59,6 +64,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::Sequence(fight) => fight.terminal(actor),
         }
     }
 
@@ -71,6 +77,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::Sequence(_) => Ok(false),
         }
     }
 
@@ -82,6 +89,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::Sequence(_) => Ok(None),
         }
     }
 }
@@ -126,6 +134,7 @@ impl Registry {
         runtime: &mut ChannelRuntimeV1,
         states: &ChannelSpellStates,
         key: u64,
+        room: &Encounter,
         now_us: u64,
     ) -> Result<std::sync::MutexGuard<'a, Vec<ActivePhase>>, CarrierError> {
         let mut active = self.active.lock().map_err(|_| CarrierError::PlanConflict)?;
@@ -138,7 +147,7 @@ impl Registry {
             if !phase.fight.is_current(runtime) {
                 return !phase.clear_fire();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_)) {
+            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::Sequence(_)) {
                 return true;
             }
             match phase.fight.victors(runtime) {
@@ -159,7 +168,17 @@ impl Registry {
                 Err(_) => false,
             }
         });
-        if active.len() >= MAX_ENCOUNTERS || active.iter().any(|p| p.key == key) {
+        if active.len() >= MAX_ENCOUNTERS
+            || active.iter().any(|p| {
+                p.key == key
+                    || ((p.room.sequence.is_some() || room.sequence.is_some())
+                        && p.room.room_min.floor == room.room_min.floor
+                        && p.room.room_min.x <= room.room_max.x
+                        && room.room_min.x <= p.room.room_max.x
+                        && p.room.room_min.y <= room.room_max.y
+                        && room.room_min.y <= p.room.room_max.y)
+            })
+        {
             return Err(CarrierError::PlanConflict);
         }
         active
@@ -192,12 +211,34 @@ impl Registry {
         self.active.lock().is_ok_and(|active| {
             active.iter().any(|phase| {
                 phase.fight.contains_terminal(actor)
-                    && phase
-                        .fight
-                        .victors(runtime)
-                        .is_ok_and(|victors| victors.is_some())
+                    && (matches!(phase.fight, Fight::Sequence(_))
+                        || phase
+                            .fight
+                            .victors(runtime)
+                            .is_ok_and(|victors| victors.is_some()))
             })
         })
+    }
+
+    pub(super) fn finish_sequence_death(
+        &self,
+        actor: ExactActorRef,
+        death: crate::foundation::CreatureDeathOccurrenceKey,
+        settled: bool,
+    ) {
+        if let Ok(mut active) = self.active.lock() {
+            for phase in active
+                .iter_mut()
+                .filter(|phase| phase.fight.contains_terminal(actor))
+            {
+                if let Fight::Sequence(fight) = &mut phase.fight {
+                    fight.finish_death(death, settled);
+                    if !settled {
+                        phase.frozen = None;
+                    }
+                }
+            }
+        }
     }
 
     pub(super) fn capture_terminal(
@@ -214,6 +255,18 @@ impl Registry {
             .iter_mut()
             .find(|p| p.fight.contains_terminal(target))
         {
+            if let Fight::Sequence(fight) = &mut phase.fight {
+                if let Some((defender, recipients)) = &phase.frozen {
+                    if *defender == entry.target {
+                        grizzly_kills::capture_sequence_native_credit(entry, recipients.clone());
+                    }
+                } else if let Some(recipients) = fight.capture(runtime, states, &phase.room, entry)
+                {
+                    phase.frozen = Some((entry.target, recipients.clone()));
+                    grizzly_kills::capture_sequence_native_credit(entry, recipients);
+                }
+                return;
+            }
             // Court Warlock uses the source room-player recipient rule already
             // captured by quest_batch3_c, including non-damaging participants.
             if matches!(phase.fight, Fight::CourtWarlock(_)) {
@@ -251,9 +304,30 @@ pub(super) fn bind(
     actors: &[ExactActorRef],
     players: &[(ExactActorRef, GameSessionId)],
     credits: Vec<grizzly_kills::EncounterCredit>,
+    sequence_participants: Option<Vec<sequence::Participant>>,
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if let Some(sequence) = &encounter.sequence {
+        let fight = sequence::Fight::bind(
+            runtime,
+            sequence,
+            actors,
+            sequence_participants.ok_or(CarrierError::PlanConflict)?,
+            now_us,
+        )?;
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::Sequence(Box::new(fight)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
     if encounter.phase == Some(EncounterPhase::Arbaziloth) {
         let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             cells.index()
@@ -694,7 +768,11 @@ fn tick_phases(
             return true;
         }
         let ActivePhase {
-            key, fight, cells, ..
+            key,
+            fight,
+            cells,
+            room,
+            ..
         } = phase;
         let advance = match fight {
             Fight::Arbaziloth(fight) => fight
@@ -707,6 +785,10 @@ fn tick_phases(
             Fight::Cults(fight) => {
                 fight.advance(runtime, |runtime, at| placement(cells, runtime, at))
             }
+            Fight::Sequence(fight) => match fight.tick(runtime, room, cells, now_us) {
+                Ok(keep) => return keep,
+                Err(error) => Err(error),
+            },
         };
         if let Err(error) = advance {
             super::operator_event(&format!(
