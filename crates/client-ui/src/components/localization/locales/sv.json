@@ -615,8 +615,14 @@
  "This object is too heavy for you to carry.": "Föremålet är för tungt för dig att bära.",
  "Too far away.": "För långt bort.",
  "You cannot take this object.": "Du kan inte ta det här föremålet.",
+ "Deferred loot receipts omitted: {}\r\n": "Utelämnade väntande bytesposter: {}\r\n",
+ "Additional tracked drops: {count}": "Ytterligare spårade fynd: {count}",
  "Tracked drop: {item} from {creature}": "Spårat fynd: {item} från {creature}",
  "Item #{item}": "Föremål #{item}",
  "No recent drops match the tracked item selection\r\n": "Inga nya fynd matchar urvalet av spårade föremål\r\n",
- "Moved {}. {} remaining.": "{} flyttade. {} återstår."
+ "Moved {}. {} remaining.": "{} flyttade. {} återstår.",
+ "That object is not a Forge.": "Det där föremålet är ingen smedja.",
+ "The Forge is out of reach.": "Smedjan är utom räckhåll.",
+ "The Forge is busy. You may try again.": "Smedjan är upptagen. Du kan försöka igen.",
+ "The Forge is unavailable in this session.": "Smedjan är inte tillgänglig i den här sessionen."
 }

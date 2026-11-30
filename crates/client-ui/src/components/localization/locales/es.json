@@ -615,8 +615,14 @@
  "This object is too heavy for you to carry.": "Este objeto pesa demasiado para que lo lleves.",
  "Too far away.": "Está demasiado lejos.",
  "You cannot take this object.": "No puedes coger este objeto.",
+ "Deferred loot receipts omitted: {}\r\n": "Registros de botín pendientes omitidos: {}\r\n",
+ "Additional tracked drops: {count}": "Botines rastreados adicionales: {count}",
  "Tracked drop: {item} from {creature}": "Botín rastreado: {item} de {creature}",
  "Item #{item}": "Objeto #{item}",
  "No recent drops match the tracked item selection\r\n": "Ningún botín reciente coincide con la selección de objetos rastreados\r\n",
- "Moved {}. {} remaining.": "Se movieron {}. Quedan {}."
+ "Moved {}. {} remaining.": "Se movieron {}. Quedan {}.",
+ "That object is not a Forge.": "Ese objeto no es una forja.",
+ "The Forge is out of reach.": "La forja está fuera de alcance.",
+ "The Forge is busy. You may try again.": "La forja está ocupada. Puedes intentarlo de nuevo.",
+ "The Forge is unavailable in this session.": "La forja no está disponible en esta sesión."
 }

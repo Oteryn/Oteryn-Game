@@ -548,7 +548,7 @@ fn confirmed_loot_paints_each_item_at_its_own_value() -> TestResult {
         return Err("item query".into());
     };
     assert_eq!(command.kind, 734);
-    outbox.bevy_analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
         command_id: 1,
         server_sequence: 2,
         status: oteryn_session::CommandStatus::Accepted,
@@ -952,7 +952,7 @@ fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult
         oteryn_session::analyser_catalogue::decode_request(&command.payload)?,
         vec![2]
     );
-    outbox.bevy_analyser_catalogue_result(&GatedCommandResult {
+    outbox.analyser_catalogue_result(&GatedCommandResult {
         command_id: 1,
         server_sequence: 2,
         status: CommandStatus::Accepted,
@@ -969,3 +969,6 @@ fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult
     );
     Ok(())
 }
+
+#[path = "tracked_drop_tests.rs"]
+mod tracked_drops;

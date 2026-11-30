@@ -235,6 +235,8 @@
  "Experience lost: {}",
  "Final blow: {}",
  "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.",
+ "Deferred loot receipts omitted: {}\r\n",
+ "Additional tracked drops: {count}",
  "Tracked drop: {item} from {creature}",
  "Item #{item}"
 ]

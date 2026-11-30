@@ -547,3 +547,177 @@ fn auto_track_catalogue_keeps_incoming_platinum_at_capacity()
     assert_eq!((alert.item, alert.race), (platinum.get(), platinum_race));
     Ok(())
 }
+
+#[test]
+fn auto_track_nonconsecutive_receipts_keep_their_arrival_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, decode_request, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let mut panel = Panel {
+        selected: true,
+        ..Default::default()
+    };
+    let drop = |item, race| AnalyserFact::KillLoot {
+        race: NonZeroU32::new(race),
+        corpse_items: vec![AnalyserItemCount {
+            item_type: item,
+            count: NonZeroU16::MIN,
+        }],
+        gold: 0,
+    };
+    let platinum = NonZeroU32::new(2).ok_or("platinum")?;
+    for (seconds, (threshold, race)) in [(101, 1), (100, 2), (101, 1)].into_iter().enumerate() {
+        panel.auto_track_value = threshold;
+        apply_at(&mut panel, &[drop(platinum, race)], seconds as u64);
+    }
+    for seconds in 3..=1028 {
+        apply_at(&mut panel, &[drop(NonZeroU32::MIN, 3)], seconds);
+    }
+    let query = super::protocol::catalogue_request(&mut panel).ok_or("query")?;
+    let rows: Vec<_> = decode_request(&query.payload)?
+        .into_iter()
+        .map(|item_type| ItemInfo {
+            item_type,
+            name: format!("Coin {item_type}"),
+            coin_worth: if item_type == platinum.get() { 100 } else { 1 },
+        })
+        .collect();
+    assert!(super::protocol::catalogue_result(
+        &mut panel,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 2,
+            status: CommandStatus::Accepted,
+            payload: encode_reply(&rows)?,
+        }
+    ));
+    assert_eq!(panel.tracked_loot_receipts, 2);
+    assert_eq!(
+        panel
+            .pending_drop_alerts
+            .iter()
+            .filter_map(|alert| alert.race.map(NonZeroU32::get))
+            .collect::<Vec<_>>(),
+        [2, 1]
+    );
+    Ok(())
+}
+
+#[test]
+fn deferred_fifo_retains_and_resolves_all_2047_gold_receipts()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let item_type = NonZeroU32::new(3031).ok_or("gold coin")?;
+    let drop = AnalyserFact::KillLoot {
+        race: Some(NonZeroU32::MIN),
+        corpse_items: vec![AnalyserItemCount {
+            item_type,
+            count: NonZeroU16::MIN,
+        }],
+        gold: 1,
+    };
+    let mut panel = Panel {
+        selected: true,
+        auto_track_value: 1,
+        ..Default::default()
+    };
+    let total = super::tracking::MAX_RECENT as u64 + 1023;
+    for seconds in 0..total {
+        apply_at(&mut panel, std::slice::from_ref(&drop), seconds);
+    }
+    assert_eq!(panel.pending_drop_groups.len(), total as usize);
+    assert_eq!(panel.pending_drop_values.count(), 0);
+    assert_eq!(panel.tracked_loot_receipts, 0);
+    assert!(super::protocol::catalogue_request(&mut panel).is_some());
+    assert!(super::protocol::catalogue_result(
+        &mut panel,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 2,
+            status: CommandStatus::Accepted,
+            payload: encode_reply(&[ItemInfo {
+                item_type: item_type.get(),
+                name: "Gold coin".into(),
+                coin_worth: 1,
+            }])?,
+        }
+    ));
+    assert_eq!(panel.tracked_loot_receipts, total);
+    assert!(panel.pending_drop_groups.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_full_identity_cache_can_still_resolve_the_fifo_head() -> Result<(), Box<dyn std::error::Error>>
+{
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, decode_request, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let capacity = super::state::items::MAX_ITEM_DETAILS;
+    let cached = |item_type| ItemInfo {
+        item_type,
+        name: format!("Item {item_type}"),
+        coin_worth: 100,
+    };
+    let mut panel = Panel {
+        selected: true,
+        auto_track_value: 100,
+        item_info: (2..).take(capacity).map(|id| (id, cached(id))).collect(),
+        ..Default::default()
+    };
+    let drop = |item_type| AnalyserFact::KillLoot {
+        race: None,
+        corpse_items: vec![AnalyserItemCount {
+            item_type,
+            count: NonZeroU16::MIN,
+        }],
+        gold: 0,
+    };
+    apply_at(
+        &mut panel,
+        &[
+            drop(NonZeroU32::MIN),
+            drop(NonZeroU32::new(2).ok_or("cached item")?),
+        ],
+        1,
+    );
+    assert_eq!(panel.tracked_loot_receipts, 0);
+    assert_eq!(
+        super::protocol::catalogue_progress(&panel),
+        Some((capacity, 1))
+    );
+    let query = super::protocol::catalogue_request(&mut panel).ok_or("FIFO head query")?;
+    assert_eq!(decode_request(&query.payload)?, [1]);
+    assert!(super::protocol::catalogue_result(
+        &mut panel,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 2,
+            status: CommandStatus::Accepted,
+            payload: encode_reply(&[ItemInfo {
+                coin_worth: 1,
+                ..cached(1)
+            }])?,
+        }
+    ));
+    assert_eq!(panel.item_info.len(), capacity);
+    assert!(panel.pending_drop_groups.is_empty());
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    assert_eq!(panel.loot_tracked, [2].into());
+    Ok(())
+}

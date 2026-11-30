@@ -49,6 +49,16 @@ fn loop_training_postgres_exercise_forced_save_retries_deferred_checkpoint() -> 
 }
 
 #[test]
+fn loop_training_postgres_exercise_checkpoint_readback_allows_position_reads() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| scenario(ExerciseCase::ConcurrentReadback, None).map_err(|e| e.to_string()))?
+        .join()
+        .map_err(|_| "exercise readback PG panic")??;
+    Ok(())
+}
+
+#[test]
 fn loop_training_postgres_exercise_cadence_finishes_deferred_implicit_stop() -> TestResult {
     exercise_boundary_case(BoundaryStop::Implicit)
 }
@@ -525,6 +535,7 @@ enum ExerciseCase {
     NodeBoot,
     SecondStart,
     SplitBoundary(BoundaryStop),
+    ConcurrentReadback,
     OrdinaryCheckpoint { committed: bool },
     TerminalReadback,
 }
@@ -547,6 +558,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
             ExerciseCase::SecondStart => "exercise_second_start",
             ExerciseCase::SplitBoundary(_) => "exercise_split_boundary",
+            ExerciseCase::ConcurrentReadback => "exercise_concurrent_readback",
             ExerciseCase::OrdinaryCheckpoint { .. } => "exercise_ordinary_checkpoint",
             _ => "loop_training_exercise",
         };
@@ -949,12 +961,12 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         );
         let exercise_event = matches!(case, ExerciseCase::AtomicStop);
         let boundary = match case {
-            ExerciseCase::AtomicStop | ExerciseCase::SplitBoundary(_) => Some(1_788_494_400), // September opening
+            ExerciseCase::AtomicStop | ExerciseCase::SplitBoundary(_) | ExerciseCase::ConcurrentReadback => Some(1_788_494_400), // September opening
             ExerciseCase::TerminalReadback => Some(1_795_410_000), // November closing
             _ => None,
         };
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
-        let lead = if matches!(case, ExerciseCase::SplitBoundary(_)) { 3 } else { 1 };
+        let lead = if matches!(case, ExerciseCase::SplitBoundary(_) | ExerciseCase::ConcurrentReadback) { 3 } else { 1 };
         let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
         let result = crate::gameplay_transport::loop_training::wire::dispatch(
             &owner,
@@ -1128,6 +1140,78 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 }
             };
             assert_eq!((status.disposition, status.charges), (2, 498));
+            let receipts: Vec<(i32, i64)> = sqlx::query_as(
+                "SELECT charges_before - charges_after, gain FROM game_character_exercise_receipts ORDER BY committed_character_revision"
+            ).fetch_all(&h.pool).await?;
+            assert_eq!(receipts, [(1, 7), (1, 14)]);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        if matches!(case, ExerciseCase::ConcurrentReadback) {
+            let edge = boundary.ok_or("opening boundary")?;
+            let _clock = test_clock::set(schedule.clone(), edge + 1);
+            owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
+            use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
+            use std::future::{Future, poll_fn};
+            use std::task::Poll;
+
+            let observer = {
+                let mut runtime = owner.runtime.lock().await;
+                let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+                let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+                let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                let position = runtime.read_actor_position(deps.actor).map_err(debug)?.position();
+                runtime.initialize_pinned_test_position(actor, position).map_err(debug)?;
+                actor
+            };
+            let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            let stop = crate::gameplay_transport::loop_training::wire::dispatch(
+                &owner,
+                admitted,
+                UseCommand { command_id: 2, ..command },
+                COMMAND_TYPE_EXERCISE_TRAINING,
+                &[8, 3],
+                Some(&items),
+            );
+            let inspect = async {
+                // Let the first checkpoint finish. Stall only the second receipt's
+                // session read, after the checkpoint transaction has committed.
+                barrier.0.notified().await;
+                barrier.1.notify_one();
+                barrier.0.notified().await;
+                let mut blocker = h.pool.begin().await?;
+                let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                    .fetch_one(&mut *blocker).await?;
+                sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE")
+                    .execute(&mut *blocker).await?;
+                barrier.1.notify_one();
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                         WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+                         AND query LIKE 'LOCK TABLE %')",
+                    )
+                    .bind(pid)
+                    .fetch_one(&h.pool)
+                    .await?;
+                    if blocked {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let mut observe = std::pin::pin!(owner.observe_actor_position(observer));
+                let position = poll_fn(|cx| Poll::Ready(observe.as_mut().poll(cx))).await;
+                blocker.rollback().await?;
+                Ok::<_, sqlx::Error>(position)
+            };
+            let (stopped, position) = tokio::time::timeout(Duration::from_secs(15), async {
+                tokio::join!(EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), stop), inspect)
+            }).await?;
+            assert!(matches!(position?, Poll::Ready(Some(_))), "position read must complete while checkpoint readback waits on SQL");
+            let stopped = stopped.ok_or("boundary stop")?;
+            assert_eq!((stopped.disposition, stopped.charges), (2, 498));
             let receipts: Vec<(i32, i64)> = sqlx::query_as(
                 "SELECT charges_before - charges_after, gain FROM game_character_exercise_receipts ORDER BY committed_character_revision"
             ).fetch_all(&h.pool).await?;
