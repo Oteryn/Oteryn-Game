@@ -153,6 +153,7 @@ pub struct DailyCandidates {
     pub trader_percent: u8,
     pub stampede_permille: u16,
     pub fire_earth_permille: u16,
+    pub down_the_drain_permille: u16,
 }
 
 /// An admitted static layer identity, reconstructed from its owned persisted name.
@@ -183,6 +184,9 @@ pub struct DailyWorldChanges {
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    /// Absent on days committed before the variant was introduced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub down_the_drain: Option<bool>,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
     pub counter_stages: [u8; 8],
@@ -212,6 +216,7 @@ impl DailyWorldChanges {
                 trader_percent: ORIENTAL_TRADER_PERCENT,
                 stampede_permille: 125,
                 fire_earth_permille: 199,
+                down_the_drain_permille: 307,
             },
             draw,
         )
@@ -252,7 +257,10 @@ impl DailyWorldChanges {
         let fury_exit = FURY_LAYERS[choice(draw(fury_town), 10) as usize];
         let fury_gates = fury_active.then_some(fury_exit);
         let nightmare_isles = NIGHTMARE_LAYERS[choice(draw(nightmare), 3) as usize];
+        let down_the_drain = (u128::from(draw("down-the-drain")) * 1000) >> 64
+            < u128::from(candidates.down_the_drain_permille);
         Self {
+            down_the_drain: Some(down_the_drain),
             stampede,
             fire_from_the_earth,
             world_counters: true,
@@ -278,6 +286,13 @@ impl DailyWorldChanges {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(self.down_the_drain.map(|active| {
+                if active {
+                    super::bindings::DRAINED_LAYER
+                } else {
+                    super::bindings::FLOODED_LAYER
+                }
+            }))
             .collect()
     }
 
@@ -410,6 +425,7 @@ mod tests {
                 flower_month: true,
                 stampede: true,
                 fire_from_the_earth: false,
+                down_the_drain: Some(false),
                 world_counters: true,
                 counter_stages: [1, 3, 0, 1, 1, 1, 1, 1],
                 counter_generations: [1; 8],

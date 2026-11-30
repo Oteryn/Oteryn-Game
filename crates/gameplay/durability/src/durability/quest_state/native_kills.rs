@@ -13,6 +13,7 @@ pub enum NativeDeathSource {
     PositionedParty {
         source: Arc<crate::foundation::PartySnapshot>,
         position: (u16, u16, i8),
+        reset_spawn: Option<(u64, (i32, i32, i16))>,
     },
     Encounter(super::encounter_deaths::EncounterDeathContext),
     Source(super::source_deaths::SourceDeathContext),
@@ -137,6 +138,7 @@ impl NativeQuestDeath {
             NativeDeathSource::PositionedParty {
                 source,
                 position: (x, y, floor),
+                reset_spawn,
             } => {
                 super::grizzly::bind_party(binding, source)?;
                 let digest = Sha256::new()
@@ -144,8 +146,16 @@ impl NativeQuestDeath {
                     .chain_update(b"native-death-origin-v1")
                     .chain_update(x.to_be_bytes())
                     .chain_update(y.to_be_bytes())
-                    .chain_update(floor.to_be_bytes())
-                    .finalize();
+                    .chain_update(floor.to_be_bytes());
+                let digest = if let Some((epoch, (x, y, z))) = reset_spawn {
+                    digest.chain_update(b"reset-spawn-v1")
+                        .chain_update(epoch.to_be_bytes())
+                        .chain_update(x.to_be_bytes())
+                        .chain_update(y.to_be_bytes())
+                        .chain_update(z.to_be_bytes())
+                } else {
+                    digest
+                }.finalize();
                 binding[1..].copy_from_slice(&digest);
             }
             NativeDeathSource::Source(source) => source.bind(binding),
@@ -180,6 +190,24 @@ impl NativeQuestDeath {
         fence: CurrentCharacterGameplayFence,
         catalogue: &QuestStateCatalogue,
     ) -> StoredResult<bool> {
+        if let Some(change) = oteryn_gameplay_quests::quest::world_change_journals::counter_reset_gate(&self.transition) {
+            let NativeDeathSource::PositionedParty { reset_spawn: Some((epoch, home)), .. } = &self.source else {
+                return Ok(false);
+            };
+            let gates = oteryn_gameplay_world_change::bindings::layer_spawn_gates()
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            let day = super::super::world_event::changes::load(tx, fence.runtime_scope.world_id(), *epoch).await?;
+            if !day.is_some_and(|day| {
+                oteryn_gameplay_world_change::owner::is_active(&day, change)
+                    && gates.iter().any(|gate| {
+                        gate.layer.split_once('/').is_some_and(|(owner, _)| owner == change)
+                            && day.layers().contains(&gate.layer.as_str())
+                            && gate.owns(&self.creature, home)
+                    })
+            }) {
+                return Ok(false);
+            }
+        }
         if let NativeDeathSource::ArbazilothHard { source, death } = &self.source {
             if !self.permits_scope(&fence)
                 || death.runtime_scope() != fence.runtime_scope

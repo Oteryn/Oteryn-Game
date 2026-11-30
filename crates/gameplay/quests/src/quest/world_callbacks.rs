@@ -1493,7 +1493,11 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                             .key
                             .starts_with("oteryn:quest-callback/worldchg-m31/")
                         && callback.requires_world_admission
-                        && callback.world_change.is_none())
+                        && callback.world_change.as_ref().is_none_or(|gate| {
+                            callback.key.strip_prefix("oteryn:quest-callback/worldchg-m31/")
+                                .and_then(|key| key.split_once('/'))
+                                .is_some_and(|(program, _)| program == gate)
+                        }))
                         || phase::authored_source(callback, source)
                         || (source == "oteryn:authored:bewitched/s4"
                             && callback.quest == "oteryn:quest.authored.bewitched"

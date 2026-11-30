@@ -380,7 +380,7 @@
       "key": "down_the_drain",
       "title": "Down the Drain Mini World Change",
       "quest": "oteryn:quest.authored.down_the_drain_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -397,6 +397,10 @@
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
           "locator": "corpus-manifest.json;retained Crystal9f5/Canary04b8/Crystal-summer00ce components audited;no native title inferred from metadata"
+        },
+        {
+          "path": "content/encounters/world-changes/down-the-drain-source.json",
+          "locator": "Crystal spawn witnesses and bounded route"
         }
       ],
       "source_refs": [
@@ -417,14 +421,16 @@
           "url": "https://tibia.fandom.com/index.php?curid=76219&oldid=887142"
         }
       ],
-      "reason": "W 15 fixes 307 permille. Native flooded/dry river topology, active spawn membership and world-state projection are absent.",
-      "missing_facts": [
-        "W 15 fixes 307 permille. Native flooded/dry river topology, active spawn membership and world-state projection are absent."
-      ],
+      "reason": "The committed 307 permille reset selects the river crossing and the cave spawn membership.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 307,
         "duration": "until_next_reset"
+      },
+      "binding": {
+        "kind": "reset_variant",
+        "active": "down_the_drain/drained",
+        "inactive": "down_the_drain/flooded"
       }
     },
     {

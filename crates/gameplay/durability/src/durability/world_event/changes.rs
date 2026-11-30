@@ -59,11 +59,20 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
     let mut grimvale = false;
     let mut stampede = None;
     let mut fire_earth = None;
+    let mut down_the_drain = None;
     for entry in entries
         .iter()
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some("down_the_drain")
+                if down_the_drain.is_none() && entry["trigger"]["kind"] == "at_reset" =>
+            {
+                down_the_drain = Some(entry["trigger"]["chance_permille"].as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .ok_or(DurabilityError::InvalidStoredState)? as u16);
+                continue;
+            }
             Some("stampede") if stampede.is_none() && entry["trigger"]["kind"] == "at_reset" => {
                 stampede = entry["trigger"]["chance_permille"]
                     .as_u64()
@@ -140,6 +149,7 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         stampede_permille: stampede.ok_or(DurabilityError::InvalidStoredState)?,
         // Held content never enters a production daily draw.
         fire_earth_permille: fire_earth.unwrap_or(0),
+        down_the_drain_permille: down_the_drain.ok_or(DurabilityError::InvalidStoredState)?,
     })
 }
 
