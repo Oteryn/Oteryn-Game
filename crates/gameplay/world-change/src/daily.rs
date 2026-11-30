@@ -175,6 +175,8 @@ pub struct DailyWorldChanges {
     /// Wereboars and werebadgers instead of bandits, badgers and butterflies.
     pub grimvale_full_moon: bool,
     pub flower_month: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seasonal_hatch_date: Option<(u8, u8)>,
     /// W15: 62/498 observed days, accepted as 125 per thousand per reset.
     /// Old immutable decisions stay inactive until their next server save.
     #[serde(default)]
@@ -270,6 +272,10 @@ impl DailyWorldChanges {
             oriental_trader,
             grimvale_full_moon: day == GRIMVALE_DAY,
             flower_month: FLOWER_MONTH.contains(month, day),
+            seasonal_hatch_date: crate::owner::timed_hatch::events()
+                .iter()
+                .any(|event| event.active((month, day)))
+                .then_some((month, day)),
         }
     }
 
@@ -288,9 +294,43 @@ impl DailyWorldChanges {
 
     /// The NPCs this day adds to the live map: `(key, (x, y, z))`.
     pub fn npcs(&self) -> impl Iterator<Item = (&'static str, (u16, u16, i8))> {
-        (self.reset_epoch != 0 && self.flower_month)
-            .then_some(ROSEMARIE)
-            .into_iter()
+        (self.reset_epoch != 0
+            && self.flower_month
+            && !crate::owner::timed_hatch::events().iter().any(|event| {
+                event.hatch.npc == ROSEMARIE.0
+                    && self
+                        .seasonal_hatch_date
+                        .is_some_and(|date| event.active(date))
+            }))
+        .then_some(ROSEMARIE)
+        .into_iter()
+        .chain(
+            crate::owner::timed_hatch::events()
+                .iter()
+                .filter_map(|event| {
+                    (self.reset_epoch != 0
+                        && self
+                            .seasonal_hatch_date
+                            .is_some_and(|date| event.active(date)))
+                    .then_some((event.hatch.npc.as_str(), event.hatch.npc_at))
+                }),
+        )
+    }
+
+    pub fn seasonal_items(&self) -> impl Iterator<Item = (u16, (u16, u16, i8), bool)> {
+        crate::owner::timed_hatch::events()
+            .iter()
+            .flat_map(|event| {
+                let active = self.reset_epoch != 0
+                    && self
+                        .seasonal_hatch_date
+                        .is_some_and(|date| event.active(date));
+                event
+                    .hatch
+                    .nests
+                    .iter()
+                    .map(move |nest| (event.hatch.appearance, nest.position, active))
+            })
     }
 
     /// The Items this day adds to the live map: `(appearance, (x, y, z))`.
@@ -408,6 +448,7 @@ mod tests {
                 oriental_trader: Some(OrientalTraderTown::LibertyBay),
                 grimvale_full_moon: true,
                 flower_month: true,
+                seasonal_hatch_date: None,
                 stampede: true,
                 fire_from_the_earth: false,
                 world_counters: true,

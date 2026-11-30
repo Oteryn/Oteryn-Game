@@ -49,6 +49,14 @@ fn map_changes(world: WorldId, changes: &DailyWorldChanges) -> crate::map::daily
         fungus: changes.their_masters_voice,
         grimvale_full_moon: changes.grimvale_full_moon,
         items: changes.items().collect(),
+        seasonal_items: changes
+            .seasonal_items()
+            .map(|(appearance, at, active)| crate::map::daily::SeasonalItem {
+                appearance,
+                at,
+                active,
+            })
+            .collect(),
         trader: changes.oriental_trader.map(|town| town.layer()),
     }
 }
@@ -58,9 +66,6 @@ pub(super) fn prepare_map(
     world: WorldId,
     changes: &DailyWorldChanges,
 ) -> crate::map::boot::CheckedBundle {
-    if changes.reset_epoch == 0 {
-        return checked;
-    }
     checked.with_daily_map(map_changes(world, changes))
 }
 
@@ -98,7 +103,14 @@ pub(super) fn retain_bundle_npc(changes: &DailyWorldChanges, npc: &mut NpcPlacem
         npc.placements.retain(|placement| placement.floor == -7);
         return !npc.placements.is_empty();
     }
-    changes.reset_epoch == 0 || !shared_npcs(changes).any(|(daily, _)| daily == npc.key)
+    changes.reset_epoch == 0
+        || (!shared_npcs(changes).any(|(daily, _)| daily == npc.key)
+            && !oteryn_gameplay_world_change::owner::timed_hatch::events()
+                .iter()
+                .any(|event| {
+                    event.hatch.npc == npc.key
+                        && oteryn_gameplay_world_change::owner::is_active(changes, &event.key)
+                }))
 }
 
 /// Places the day's NPCs the loaded catalogue admits; one that cannot stand is logged.

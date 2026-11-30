@@ -456,6 +456,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         oriental_trader: None,
         grimvale_full_moon: false,
         flower_month: false,
+        seasonal_hatch_date: None,
         stampede: false,
         fire_from_the_earth: false,
         world_counters: false,

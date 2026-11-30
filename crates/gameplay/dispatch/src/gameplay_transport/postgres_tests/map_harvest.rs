@@ -257,7 +257,8 @@ fn scenario(
                     fungus: false,
                     grimvale_full_moon: false,
                     items: vec![(13842, (target_pos.x, target_pos.y, -target_pos.floor))],
-                    trader: None,
+                    seasonal_items: Vec::new(),
+                trader: None,
                 })
             } else {
                 checked

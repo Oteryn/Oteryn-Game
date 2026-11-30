@@ -1,5 +1,6 @@
 //! Shared rules for the existing reset/event owner. Channel effects remain in map/daily.
 use crate::daily::DailyWorldChanges;
+pub mod timed_hatch;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
@@ -104,6 +105,15 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         key if crate::daily::FURY_LAYERS.contains(&key) => {
             crate::bindings::NativeBindings::compile(day)
                 .is_ok_and(|bindings| bindings.admits_entry_layer(key))
+        }
+        key if timed_hatch::events().iter().any(|event| {
+            event.key == key
+                && day
+                    .seasonal_hatch_date
+                    .is_some_and(|date| event.active(date))
+        }) =>
+        {
+            true
         }
         // Flower Month's waves are still held; the NPC alone is not completion.
         _ => false,

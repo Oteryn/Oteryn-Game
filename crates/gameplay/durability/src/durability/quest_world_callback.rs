@@ -498,6 +498,7 @@ pub(super) async fn consume(
     callback: &Callback,
     changes: &[oteryn_gameplay_quests::quest::QuestTrackChange],
     context: &QuestWorldToolContext,
+    now: i64,
     scope_guard: (
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
         &super::runtime_scope_assignment::NodeIncarnationProof,
@@ -545,6 +546,21 @@ pub(super) async fn consume(
         &callback.key,
     )
     .await?
+    {
+        return Ok(false);
+    }
+    if let Some((event, nest)) =
+        oteryn_gameplay_world_change::owner::timed_hatch::start(&callback.key, &callback.quest)
+        && !super::world_event::changes::timed_hatch::join(
+            tx,
+            world_id,
+            context.reset_epoch,
+            fence.character_id,
+            event,
+            nest,
+            now,
+        )
+        .await?
     {
         return Ok(false);
     }

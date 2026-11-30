@@ -8,6 +8,7 @@ PROFILE = ROOT / "content/quests/world-change-journals.json"
 KEYS = {
     "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost",
     "horse_station", "insectoid_invasion", "jungle_camp", "kingsday", "lumberjack",
+    "spring_into_life",
 }
 
 

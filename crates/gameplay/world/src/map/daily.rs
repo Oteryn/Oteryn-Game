@@ -13,8 +13,16 @@ pub struct DailyMap {
     pub grimvale_full_moon: bool,
     /// Reset-selected map Items appended to existing non-House source tiles.
     pub items: Vec<(u16, (u16, u16, i8))>,
+    pub seasonal_items: Vec<SeasonalItem>,
     /// One of the three committed `oriental_trader/<town>` layer keys.
     pub trader: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeasonalItem {
+    pub appearance: u16,
+    pub at: (u16, u16, i8),
+    pub active: bool,
 }
 
 impl DailyMap {
@@ -83,6 +91,12 @@ impl Projection {
             // Both harvest states must be served, even though neither is in the base bundle.
             needed.insert(13842, None);
             needed.insert(13843, None);
+        }
+        if daily.seasonal_items.len() > 256 {
+            return Err(refusal("seasonal item bounds"));
+        }
+        for item in daily.seasonal_items.iter().filter(|item| item.active) {
+            needed.entry(item.appearance).or_insert(None);
         }
         if daily.fungus
             && let Some(ground) = manifest
@@ -398,6 +412,36 @@ fn project(
                 });
             }
             placed.insert((*x, *y, *z));
+        }
+        for item in &daily.seasonal_items {
+            let (x, y, z) = item.at;
+            if sector.floor != -z || sector.sx != x / 32 || sector.sy != y / 32 {
+                continue;
+            }
+            let Some(tile) = sector
+                .tiles
+                .iter_mut()
+                .find(|tile| tile.x == x && tile.y == y && tile.house == 0)
+            else {
+                continue;
+            };
+            let matches = |item_on_tile: &Item| {
+                item_on_tile.depth == 0
+                    && manifest
+                        .palette
+                        .get(item_on_tile.palette as usize)
+                        .and_then(|entry| palette_appearance(&entry.key))
+                        == Some(item.appearance)
+            };
+            if !item.active {
+                tile.items.retain(|entry| !matches(entry));
+            } else if !tile.items.iter().any(matches) {
+                tile.items.push(Item {
+                    palette: index(manifest, item.appearance)?,
+                    depth: 0,
+                    attrs: Attrs::default(),
+                });
+            }
         }
         visitor(manifest, sector)
     })?;

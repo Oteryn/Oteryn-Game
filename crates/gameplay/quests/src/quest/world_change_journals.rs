@@ -1070,6 +1070,61 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn seasonal_hatch_registers_native_use_reward_and_journal() -> Result<(), String> {
+        let event = oteryn_gameplay_world_change::owner::timed_hatch::events()
+            .iter()
+            .find(|event| event.key == "spring_into_life")
+            .ok_or("Spring event")?;
+        let program = super::document()?
+            .programs
+            .iter()
+            .find(|program| program.quest == event.quest)
+            .ok_or("Spring journal")?;
+        assert!(program.runtime_enabled);
+        for (index, nest) in event.hatch.nests.iter().enumerate() {
+            let callback = program
+                .compiled_world_callbacks
+                .iter()
+                .find(|callback| callback.key == event.start_callback(index))
+                .ok_or("nest callback")?;
+            let (x, y, z) = nest.position;
+            assert_eq!(
+                callback.selector.position,
+                Some(super::super::world_callbacks::Position { x, y, floor: -z })
+            );
+            assert_eq!(callback.selector.appearance, Some(event.hatch.appearance));
+        }
+        let callback = super::npc_callbacks()?
+            .into_iter()
+            .find(|callback| callback.key == event.reward_callback())
+            .ok_or("hatch reward callback")?;
+        assert_eq!(callback.npc, event.hatch.npc);
+        assert!(callback.completes && callback.per_occurrence_mint);
+        assert_eq!(
+            callback.give.ok_or("surprise nest")?.item,
+            event.hatch.reward_item
+        );
+        let lowered = super::super::loader::load_embedded_quest_state("spring-test")
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(
+            lowered
+                .catalogue()
+                .transition(&event.reward_callback())
+                .is_some_and(|reward| reward.completes)
+        );
+        let journal = super::super::log::loader::load_embedded_quest_log(&lowered)?;
+        assert!(
+            journal
+                .content
+                .active()
+                .quests()
+                .iter()
+                .any(|quest| quest.key == event.quest && quest.shown_in_quest_log)
+        );
+        Ok(())
+    }
+
     fn npc_programme_fixture() -> Result<serde_json::Value, String> {
         let mut value: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../content/quests/world-change-journals.json"
