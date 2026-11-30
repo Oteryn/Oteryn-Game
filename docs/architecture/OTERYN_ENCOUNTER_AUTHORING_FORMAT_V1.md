@@ -262,7 +262,12 @@ placements, minimum level and room bounds go through the same owner turn.
 `spectator_bounds` can specify a distinct rectangle for the player occupancy
 check. Use an existing durable admission gate for a personal cooldown. The
 existing `return_after_ms` field applies to personal step-in encounters and
-uses the approach tile as the return destination.
+uses the approach tile outside the room as the return destination. A live
+defender from a timed visit holds its authored room in that scope, even if it
+leaves its spawn tile. The source owner wakes for the deadline, removes
+the visit's remaining live creatures and
+ejects players still in the authored room. Ejections that cannot use the
+current player lease and qualified return tile are retried.
 
 Both pinned donors check players across the room for `doCheckBossRoom` and
 parameterize the spectator query for `roomIsOccupied`. The mini-boss portal
@@ -286,12 +291,33 @@ tables. Hold this cooldown pending route-specific corroboration.
 [Crystal Ancient Feud 1–56](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua#L1)
 [Canary Ancient Feud 1–56](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua#L1)
 
+Canary's Hidden Threats and Threatened Dreams callers include non-players in
+their occupancy queries. The Oteryn timed-visit check uses the exact recorded
+defender for the encounter.
+[Canary Hidden Threats 38–57](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/hidden_threats/movement-cave_spider_room.lua#L38)
+[Canary Threatened Dreams 53–71](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/threatened_dreams/movement_kroazur_room.lua#L53)
+
+The English Kilmaresh walkthrough confirms the solo Fugitive Outlaws fights.
+The pinned BR and English walkthroughs describe the route without the donor
+portal cooldown and fight window. Those donor timings remain hypotheses.
+[BR MediaWiki revision 443994](https://www.tibiawiki.com.br/api.php?action=query&prop=revisions&revids=443994&rvprop=ids%7Ccontent&rvslots=main&format=json)
+[English Kilmaresh revision 1199254](https://tibia.fandom.com/wiki/Special:PermanentLink/1199254)
+[Crystal Kilmaresh portal 1–42](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/kilmaresh/actions_portal_minis_kilmaresh.lua#L1)
+[Canary Kilmaresh portal 1–42](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/kilmaresh_quest/actions_portal_minis_kilmaresh.lua#L1)
+
 The Annihilator already has a native entry callback in
 `content/quests/shared-access-callbacks.json`. Its English walkthrough describes
 a ten-minute transfer to the reward room, so a portal return to the approach
 tile is insufficient to express that timeout.
 [BR MediaWiki revision 401062](https://www.tibiawiki.com.br/api.php?action=query&prop=revisions&revids=401062&rvprop=ids%7Ccontent&rvslots=main&format=json)
 [English Annihilator revision 1090718](https://tibia.fandom.com/wiki/Special:PermanentLink/1090718)
+
+The triage list tracks route publication separately. Dark Trails, Feaster of
+Souls, Ferumbras' Ascension, Forgotten Knowledge, Grimvale, Hidden Threats,
+Kilmaresh, The First Dragon, The Hidden City of Beregar, The New Frontier and
+Threatened Dreams still require route-specific binding work for the affected
+interactions. The Annihilator's existing entry still needs its distinct
+timeout transfer. See the [boss-room triage](../../tools/content-schema/quest-authoring/samples/gap-triage/triage.json).
 
 ## 11. First transcription
 
