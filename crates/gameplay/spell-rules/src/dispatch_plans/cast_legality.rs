@@ -58,15 +58,21 @@ pub fn reach_refusal(
     if header.targeting.check_floor && target.2 != caster.2 {
         return Some(PositionRefusal::Spatial);
     }
-    let distance = target.0.abs_diff(caster.0).max(target.1.abs_diff(caster.1));
+    let dx = target.0.abs_diff(caster.0);
+    let dy = target.1.abs_diff(caster.1);
+    let distance = dx.max(dy);
     if header
         .targeting
         .range_tiles
         .is_some_and(|range| distance > range)
-        || header
-            .rune
-            .as_ref()
-            .is_some_and(|rune| !rune.allow_far_use && distance > 1)
+        || header.rune.as_ref().is_some_and(|rune| {
+            if rune.allow_far_use {
+                // RUNE-CAST-1 limits far use to the 15 × 11 interaction view.
+                dx > 7 || dy > 5
+            } else {
+                distance > 1
+            }
+        })
     {
         return Some(PositionRefusal::Range);
     }
