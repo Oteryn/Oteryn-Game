@@ -19,6 +19,10 @@ import sys
 from pathlib import Path
 from xml.parsers import expat
 
+if sys.flags.isolated:
+    # Allow the repository-local helpers when invoked as python3 -I.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import feroxa_raid
 import seasonal_raids
 
@@ -63,6 +67,21 @@ GLOBAL_RAID_HOLDS = {
     "raid:oramond.ravenger": "global_oramond_catacombs_quest_trigger_unbound",
     "raid:porthope.gorga": "global_regular_spawn_has_no_public_raid",
     "raid:venore.the_old_widow": "global_raid_clock_unregistered",
+}
+
+# Content gap lane g2-raida uses the complete Crystal XML programs for these
+# identities. Keep the Global observations alongside the compatibility choice.
+CRYSTAL_COMPATIBILITY_RAIDS = {
+    "raid:abdendriel.dragons",
+    "raid:abdendriel.warwolves",
+    "raid:ankrahmun.cobras",
+    "raid:ankrahmun.gargoyles",
+    "raid:ankrahmun.nomads",
+    "raid:ankrahmun.terramites",
+    "raid:carlin.amazons",
+    "raid:carlin.lesserundeads",
+    "raid:carlin.trolls",
+    "raid:carlin.undeads",
 }
 
 # Crystal registers identical Orc bodies in data-global and data-crystal;
@@ -459,6 +478,8 @@ def reconcile_global(record: dict, observed: dict) -> None:
             },
         }
     )
+    if record["key"] in CRYSTAL_COMPATIBILITY_RAIDS:
+        return
     timeline = facts["broadcast_timeline"]["value"]
     known = [event for event in timeline if event.get("message")]
     announcements = variant["announcements"]
@@ -491,11 +512,6 @@ def reconcile_global(record: dict, observed: dict) -> None:
     # require a separate native access/state owner. Approximate prose counts are
     # retained as evidence; they never become fabricated exact spawn entries.
     conflicts = {
-        "raid:abdendriel.dragons": "global_counts_conflict:two_dragon_lords_per_floor_vs_donor_one",
-        "raid:abdendriel.warwolves": "global_counts_conflict:about_70_wolves_35_warwolves_vs_donor_55_70",
-        "raid:ankrahmun.gargoyles": "global_counts_conflict:about_70_gargoyles_vs_donor_15",
-        "raid:ankrahmun.terramites": "global_waves_conflict:30_then_70_terramites_vs_donor_30_once",
-        "raid:carlin.trolls": "global_counts_conflict:about_20_22_7_vs_donor_75_3_25",
         "raid:venore.hunters": "global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only",
         "raid:darashia.thepalecount": "global_access_end_rule_unbound:15_minute_room_exit_and_access_gate",
         "raid:roshamuul.gaz_haragoth": "global_schedule_state_unbound:before_first_defeat_server_save_then_rare_prison_raid",
@@ -876,6 +892,10 @@ def build_records(
             )
         for identity in identities:
             reconcile_global(record, wiki[identity])
+        if key in CRYSTAL_COMPATIBILITY_RAIDS:
+            record["compatibility_decision"] = (
+                "g2-raida: Crystal XML program and registry clock selected; Global observations retained"
+            )
         if key in GLOBAL_RAID_HOLDS:
             record["inactive_reasons"].append(GLOBAL_RAID_HOLDS[key])
         qualify(record, creatures, placements)
@@ -1083,6 +1103,20 @@ def main() -> int:
         if not (args.root / path).is_file() or (args.root / path).read_bytes() != raw
     ]
     if args.check:
+        if not stale:
+            records = {row["key"]: row for row in json.loads(generated[CATALOGUE])["records"]}
+            for key in sorted(CRYSTAL_COMPATIBILITY_RAIDS):
+                record = records.get(key)
+                if (
+                    not record
+                    or not record["active"]
+                    or record["schedule"]["kind"] != "legacy_xml"
+                    or not record["schedule"]["interval_s"]
+                    or record.get("requires_world_change")
+                ):
+                    print(f"raid scheduler admission: FAIL {key}")
+                    return 1
+                print(f"raid scheduler admission: {key} active")
         print("raid catalogue check: " + ("FAIL " + ", ".join(stale) if stale else "ok"))
         return int(bool(stale))
     for path, raw in generated.items():
