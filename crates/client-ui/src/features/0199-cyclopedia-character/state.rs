@@ -35,6 +35,9 @@ pub struct CyclopediaCharacterPanel {
     pub store: Option<oteryn_client_runtime::cyclopedia_character::StoreSummary>,
     pub combat: Option<oteryn_client_runtime::cyclopedia_character::combat::CombatStats>,
     pub general: Option<oteryn_client_runtime::cyclopedia_character::GeneralStats>,
+    pub movement_speed: Option<oteryn_client_runtime::cyclopedia_character::MovementSpeed>,
+    pub movement_speed_selected: bool,
+    pub kill_credits: crate::combat_occurrences::KillCredits,
     pub history_tab: Option<CharacterTab>,
     pub history: Vec<HistoryRow>,
     /// Capabilities 487 and 488 selected by this session: they append fields to the tab replies.
@@ -84,6 +87,9 @@ impl Default for CyclopediaCharacterPanel {
             store: None,
             combat: None,
             general: None,
+            movement_speed: None,
+            movement_speed_selected: false,
+            kill_credits: Default::default(),
             history_tab: None,
             history: Vec::new(),
             extensions: TabExtensions::default(),
@@ -135,6 +141,7 @@ impl CyclopediaCharacterPanel {
             self.achievement_pending = false;
             self.result = None;
             self.general = None;
+            self.movement_speed = None;
             self.vocation_id = None;
             self.misc_general = None;
             self.combat = None;

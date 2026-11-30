@@ -1109,6 +1109,108 @@ mod connection {
     }
 
     #[test]
+    fn quest_log_update_notice_once_per_frame() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    use oteryn_protocol_oteryn::zones_nologout::{
+                        CAPABILITY_ZONES_NOLOGOUT_V1, STATE_DOMAIN_SERVER_MESSAGES, ServerMessage,
+                        decode_server_message,
+                    };
+                    use oteryn_protocol_oteryn::{
+                        MessageType, decode_state_delta, decode_wire_envelope,
+                    };
+
+                    for (tomb, completed, notices, tracked) in [
+                        (1, 1, 1, &[RATS_INDEX, TOMB_INDEX][..]),
+                        (3, 2, 1, &[RATS_INDEX, TOMB_INDEX][..]),
+                        (1, 0, 0, &[RATS_INDEX, TOMB_INDEX][..]),
+                        (1, 0, 1, &[][..]),
+                    ] {
+                        let before =
+                            Facts::with(&[(RATS_START, 1), (RATS_STAGE, 1), (TOMB_START, 1)]);
+                        let mut committed = before.clone();
+                        committed.tracks.insert(TOMB_START.into(), tomb);
+                        if completed != 0 || tracked.is_empty() {
+                            committed.tracks.insert(RATS_STAGE.into(), 2);
+                        } else {
+                            committed.tracks.insert(RATS_START.into(), 2);
+                        }
+                        let authority = QuestAuthority::new(Some(before));
+                        *authority.receipt.borrow_mut() = Some(committed);
+                        let (settled, observed) = tokio::sync::oneshot::channel();
+                        *authority.settled.borrow_mut() = Some(settled);
+                        let continuity = SessionContinuity {
+                            quest_log: QuestLogContinuity {
+                                tracked: TrackedQuests::new(tracked).ok_or("tracked")?,
+                                ..QuestLogContinuity::FRESH
+                            },
+                            ..selected(&[CAPABILITY_QUEST_LOG_V1, CAPABILITY_ZONES_NOLOGOUT_V1])
+                        };
+                        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+                        let admitted = session(continuity)?;
+                        let exchange = async {
+                            let end =
+                                serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS)
+                                    .await;
+                            drop(server);
+                            end
+                        };
+                        let capture = async {
+                            observed.await?;
+                            client.shutdown().await?;
+                            read_frames(&mut client).await
+                        };
+                        let (end, frames) = tokio::time::timeout(IDLE_LIVENESS.interval, async {
+                            tokio::join!(exchange, capture)
+                        })
+                        .await?;
+                        let mut observed_notices = Vec::new();
+                        let mut done = 0;
+                        for frame in frames? {
+                            let envelope = decode_wire_envelope(&frame)?;
+                            if envelope.message_type() != MessageType::StateDelta {
+                                continue;
+                            }
+                            let delta = decode_state_delta(envelope.payload())?;
+                            match delta.domain_id {
+                                STATE_DOMAIN_SERVER_MESSAGES => observed_notices.push(
+                                    decode_server_message(delta.payload)
+                                        .map_err(|error| format!("{error:?}"))?,
+                                ),
+                                STATE_DOMAIN_QUEST_LOG => {
+                                    done += decode_quest_log(delta.payload)
+                                        .map_err(|error| format!("{error:?}"))?
+                                        .tracked
+                                        .iter()
+                                        .flat_map(|line| &line.missions)
+                                        .filter(|mission| mission.done)
+                                        .count();
+                                }
+                                _ => continue,
+                            }
+                        }
+                        assert_eq!(done, completed);
+                        assert_eq!(
+                            observed_notices,
+                            vec![
+                                ServerMessage::Advance("Your questlog has been updated.".into());
+                                notices
+                            ]
+                        );
+                        assert_eq!(ended(end)?.server_message_revision, u64::try_from(notices)?);
+                    }
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "quest log notice test panicked")??;
+        Ok(())
+    }
+
+    #[test]
     fn quest_log_reload_changes_tracker_without_an_advance_notice() -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
@@ -1336,7 +1438,7 @@ fn tracker_list_only_does_not_change_the_visible_line_or_continuity() {
     let before = continuity;
     let sent = state.sent.clone();
     let view = state.view;
-    let version = state.version;
+    let version = state.version();
     let bytes = QuestLogState::list_only(changed(facts.clone(), 2), false).expect("list");
     let log = decode_quest_log(&bytes).expect("valid");
     assert!(
@@ -1346,7 +1448,7 @@ fn tracker_list_only_does_not_change_the_visible_line_or_continuity() {
     assert_eq!(continuity, before);
     assert_eq!(state.sent, sent);
     assert_eq!(state.view, view);
-    assert_eq!(state.version, version);
+    assert_eq!(state.version(), version);
     assert!(
         state
             .refresh(&mut continuity, changed(facts, 2))
