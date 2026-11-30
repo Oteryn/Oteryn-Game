@@ -419,9 +419,42 @@ pub struct Encounter {
     /// A value-free source switch schedules native monsters without moving a party.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<EncounterTiming>,
+    /// An exclusive room lease admits players from a rectangular staging area.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_lease: Option<EncounterGroupLease>,
     /// Source phases run on the shared encounter owner after atomic party admission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<EncounterPhase>,
+}
+
+impl Encounter {
+    pub fn overlaps_room(&self, other: &Self) -> bool {
+        self.room_min.floor == other.room_min.floor
+            && self.room_min.x <= other.room_max.x
+            && other.room_min.x <= self.room_max.x
+            && self.room_min.y <= other.room_max.y
+            && other.room_min.y <= self.room_max.y
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterGroupLease {
+    pub staging_min: Position,
+    pub staging_max: Position,
+    pub arrival: Position,
+    pub duration_ms: u32,
+    /// Optional ordered boss forms. Only the first is part of the initial roster.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boss_forms: Vec<String>,
+}
+
+impl EncounterGroupLease {
+    pub fn contains(&self, at: Position) -> bool {
+        at.floor == self.staging_min.floor
+            && (self.staging_min.x..=self.staging_max.x).contains(&at.x)
+            && (self.staging_min.y..=self.staging_max.y).contains(&at.y)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -440,7 +473,7 @@ pub enum EncounterDeployment {
     },
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum EncounterSex {
     Female,
@@ -1474,6 +1507,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || (encounter.minimum_level == 0
                 && !source_party
                 && deployment.is_none()
+                && encounter.group_lease.is_none()
                 && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {
                 (if let Some(exit) = timing.eject_to {
@@ -1496,6 +1530,47 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || (u64::from(encounter.room_max.x.saturating_sub(encounter.room_min.x)) + 1)
                         * (u64::from(encounter.room_max.y.saturating_sub(encounter.room_min.y)) + 1)
                         > 4096
+            } else if let Some(group) = &encounter.group_lease {
+                !encounter.players.is_empty()
+                    || callback.trigger != Trigger::Use
+                    || callback.actor_kind != ActorKind::Player
+                    || callback.lever.is_none()
+                    || !callback.reversible
+                    || callback.has_state()
+                    || callback.native_rule.is_some()
+                    || callback.item_on_target.is_some()
+                    || !callback.offerings.is_empty()
+                    || source_party
+                    || group.boss_forms.len() > 8
+                    || group.boss_forms.iter().collect::<BTreeSet<_>>().len()
+                        != group.boss_forms.len()
+                    || group
+                        .boss_forms
+                        .iter()
+                        .any(|form| !super::super::valid_quest_key(form))
+                    || group.boss_forms.first().is_some_and(|first| {
+                        encounter
+                            .monsters
+                            .iter()
+                            .filter(|monster| monster.creature == *first)
+                            .count()
+                            != 1
+                            || encounter
+                                .monsters
+                                .iter()
+                                .any(|monster| group.boss_forms[1..].contains(&monster.creature))
+                    })
+                    || !pos(group.staging_min)
+                    || !pos(group.staging_max)
+                    || !group.contains(group.staging_max)
+                    || !in_room(group.arrival)
+                    || unique_monsters.contains(&group.arrival)
+                    || !(1..=3_600_000).contains(&group.duration_ms)
+                    || (group.staging_min.floor == encounter.room_min.floor
+                        && group.staging_min.x <= encounter.room_max.x
+                        && encounter.room_min.x <= group.staging_max.x
+                        && group.staging_min.y <= encounter.room_max.y
+                        && encounter.room_min.y <= group.staging_max.y)
             } else {
                 deployment.is_none()
                     && !(1..=if encounter.phase.is_some() { 16 } else { 8 })
@@ -1504,7 +1579,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || !(usize::from(!delayed)..=if encounter.phase.is_some() { 16 } else { 8 })
                 .contains(&encounter.monsters.len())
             || (encounter.phase.is_some() && encounter.timing.is_some())
-            || (callback.reversible && !source_party)
+            || (encounter.group_lease.is_some() && encounter.timing.is_some())
+            || (callback.reversible && !source_party && encounter.group_lease.is_none())
             || unique_from.len() != encounter.players.len()
             || (unique_to.len() != encounter.players.len() && !source_party)
             || unique_monsters.len() != encounter.monsters.len()
@@ -1742,6 +1818,75 @@ mod phase_tests {
         }))?;
         let encoded = serde_json::to_value(encounter)?;
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod group_lease_tests {
+    #[test]
+    fn wrath_payback_group_lease_validates_source_and_modes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let document =
+            include_str!("../../../../../../content/quests/world-callbacks/wrath-payback.json");
+        let callback = super::super::parse_with_provenance(document, true)?
+            .into_iter()
+            .find(|callback| callback.key.ends_with("wrath-payback"))
+            .ok_or("Payback lever")?;
+        let encounter = callback
+            .effects
+            .encounter
+            .as_ref()
+            .ok_or("Payback encounter")?;
+        let group = encounter.group_lease.as_ref().ok_or("Payback lease")?;
+        assert!(group.contains(group.staging_min));
+        assert!(group.contains(group.staging_max));
+        assert!(!group.contains(group.arrival));
+        assert!(encounter.overlaps_room(encounter));
+
+        let malformed = [
+            ("duration_ms", serde_json::json!(0)),
+            ("staging_max", serde_json::json!(group.arrival)),
+            ("arrival", serde_json::json!(encounter.monsters[0].position)),
+            ("boss_forms", serde_json::json!([group.boss_forms.last()])),
+        ];
+        let source = serde_json::to_value(callback)?;
+        for (field, value) in malformed {
+            let mut bad = source.clone();
+            bad["effects"]["encounter"]["group_lease"][field] = value;
+            let bad = serde_json::json!({"schema": 1, "callbacks": [bad]});
+            assert!(
+                super::super::parse_with_provenance(&bad.to_string(), true).is_err(),
+                "{field}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn wrath_payback_loads_with_existing_crystal_and_reward_tracks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let published = super::super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = published.catalogue();
+        let callbacks = super::super::load_for(catalogue)?;
+        for key in [
+            "authored-wrath-crystal-4",
+            "authored-wrath-payback-entrance",
+            "authored-wrath-payback",
+            "authored-wrath-payback-exit",
+            "l1-wayfarer-wardrobe",
+        ] {
+            assert!(callbacks.iter().any(|row| row.key.ends_with(key)), "{key}");
+        }
+        assert!(
+            super::super::super::death_objectives::load()?
+                .iter()
+                .any(|row| {
+                    row.key == "oteryn:quest-death/authored-wrath-payback-zalamon"
+                        && row.required == 2
+                })
+        );
         Ok(())
     }
 }

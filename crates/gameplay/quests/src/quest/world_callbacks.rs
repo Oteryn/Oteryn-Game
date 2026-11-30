@@ -95,7 +95,7 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, ClearedEncounterWave, Encounter, EncounterDeployment,
+    CallbackEffectSet, CallbackEffects, ClearedEncounterWave, Encounter, EncounterDeployment, EncounterGroupLease,
     EncounterMonster, EncounterPhase, EncounterPlayer, EncounterSex, EncounterTiming, Facing,
     ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation,
     PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetTransform, TimedObstruction, WardWaves,
@@ -962,6 +962,10 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"
     ))?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/wrath-payback.json"),
+        true,
+    )?);
     callbacks.extend(super::carried_step::callbacks());
     callbacks.extend(super::children_puzzle::callbacks());
     callbacks.extend(super::shared_switches::callbacks());

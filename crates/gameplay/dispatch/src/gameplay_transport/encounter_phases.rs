@@ -48,6 +48,10 @@ enum Fight {
     CourtWarlock(Box<CourtWarlock>),
     Cradle(Box<cradle::MonsterFight>),
     Cults(Box<CultsEncounter>),
+    BossForms {
+        actor: Option<ExactActorRef>,
+        next: usize,
+    },
     WardWaves(Box<ward_waves::FightState>),
     RoomDeaths(Box<RoomDeaths>),
     Interactions(Box<InteractionEncounter>),
@@ -60,6 +64,9 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cradle(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::BossForms { actor, .. } => {
+                actor.is_some_and(|actor| runtime.contains_live_creature(actor))
+            }
             Self::WardWaves(_) => true,
             Self::RoomDeaths(fight) => fight.is_current(runtime),
             Self::Interactions(fight) => fight.is_current(runtime),
@@ -72,6 +79,7 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cradle(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::BossForms { actor: current, .. } => *current == Some(actor),
             Self::WardWaves(fight) => actor == fight.boss,
             Self::RoomDeaths(fight) => fight.contains(actor),
             Self::Interactions(fight) => fight.contains(actor),
@@ -84,6 +92,7 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cradle(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::BossForms { .. } => false,
             Self::WardWaves(fight) => actor == fight.boss,
             Self::RoomDeaths(fight) => fight.is_terminal(actor),
             Self::Interactions(_) => false,
@@ -101,6 +110,7 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cradle(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::BossForms { .. } => Ok(false),
             Self::WardWaves(fight) => Ok(fight.projected_death(actor)),
             Self::RoomDeaths(fight) => fight.projected_death(runtime, actor, now_us),
             Self::Interactions(fight) => fight.projected_death(runtime, actor, now_us),
@@ -116,6 +126,7 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cradle(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::BossForms { .. } => Ok(None),
             Self::WardWaves(fight) => Ok(fight.won().then_some(&[])),
             Self::RoomDeaths(fight) => Ok(fight.victors()),
             Self::Interactions(_) => Ok(None),
@@ -147,7 +158,8 @@ impl Registry {
     ) -> bool {
         self.active.lock().map_or(true, |phases| {
             phases.iter().any(|phase| {
-                phase.participants.contains(&(actor, session))
+                !matches!(phase.fight, Fight::BossForms { .. })
+                    && phase.participants.contains(&(actor, session))
                     && super::quest_callbacks::room_contains(&phase.room, position)
                     && phase.fight.is_current(runtime)
                     && phase
@@ -205,6 +217,25 @@ impl Registry {
         Ok(active)
     }
 
+    pub(super) fn reserve_boss_forms<'a>(
+        &'a self,
+        runtime: &ChannelRuntimeV1,
+        key: u64,
+    ) -> Result<std::sync::MutexGuard<'a, Vec<ActivePhase>>, CarrierError> {
+        let mut active = self.active.lock().map_err(|_| CarrierError::PlanConflict)?;
+        if active.len() >= MAX_ENCOUNTERS
+            || active
+                .iter()
+                .any(|phase| phase.key == key && phase.fight.is_current(runtime))
+        {
+            return Err(CarrierError::PlanConflict);
+        }
+        active
+            .try_reserve(1)
+            .map_err(|_| CarrierError::AllocationFailed)?;
+        Ok(active)
+    }
+
     pub(super) fn note_projected_death(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -214,6 +245,40 @@ impl Registry {
         let mut active = self.active.lock().ok()?;
         let mut linked = None;
         for phase in active.iter_mut().filter(|p| p.fight.contains(actor)) {
+            if let Fight::BossForms {
+                actor: current,
+                next,
+            } = &mut phase.fight
+            {
+                let Ok((_, at)) = runtime.borrow_combat_death().projected_death(actor) else {
+                    continue;
+                };
+                *current = None;
+                if !super::quest_callbacks::room_contains(&phase.room, at)
+                    || !placement(&phase.cells, runtime, at)
+                {
+                    continue;
+                }
+                let Some(form) = phase
+                    .room
+                    .group_lease
+                    .as_ref()
+                    .and_then(|group| group.boss_forms.get(*next))
+                else {
+                    continue;
+                };
+                if let Ok(policy) = runtime.companion_policy(form)
+                    && let Ok(spawned) = runtime.commit_quest_creature_spawn(&[(
+                        form.as_str(),
+                        policy.maximum_health,
+                        at,
+                    )])
+                {
+                    *current = spawned.first().copied();
+                    *next += 1;
+                }
+                continue;
+            }
             if phase.fight.projected_death(runtime, actor, now_us).is_err() {
                 continue;
             }
@@ -385,6 +450,35 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if let Some(forms) = encounter
+        .group_lease
+        .as_ref()
+        .map(|group| &group.boss_forms)
+        && let Some(first) = forms.first()
+    {
+        for form in forms {
+            runtime.companion_policy(form)?;
+        }
+        let actor = actors
+            .iter()
+            .copied()
+            .find(|&actor| runtime.matches_live_creature_identity(actor, first.as_bytes()))
+            .ok_or(CarrierError::CreatureTargetMismatch)?;
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::BossForms {
+                actor: Some(actor),
+                next: 1,
+            },
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
     if let Some(EncounterPhase::WardWaves(config)) = &encounter.phase {
         let [boss] = actors else {
             return Err(CarrierError::PlanConflict);
@@ -1008,6 +1102,7 @@ fn tick_phases(
             Fight::Cults(fight) => {
                 fight.advance(runtime, |runtime, at| placement(cells, runtime, at))
             }
+            Fight::BossForms { .. } => Ok(()),
             Fight::RoomDeaths(fight) => {
                 let mut tick = || {
                     let players: Vec<_> = runtime
