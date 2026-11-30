@@ -109,26 +109,10 @@ pub(super) async fn walk_challenge(
     steps: &[StepDirection],
 ) -> TestResult {
     for &direction in steps {
-        let before = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, before, direction).ok_or("Challenge route leaves the map")?;
-        let outcome = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.status != CommandStatus::Accepted
-            || outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || actual != expected
-        {
-            let occupant = client.world_entities().and_then(|entities| {
-                entities.iter().find(|entity| tile(entity.position).ok() == Some(expected))
-                    .map(|entity| entity.entity)
-            });
-            return Err(format!(
-                "Challenge step {direction:?} expected={expected:?} actual={actual:?} occupant={occupant:?} outcome={outcome:?}"
-            ).into());
-        }
+        let wait = harness_support::route_step(client, world, direction).await?;
         verdict::Harness::global().progress("Challenge route step");
-        if outcome.step_wait_ms != 0 {
-            tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
+        if wait != 0 {
+            tokio::time::sleep(Duration::from_millis(u64::from(wait))).await;
         }
     }
     Ok(())
