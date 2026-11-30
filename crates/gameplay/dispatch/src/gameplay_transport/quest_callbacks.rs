@@ -3003,6 +3003,52 @@ mod native_selector_tests {
     }
 
     #[test]
+    fn q5_rathleton_use_selects_the_crystal_reward_payload() -> Result<(), String> {
+        let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = world_callbacks::load_for(state.catalogue())?;
+        let candidates = callbacks.iter().filter(|callback| {
+            callback.trigger == Trigger::Use
+                && callback.selector.appearance == Some(1855)
+                && callback.selector.matches_position(Position {
+                    x: 33571,
+                    y: 31952,
+                    floor: -14,
+                })
+        });
+        let mut tracks = [
+            ("questpc7/hero/programme", 3),
+            ("questpc7/hero/constructs", 10),
+            ("questpc7/hero/maxxen", 1),
+            ("hero_rathleton/access_door", 0),
+        ]
+        .into_iter()
+        .map(|(key, value)| (format!("oteryn:quest-progress/{key}"), value))
+        .collect();
+        let callback =
+            unique_eligible(candidates.clone(), &tracks, None).ok_or("Maxxen chest Use")?;
+        let reward = callback.item_reward().as_ref().ok_or("Maxxen reward")?;
+        let mut outputs = std::collections::BTreeMap::from([(reward.item.as_str(), reward.count)]);
+        for output in &reward.backpack_outputs {
+            *outputs.entry(output.item.as_str()).or_default() += output.count;
+        }
+        // Crystal 201189f8 actions_reward.lua:4–8.
+        assert_eq!(
+            outputs,
+            std::collections::BTreeMap::from([
+                ("oteryn:item.tibia.i21203", 5),
+                ("oteryn:item.tibia.i3035", 4),
+                ("oteryn:item.tibia.i21897", 1),
+                ("oteryn:item.tibia.i9058", 1),
+                ("oteryn:item.tibia.i836", 1),
+            ])
+        );
+        tracks.insert("oteryn:quest-progress/questpc7/hero/programme".into(), 4);
+        assert!(unique_eligible(candidates, &tracks, None).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn orchid_cooldown_leaves_the_staging_door_usable() -> Result<(), String> {
         let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("asura")
             .map_err(|error| format!("{error:?}"))?;
