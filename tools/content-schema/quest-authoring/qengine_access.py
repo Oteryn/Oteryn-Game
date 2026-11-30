@@ -272,6 +272,9 @@ def document():
     import questpc2_access
 
     questpc2_access.extend(rows, callback, position)
+    import galthen_world
+
+    galthen_world.extend(ROOT, rows, callback, position)
     for row in rows:
         encounter = row["effects"]["encounter"]
         if encounter:

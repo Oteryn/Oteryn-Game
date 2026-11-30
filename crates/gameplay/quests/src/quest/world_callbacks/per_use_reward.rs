@@ -1,5 +1,17 @@
 //! Renewable physical producers retain the ordinary command receipt and mint owners.
-use super::{ActorKind, Callback, Trigger};
+use super::{ActorKind, Callback, CallbackEffects, Trigger};
+use crate::quest::{
+    QuestTrackChange,
+    reward_callbacks::{StateCondition, StateMutation},
+};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RewardCooldown {
+    pub track: String,
+    pub empty_message: String,
+}
 
 pub(super) fn admitted(callback: &Callback) -> bool {
     let effects = &callback.effects;
@@ -22,4 +34,49 @@ pub(super) fn admitted(callback: &Callback) -> bool {
         && effects.mount_reward.is_none()
         && effects.outfit_reward.is_none()
         && effects.encounter.is_none()
+}
+
+pub(super) fn admitted_cooldown(callback: &Callback) -> bool {
+    let effects = &callback.effects;
+    let Some(clock) = &effects.item_reward_cooldown else {
+        return false;
+    };
+    admitted(callback)
+        && !callback.completes
+        && callback.teleport.is_some()
+        && callback.lever.is_none()
+        && callback.passages.is_empty()
+        && callback.storage.is_empty()
+        && callback.state_ops.is_empty()
+        && matches!(callback.state_operations.as_slice(), [operation]
+            if operation.track == clock.track
+                && matches!(operation.from, StateCondition::ElapsedAtLeast { seconds: 1.. })
+                && operation.effect == StateMutation::SetNow)
+        && !clock.empty_message.trim().is_empty()
+        && clock.empty_message.len() <= 255
+        && !clock.empty_message.chars().any(char::is_control)
+        && *effects
+            == CallbackEffects {
+                item_reward: effects.item_reward.clone(),
+                item_reward_per_use: true,
+                item_reward_cooldown: Some(clock.clone()),
+                teleport_effect: effects.teleport_effect,
+                scripted_teleport: effects.scripted_teleport,
+                ..Default::default()
+            }
+            .into()
+}
+
+impl Callback {
+    /// A preserved clock records successful transfer without granting value.
+    pub fn world_reward_due(&self, changes: &[QuestTrackChange]) -> bool {
+        self.effects
+            .item_reward_cooldown
+            .as_ref()
+            .is_none_or(|clock| {
+                changes
+                    .iter()
+                    .any(|change| change.track == clock.track && change.before != change.after)
+            })
+    }
 }

@@ -1823,6 +1823,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if !merchant_projected
                 && !callback.is_read_only()
                 && !personal_claim_preserves_object
+                && callback.effects.item_reward_cooldown.is_none()
                 && !apply_scene()
             {
                 return UseDisposition::Rejected;

@@ -53,6 +53,9 @@ pub(super) fn append_effects(
             && let Some(value) = binding.take()
         {
             effect.effect = match operation.effect {
+                StateMutation::SetNow if callback.effects.item_reward_cooldown.is_some() => {
+                    QuestEffectKind::AdvanceRewardClock { binding: value }
+                }
                 StateMutation::SetNow => QuestEffectKind::SetNowWithBinding { binding: value },
                 StateMutation::Add { value: delta } => QuestEffectKind::AddWithBinding {
                     delta,
