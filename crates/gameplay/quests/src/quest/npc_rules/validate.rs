@@ -314,6 +314,12 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     NpcRuleGuard::Vocation { value } => valid_quest_key(value),
                     NpcRuleGuard::Premium { .. } => true,
                     NpcRuleGuard::Sex { value } => *value <= 1,
+                    NpcRuleGuard::CyclopediaAreas { areas, minimum } => {
+                        (1..=areas.len()).contains(minimum)
+                            && areas.len() <= 512
+                            && areas.iter().all(|id| (1..=1024).contains(id))
+                            && areas.windows(2).all(|ids| ids[0] < ids[1])
+                    }
                     NpcRuleGuard::Outfit { look_type, addon } => *look_type > 0 && *addon <= 3,
                 };
                 if !valid {

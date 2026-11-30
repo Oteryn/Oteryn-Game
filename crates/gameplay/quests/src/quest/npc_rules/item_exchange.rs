@@ -169,7 +169,8 @@ impl NpcRuleCatalog {
                     | NpcRuleGuard::Vocation { .. }
                     | NpcRuleGuard::Premium { .. }
                     | NpcRuleGuard::Outfit { .. }
-                    | NpcRuleGuard::Sex { .. } => {}
+                    | NpcRuleGuard::Sex { .. }
+                    | NpcRuleGuard::CyclopediaAreas { .. } => {}
                     NpcRuleGuard::Item {
                         item,
                         subtype: None,
@@ -193,9 +194,17 @@ impl NpcRuleCatalog {
         &self,
         input: &NpcRuleInput<'_>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+        self.plan_outfit_exchange_with_areas(input, None)
+    }
+
+    pub fn plan_outfit_exchange_with_areas(
+        &self,
+        input: &NpcRuleInput<'_>,
+        completed_areas: Option<&BTreeSet<u32>>,
+    ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
         self.outfit_exchange_keys(input.npc)
             .ok_or_else(|| NpcRuleError::MissingNativeResolution("outfit source custody".into()))?;
-        let plan = evaluate::plan(self, input, &BTreeMap::new(), false)?;
+        let plan = evaluate::plan_with_areas(self, input, false, completed_areas)?;
         if let Some(plan) = &plan {
             let gifts = plan
                 .effects
@@ -225,6 +234,7 @@ fn outfit_effect_owned(effect: &NpcRuleEffect) -> bool {
         | NpcRuleEffect::SetTopic { .. }
         | NpcRuleEffect::EndConversation { .. }
         | NpcRuleEffect::Experience { .. }
+        | NpcRuleEffect::Achievement { .. }
         | NpcRuleEffect::Outfit { .. }
         | NpcRuleEffect::OutfitAddon { .. }
         | NpcRuleEffect::TakeItem {

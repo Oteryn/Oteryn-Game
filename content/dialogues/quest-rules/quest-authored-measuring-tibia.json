@@ -1,0 +1,432 @@
+{
+  "schema": 2,
+  "quest": "oteryn:quest.authored.measuring_tibia_quest",
+  "premium_required": true,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/enrol",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "discovering",
+        "map",
+        "atlas",
+        "survey",
+        "report",
+        "discoverer",
+        "outfit"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Open your Cyclopedia to see your atlas. Find the points of interest in each surveyable subarea, then report back when you have charted ten regions."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "value": 1
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/report-10",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "discovering",
+        "map",
+        "atlas",
+        "survey",
+        "report",
+        "discoverer",
+        "outfit"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "cyclopedia_areas",
+          "areas": [
+            1,
+            2,
+            3,
+            4,
+            7,
+            8,
+            9,
+            11,
+            14,
+            16,
+            17,
+            19,
+            20,
+            22,
+            23,
+            24,
+            25,
+            27,
+            355,
+            434
+          ],
+          "minimum": 10
+        }
+      ],
+      "reply": [
+        "Your first survey is accepted. The Discoverer outfit is yours. Report again at fifteen regions."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "value": 2
+        },
+        {
+          "kind": "outfit",
+          "look_type": 1095,
+          "addon": 0
+        },
+        {
+          "kind": "outfit",
+          "look_type": 1094,
+          "addon": 0
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/pending-10",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "discovering",
+        "map",
+        "atlas",
+        "survey",
+        "report",
+        "discoverer",
+        "outfit"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Keep surveying. I can accept your next report once you have completed 10 regions."
+      ],
+      "effects": [],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/report-15",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "discovering",
+        "map",
+        "atlas",
+        "survey",
+        "report",
+        "discoverer",
+        "outfit"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "cyclopedia_areas",
+          "areas": [
+            1,
+            2,
+            3,
+            4,
+            7,
+            8,
+            9,
+            11,
+            14,
+            16,
+            17,
+            19,
+            20,
+            22,
+            23,
+            24,
+            25,
+            27,
+            355,
+            434
+          ],
+          "minimum": 15
+        }
+      ],
+      "reply": [
+        "I have recorded your second survey and unlocked the first addon. Chart twenty regions for the final report."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "value": 3
+        },
+        {
+          "kind": "outfit_addon",
+          "look_type": 1095,
+          "addon": 1
+        },
+        {
+          "kind": "outfit_addon",
+          "look_type": 1094,
+          "addon": 1
+        }
+      ],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/pending-15",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "discovering",
+        "map",
+        "atlas",
+        "survey",
+        "report",
+        "discoverer",
+        "outfit"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Keep surveying. I can accept your next report once you have completed 15 regions."
+      ],
+      "effects": [],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/report-20",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "discovering",
+        "map",
+        "atlas",
+        "survey",
+        "report",
+        "discoverer",
+        "outfit"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "cyclopedia_areas",
+          "areas": [
+            1,
+            2,
+            3,
+            4,
+            7,
+            8,
+            9,
+            11,
+            14,
+            16,
+            17,
+            19,
+            20,
+            22,
+            23,
+            24,
+            25,
+            27,
+            355,
+            434
+          ],
+          "minimum": 20
+        }
+      ],
+      "reply": [
+        "Your atlas is complete. I have recorded your final survey and unlocked the second addon."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "value": 4
+        },
+        {
+          "kind": "outfit_addon",
+          "look_type": 1095,
+          "addon": 2
+        },
+        {
+          "kind": "outfit_addon",
+          "look_type": 1094,
+          "addon": 2
+        },
+        {
+          "kind": "achievement",
+          "name": "Widely Travelled"
+        },
+        {
+          "kind": "achievement",
+          "name": "Measuring the World"
+        }
+      ],
+      "completes": true,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/pending-20",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "discovering",
+        "map",
+        "atlas",
+        "survey",
+        "report",
+        "discoverer",
+        "outfit"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Keep surveying. I can accept your next report once you have completed 20 regions."
+      ],
+      "effects": [],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/measuring-tibia/charos/complete",
+      "quest": "oteryn:quest.authored.measuring_tibia_quest",
+      "npc": "oteryn:npc.charos",
+      "trigger": "say",
+      "keywords": [
+        "discovering",
+        "map",
+        "atlas",
+        "survey",
+        "report",
+        "discoverer",
+        "outfit"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Your completed atlas is already in the guild records."
+      ],
+      "effects": [],
+      "completes": false,
+      "sources": [
+        "oteryn-authored:chosen-recipe:measuring-tibia-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=85619&oldid=935112",
+        "https://tibia.fandom.com/index.php?curid=85620&oldid=1198901"
+      ]
+    }
+  ],
+  "source_files": [
+    {
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "path": "data-global/npc/charos.lua",
+      "sha256": "4c784b3044bca55810078be4bcb779afd82450e74e42dba564f1129565316d6e"
+    }
+  ]
+}

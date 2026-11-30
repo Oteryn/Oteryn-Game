@@ -128,3 +128,25 @@ fn quest_log_content_rejects_corrupt_captured_prose() {
     texts["texts"][0]["text"] = "corrupted".into();
     assert!(parse(QUESTS, &texts.to_string(), &lowered).is_err());
 }
+
+#[test]
+fn measuring_tibia_journal_uses_the_admitted_charos_report_track() -> Result<(), String> {
+    use super::super::QuestJournal;
+
+    let lowered = super::super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let loaded = load_embedded_quest_log(&lowered)?;
+    let journal = loaded
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|quest| quest.key == "oteryn:quest.authored.measuring_tibia_quest")
+        .ok_or("missing Charos journal")?;
+    assert!(journal.shown_in_quest_log);
+    let mission = &journal.missions[0];
+    assert_eq!(journal.start.as_ref(), Some(&(mission.track.clone(), 1)));
+    assert!(matches!(&mission.journal, QuestJournal::PerStage(stages)
+        if stages.keys().copied().eq(1..=4)));
+    Ok(())
+}

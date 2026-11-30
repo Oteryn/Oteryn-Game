@@ -181,6 +181,10 @@ pub enum NpcRuleGuard {
     Sex {
         value: u8,
     },
+    CyclopediaAreas {
+        areas: Vec<u32>,
+        minimum: usize,
+    },
     Outfit {
         look_type: u16,
         addon: u8,
@@ -615,13 +619,31 @@ impl NpcRuleCatalog {
         self.plan_with_native(input, &BTreeMap::new())
     }
 
+    /// Whether this NPC's admitted programme uses persisted map discovery.
+    pub fn needs_cyclopedia(&self, npc: &str) -> bool {
+        self.programs
+            .iter()
+            .flat_map(|p| &p.document.rules)
+            .filter(|rule| rule.npc == npc)
+            .flat_map(|rule| &rule.guards)
+            .any(|guard| matches!(guard, NpcRuleGuard::CyclopediaAreas { .. }))
+    }
+
     /// Storage-only owner: every reached guard must be storage-owned, including
     /// guards of skipped branches. Unowned effects refuse the entire operation.
     pub fn plan_storage(
         &self,
         input: &NpcRuleInput<'_>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-        evaluate::plan(self, input, &BTreeMap::new(), true)
+        self.plan_storage_with_areas(input, None)
+    }
+
+    pub fn plan_storage_with_areas(
+        &self,
+        input: &NpcRuleInput<'_>,
+        completed_areas: Option<&std::collections::BTreeSet<u32>>,
+    ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+        evaluate::plan_with_areas(self, input, true, completed_areas)
     }
 
     /// Inventory recipes own exact carried items and UTC calendar facts. Other
