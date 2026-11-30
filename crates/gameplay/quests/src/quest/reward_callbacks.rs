@@ -3691,7 +3691,7 @@ mod tests {
             .map(|callback| callback.key.as_str())
             .collect::<BTreeSet<_>>();
         assert_eq!(actual_wayland_exchanges, wayland_exchanges);
-        assert_eq!(programmes.len() - actual_wayland_exchanges.len(), 179);
+        assert_eq!(programmes.len() - actual_wayland_exchanges.len(), 180);
         let published = published_markers::keys()?;
         for callback in &programmes {
             assert!(callback.key.starts_with("oteryn:quest-reward/questpc7-"));

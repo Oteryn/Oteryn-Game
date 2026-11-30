@@ -128,6 +128,9 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
     formal_worlds.extend(feaster_worlds)
     lane_callbacks.extend(feaster_callbacks)
     offers.append(feaster.mission_offer())
+    from questpc7_feaster_encounters import build as feaster_encounters
+    _, report, _ = feaster_encounters(root)
+    lane_callbacks.append(report)
     main_keys = {row["key"] for row in callbacks}
     callbacks.extend(row for row in lane_callbacks if row["key"] not in main_keys)
     for row in formal_worlds:
@@ -153,6 +156,7 @@ def outputs(root, inputs, pin, load_module, lane):
     import sys
 
     from questpc7_feaster_programme import PHASE_ROUTE_KEYS
+    from questpc7_feaster_encounters import outputs as feaster_outputs
 
     encoded = lambda value: (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
     worlds, objectives, bindings, _ = lane
@@ -180,6 +184,7 @@ def outputs(root, inputs, pin, load_module, lane):
     main_worlds = retain_quest_plan_citations(main_worlds)
     objectives = retain_quest_plan_citations(objectives)
     return {
+        **{path: encoded(data) for path, data in feaster_outputs(root).items()},
         "content/quests/questpc7-world-callbacks.json": encoded(
             {"schema": 1, "callbacks": main_worlds}
         ),

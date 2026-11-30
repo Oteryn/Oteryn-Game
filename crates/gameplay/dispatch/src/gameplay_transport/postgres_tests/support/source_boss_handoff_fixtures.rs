@@ -150,12 +150,7 @@ pub(super) async fn active_cooldowns(
     h: &Harness,
     lever: SourceBossLever,
 ) -> TestResult<Vec<(Vec<u8>, Vec<u8>, i64)>> {
-    let boss_key = match lever {
-        SourceBossLever::CourtWarlock => {
-            oteryn_gameplay_quests::quest::world_callbacks::court_warlock::BOSS
-        }
-        SourceBossLever::Arbaziloth => "oteryn:boss.arbaziloth",
-    };
+    let boss_key = lever.boss();
     Ok(sqlx::query_as(
         "SELECT uuid_send(character_id),uuid_send(admission),available_at
            FROM game_character_boss_cooldowns

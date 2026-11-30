@@ -372,6 +372,7 @@ pub(super) fn capture(
     queue: &KillSettlementQueue,
     entry: &mut PendingKillSettlement,
     lethal_unix_micros: Option<i64>,
+    room_source: Option<&str>,
 ) {
     let Ok(mut cache) = queue.1.lock() else {
         return;
@@ -545,6 +546,7 @@ pub(super) fn capture(
                 runtime,
                 entry,
                 principal_present,
+                room_source,
                 live.iter().map(|snapshot| super::quest_batch3_c::Snapshot {
                     actor: snapshot.actor,
                     session: snapshot.session,

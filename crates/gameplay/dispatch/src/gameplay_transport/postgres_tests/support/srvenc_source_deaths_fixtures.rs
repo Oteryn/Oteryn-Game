@@ -854,7 +854,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                     },
                 ];
                 let recipients =
-                    quest_batch3_c::capture(&runtime, entry, true, snapshots.iter().cloned());
+                    quest_batch3_c::capture(&runtime, entry, true, None, snapshots.iter().cloned());
                 assert_eq!(
                     recipients.len(),
                     1,
@@ -863,7 +863,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 assert_eq!(recipients[0].actor, actor);
                 assert_eq!(recipients[0].character, *lease.character_id().as_bytes());
                 assert!(
-                    quest_batch3_c::capture(&runtime, entry, false, snapshots.into_iter())
+                    quest_batch3_c::capture(&runtime, entry, false, None, snapshots.into_iter())
                         .is_empty(),
                     "a lethal fallback is not the present most-damage player"
                 );

@@ -195,18 +195,20 @@ impl crate::durability::DurabilityRoot {
 /// entering this transaction. All selected bits and the base share the quest receipt.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QuestOutfitGrant {
+pub(crate) enum QuestOutfitGrant<'a> {
     /// Crystal 201189f data-global/npc/flickering_soul.lua:122-138.
     Revenant,
     /// PR2784 answer6547536027: base only; no unverified addon.
     DecayingDefender,
     /// Crystal 201189f8 arbaziloth_death.lua:35-39.
     FiendSlayer,
+    EncounterBase(&'a str),
 }
 
-impl QuestOutfitGrant {
-    fn key(self) -> &'static str {
+impl<'a> QuestOutfitGrant<'a> {
+    fn key(self) -> &'a str {
         match self {
+            Self::EncounterBase(key) => key,
             Self::FiendSlayer => "oteryn:outfit.fiend_slayer/quest-grant/0",
             Self::Revenant => "oteryn:appearance-grant/quest/soul-war/revenant-base",
             Self::DecayingDefender => {
@@ -217,7 +219,7 @@ impl QuestOutfitGrant {
 
     fn provenance(self) -> &'static str {
         match self {
-            Self::FiendSlayer => PROVENANCE,
+            Self::FiendSlayer | Self::EncounterBase(_) => PROVENANCE,
             Self::Revenant => "crystal-201189f-soul-war-revenant-v1",
             Self::DecayingDefender => "owner-pr2784-decaying-defender-base-v1",
         }
@@ -227,7 +229,7 @@ impl QuestOutfitGrant {
 fn identity(
     character: CharacterId,
     occurrence: &[u8],
-    grant: QuestOutfitGrant,
+    grant: QuestOutfitGrant<'_>,
 ) -> Result<([u8; 16], Vec<u8>), DurabilityError> {
     if occurrence.is_empty() || occurrence.len() > 256 {
         return Err(DurabilityError::InvalidStoredState);
@@ -253,7 +255,7 @@ pub(crate) async fn grant_quest_outfit(
     tx: &mut Transaction<'_, Postgres>,
     character: CharacterId,
     occurrence: &[u8],
-    grant: QuestOutfitGrant,
+    grant: QuestOutfitGrant<'_>,
 ) -> Result<bool, DurabilityError> {
     let (id, event) = identity(character, occurrence, grant)?;
     let account: sqlx::types::Uuid = sqlx::query_scalar(

@@ -778,7 +778,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Rejected;
         }
         let mut monsters = Vec::new();
-        for monster in &encounter.monsters {
+        for (index, monster) in encounter.monsters.iter().enumerate() {
             let at = local(monster.position);
             if self.movement_cells.index().lookup(
                 self.movement_cells.scope(),
@@ -800,7 +800,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(policy) = runtime.companion_policy(&monster.creature) else {
                 return UseDisposition::Rejected;
             };
-            monsters.push((monster.creature.as_str(), policy.maximum_health, at));
+            if encounter.delayed_link_ms().is_none() || index == 0 {
+                monsters.push((monster.creature.as_str(), policy.maximum_health, at));
+            }
         }
         let mut solo_deadline = if let Some(timing) = solo_timer {
             let Some(exit) = timing.eject_to else {
@@ -943,6 +945,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     super::super::encounter_phases::bind(
                         runtime,
                         encounter,
+                        &callback.key,
                         key,
                         actors,
                         &party,
