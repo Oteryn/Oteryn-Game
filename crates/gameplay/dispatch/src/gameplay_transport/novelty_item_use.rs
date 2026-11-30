@@ -43,6 +43,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         visible_target: bool,
     ) -> Result<Option<UseOutcome>, ()> {
+        if intent.use_with_map_item.is_none()
+            && let Some(outcome) = self
+                .use_carried_demand(actor, command, &intent, source, None)
+                .await?
+        {
+            return Ok(Some(outcome));
+        }
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
             && intent.use_with_position.is_none()

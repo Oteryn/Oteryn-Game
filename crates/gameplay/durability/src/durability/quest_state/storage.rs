@@ -253,6 +253,11 @@ impl DurabilityRoot {
                     .bind(id)
                     .fetch_one(&mut *tx)
                     .await?;
+                    let progress: Option<(i16, bool)> = sqlx::query_as(
+                        "SELECT satisfied,returned_at IS NOT NULL FROM game_carried_quest_demands
+                         WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 ORDER BY season DESC LIMIT 1",
+                    ).bind(id).bind(oteryn_gameplay_quests::quest::carried_demand::DEMONS_LULLABY.quest)
+                        .fetch_optional(&mut *tx).await?;
                     let arena_journal = super::super::arena_match::journal::read(&mut tx, character).await?;
                     commit_semantic_read(tx, deadline).await?;
                     if over(&tracks, QUESTSTATE0_RL_01.min(QUESTSTATE0_RL_08_TRACKS))
@@ -282,6 +287,12 @@ impl DurabilityRoot {
                     for row in &tracks {
                         copy.tracks
                             .insert(row.try_get("track_key")?, row.try_get("value")?);
+                    }
+                    if let Some((count, returned)) = progress {
+                        copy.tracks.insert(
+                            oteryn_gameplay_quests::quest::carried_demand::LULLABY_TRACK.into(),
+                            i64::from(count) + 1 + i64::from(returned),
+                        );
                     }
                     if primal_killed {
                         let first_kill = copy
@@ -634,6 +645,14 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
         &self,
         quest: &str,
     ) -> Option<oteryn_gameplay_quests::quest::log::QuestLogState<'_>> {
+        use oteryn_gameplay_quests::quest::carried_demand::{DEMONS_LULLABY, LULLABY_TRACK};
+        if quest == DEMONS_LULLABY.quest {
+            return (self.tracks.get(LULLABY_TRACK).copied()? == i64::from(DEMONS_LULLABY.rules.goal) + 2)
+                .then_some(oteryn_gameplay_quests::quest::log::QuestLogState {
+                    pinned_content_revision: "",
+                    completed: true,
+                });
+        }
         let state = self.states().get(quest)?;
         if let Some(helper) =
             oteryn_gameplay_quests::quest::authored_bindings::counter_helper_quest(quest)

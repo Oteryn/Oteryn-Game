@@ -87,6 +87,8 @@ IDS = {
 IDS |= {6390, 6432}
 # Ferumbras chest: the Rift Tapestry and Teddy need portable reward custody.
 IDS |= {22731, 22775}
+# Demons Lullaby carried infant and the seven return dolls.
+IDS |= {12178, 12575, 12576, 12577, 12578, 30362, 30363, 30364}
 # M51 arena trophy custody is qualified from the same pinned physical sources.
 CUSTODY_PROMOTIONS = {5805, 5806}
 CUSTODY_PROMOTION_KEYS = {f"oteryn:item.tibia.i{item}" for item in CUSTODY_PROMOTIONS}

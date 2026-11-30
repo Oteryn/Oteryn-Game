@@ -184,6 +184,9 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    let carried = super::super::carried_demand::journal();
+    entries.retain(|entry| entry.key != carried.key);
+    entries.push(carried);
     let costume_journal = super::super::hive_access::costume_journal();
     if lowered
         .catalogue()
