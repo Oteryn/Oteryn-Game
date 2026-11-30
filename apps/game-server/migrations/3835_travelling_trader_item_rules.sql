@@ -143,6 +143,7 @@ ON CONFLICT (item_instance_id) DO NOTHING;
 
 -- Extend unattended custody handling to transform cheese in place under
 -- the same exact-custody and before/after Item receipts as the terminal timers.
+-- The installed predicate includes the Cyclops cup (migration 3363).
 DO $migration$
 DECLARE body TEXT; original TEXT; replacement TEXT; fn TEXT;
     source CONSTANT TEXT := 'oteryn:item.tibia.i169';
@@ -155,10 +156,10 @@ BEGIN
     LOOP
         body := pg_get_functiondef(fn::regprocedure);
         IF fn LIKE 'game_temple_scroll_expire_due%' THEN
-            original := 'p.definition_production_key IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'') AND p.target_family IS NULL';
+            original := 'p.definition_production_key IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'') AND p.target_family IS NULL';
             replacement := format('((%s) OR %s)', original, format(in_place,source,target));
         ELSE
-            original := 'p.definition_production_key NOT IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'') OR p.target_family IS NOT NULL';
+            original := 'p.definition_production_key NOT IN (''oteryn:item.tibia.i25718'',''oteryn:item.tibia.i4837'',''oteryn:item.tibia.i12804'') OR p.target_family IS NOT NULL';
             replacement := format('((%s) AND NOT %s)', original, format(in_place,source,target));
         END IF;
         IF strpos(body,original)=0 THEN RAISE EXCEPTION 'missing unattended deadline policy in %',fn; END IF;
