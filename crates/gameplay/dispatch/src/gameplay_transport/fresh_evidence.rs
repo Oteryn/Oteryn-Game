@@ -20,9 +20,10 @@ use base64::engine::general_purpose::STANDARD;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::{Mutex, OwnedMutexGuard, oneshot};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 const FRESH_ISSUER: &str = "urn:oteryn:platform:game-admission";
 const FRESH_PROFILE: &str = "oteryn-pre-admission-v1";
@@ -85,11 +86,27 @@ impl EvidenceUnavailable {
         self.cause == durability_cause(&DurabilityError::RootUnavailable)
     }
 
+    /// A temporary failure while reading the upstream source, before S2 accepts
+    /// any observation from this attempt.
+    #[must_use]
+    pub fn source_retryable(&self) -> bool {
+        matches!(
+            (self.step, self.cause),
+            ("exchange", "unavailable" | "io_timeout") | ("response", "unavailable")
+        )
+    }
+
     const fn after(mut self, replay: Option<&'static str>) -> Self {
         if self.replay.is_none() {
             self.replay = replay;
         }
         self
+    }
+}
+
+impl From<SourceError> for EvidenceUnavailable {
+    fn from(error: SourceError) -> Self {
+        Self::new("exchange", source_cause(&error))
     }
 }
 
@@ -315,7 +332,7 @@ impl FreshEvidenceSource {
             encode_request(request).map_err(|_| EvidenceUnavailable::new("encode", "request"))?;
         let raw = http1_mtls::exchange(&self.descriptor, operation, &encoded, &mut permit)
             .await
-            .map_err(|error| EvidenceUnavailable::new("exchange", source_cause(&error)))?;
+            .map_err(EvidenceUnavailable::from)?;
         let observation = match decode_response(request, self.descriptor.source_authority(), &raw) {
             Ok(Response::Observed(observation)) => observation,
             Ok(response) => {
@@ -572,7 +589,7 @@ async fn hand_over(
     hold_until: Instant,
 ) {
     if accepted.send(()).is_ok() {
-        let _ = tokio::time::timeout_at(tokio::time::Instant::from_std(hold_until), release).await;
+        let _ = tokio::time::timeout_at(hold_until, release).await;
     }
 }
 

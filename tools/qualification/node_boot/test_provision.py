@@ -18,7 +18,7 @@ SESSION = "01890f4c-3b2a-7c01-8d11-9a321b7c0004"
 
 
 class ProvisionTests(unittest.TestCase):
-    def exchange(self, answer):
+    def exchange(self, answer, profile="knight"):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "control.sock")
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
@@ -33,13 +33,13 @@ class ProvisionTests(unittest.TestCase):
                         while chunk := connection.recv(128):
                             request.extend(chunk)
                             self.assertLessEqual(len(request), 128)
-                        self.assertEqual(request, f"qualify {SESSION} knight\n".encode())
+                        self.assertEqual(request, f"qualify {SESSION} {profile}\n".encode())
                         connection.sendall(answer)
 
                 with ThreadPoolExecutor(max_workers=1) as executor:
                     served = executor.submit(serve)
                     try:
-                        PROVISION.provision(path, SESSION, "knight")
+                        PROVISION.provision(path, SESSION, profile)
                     finally:
                         served.result(timeout=3)
 
@@ -50,6 +50,10 @@ class ProvisionTests(unittest.TestCase):
         with patch.object(PROVISION, "_request", return_value=b"qualified\n") as request:
             PROVISION.provision("fixture.sock", SESSION, "i15-build")
             request.assert_called_once_with("fixture.sock", f"qualify {SESSION} i15-build\n", 64)
+
+    def test_w11_uses_the_named_boss_fixture_profile(self):
+        self.exchange(b"qualified\n", "w11-boss-chains")
+
 
     def test_exact_gold_fixture_reaches_the_control_socket(self):
         with patch.object(PROVISION, "_request", return_value=b"qualified\n") as request:
@@ -155,6 +159,23 @@ class DamageInspectionTests(unittest.TestCase):
             exchange.assert_not_called()
             with self.assertRaises(RuntimeError):
                 PROVISION.inspect_damage("/control.sock", SESSION, self.TARGET)
+
+
+class ForgeCensusTests(unittest.TestCase):
+    def test_inspect_forge_requests_the_exact_session_and_returns_the_census(self):
+        with patch.object(PROVISION, "_request", return_value=b'[{"stacks":3}]') as exchange:
+            self.assertEqual(PROVISION.inspect_forge("/control.sock", SESSION), [{"stacks": 3}])
+            exchange.assert_called_once_with("/control.sock", f"inspect-forge {SESSION}\n", 128 * 1024)
+
+    def test_inspect_forge_rejects_invalid_sessions_refusals_and_oversize_census(self):
+        with patch.object(PROVISION, "_request") as exchange:
+            with self.assertRaises(ValueError):
+                PROVISION.inspect_forge("/control.sock", SESSION.upper())
+            exchange.assert_not_called()
+            for reply in (b"rejected reason=forge_census_unavailable", b"{}", b" " * (128 * 1024 + 1)):
+                with self.subTest(length=len(reply)), self.assertRaises(RuntimeError):
+                    exchange.return_value = reply
+                    PROVISION.inspect_forge("/control.sock", SESSION)
 
 
 if __name__ == "__main__":

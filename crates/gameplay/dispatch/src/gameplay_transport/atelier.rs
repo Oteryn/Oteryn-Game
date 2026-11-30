@@ -534,7 +534,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             ),
             GemBuildCommand::Wheel(request) => GemBuildOutcome::Wheel(Box::new(
                 budget
-                    .retry_holder(
+                    .retry_borrowing_holder(
                         async || {
                             slot.commit_wheel_with_admission(
                                 self.root,
@@ -555,7 +555,6 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             )),
         };
         // Reload current committed rows, including on receipt replay after a lost acknowledgement.
-        // A failed projection must never retry or report a pre-commit refusal for the mutation.
         let projection_error = |error| {
             if super::progression_holder_busy(&error) {
                 Error::Unavailable(crate::durability::DurabilityError::Unavailable)

@@ -3,7 +3,7 @@ use super::*;
 use oteryn_dev_client::{
     DevClientSession, SessionEvent, native_session::item_movement::MoveRequest,
 };
-use oteryn_protocol_oteryn::{Direction, actor_spell, item_view as items, logout::LogoutResult};
+use oteryn_protocol_oteryn::{Direction, actor_spell, item_view as items};
 
 const FIELD: TilePos = TilePos {
     x: 32474,
@@ -38,14 +38,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) -> TestResult {
         ));
     }
     result?
-}
-
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let outcome = client.session_mut().logout().await?;
-    if outcome.result != Some(LogoutResult::Accepted) {
-        return Err(format!("I15 logout refused: {outcome:?}").into());
-    }
-    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -90,7 +82,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence("FIXTURE row=I15.client profile=i15-build vocation=knight level=100");
     character_prep::grant_item(&client, 3051, 1).await?;
     evidence("FIXTURE row=I15.client grant=3051 count=1");
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
     let mut client = connect_character(&clients, 0xb2, 0).await?;
@@ -134,7 +126,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("I15 equip refused: {moved:?}").into());
     }
     let session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
     let mut client = connect_character(&clients, 0xb2, 0).await?;
@@ -163,8 +155,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("I15 fresh admission already on the staged field approach".into());
     }
     for direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        step(&mut client, world, from, direction).await?;
+        let wait_ms = harness_support::route_step(&mut client, world, direction).await?;
+        if wait_ms != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(wait_ms)))
+                .await?;
+        }
     }
     reject_item_changes(client.take_events())?;
     let inventory_before_hit = client
@@ -219,7 +215,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("I15 field hit changed inventory".into());
     }
     let hit_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     for event in client.take_events() {
         if matches!(event, SessionEvent::ActorVitals(_)) {
             return Err("I15 late actor-vitals frame before logout reply".into());
@@ -272,7 +268,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     let capture_directory = required("E2E_ALL_CAPTURE_DIR")?;
     let capture_file = Path::new(&capture_directory).join(format!(
         "i15-{}-{}.bin",

@@ -70,9 +70,33 @@ def generate():
     }
 
 
+def refresh_trader(generated):
+    """Refresh the trader rows alongside later owners of the chosen shards."""
+    track = "oteryn:quest-progress/chosen/travelling-trader/stage"
+    for name, field in (
+        ("content/quests/chosen-reward-callbacks.json", "callbacks"),
+        ("content/quests/chosen-reward-offers.json", "offers"),
+    ):
+        document = json.loads((ROOT / name).read_text())
+
+        def trader(row):
+            return any(gate["track"] == track for gate in row["storage"])
+
+        rows = document[field]
+        positions = [i for i, row in enumerate(rows) if trader(row)]
+        if not positions or positions != list(range(positions[0], positions[-1] + 1)):
+            raise ValueError(f"non-contiguous trader rows in {name}")
+        rows[positions[0]:positions[-1] + 1] = [
+            row for row in generated[name][field] if trader(row)
+        ]
+        yield name, document
+
+
 if __name__ == "__main__":
     import sys
-    for name, data in generate().items():
+    generated = generate()
+    outputs = refresh_trader(generated) if "--trader" in sys.argv else generated.items()
+    for name, data in outputs:
         raw = json.dumps(data, indent=2) + "\n"
         path = ROOT / name
         if "--check" in sys.argv:

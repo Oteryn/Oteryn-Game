@@ -245,3 +245,5 @@ impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
 }
 
 include!("batch.rs");
+
+mod offline_choice;
