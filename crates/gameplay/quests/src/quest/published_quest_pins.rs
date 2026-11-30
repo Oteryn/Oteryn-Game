@@ -515,6 +515,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         )],
     ),
     (
+        "oteryn:quest.dark_trails_quest",
+        hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
+        &[hash(
+            b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966",
+        )],
+    ),
+    (
         "oteryn:quest.feaster_of_souls_quest",
         hash(b"7c08681102af71573c120d922e239bcc2670ca46bf255779feeb84bc715cece2"),
         &[hash(

@@ -190,6 +190,7 @@ fn documents() -> Result<Vec<Document>, String> {
             Ok(doc)
         })
         .collect::<Result<_, String>>()?;
+    documents.push(dark_trails_deaths());
     // Crystal 9f5a72c and 201189f8, elemental_spheres/creaturescripts_overlord_kill.lua:2-5,24-26.
     // Every damaging player shares BossStorage (storages.lua:1084, numeric key 41652).
     let track = "oteryn:quest-progress/quest/u8_2/elemental_spheres/boss_storage";
@@ -300,6 +301,49 @@ fn documents() -> Result<Vec<Document>, String> {
         tracks: Vec::new(),
     });
     Ok(documents)
+}
+
+fn dark_trails_deaths() -> Document {
+    use super::dark_trails;
+
+    Document {
+        schema: 1,
+        runtime_enabled: true,
+        quest: dark_trails::QUEST.into(),
+        rules: [
+            (
+                "death_priest_shargon",
+                "death-priest-shargon-death",
+                "mission18",
+                true,
+            ),
+            ("the_ravager", "the-ravager-death", "mission11", false),
+        ]
+        .into_iter()
+        .map(|(creature, event, mission, party)| Rule {
+            creature: format!("oteryn:creature.{creature}"),
+            creature_aliases: Vec::new(),
+            transition: dark_trails::transition_key(event),
+            effects: vec![Effect {
+                track: format!("{}{mission}", dark_trails::TRACK_PREFIX),
+                default: -1,
+                from: Comparison {
+                    kind: "lt".into(),
+                    value: 1,
+                },
+                set: Some(1),
+                add: None,
+            }],
+            room: None,
+            top_damage_only: false,
+            top_damage_party: party,
+            define_transition: true,
+            epoch_tracks: None,
+            quest: String::new(),
+        })
+        .collect(),
+        tracks: Vec::new(),
+    }
 }
 
 fn feaster_of_souls_deaths() -> Document {
@@ -761,6 +805,54 @@ pub(super) fn retain_overlord_predecessor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dark_trails_kill_credit_advances_stage() -> Result<(), String> {
+        use crate::quest::dark_trails;
+        let book = crate::quest::loader::load_embedded_quest_state("dark-trails-death-credit")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = book.catalogue();
+        for (creature, event, mission, party) in [
+            (
+                "death_priest_shargon",
+                "death-priest-shargon-death",
+                "mission18",
+                true,
+            ),
+            ("the_ravager", "the-ravager-death", "mission11", false),
+        ] {
+            let key = dark_trails::transition_key(event);
+            let track = format!("{}{mission}", dark_trails::TRACK_PREFIX);
+            let rule = rule(&key).ok_or_else(|| format!("missing {creature} death binding"))?;
+            assert!(rule.matches_creature(&format!("oteryn:creature.{creature}")));
+            assert!(rule.recipient_with_party([0, 0, 0], !party, party));
+            assert!(!rule.recipient_with_party([0, 0, 0], party, !party));
+
+            let mut tracks = BTreeMap::new();
+            assert!(active(&tracks).contains(&key.as_str()));
+            let changes = catalogue
+                .evaluate(
+                    catalogue.transition(&key).ok_or("missing transition")?,
+                    &tracks,
+                    0,
+                )
+                .map_err(|error| format!("{error:?}"))?;
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].track, track);
+            assert_eq!(changes[0].before, -1);
+            assert_eq!(changes[0].after, 1);
+            tracks.insert(track, changes[0].after);
+            assert!(!active(&tracks).contains(&key.as_str()));
+        }
+        let prior = crate::quest::published_quest_pins::hash(
+            b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966",
+        );
+        assert!(
+            crate::quest::npc_rules::legacy_defaults(catalogue, dark_trails::QUEST, &prior)
+                .is_some()
+        );
+        Ok(())
+    }
 
     #[test]
     fn feaster_of_souls_kill_credit_advances_stage() -> Result<(), String> {
