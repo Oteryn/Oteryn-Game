@@ -595,5 +595,12 @@
  "Use market prices": "Użyj cen rynkowych",
  "Use leader prices": "Użyj cen lidera",
  "NPC mean buy prices": "Średnie ceny skupu NPC",
- "Reset party interval": "Zresetuj przedział grupy"
+ "Reset party interval": "Zresetuj przedział grupy",
+ "First go downstairs.": "Najpierw zejdź na dół.",
+ "First go upstairs.": "Najpierw wejdź na górę.",
+ "It is locked.": "Jest zamknięte na klucz.",
+ "There is not enough room.": "Nie ma wystarczająco dużo miejsca.",
+ "This object is too heavy for you to carry.": "Ten przedmiot jest dla ciebie za ciężki.",
+ "Too far away.": "Za daleko.",
+ "You cannot take this object.": "Nie możesz zabrać tego przedmiotu."
 }
