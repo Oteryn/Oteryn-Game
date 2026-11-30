@@ -24,12 +24,15 @@ NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 \
 
 # S07 needs the exact named replay against the capture made by this invocation.
 if grep -q 'scenario=S07[.]client status=CAPTURED' "$RUN/node.log"; then
-    s07_test=world_interaction::e2e_s07::e2e_s07_replays_server_bed_results_through_world_interaction_send
-    if "$CARGO" test --offline --locked -p oteryn-client-runtime --lib "$s07_test" \
+    s07_test=server_modal::s07_replay::e2e_s07_replays_fixed_pillow_modal
+    s07_digests=$(sed -nE 's/^.*scenario=S07[.]client status=CAPTURED .* sleep_sha=([a-f0-9]{64}) occupied_sha=([a-f0-9]{64})$/\1 \2/p' "$RUN/node.log")
+    if [[ "$s07_digests" =~ ^([a-f0-9]{64})\ ([a-f0-9]{64})$ ]] &&
+        S07_SLEEP_CAPTURE_SHA="${BASH_REMATCH[1]}" S07_OCCUPIED_CAPTURE_SHA="${BASH_REMATCH[2]}" \
+        "$CARGO" test --offline --locked -p oteryn-client-ui --lib "$s07_test" \
         -- --ignored --exact 2>&1 | tee "$RUN/s07-replay.log" &&
         grep -q '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' "$RUN/s07-replay.log"; then
         client_status=1
-        printf 'SEAM_EVIDENCE e2e_all scenario=S07.client status=FAIL evidence=payload-replay-only capture=%s replay=%s\n' \
+        printf 'SEAM_EVIDENCE e2e_all scenario=S07.client status=FAIL evidence=modal-panel-replay-only capture=%s replay=%s\n' \
             "$E2E_ALL_CAPTURE_DIR" "$RUN/s07-replay.log" | tee -a "$RUN/node.log"
     else
         client_status=1

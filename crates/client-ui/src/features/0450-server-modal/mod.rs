@@ -8,3 +8,6 @@ pub use state::{Panel, Pending, TerminalReplies};
 pub use view::panel_text;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "tests/s07_replay.rs"]
+mod s07_replay;

@@ -6,7 +6,8 @@ async fn capture_sleep(
     client: &mut oteryn_dev_client::DevClientSession,
     directory: &Path,
     name: &str,
-) -> TestResult<UseDisposition> {
+) -> TestResult<(UseDisposition, String)> {
+    use sha2::{Digest, Sha256};
     use std::io::Write;
 
     let session_id = client.join_snapshot().game_session_id;
@@ -20,14 +21,18 @@ async fn capture_sleep(
         .filter(|frames| !frames.is_empty())
         .ok_or("S07 command exchange recorded no server frames")?;
     let end_sequence = client.session_mut().last_server_sequence();
-    let mut file = std::fs::File::create_new(directory.join(name))?;
-    file.write_all(b"S07F1")?;
-    file.write_all(session_id.as_bytes())?;
+    let mut recording = b"S07F1".to_vec();
+    recording.extend_from_slice(session_id.as_bytes());
     for value in [sequence, command, result_command, end_sequence] {
-        file.write_all(&value.to_le_bytes())?;
+        recording.extend_from_slice(&value.to_le_bytes());
     }
-    file.write_all(&frames)?;
-    Ok(disposition)
+    recording.extend_from_slice(&frames);
+    std::fs::File::create_new(directory.join(name))?.write_all(&recording)?;
+    let digest = Sha256::digest(&recording)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok((disposition, digest))
 }
 
 async fn journey(clients: &SeamClients<'_>, directory: &Path) -> TestResult<String> {
@@ -42,14 +47,16 @@ async fn journey(clients: &SeamClients<'_>, directory: &Path) -> TestResult<Stri
     character_prep::grant_premium(&sleeper).await?;
     full_row_s07::authorize_peer(&mut sleeper, clients).await?;
     full_row_s07::travel(clients, &mut sleeper, "step-sleeper-walk").await?;
-    let slept = capture_sleep(&mut sleeper, directory, "s07-pillow-sleep.frames").await?;
+    let (slept, sleep_sha) =
+        capture_sleep(&mut sleeper, directory, "s07-pillow-sleep.frames").await?;
     if slept != UseDisposition::OfflineTraining {
         return Err(format!("step=sleep observed {slept:?}, expected OfflineTraining").into());
     }
     let mut peer = connect_character(clients, 0x61, 1).await?;
     character_prep::grant_premium(&peer).await?;
     full_row_s07::travel(clients, &mut peer, "step-peer-walk").await?;
-    let occupied = capture_sleep(&mut peer, directory, "s07-pillow-occupied.frames").await?;
+    let (occupied, occupied_sha) =
+        capture_sleep(&mut peer, directory, "s07-pillow-occupied.frames").await?;
     full_row_s07::logout(&mut peer, "peer logout").await?;
     if occupied != UseDisposition::BedOccupied {
         return Err(format!("step=occupied observed {occupied:?}, expected BedOccupied").into());
@@ -57,7 +64,9 @@ async fn journey(clients: &SeamClients<'_>, directory: &Path) -> TestResult<Stri
     // Wake the sleeper through an ordinary fresh admission.
     let mut woke = connect_character(clients, 0x62, 0).await?;
     full_row_s07::logout(&mut woke, "wake logout").await?;
-    Ok(format!("sleep={slept:?} occupied={occupied:?}"))
+    Ok(format!(
+        "sleep={slept:?} occupied={occupied:?} sleep_sha={sleep_sha} occupied_sha={occupied_sha}"
+    ))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {

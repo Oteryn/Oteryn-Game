@@ -29,12 +29,6 @@ fn bed_command() -> Command {
 }
 
 #[test]
-#[ignore = "requires a fresh live S07 capture; select explicitly with --ignored"]
-fn e2e_s07_replays_server_bed_results_through_world_interaction_send() -> Result<(), BoxError> {
-    Err("S07 qualification requires a recorded fixed-pillow and native modal exchange".into())
-}
-
-#[test]
 fn legacy_handle_bed_command_projects_scripted_results() -> Result<(), BoxError> {
     std::thread::Builder::new()
         .name("s07-bed-session".into())
