@@ -275,6 +275,21 @@ pub(super) async fn pump(bots: &mut [Bot<'_, '_>]) -> TestResult<Vec<Vec<Session
     pump_at(bots, "liveness").await
 }
 
+pub(super) async fn with_live_peers<T>(
+    bots: &mut [Bot<'_, '_>],
+    index: usize,
+    step: impl AsyncFnOnce(&mut Bot<'_, '_>) -> TestResult<T>,
+) -> TestResult<T> {
+    let (before, remaining) = bots.split_at_mut(index);
+    let (bot, after) = remaining.split_first_mut().ok_or("MP actor missing")?;
+    while_servicing_liveness(step(bot), async || {
+        pump(before).await?;
+        pump(after).await?;
+        Ok(())
+    })
+    .await?
+}
+
 async fn pump_at(bots: &mut [Bot<'_, '_>], stage: &str) -> TestResult<Vec<Vec<SessionEvent>>> {
     let mut events = Vec::with_capacity(bots.len());
     for bot in bots {
@@ -653,8 +668,11 @@ pub(super) async fn invite_accept(
     peer: usize,
 ) -> TestResult {
     let target = bots[peer].own()?;
-    party(&mut bots[leader], Some(party::PartyIntent::Invite(target))).await?;
-    let invitations = party(&mut bots[peer], None).await?;
+    with_live_peers(bots, leader, async |bot| {
+        party(bot, Some(party::PartyIntent::Invite(target))).await
+    })
+    .await?;
+    let invitations = with_live_peers(bots, peer, async |bot| party(bot, None).await).await?;
     let leader_name = bots[leader].name.as_str();
     let handle = invitations
         .invitations
@@ -662,7 +680,10 @@ pub(super) async fn invite_accept(
         .find(|invite| invite.name == leader_name)
         .ok_or("invited bot did not observe leader invitation")?
         .handle;
-    party(&mut bots[peer], Some(party::PartyIntent::Accept(handle))).await?;
+    with_live_peers(bots, peer, async |bot| {
+        party(bot, Some(party::PartyIntent::Accept(handle))).await
+    })
+    .await?;
     Ok(())
 }
 
