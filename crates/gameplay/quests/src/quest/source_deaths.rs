@@ -231,6 +231,7 @@ fn documents() -> Result<Vec<Document>, String> {
             .collect(),
     });
     documents.push(feaster_of_souls_deaths());
+    documents.push(kilmaresh_demon_deaths());
     // Reuse the published Mission57 transition for each damaging player.
     documents.push(Document {
         schema: 1,
@@ -349,6 +350,41 @@ fn feaster_of_souls_deaths() -> Document {
         quest: "oteryn:quest.feaster_of_souls_quest".into(),
         rules,
         tracks,
+    }
+}
+
+fn kilmaresh_demon_deaths() -> Document {
+    Document {
+        schema: 1,
+        runtime_enabled: true,
+        quest: "oteryn:quest.kilmaresh_quest".into(),
+        rules: ["bragrumol", "mozradek", "xogixath"]
+            .into_iter()
+            .map(|boss| Rule {
+                creature: format!("oteryn:creature.{boss}"),
+                creature_aliases: Vec::new(),
+                transition: format!(
+                    "oteryn:quest-transition/crystalserver/kilmaresh/twelve/{boss}/creature_event_1"
+                ),
+                effects: vec![Effect {
+                    track: format!("oteryn:quest-progress/crystalserver/kilmaresh/twelve/{boss}"),
+                    default: 0,
+                    from: Comparison {
+                        kind: "eq".into(),
+                        value: 1,
+                    },
+                    set: Some(2),
+                    add: None,
+                }],
+                room: None,
+                top_damage_only: false,
+                top_damage_party: false,
+                define_transition: false,
+                epoch_tracks: None,
+                quest: String::new(),
+            })
+            .collect(),
+        tracks: Vec::new(),
     }
 }
 
@@ -764,6 +800,40 @@ mod tests {
             b"8acd6fe89881104501808fa833169fcd09e67d205bb507260ace598c0760fdb5",
         );
         assert!(crate::quest::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
+        Ok(())
+    }
+
+    #[test]
+    fn kilmaresh_kill_credit_advances_stage() -> Result<(), String> {
+        let book = crate::quest::loader::load_embedded_quest_state("kilmaresh-death-credit")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = book.catalogue();
+        for boss in ["bragrumol", "mozradek", "xogixath"] {
+            let key = format!(
+                "oteryn:quest-transition/crystalserver/kilmaresh/twelve/{boss}/creature_event_1"
+            );
+            let track = format!("oteryn:quest-progress/crystalserver/kilmaresh/twelve/{boss}");
+            let rule = rule(&key).ok_or_else(|| format!("missing {boss} death binding"))?;
+            assert!(rule.matches_creature(&format!("oteryn:creature.{boss}")));
+            assert!(rule.recipient([0, 0, 0], true));
+            assert!(!rule.recipient([0, 0, 0], false));
+            assert!(!active(&BTreeMap::new()).contains(&key.as_str()));
+
+            let mut tracks = BTreeMap::from([(track.clone(), 1)]);
+            assert!(active(&tracks).contains(&key.as_str()));
+            let changes = catalogue
+                .evaluate(
+                    catalogue.transition(&key).ok_or("missing transition")?,
+                    &tracks,
+                    0,
+                )
+                .map_err(|error| format!("{error:?}"))?;
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].track, track);
+            assert_eq!(changes[0].after, 2);
+            tracks.insert(track, changes[0].after);
+            assert!(!active(&tracks).contains(&key.as_str()));
+        }
         Ok(())
     }
 
