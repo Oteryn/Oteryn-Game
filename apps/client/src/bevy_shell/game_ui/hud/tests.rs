@@ -551,15 +551,35 @@ fn attack_control(app: &mut App, target: EntityRef) -> Option<Entity> {
 
 #[test]
 fn battle_rune_crosshair_uses_clicked_creature_and_disarms() -> TestResult {
-    battle_rune_crosshair(false)
+    battle_rune_crosshair(false, RuneActivation::Ready)
 }
 
 #[test]
 fn battle_rune_crosshair_uses_focused_player_on_enter_and_disarms() -> TestResult {
-    battle_rune_crosshair(true)
+    battle_rune_crosshair(true, RuneActivation::Ready)
 }
 
-fn battle_rune_crosshair(keyboard: bool) -> TestResult {
+#[test]
+fn battle_rune_crosshair_consumes_second_click_before_reply() -> TestResult {
+    battle_rune_crosshair(false, RuneActivation::RepeatBeforeReply)
+}
+
+#[test]
+fn battle_rune_crosshair_activates_rows_while_combat_pending() -> TestResult {
+    for keyboard in [false, true] {
+        battle_rune_crosshair(keyboard, RuneActivation::CombatPending)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RuneActivation {
+    Ready,
+    RepeatBeforeReply,
+    CombatPending,
+}
+
+fn battle_rune_crosshair(keyboard: bool, scenario: RuneActivation) -> TestResult {
     use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
     use oteryn_client_runtime::world_interaction::{Action, Command, Target};
@@ -594,6 +614,17 @@ fn battle_rune_crosshair(keyboard: bool) -> TestResult {
         let play = host.play.as_mut().ok_or("play")?;
         play.view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?
             .with_entities(vec![target])?;
+        if scenario == RuneActivation::CombatPending {
+            play.link
+                .battle_request(oteryn_client_ui::battle::Action::Fight(
+                    FightMode::Defensive,
+                ));
+            assert!(matches!(
+                commands.try_recv()?,
+                PlayCommand::Battle(CombatCommand::Modes(_))
+            ));
+            assert!(play.link.battle_panel().pending);
+        }
         let menu = Menu::new(Target::Item(rune.handle), true, false).with_targeting(true);
         assert!(
             play.view
@@ -639,8 +670,20 @@ fn battle_rune_crosshair(keyboard: bool) -> TestResult {
         "armed Battle List activation must emit use-on for the exact row"
     );
     assert!(commands.try_recv().is_err(), "no additional attack command");
-    let host = app.world().non_send::<HostOwner>();
-    assert!(!host.play.as_ref().ok_or("play")?.link.use_with_armed());
+    {
+        let host = app.world().non_send::<HostOwner>();
+        assert!(!host.play.as_ref().ok_or("play")?.link.use_with_armed());
+    }
+    if scenario == RuneActivation::RepeatBeforeReply {
+        primary_battle_click(&mut app, entity);
+        assert!(
+            matches!(
+                commands.try_recv(),
+                Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+            ),
+            "a second row click while the rune use awaits its reply must send no command"
+        );
+    }
     Ok(())
 }
 

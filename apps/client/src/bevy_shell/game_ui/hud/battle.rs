@@ -221,27 +221,22 @@ pub(super) fn project(
     let rows: Vec<_> = groups.iter().flatten().copied().collect();
     let modal = owner.modal_active() || play.view.gameplay_input_blocked(&play.link);
     let lists = owner.settings.preferences.battle_lists.clone();
-    let disabled =
-        panel.pending || pvp.pending || panel.combat.is_none() || panel.shutdown || modal;
+    let blocked = panel.shutdown || modal;
+    let combat_busy = panel.pending || pvp.pending || panel.combat.is_none();
+    let row_disabled = blocked || combat_busy && !play.link.use_with_armed();
     for (entity, action, was_disabled) in &actions {
-        let disabled = disabled
-            || matches!(action.command, Command::Secure(_) | Command::Expert(_))
-                && pvp.confirmed.filter(|_| pvp.selected).is_none();
-        if matches!(
-            action.command,
-            Command::Attack(_)
-                | Command::Stop
-                | Command::Fight(_)
-                | Command::Chase(_)
-                | Command::Secure(_)
-                | Command::Expert(_)
-        ) {
-            if disabled && !was_disabled {
-                commands.entity(entity).insert(InteractionDisabled);
+        let disabled = match action.command {
+            Command::Attack(_) => row_disabled,
+            Command::Stop | Command::Fight(_) | Command::Chase(_) => blocked || combat_busy,
+            Command::Secure(_) | Command::Expert(_) => {
+                blocked || combat_busy || !pvp.selected || pvp.confirmed.is_none()
             }
-            if !disabled && was_disabled {
-                commands.entity(entity).remove::<InteractionDisabled>();
-            }
+            _ => continue,
+        };
+        if disabled && !was_disabled {
+            commands.entity(entity).insert(InteractionDisabled);
+        } else if !disabled && was_disabled {
+            commands.entity(entity).remove::<InteractionDisabled>();
         }
     }
     let by_entity = rows
@@ -466,7 +461,7 @@ pub(super) fn project(
                 &skins,
                 generation,
                 row,
-                disabled,
+                row_disabled,
                 &panel,
                 live_status,
                 regions.battle,
