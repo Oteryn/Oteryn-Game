@@ -808,6 +808,15 @@ mod consent_peer;
 
 #[test]
 fn pending_consent_can_be_denied_with_existing_revoke_request() -> TestResult {
+    deny_pending_consent(false)
+}
+
+#[test]
+fn keypad_enter_denies_pending_inspection_consent_without_closing_it() -> TestResult {
+    deny_pending_consent(true)
+}
+
+fn deny_pending_consent(keypad: bool) -> TestResult {
     let (mut app, link, mut commands, _outbox) = app(true)?;
     inspect(
         &link,
@@ -828,7 +837,26 @@ fn pending_consent_can_be_denied_with_existing_revoke_request() -> TestResult {
         .iter(app.world())
         .find_map(|(text, parent)| (text.0 == "Deny / Revoke").then_some(parent.parent()))
         .ok_or("missing consent denial button")?;
-    app.world_mut().trigger(Activate { entity: deny });
+    if keypad {
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(deny, bevy::input_focus::FocusCause::Navigated);
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::NumpadEnter,
+            logical_key: LogicalKey::Enter,
+            state: bevy::input::ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        assert!(
+            link.inspection_panel().open,
+            "keypad Enter closed the consent dialog"
+        );
+    } else {
+        app.world_mut().trigger(Activate { entity: deny });
+    }
     let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
         return Err("expected inspection permission command".into());
     };

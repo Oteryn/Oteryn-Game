@@ -266,30 +266,17 @@ pub(super) fn render(
                 !model.pending,
                 60.,
             );
-            let deny = button_shell(commands, skin, row, "Deny / Revoke", !model.pending, 110.);
-            commands.entity(deny).observe(
-                move |event: On<Activate>,
-                      guard: ModalGuard,
-                      owner: NonSend<HostOwner>,
-                      state: Res<State>| {
-                    if guard.allows(event.entity)
-                        && current(&owner, &state, key)
-                        && let Some(play) = &owner.play
-                    {
-                        let panel = play.link.inspection_panel();
-                        if !panel.pending
-                            && panel
-                                .permission_requests
-                                .as_ref()
-                                .is_some_and(|requests| requests.contains(&target))
-                        {
-                            play.link.inspect(Request::Permission {
-                                action: 3,
-                                target: Some(target),
-                            });
-                        }
-                    }
+            button(
+                commands,
+                skin,
+                row,
+                Control {
+                    key,
+                    kind: Kind::Deny(target),
                 },
+                "Deny / Revoke",
+                !model.pending,
+                110.,
             );
         }
     }

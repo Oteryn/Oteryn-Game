@@ -84,7 +84,8 @@ pub struct Console {
     cleared: Vec<clear::Cutoff>,
     unread_local: bool,
     unread_channels: Vec<ChannelTab>,
-    pub(super) sequences_available: bool,
+    /// Whether the latest chat publication included sequences, if one has arrived.
+    pub(super) sequences_available: Option<bool>,
     /// Sender and whether Local Chat was unread if no conversation opens for this receipt.
     pub(super) pending_private_receipts: std::collections::VecDeque<(String, bool)>,
     npc_serial: u64,
@@ -133,7 +134,7 @@ impl Default for Console {
             cleared: Vec::new(),
             unread_local: false,
             unread_channels: Vec::new(),
-            sequences_available: false,
+            sequences_available: None,
             pending_private_receipts: Default::default(),
             npc_serial: 0,
             display: Default::default(),
@@ -199,11 +200,11 @@ impl Console {
             }
         } else {
             let local_unread = visible && (self.current.is_some() || self.tab != ConsoleTab::All);
-            if self.sequences_available
+            if self.sequences_available != Some(false)
                 && self.filters.auto_private_tabs
                 && let ChatLine::Private { speaker_name, .. } = line
             {
-                // Chat line events arrive before the extras that can open their conversation.
+                // Even the first chat publication can open a conversation for this receipt.
                 if self.pending_private_receipts.len()
                     == oteryn_client_runtime::chat::MAX_CHAT_LOG_LINES
                 {

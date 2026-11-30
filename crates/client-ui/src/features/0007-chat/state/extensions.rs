@@ -137,7 +137,7 @@ impl ChatPanel {
         if let Some(notices) = &extras.notices {
             self.console.sync_notices(notices);
         }
-        self.console.sequences_available = extras.sequences.is_some();
+        self.console.sequences_available = Some(extras.sequences.is_some());
         if let Some(sequences) = &extras.sequences {
             self.console
                 .sync_conversations(&self.lines, sequences, &self.recipients);
