@@ -345,6 +345,8 @@ impl ChannelRuntimeV1 {
                     actor_ref: change.actor.0,
                     version: *position,
                 }));
+                let order = carrier.next_tile_entry_order()?;
+                carrier.install_tile_entry_order(index, order);
                 continue;
             }
             let mut committed = carrier.compare_commit_position(

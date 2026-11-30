@@ -6,12 +6,19 @@ use oteryn_gameplay_entities::{
     SourceSceneRelocationProof,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SceneOccupants {
+    All,
+    Single,
+    Top,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct SceneEvacuation {
     pub from: MovementLocalPosition,
     pub players_to: MovementLocalPosition,
     pub creatures_to: MovementLocalPosition,
-    pub all: bool,
+    pub occupants: SceneOccupants,
 }
 pub struct SourceSceneRelocation<'a> {
     cells: &'a NativeEntryMovementCells,
@@ -37,26 +44,16 @@ pub fn prepare_source_scene<'a>(
         return Err(MovementError::NotQualified);
     }
     let census = current_census(runtime, &sources)?;
-    if census.len() > MAX_SOURCE_SCENE_ACTORS
-        || sources.iter().any(|s| {
-            !s.all
-                && census
-                    .iter()
-                    .filter(|a| a.position.position() == s.from)
-                    .count()
-                    > 1
-        })
-    {
+    if census.len() > MAX_SOURCE_SCENE_ACTORS {
         return Err(MovementError::NotQualified);
     }
-    let moves = census
-        .iter()
-        .map(|entry| {
-            let source = sources
-                .iter()
-                .find(|s| s.from == entry.position.position())
-                .ok_or(MovementError::NotQualified)?;
-            Ok(SourceSceneMove {
+    let mut moves = Vec::new();
+    for source in &sources {
+        let mut entries = census
+            .iter()
+            .filter(|a| a.position.position() == source.from);
+        let mut push_move = |entry: &SceneActorSnapshot| {
+            moves.push(SourceSceneMove {
                 actor: entry.actor,
                 expected: entry.position,
                 destination: if matches!(entry.kind, SceneActorKind::Creature) {
@@ -64,9 +61,33 @@ pub fn prepare_source_scene<'a>(
                 } else {
                     source.players_to
                 },
-            })
-        })
-        .collect::<Result<Vec<_>, MovementError>>()?;
+            });
+        };
+        match source.occupants {
+            SceneOccupants::All => entries.for_each(push_move),
+            SceneOccupants::Single => {
+                if let Some(entry) = entries.next() {
+                    if entries.next().is_some() {
+                        return Err(MovementError::NotQualified);
+                    }
+                    push_move(entry);
+                }
+            }
+            SceneOccupants::Top => {
+                if let Some(top) = runtime
+                    .current_top_actor_on_cell(source.from)
+                    .map_err(MovementError::Actor)?
+                {
+                    push_move(
+                        entries
+                            .find(|entry| entry.actor == top)
+                            .ok_or(MovementError::NotQualified)?,
+                    );
+                }
+            }
+        }
+    }
+    moves.sort_by_key(|change| change.actor.placement_identity());
     let proof = SourceSceneRelocation {
         cells,
         closed,
@@ -99,9 +120,8 @@ impl SourceSceneRelocation<'_> {
         Option<GameSessionId>,
         MovementPositionSnapshot,
     )> {
-        self.census
-            .iter()
-            .map(|entry| {
+        self.selected_entries()
+            .map(|(entry, _)| {
                 (
                     entry.actor,
                     if let SceneActorKind::Player(session) = entry.kind {
@@ -114,6 +134,15 @@ impl SourceSceneRelocation<'_> {
             })
             .collect()
     }
+    fn selected_entries(&self) -> impl Iterator<Item = (&SceneActorSnapshot, &SourceSceneMove)> {
+        self.census.iter().filter_map(|entry| {
+            self.moves
+                .iter()
+                .find(|change| change.actor == entry.actor)
+                .map(|change| (entry, change))
+        })
+    }
+
     fn check(&self, runtime: &ChannelRuntimeV1) -> Result<(), MovementError> {
         if self.cells.scope().world_id != runtime.binding().world_id()
             || self.cells.scope().generation_digest
@@ -129,8 +158,21 @@ impl SourceSceneRelocation<'_> {
             {
                 return Err(MovementError::NotQualified);
             }
+            if source.occupants == SceneOccupants::Top {
+                let expected = self
+                    .moves
+                    .iter()
+                    .find(|change| change.expected.position() == source.from)
+                    .map(|change| change.actor);
+                let top = runtime
+                    .current_top_actor_on_cell(source.from)
+                    .map_err(MovementError::Actor)?;
+                if top != expected {
+                    return Err(MovementError::NotQualified);
+                }
+            }
         }
-        for (entry, change) in self.census.iter().zip(&self.moves) {
+        for (entry, change) in self.selected_entries() {
             if (!matches!(entry.kind, SceneActorKind::Npc)
                 && runtime.actor_spell_reserved(entry.actor))
                 || entry.position.context() != runtime.pinned_movement_context()

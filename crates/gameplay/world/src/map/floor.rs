@@ -33,7 +33,9 @@ mod door_displacement;
 mod house;
 pub use door_displacement::{prepare_quest_door_displacement, prepare_quest_door_opening};
 mod source_scene;
-pub use source_scene::{SceneEvacuation, SourceSceneRelocation, prepare_source_scene};
+pub use source_scene::{
+    SceneEvacuation, SceneOccupants, SourceSceneRelocation, prepare_source_scene,
+};
 mod platform;
 mod quest_callback;
 mod quest_callback_scene;

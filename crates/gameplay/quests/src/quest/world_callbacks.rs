@@ -100,7 +100,9 @@ pub use ground_stack::{
 };
 
 mod scene;
-pub use scene::{SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation};
+pub use scene::{
+    SceneEdit, SceneEdits, SceneEvacuation, SceneRelocation, SceneRelocationOccupants,
+};
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

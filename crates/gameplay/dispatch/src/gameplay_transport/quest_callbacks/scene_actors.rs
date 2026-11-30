@@ -1,5 +1,9 @@
 use super::*;
-use crate::map::floor::{PreparedSceneRelocations, SceneEvacuation, prepare_source_scene};
+use crate::map::floor::{
+    PreparedSceneRelocations, SceneEvacuation, SceneOccupants, prepare_source_scene,
+};
+
+use oteryn_gameplay_quests::quest::world_callbacks::SceneRelocationOccupants;
 
 type SceneActorObservation = (
     ExactActorRef,
@@ -60,7 +64,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     from: local(*from),
                     players_to: local(m.to),
                     creatures_to: local(m.to),
-                    all: true,
+                    occupants: match m.occupants {
+                        SceneRelocationOccupants::All => SceneOccupants::All,
+                        SceneRelocationOccupants::Top => SceneOccupants::Top,
+                    },
                 })
             })
             .collect::<Vec<_>>();
@@ -75,7 +82,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 from: local(m.from),
                 players_to: local(m.players_to),
                 creatures_to: local(m.creatures_to),
-                all: m.all,
+                occupants: if m.all {
+                    SceneOccupants::All
+                } else {
+                    SceneOccupants::Single
+                },
             }),
         );
         if sources.is_empty() {

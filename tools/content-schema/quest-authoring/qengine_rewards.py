@@ -4117,6 +4117,11 @@ def build():
         "oteryn:quest-callback/authored-smith-cache-reward",
     }
     authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] not in smith_keys]
+    # Both pinned Life Ring lever scripts move Tile:getTopCreature() in both states.
+    bridge = next(c for c in authored["callbacks"]
+                  if c["key"] == "oteryn:quest-callback/authored-life-ring-bridge")
+    for relocation in bridge["effects"]["scene"]["relocations"]:
+        relocation["occupants"] = "top"
     generated[authored_path] = encoded(authored)
     return generated
 
