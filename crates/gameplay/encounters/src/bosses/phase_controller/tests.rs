@@ -587,6 +587,77 @@ fn arbaziloth_replacement_retries_refused_placement() {
 }
 
 #[test]
+fn king_zelos_linked_life_commits_and_replays_across_exact_actors() -> Result<(), CarrierError> {
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).map_err(|_| CarrierError::WrongScope)?;
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).map_err(|_| CarrierError::WrongScope)?,
+        NodeId::decode(&uuid(3)).map_err(|_| CarrierError::WrongScope)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        8,
+        ChannelContentPin::test(world),
+    )?;
+    let key = "oteryn:creature.shard_of_magnor";
+    let actors = (100..104)
+        .map(|x| {
+            runtime.admit_encounter_actor(
+                key,
+                100,
+                MovementLocalPosition {
+                    x,
+                    y: 100,
+                    floor: 7,
+                },
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let shards: [ExactActorRef; 4] = actors.try_into().map_err(|_| CarrierError::PlanConflict)?;
+    gates::link_life(&mut runtime, shards, key)?;
+    let hit = OwnerDamageCommand {
+        target: key.as_bytes(),
+        occurrence: b"linked-hit",
+        binding: b"linked-hit\0test",
+        damage: 30,
+    };
+    let first = runtime
+        .borrow_exact_actor_commit()
+        .commit_damage(shards[0], hit)?;
+    assert!(first.applied);
+    assert_eq!(first.health_after, 70);
+    assert!(
+        !runtime
+            .borrow_exact_actor_commit()
+            .commit_damage(shards[3], hit)?
+            .applied
+    );
+    assert!(
+        shards
+            .iter()
+            .all(|&actor| runtime.live_creature_health(actor) == Some(70))
+    );
+    runtime.remove_encounter_actor(shards[3])?;
+    assert!(
+        runtime
+            .borrow_exact_actor_commit()
+            .commit_damage(
+                shards[0],
+                OwnerDamageCommand {
+                    occurrence: b"stale-member",
+                    binding: b"stale-member\0test",
+                    ..hit
+                }
+            )
+            .is_err()
+    );
+    assert_eq!(runtime.live_creature_health(shards[0]), Some(70));
+    Ok(())
+}
+
+#[test]
 fn ferumbras_linked_deaths_require_exact_actors_and_retry_at_the_recorded_position()
 -> Result<(), CarrierError> {
     use crate::content::creature_policy::CompiledCreaturePolicies;

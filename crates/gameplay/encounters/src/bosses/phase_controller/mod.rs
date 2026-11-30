@@ -13,6 +13,7 @@ pub mod court_warlock;
 pub mod cults;
 pub mod ferumbras;
 pub mod gates;
+pub mod king_zelos;
 pub mod interactions;
 #[cfg(test)]
 mod tests;

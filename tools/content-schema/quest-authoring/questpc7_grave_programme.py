@@ -65,6 +65,34 @@ REFERENCE = {
     "rule": "Seven literal graves; remaining five selected native regional graves, documented conservative bindings.",
 }
 
+CRYSTAL = (
+    "https://raw.githubusercontent.com/zimbadev/crystalserver/"
+    "201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/"
+)
+ZELOS_LEVER = (33484, 31546, -13)
+ZELOS_STAGING = (33485, 31546, -13)
+ZELOS_ENTRY = (33445, 31573, -13)
+ZELOS_ROSTER = [
+    ("king_zelos", 33443, 31545),
+    ("magnor_mournbringer", 33463, 31529),
+    ("nargol_the_impaler", 33423, 31529),
+    ("rewar_the_bloody", 33463, 31562),
+    ("the_red_knight", 33423, 31562),
+] + [
+    ("risen_soldier", x, y)
+    for x, y in (
+        (33461, 31527), (33465, 31531), (33421, 31527), (33425, 31531),
+        (33461, 31560), (33465, 31564), (33421, 31560), (33425, 31564),
+        (33440, 31542), (33446, 31542), (33443, 31549),
+    )
+]
+ZELOS_TUNNELS = [
+    ((33432, 31529), (33435, 31529)), ((33451, 31529), (33454, 31529)),
+    ((33432, 31562), (33435, 31562)), ((33451, 31562), (33454, 31562)),
+    ((33423, 31538), (33423, 31541)), ((33423, 31551), (33423, 31554)),
+    ((33463, 31538), (33463, 31541)), ((33463, 31550), (33463, 31553)),
+]
+
 
 def pos(p):
     return {"x": p[0], "y": p[1], "floor": p[2]}
@@ -188,8 +216,43 @@ def build(root):
             storage,
             "The Lich Knight encounter is settled. Your expedition may continue.",
         )
-        row["teleport"] = pos(BOSSES[next_boss][2])
+        row["teleport"] = pos(ZELOS_STAGING if next_boss == 6 else BOSSES[next_boss][2])
         worlds.append(row)
+    lever = callback("zelos-lever", "use", ZELOS_LEVER, 8911, [], None)
+    lever.update(lever=[8911, 8912], reversible=True, requirements=None)
+    lever["sources"].append(CRYSTAL + "actions_king_zelos_lever.lua:1-66:sha256:"
+                            "8adc4c3443ab2d8048ebc38bc09f391ce7c77fe282cf003c3a08951d27745ad9")
+    lever["effects"] = {"encounter": {
+        "phase": "king_zelos",
+        "minimum_level": 250,
+        "room_min": pos((33412, 31517, -13)),
+        "room_max": pos((33476, 31579, -13)),
+        "players": [
+            {"from": pos((x, y, -13)), "to": pos(ZELOS_ENTRY)}
+            for x in (33485, 33486)
+            for y in range(31544, 31549)
+        ],
+        "monsters": [
+            {"creature": "oteryn:creature." + name, "position": pos((x, y, -13))}
+            for name, x, y in ZELOS_ROSTER
+        ],
+    }}
+    worlds.append(lever)
+    vortex_source = (CRYSTAL + "grave_danger_king_zelos.lua:294-368:sha256:"
+                     "5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a")
+
+    def vortex(name, origin, destination):
+        row = callback("zelos-" + name, "step_in", (*origin, -13), 22761, [], None)
+        row.update(teleport=pos(destination), requirements=None)
+        row["sources"].append(vortex_source)
+        return row
+
+    for i, (a, b) in enumerate(ZELOS_TUNNELS):
+        for j, (origin, target) in enumerate(((a, b), (b, a))):
+            landing = tuple(t + (t > o) - (t < o) for o, t in zip(origin, target))
+            worlds.append(vortex(f"tunnel-{i}-{j}", origin, (*landing, -13)))
+    for i, corner in enumerate(((33421, 31521), (33465, 31521), (33421, 31570), (33465, 31570))):
+        worlds.append(vortex(f"corner-{i}", corner, ZELOS_ENTRY))
     final = json.loads(
         (root / "content/quests/grave-danger-final-source.json").read_bytes()
     )["transitions"][0]
@@ -283,5 +346,6 @@ def build(root):
             }
         )
         if i == 6:
+            del objectives[-1]["guardian"]
             objectives[-1]["state_ops"] = [report_ready]
     return worlds, objectives

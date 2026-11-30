@@ -644,14 +644,6 @@
         "y": 31553,
         "floor": -13
       },
-      "guardian": {
-        "position": {
-          "x": 33443,
-          "y": 31545,
-          "floor": -13
-        },
-        "respawn_ms": 60000
-      },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
         "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",

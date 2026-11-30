@@ -2166,6 +2166,7 @@ pub fn record_creature_kill(
         states.encounter_phases.note_projected_death(
             runtime,
             target,
+            now_ms,
             observed_at.map_or_else(|| now_ms.saturating_mul(1_000), |at| at.get()),
         );
     }
@@ -3021,7 +3022,7 @@ fn accept_encounter_kill(
     };
     if entry.soulpit_experience.is_none() {
         super::grizzly_kills::capture(runtime, queue, &mut entry, lethal_unix_micros);
-        super::quest_kill_objectives::capture(runtime, queue, &mut entry);
+        super::quest_kill_objectives::capture(runtime, queue, states, &mut entry);
     }
     if let Some(outfit) = death_outfit_key(&entry.creature) {
         let recipients = capture_present_damagers(runtime, entry.target);

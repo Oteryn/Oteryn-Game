@@ -7471,8 +7471,8 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 33443,
-        "y": 31548,
+        "x": 33485,
+        "y": 31546,
         "floor": -13
       },
       "storage": [
@@ -7540,6 +7540,1092 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-lever",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33484,
+          "y": 31546,
+          "floor": -13
+        },
+        "appearance": 8911,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        8911,
+        8912
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/actions_king_zelos_lever.lua:1-66:sha256:8adc4c3443ab2d8048ebc38bc09f391ce7c77fe282cf003c3a08951d27745ad9"
+      ],
+      "effects": {
+        "encounter": {
+          "phase": "king_zelos",
+          "minimum_level": 250,
+          "room_min": {
+            "x": 33412,
+            "y": 31517,
+            "floor": -13
+          },
+          "room_max": {
+            "x": 33476,
+            "y": 31579,
+            "floor": -13
+          },
+          "players": [
+            {
+              "from": {
+                "x": 33485,
+                "y": 31544,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33485,
+                "y": 31545,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33485,
+                "y": 31546,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33485,
+                "y": 31547,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33485,
+                "y": 31548,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33486,
+                "y": 31544,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33486,
+                "y": 31545,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33486,
+                "y": 31546,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33486,
+                "y": 31547,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33486,
+                "y": 31548,
+                "floor": -13
+              },
+              "to": {
+                "x": 33445,
+                "y": 31573,
+                "floor": -13
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.king_zelos",
+              "position": {
+                "x": 33443,
+                "y": 31545,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.magnor_mournbringer",
+              "position": {
+                "x": 33463,
+                "y": 31529,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.nargol_the_impaler",
+              "position": {
+                "x": 33423,
+                "y": 31529,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.rewar_the_bloody",
+              "position": {
+                "x": 33463,
+                "y": 31562,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.the_red_knight",
+              "position": {
+                "x": 33423,
+                "y": 31562,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33461,
+                "y": 31527,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33465,
+                "y": 31531,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33421,
+                "y": 31527,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33425,
+                "y": 31531,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33461,
+                "y": 31560,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33465,
+                "y": 31564,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33421,
+                "y": 31560,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33425,
+                "y": 31564,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33440,
+                "y": 31542,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33446,
+                "y": 31542,
+                "floor": -13
+              }
+            },
+            {
+              "creature": "oteryn:creature.risen_soldier",
+              "position": {
+                "x": 33443,
+                "y": 31549,
+                "floor": -13
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-0-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33432,
+          "y": 31529,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33436,
+        "y": 31529,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-0-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33435,
+          "y": 31529,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33431,
+        "y": 31529,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-1-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33451,
+          "y": 31529,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33455,
+        "y": 31529,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-1-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33454,
+          "y": 31529,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33450,
+        "y": 31529,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-2-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33432,
+          "y": 31562,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33436,
+        "y": 31562,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-2-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33435,
+          "y": 31562,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33431,
+        "y": 31562,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-3-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33451,
+          "y": 31562,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33455,
+        "y": 31562,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-3-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33454,
+          "y": 31562,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33450,
+        "y": 31562,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-4-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33423,
+          "y": 31538,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33423,
+        "y": 31542,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-4-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33423,
+          "y": 31541,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33423,
+        "y": 31537,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-5-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33423,
+          "y": 31551,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33423,
+        "y": 31555,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-5-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33423,
+          "y": 31554,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33423,
+        "y": 31550,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-6-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33463,
+          "y": 31538,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33463,
+        "y": 31542,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-6-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33463,
+          "y": 31541,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33463,
+        "y": 31537,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-7-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33463,
+          "y": 31550,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33463,
+        "y": 31554,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-tunnel-7-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33463,
+          "y": 31553,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33463,
+        "y": 31549,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-corner-0",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33421,
+          "y": 31521,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33445,
+        "y": 31573,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-corner-1",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33465,
+          "y": 31521,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33445,
+        "y": 31573,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-corner-2",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33421,
+          "y": 31570,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33445,
+        "y": 31573,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grave-zelos-corner-3",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33465,
+          "y": 31570,
+          "floor": -13
+        },
+        "appearance": 22761,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33445,
+        "y": 31573,
+        "floor": -13
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:0557345c5961ec16890e37aad7df65471a684687a504a020f37238e7a557bd0b",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/grave_danger_king_zelos.lua:294-368:sha256:5a2c8b99823d0fcd5a93b91371c449a6435ceb535c5a8d56f5df4b8cb2e8ad1a"
       ]
     },
     {
