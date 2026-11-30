@@ -122,6 +122,9 @@ pub struct CallbackEffects {
     /// Opt in to source-script displacement onto a present blocked pad.
     #[serde(default, skip_serializing_if = "is_false")]
     pub scripted_teleport: bool,
+    /// A channel-local blocking item published with the native StepIn transfer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timed_obstruction: Option<TimedObstruction>,
     /// Source actions that refuse an active PZ lock even on a non-PZ landing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub requires_no_pz_lock: bool,
@@ -611,6 +614,14 @@ impl Callback {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimedObstruction {
+    pub position: Position,
+    pub appearance: u16,
+    pub lifetime_ms: u32,
+}
+
 pub(super) fn valid(callback: &Callback) -> bool {
     if callback
         .effects
@@ -621,6 +632,37 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if let Some(item) = effects.timed_obstruction {
+        let allowed = CallbackEffects {
+            timed_obstruction: Some(item),
+            teleport_effect: effects.teleport_effect,
+            ..CallbackEffects::default()
+        };
+        if **effects != allowed
+            || callback.trigger != Trigger::StepIn
+            || callback.actor_kind != ActorKind::Player
+            || callback
+                .selector
+                .native
+                .as_ref()
+                .is_none_or(|source| source.position == item.position)
+            || callback
+                .teleport
+                .is_none_or(|destination| destination == item.position)
+            || callback.remote_teleport.is_some()
+            || !callback.return_on_failure
+            || callback.has_state()
+            || callback.reversible
+            || callback.lever.is_some()
+            || !callback.passages.is_empty()
+            || !callback.world_requirements.is_empty()
+            || item.appearance == 0
+            || !(1..=60_000).contains(&item.lifetime_ms)
+            || !(-15..=0).contains(&item.position.floor)
+        {
+            return false;
+        }
+    }
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     let podzilla_room = effects.encounter.as_ref().is_some_and(|encounter| {
         encounter.phase.is_some_and(|phase| {

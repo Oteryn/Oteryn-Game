@@ -204,6 +204,7 @@ pub(super) struct CallbackStates {
     timed_base_items: BTreeMap<u64, u64>,
     portals: BTreeMap<TilePos, DynamicPortal>,
     solid_items: BTreeSet<TilePos>,
+    timed_obstructions: BTreeMap<TilePos, (u64, u64)>,
     paid_scene_items: BTreeMap<CommandRef, (TilePos, u64, u16)>,
     scene_items: BTreeMap<(TilePos, u64, u16), (EntryId, bool)>,
     merchant_barricades: BTreeMap<u64, (TilePos, EntryId)>,
@@ -679,6 +680,7 @@ impl CallbackStates {
 
     pub(super) fn phase_has_dynamic_blocker(&self, pos: TilePos) -> bool {
         self.solid_items.contains(&pos)
+            || self.timed_obstructions.contains_key(&pos)
             || self.scene_blocks(pos)
             || self.batch_blockers.contains(&pos)
             || self.merchant_barricades.values().any(|(at, _)| *at == pos)
@@ -698,6 +700,7 @@ impl CallbackStates {
         self.captures
             .retain(|_, capture| !cleared(&capture.position));
         self.solid_items.retain(|p| !cleared(p));
+        self.timed_obstructions.retain(|p, _| !cleared(p));
         self.scene_items.retain(|(p, _, _), _| !cleared(p));
         self.paid_scene_items.retain(|_, (p, _, _)| !cleared(p));
         self.merchant_barricades.retain(|_, (pos, _)| !cleared(pos));
@@ -724,6 +727,7 @@ impl CallbackStates {
             + self.movement_speech.len()
             + self.portals.len()
             + self.solid_items.len()
+            + self.timed_obstructions.len()
             + self.scene_items.len()
             + self.paid_scene_items.len()
             + self.merchant_barricades.len()
@@ -1307,6 +1311,7 @@ impl BundleFacts {
             .map(|((due, _), _)| *due)
             .into_iter()
             .chain(states.portals.values().filter_map(|p| p.expires))
+            .chain(states.timed_obstructions.values().map(|(due, _)| *due))
             .min()
     }
 
@@ -1318,6 +1323,23 @@ impl BundleFacts {
         };
         let states = Arc::make_mut(&mut states);
         let mut changed = 0;
+        states.timed_obstructions.retain(|pos, (due, key)| {
+            if *due > now {
+                return true;
+            }
+            if let Some(entries) = states.movement_items.get_mut(pos) {
+                entries.retain(|entry| {
+                    !matches!(entry.source,
+                    view::EntrySource::Added(id) if id.get() == *key)
+                });
+                if entries.is_empty() {
+                    states.movement_items.remove(pos);
+                }
+            }
+            states.changed.remove(key);
+            changed += 1;
+            false
+        });
         let expired: BTreeSet<_> = states
             .portals
             .values()
@@ -1783,6 +1805,44 @@ impl BundleFacts {
         true
     }
 
+    /// Final projection CAS for an exact native StepIn transfer.
+    pub fn create_movement_obstruction(&self, pos: TilePos, appearance: u16, due: u64) -> bool {
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        if self.house_tile(pos) || facts.pickupable || facts.terrain_kind.is_some() {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if states.position_reserved(pos)
+            || states.phase_has_dynamic_blocker(pos)
+            || !states.has_capacity(2)
+        {
+            return false;
+        }
+        let Some(sequence) = states.movement_sequence.checked_add(1) else {
+            return false;
+        };
+        let Some(id) = super::super::overlay::EntryId::callback(sequence) else {
+            return false;
+        };
+        facts.bound = true;
+        let states = Arc::make_mut(&mut states);
+        states.movement_sequence = sequence;
+        states
+            .movement_items
+            .entry(pos)
+            .or_default()
+            .push(view::ComposedEntry {
+                source: view::EntrySource::Added(id),
+                facts,
+            });
+        states.timed_obstructions.insert(pos, (due, id.get()));
+        true
+    }
+
     pub fn captured_movement_item(&self, key: u64) -> Option<CapturedMovementItem> {
         let states = self.callbacks.lock().ok()?;
         let capture = *states.captures.get(&key)?;
@@ -1816,7 +1876,12 @@ impl BundleFacts {
         let Ok(mut states) = self.callbacks.lock() else {
             return false;
         };
-        if states.position_reserved(pos) {
+        if states.position_reserved(pos)
+            || states
+                .timed_obstructions
+                .get(&pos)
+                .is_some_and(|(_, id)| *id == key)
+        {
             return false;
         }
         let Some(index) = states.movement_items.get(&pos).and_then(|entries| {
@@ -3163,6 +3228,50 @@ fn project_scene(
 mod primal_pod_removal_tests {
     use super::*;
     use std::num::NonZeroU32;
+
+    #[test]
+    fn q115_timed_obstruction_clears_only_its_own_occurrence() -> Result<(), String> {
+        let position = TilePos {
+            x: 7,
+            y: 8,
+            floor: -11,
+        };
+        let appearance = 1772;
+        let facts = BundleFacts::for_volatile_item(EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: appearance,
+            blocks_projectile: true,
+            pickupable: false,
+            bound: true,
+            count: 1,
+            sub_type: 0,
+        })
+        .ok_or("movement facts")?;
+        assert!(facts.create_movement_item(position, appearance, 0, || true));
+        assert!(facts.create_movement_obstruction(position, appearance, 100));
+        assert!(!facts.create_movement_obstruction(position, appearance, 200));
+        assert_eq!(facts.next_movement_decay_time(), Some(100));
+        assert_eq!(facts.expire_movement_items(99), 0);
+        assert!(
+            facts
+                .callbacks
+                .lock()
+                .map_err(|_| "callback lock")?
+                .phase_has_dynamic_blocker(position)
+        );
+        assert_eq!(facts.expire_movement_items(100), 1);
+        assert_eq!(facts.next_movement_decay_time(), None);
+        assert_eq!(facts.movement_item_entries().len(), 1);
+        assert!(
+            !facts
+                .callbacks
+                .lock()
+                .map_err(|_| "callback lock")?
+                .phase_has_dynamic_blocker(position)
+        );
+        Ok(())
+    }
 
     #[test]
     fn encounter_scene_items_are_removed_only_by_their_owner() -> Result<(), String> {

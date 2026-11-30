@@ -288,6 +288,9 @@ def document():
             entrance["storage"][0]["minimum"] = 0
             entrance["track_initials"] = {entrance["storage"][0]["track"]: 0}
             rows.append(entrance)
+    import q115_pits_route
+
+    rows.extend(q115_pits_route.callbacks(ROOT, callback, position))
     # Asura's explicit authored binding owns the same native entry and tracks.
     # Verify equivalent behaviour before leaving registration to that owner.
     import engenc_asura_entry
@@ -364,6 +367,16 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     import qm03_world_admission
+    import q115_pits_route
+
+    for name, npc_document in q115_pits_route.npc_documents(PIN).items():
+        path = ROOT / name
+        generated = json.dumps(npc_document, ensure_ascii=False, indent=2) + "\n"
+        if args.check:
+            if path.read_text() != generated:
+                raise ValueError(f"stale Pits NPC document: {name}")
+        else:
+            path.write_text(generated)
 
     machine = ROOT / "content/quests/authored-bindings/m03-25-years-time-machine.json"
     machine_text = (

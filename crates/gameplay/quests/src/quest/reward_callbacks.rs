@@ -724,6 +724,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/q115-pits.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),

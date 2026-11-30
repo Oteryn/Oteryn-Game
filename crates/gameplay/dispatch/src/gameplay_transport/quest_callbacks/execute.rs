@@ -1997,6 +1997,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && !callback.is_read_only()
                 && callback.step_any().is_none()
                 && !personal_claim_preserves_object
+                && callback.effects.timed_obstruction.is_none()
                 && callback.effects.item_reward_cooldown.is_none()
                 && !apply_scene()
             {
@@ -2066,7 +2067,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         if let Some(proof) = teleport {
-            let Ok(snapshot) = runtime.commit_source_step(proof) else {
+            let result = if let Some(item) = callback.effects.timed_obstruction {
+                let at = tile(item.position);
+                let Some(due) = self
+                    .owner_now()
+                    .get()
+                    .checked_add(u64::from(item.lifetime_ms) * 1_000)
+                else {
+                    return UseDisposition::Exhausted;
+                };
+                if map.overlay.base().tile(at.x, at.y, at.floor).is_none() {
+                    return UseDisposition::NotPossible;
+                }
+                runtime
+                    .commit_source_step_and_project(proof, || {
+                        map.facts
+                            .create_movement_obstruction(at, item.appearance, due)
+                    })
+                    .inspect(|_| states.owner_wake.notify_one())
+            } else {
+                runtime.commit_source_step(proof)
+            };
+            let Ok(snapshot) = result else {
                 return UseDisposition::Rejected;
             };
             // Crystal 201189f data-global/scripts/actions/other/dryad_garden.lua:18-19:

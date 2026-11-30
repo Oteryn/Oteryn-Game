@@ -98,7 +98,7 @@ pub use effects::{
     CallbackEffectSet, CallbackEffects, ClearedEncounterWave, Encounter, EncounterDeployment,
     EncounterMonster, EncounterPhase, EncounterPlayer, EncounterSex, EncounterTiming, Facing,
     ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation,
-    PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetTransform,
+    PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetTransform, TimedObstruction,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -1386,7 +1386,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
-                        && !matches!(callback.effects.shared_trial, Some(SharedTrial::Entry { .. })))
+                        && !matches!(callback.effects.shared_trial, Some(SharedTrial::Entry { .. }))
+                        && !(callback.trigger == Trigger::StepIn && callback.selector.native.is_some()))
                     || (callback.trigger == Trigger::StepIn && !callback.return_on_failure)
                     || callback.lever.is_some()
                     || !callback.passages.is_empty()
@@ -1718,6 +1719,52 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
         }
     }
     Ok(document.callbacks)
+}
+
+/// Characters who entered before the throne circuit keep their original Quest pin.
+pub(super) fn retain_pits_predecessor(catalogue: &mut QuestStateCatalogue) {
+    let quest = "oteryn:quest.the_pits_of_inferno_quest";
+    let prefix = "oteryn:quest-progress/crystalserver/pits-of-inferno/";
+    let added = [
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+        "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+        "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_lever_door",
+    ];
+    let tracks: BTreeMap<_, _> = catalogue
+        .tracks
+        .iter()
+        .filter(|(_, track)| {
+            track.quest == quest
+                && !track.key.starts_with(prefix)
+                && !added.contains(&track.key.as_str())
+        })
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    if tracks.is_empty() {
+        return;
+    }
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(_, transition)| {
+            transition.quest == quest
+                && transition
+                    .effects
+                    .iter()
+                    .all(|effect| tracks.contains_key(&effect.track))
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let hash = super::definition_hash(quest, &tracks, &transitions);
+    let defaults = tracks
+        .into_iter()
+        .map(|(key, track)| (key, track.initial))
+        .collect();
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor { hash, defaults });
 }
 
 pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
@@ -4046,5 +4093,47 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
             }));
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn q115_pits_routes_keep_distinct_throne_writes_and_read_only_gates() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("q115")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = load_for(loaded.catalogue())?;
+    let by_name = |name: &str| {
+        callbacks
+            .iter()
+            .find(|row| row.key == format!("oteryn:quest-callback/q115/pits-{name}"))
+            .ok_or_else(|| name.to_owned())
+    };
+    for throne in [
+        "infernatil",
+        "tafariel",
+        "verminor",
+        "apocalypse",
+        "bazir",
+        "ashfalor",
+        "pumin",
+    ] {
+        let absorbed = by_name(&format!("throne-{throne}"))?;
+        let gate = by_name(&format!("check-{throne}"))?;
+        assert!(gate.is_read_only());
+        assert_eq!(gate.storage[0].track, absorbed.storage[0].track);
+        assert_eq!(gate.storage[0].minimum, absorbed.storage[0].set);
+    }
+    let trap = by_name("second-trap")?;
+    let mut invalid = trap.clone();
+    invalid
+        .effects
+        .timed_obstruction
+        .as_mut()
+        .ok_or("obstruction")?
+        .position = trap.teleport.ok_or("landing")?;
+    assert!(!effects::valid(&invalid));
+    invalid = trap.clone();
+    invalid.trigger = Trigger::Use;
+    assert!(!effects::valid(&invalid));
     Ok(())
 }
