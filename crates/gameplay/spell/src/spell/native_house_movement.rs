@@ -201,6 +201,21 @@ fn player_plan(
     })
 }
 
+pub fn fiend_location_message(direction: &str, completed_threshold: Option<u32>) -> String {
+    let difficulty = match completed_threshold {
+        Some(5..=25) => "Harmless",
+        Some(0..=250) => "Trivial",
+        Some(251..=500) => "Easy",
+        Some(501..=1000) => "Medium",
+        Some(1001..=2500) => "Hard",
+        Some(2501..=5000) => "Challenging",
+        _ => "Unknown",
+    };
+    format!(
+        "The monster {direction}. Be prepared to find a creature of difficulty level \"{difficulty}\"."
+    )
+}
+
 fn fiend_plan(caster: Position, fiends: &[Fiend], now: i64) -> Result<HouseMovementPlan, Error> {
     let target = fiends
         .iter()
@@ -222,22 +237,11 @@ fn fiend_plan(caster: Position, fiends: &[Fiend], now: i64) -> Result<HouseMovem
             "At the moment there is no fiend with special loot roaming this world.",
         ));
     };
-    let difficulty = if !target.bestiary_completed {
-        "Unknown"
-    } else {
-        match target.bestiary_required_kills {
-            5..=25 => "Harmless",
-            0..=250 => "Trivial",
-            251..=500 => "Easy",
-            501..=1000 => "Medium",
-            1001..=2500 => "Hard",
-            2501..=5000 => "Challenging",
-            _ => "Unknown",
-        }
-    };
-    let mut text = format!(
-        "The monster {}. Be prepared to find a creature of difficulty level \"{difficulty}\".",
-        caster.phrase(target.position)?
+    let mut text = fiend_location_message(
+        &caster.phrase(target.position)?,
+        target
+            .bestiary_completed
+            .then_some(target.bestiary_required_kills),
     );
     let seconds = target
         .reverts_at_seconds

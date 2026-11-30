@@ -3,12 +3,14 @@
 use crate::durability::world_reset::RetiringWorldReset;
 use oteryn_foundation::CancellationToken;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Default)]
 pub struct GameplayDrain {
     reset: Mutex<Option<RetiringWorldReset>>,
     epoch: u64,
     requested: CancellationToken,
+    owner_failed: AtomicBool,
 }
 
 impl GameplayDrain {
@@ -33,6 +35,15 @@ impl GameplayDrain {
             *current = Some(reset);
             self.requested.cancel();
         }
+    }
+
+    pub(super) fn fail_owner(&self) {
+        self.owner_failed.store(true, Ordering::Release);
+        self.requested.cancel();
+    }
+
+    pub(super) fn owner_failed(&self) -> bool {
+        self.owner_failed.load(Ordering::Acquire)
     }
 
     pub(super) fn reset(&self) -> Option<RetiringWorldReset> {

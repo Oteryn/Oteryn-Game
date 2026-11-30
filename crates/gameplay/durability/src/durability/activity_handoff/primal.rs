@@ -8,6 +8,10 @@ impl ActivityHandoffOwner {
         fence: CurrentCharacterItemFence,
         active: &crate::content::ActiveGeneration,
         template: &crate::content::bosses::activity_template::QualifiedActivityRoomTemplate,
+        (origin, origin_pin): (
+            &crate::content::QualifiedNativeEntryRoom,
+            &crate::foundation::ChannelContentPin,
+        ),
     ) -> Result<bool> {
         if template.boss_key() != "oteryn:boss.the_primal_menace"
             || template.creature_key() != "oteryn:creature.the_primal_menace"
@@ -32,8 +36,24 @@ impl ActivityHandoffOwner {
         // Publication is append-only and checks exact policy equality on replay.
         // The following pass independently re-proves the Character, Node,
         // runtime and current activation before accepting this interpretation.
-        self.publish_qualified_boss_rooms(node, std::slice::from_ref(template))
-            .await?;
+        if !active.qualifies_primal_source_lobby(origin, template)
+            || origin.movement_cells().scope().world_id != world_id
+            || template.room().movement_cells().scope().world_id != world_id
+            || origin_pin.world_id() != world_id
+            || origin_pin.activation_sequence() != active.activation_sequence()
+            || origin_pin.server_artifact_digest() != active.identity().server_artifact_digest()
+            || origin_pin.client_artifact_digest() != active.identity().client_artifact_digest()
+            || origin_pin.frame_binding_digest() != origin.frame_binding().digest()
+            || origin_pin.map_revision_digest() != origin.map_revision_digest()
+        {
+            return Ok(false);
+        }
+        self.publish_qualified_boss_rooms_with_origin(
+            node,
+            std::slice::from_ref(template),
+            Some(origin_pin),
+        )
+        .await?;
         let root = self.root.clone();
         let node = node.clone();
         let fact = node.fact();

@@ -292,7 +292,7 @@ async fn provision_instance(clients: &SeamClients<'_>, client: &DevClientSession
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "g36-instance".into(),
+        Some(String::from("g36-instance")),
     )
     .await?;
     evidence(&format!(
@@ -493,9 +493,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
-    let capture = std::sync::Arc::new(std::sync::Mutex::new(
-        oteryn_dev_client::QualificationCapture::default(),
-    ));
+    let capture = oteryn_dev_client::WireCapture::default();
     let mut client = connect_character_recording(&clients, 0xe7, 0, Some(capture.clone())).await?;
     let channel = client.join_snapshot().game_session_id;
     if position(&client)? != ENTRY_SLOT || core_count(&client, definition)? != 1 {
@@ -582,7 +580,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if !debit_exists {
         return Err("G36 requires command 6120 and a matching durable Soulseal debit; Core entry is diagnostic only".into());
     }
-    let frames = std::mem::take(&mut *capture.lock().map_err(|_| "G36 capture lock poisoned")?);
+    let (server_frames, client_frames) = capture.snapshot().await?;
     let encode = |bytes: &[u8]| {
         bytes
             .iter()
@@ -602,8 +600,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             "session_id": encode(channel.as_bytes()),
             "destination_session_id": encode(instance.as_bytes()),
             "core_definition": definition.get(),
-            "client_stream": encode(&frames.client),
-            "server_stream": encode(&frames.server),
+            "client_stream": encode(&client_frames),
+            "server_stream": encode(&server_frames),
         }),
     )?;
     evidence(&format!(
