@@ -56,10 +56,10 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             qualified += 1;
             assert!(entry["binding"].is_object(), "{key}");
             if entry["trigger"]["kind"] == "shared_item_contribution" {
-                assert!(
-                    matches!(oteryn_gameplay_world_change::owner::contribution_policy(key),
-                        Some(oteryn_gameplay_world_change::owner::ContributionPolicy::Service(_)))
-                );
+                assert!(matches!(
+                    oteryn_gameplay_world_change::owner::contribution_policy(key),
+                    Some(oteryn_gameplay_world_change::owner::ContributionPolicy::Service(_))
+                ));
                 assert!(!is_active(&all, key));
                 contribution_services += 1;
                 continue;
@@ -74,7 +74,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                 };
             }
             if key == "thornfire" {
-                active.thornfire_stage = 1;
+                active.thornfire_stage = oteryn_gameplay_world_change::phase::BURNING;
             }
             if key == "swamp_fever" {
                 active.swamp_fever =

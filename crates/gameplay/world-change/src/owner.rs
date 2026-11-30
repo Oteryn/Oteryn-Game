@@ -4,8 +4,8 @@ pub mod civic;
 use crate::daily::DailyWorldChanges;
 use serde::Deserialize;
 use std::sync::OnceLock;
-pub mod seasonal;
 pub mod creature_cycle;
+pub mod seasonal;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
@@ -88,9 +88,13 @@ fn contributions() -> &'static [(String, ContributionPolicy)] {
             .filter_map(|entry| {
                 let key = entry["key"].as_str()?.to_owned();
                 let policy = if entry["trigger"]["kind"] == "shared_item_contribution" {
-                    ContributionPolicy::Service(serde_json::from_value(entry["binding"].clone()).ok()?)
+                    ContributionPolicy::Service(
+                        serde_json::from_value(entry["binding"].clone()).ok()?,
+                    )
                 } else {
-                    ContributionPolicy::Phase(serde_json::from_value(entry.get("contribution")?.clone()).ok()?)
+                    ContributionPolicy::Phase(
+                        serde_json::from_value(entry.get("contribution")?.clone()).ok()?,
+                    )
                 };
                 Some((key, policy))
             })
@@ -99,7 +103,9 @@ fn contributions() -> &'static [(String, ContributionPolicy)] {
 }
 
 pub fn contribution_policy(key: &str) -> Option<&'static ContributionPolicy> {
-    contributions().iter().find_map(|(change, policy)| (change == key).then_some(policy))
+    contributions()
+        .iter()
+        .find_map(|(change, policy)| (change == key).then_some(policy))
 }
 
 pub fn contribution_for_npc(npc: &str) -> Option<&'static ContributionBinding> {

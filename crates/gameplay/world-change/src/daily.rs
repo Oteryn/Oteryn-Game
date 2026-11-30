@@ -88,7 +88,7 @@ impl OrientalTraderTown {
 }
 
 /// The draws a day takes, in this order, each its own purpose.
-pub const DRAW_PURPOSES: [&str; 11] = [
+pub const DRAW_PURPOSES: [&str; 13] = [
     "thawing",
     "their-masters-voice",
     "oriental-trader",
@@ -324,7 +324,20 @@ impl DailyWorldChanges {
             thornfire_stage: 0,
             swamp_fever: None,
             poacher_caves: true,
-            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 0, 1, 0, 1],
+            counter_stages: [
+                1,
+                3,
+                u8::from(fire_from_the_earth),
+                1,
+                1,
+                1,
+                1,
+                1,
+                0,
+                1,
+                0,
+                1,
+            ],
             counter_generations: [1; crate::counter::COUNTER_COUNT],
             counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
             counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
@@ -488,7 +501,7 @@ mod tests {
 
     #[test]
     fn w05b_the_day_takes_each_roll_from_its_own_draw() {
-        let roll = |draws: [u64; 11], month, day| {
+        let roll = |draws: [u64; DRAW_PURPOSES.len()], month, day| {
             DailyWorldChanges::roll(9, month, day, |purpose| {
                 let index = DRAW_PURPOSES.iter().position(|p| *p == purpose);
                 index
@@ -497,7 +510,25 @@ mod tests {
                     .unwrap_or(u64::MAX)
             })
         };
-        let all = roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0, 0, 0], 6, 13);
+        let all = roll(
+            [
+                0,
+                0,
+                0,
+                at(2, 3),
+                0,
+                u64::MAX,
+                0,
+                0,
+                0,
+                u64::MAX,
+                u64::MAX,
+                0,
+                0,
+            ],
+            6,
+            13,
+        );
         assert_eq!(
             all,
             DailyWorldChanges {
@@ -534,7 +565,7 @@ mod tests {
                 lightbearer_reward_until_ms: 0,
             }
         );
-        let none = roll([u64::MAX; 11], 5, 12);
+        let none = roll([u64::MAX; DRAW_PURPOSES.len()], 5, 12);
         assert_eq!(none.fury_gates, None);
         assert_eq!(none.exit_layers(), ["fury_gates/venore"]);
         assert_eq!(
@@ -549,7 +580,25 @@ mod tests {
         );
         // The same epoch and draws roll the same day again.
         assert_eq!(
-            roll([0, 0, 0, at(2, 3), 0, u64::MAX, 0, 0, 0, 0, 0], 6, 13),
+            roll(
+                [
+                    0,
+                    0,
+                    0,
+                    at(2, 3),
+                    0,
+                    u64::MAX,
+                    0,
+                    0,
+                    0,
+                    u64::MAX,
+                    u64::MAX,
+                    0,
+                    0
+                ],
+                6,
+                13
+            ),
             all
         );
     }

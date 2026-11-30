@@ -137,7 +137,8 @@ impl NativeBindings {
             // Preserve the immutable v1 document of previously committed saves.
             if kind != crate::counter::CounterKind::Nimmersatt
                 && crate::owner::counter_admitted(kind)
-                && day.counter_enabled(kind)
+                && (kind != crate::counter::CounterKind::PoacherCaves || day.poacher_caves)
+                && (kind != crate::counter::CounterKind::Thornfire || day.thornfire_stage != 0)
             {
                 result.bindings.push(Binding::CounterPolicy {
                     key: kind.key().into(),

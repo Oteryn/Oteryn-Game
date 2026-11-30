@@ -213,7 +213,10 @@ fn parse(source: &'static str) -> Result<Document, String> {
             || if program.reset_gate.is_some() {
                 program.mode != "reset_bound"
             } else {
-                !matches!(program.mode.as_str(), "personal_on_demand" | "shared_escort")
+                !matches!(
+                    program.mode.as_str(),
+                    "personal_on_demand" | "shared_escort"
+                )
             }
             || program.repeat != "once"
             || program
@@ -345,7 +348,9 @@ fn parse(source: &'static str) -> Result<Document, String> {
                 track: counter.track,
                 gate: counter.gate,
                 maximum: counter.maximum,
-                world_change: counter.world_change.or_else(|| program.reset_gate.as_ref().map(|gate| gate.key)),
+                world_change: counter
+                    .world_change
+                    .or_else(|| program.reset_gate.as_ref().map(|gate| gate.key)),
             });
             events.insert(counter.transition.into());
         }

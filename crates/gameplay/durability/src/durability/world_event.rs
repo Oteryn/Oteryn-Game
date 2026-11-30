@@ -19,6 +19,7 @@ pub mod bank_robbery;
 pub mod changes;
 pub mod creature_cycle;
 pub mod production;
+pub(crate) mod timed_objects;
 pub mod vintage;
 
 #[path = "world_event/occurrence.rs"]
@@ -30,7 +31,6 @@ pub(super) fn prepare_catalogue()
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
-pub(crate) mod timed_objects;
 async fn seasonal_for_epoch(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,

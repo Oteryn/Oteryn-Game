@@ -2337,7 +2337,7 @@ pub fn record_creature_kill(
             if credits.is_empty() {
                 return None;
             }
-            let mut generations = [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT];
+            let mut generations = [0; COUNTER_COUNT];
             for kind in crate::durability::world_event::changes::counters::CounterKind::ALL {
                 generations[kind.index()] = match cycles.get(kind.key()) {
                     Some(generation) => *generation,

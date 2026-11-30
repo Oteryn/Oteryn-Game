@@ -69,6 +69,11 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some(oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS)
+                if entry["binding"]["kind"] == "rotating_passage" =>
+            {
+                continue;
+            }
             Some("twisted_waters") => continue,
             Some(key) if contribution_policy(key).is_some() => continue,
             Some(oteryn_gameplay_world_change::escort::NOODLES_CHANGE)
