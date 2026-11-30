@@ -47,9 +47,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let decided = match views.plan(view, intent) {
                     Ok(ContainerPlan::Decided(outcome, delta)) => Ok((outcome, delta)),
                     Ok(ContainerPlan::Observe(pending)) => {
-                        let observation = authority
-                            .observe_container_with_house_capacity(actor, admitted.item_fence, pending.key(), admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2))
-                            .await;
+                        let observation = observe_for_command(authority, actor, *admitted, pending.key()).await;
                         views.apply(view, pending, observation)
                     }
                     Err(error) => Err(error),
@@ -80,17 +78,7 @@ async fn seek_page<A: FreshAdmissionAuthority>(
     let Some(key) = views.ordinary_page_container(seek.view_id) else {
         return rejected();
     };
-    let Some(observation) = authority
-        .observe_container_with_house_capacity(
-            actor,
-            admitted.item_fence,
-            key,
-            admitted
-                .continuity
-                .selected_capabilities
-                .contains(wire::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
-        )
-        .await
+    let Some(observation) = observe_for_command(authority, actor, *admitted, key).await
     else {
         return rejected();
     };
@@ -99,5 +87,31 @@ async fn seek_page<A: FreshAdmissionAuthority>(
     match result {
         Some((page, delta)) => Some(Dispatch::ContainerPage(page, delta)),
         None => rejected(),
+    }
+}
+
+/// A detached observation can yield to a writer. Give a foreground view command
+/// its normal contention window before exposing an unavailable read to the client.
+pub(super) async fn observe_for_command<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    admitted: AdmittedSession,
+    key: super::super::super::item_view::ItemKey,
+) -> Option<super::super::super::container_view::ContainerObservation> {
+    let house_capacity = admitted.continuity.selected_capabilities
+        .contains(wire::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2);
+    let deadline = tokio::time::Instant::now() + super::super::super::COMMAND_HOLDER_WINDOW;
+    loop {
+        if let Some(observation) = authority
+            .observe_container_with_house_capacity(actor, admitted.item_fence, key, house_capacity)
+            .await
+        {
+            return Some(observation);
+        }
+        let retry_at = tokio::time::Instant::now() + super::super::super::HOLDER_RETRY_FLOOR;
+        if admitted.item_fence.is_none() || retry_at >= deadline {
+            return None;
+        }
+        tokio::time::sleep_until(retry_at).await;
     }
 }

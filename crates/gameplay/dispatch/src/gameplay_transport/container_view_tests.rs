@@ -968,6 +968,50 @@ mod connection {
     }
 
     #[test]
+    fn container_open_retries_an_unavailable_observation() -> TestResult {
+        use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope};
+
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    let mut admitted = session(&[4, 6, 12, 14])?;
+                    admitted.item_fence = Some(crate::durability::item_transfer::CurrentCharacterItemFence {
+                        character_id: crate::domain::CharacterId::from_bytes(uuid_v7(0x55))
+                            .map_err(|error| format!("{error:?}"))?,
+                        game_session_id: admitted.game_session_id,
+                        connection_generation: crate::foundation::ConnectionGeneration::new(1)
+                            .map_err(|error| format!("{error:?}"))?,
+                        character_lease_generation: 1,
+                        runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(
+                            admitted.world_id, admitted.channel_id,
+                        ),
+                        scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1)
+                            .map_err(|error| format!("{error:?}"))?,
+                    });
+                    let authority = TreeAuthority::new(vec![None, Some(container(None, &[]))]);
+                    let (view, _) = mirror(true);
+                    let bag = instance(1);
+                    let open = view_command(1, open(handle_of(&view, bag)))?;
+                    let (_, frames) = serve(&authority, admitted, &[open]).await?;
+                    assert_eq!(*authority.container_reads.borrow(), vec![bag, bag]);
+                    assert!(frames.iter().any(|frame| {
+                        decode_wire_envelope(frame).ok().is_some_and(|envelope| {
+                            envelope.message_type() == MessageType::CommandResult
+                                && oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                                    .is_ok_and(|reply| reply.status == CommandStatus::Accepted
+                                        && oteryn_protocol_oteryn::container_tree::decode_container_view_result(reply.payload)
+                                            .is_ok_and(|result| result == ContainerViewOutcome::Opened))
+                        })
+                    }));
+                    Ok(())
+                }).map_err(|error| error.to_string())
+            })?
+            .join().map_err(|_| "container open test thread")??;
+        Ok(())
+    }
+
+    #[test]
     fn ordinary_container_seek_dispatch_updates_visible_handles_and_requires_selection()
     -> TestResult {
         std::thread::Builder::new()
