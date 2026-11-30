@@ -85,6 +85,7 @@ mod selected_tool_tests;
 #[cfg(test)]
 mod solid_repair_tests;
 mod solid_repairs;
+pub mod stag_surface;
 mod state_operations;
 mod treasure_source;
 #[cfg(test)]
