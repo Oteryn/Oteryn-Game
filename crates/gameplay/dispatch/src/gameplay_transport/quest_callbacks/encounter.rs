@@ -5,6 +5,7 @@ use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
 use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterDefenders, StagedQuestEncounter,
 };
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
@@ -37,6 +38,24 @@ pub(super) struct EncounterVisit {
     room: oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
+    recovery: Option<VisitRecovery>,
+}
+
+struct VisitRecovery {
+    source: String,
+    quest: String,
+    due_us: u64,
+    defeated: bool,
+    return_to: MovementLocalPosition,
+}
+
+impl EncounterVisit {
+    pub(super) fn recovery_due_us(&self) -> Option<u64> {
+        self.recovery
+            .as_ref()
+            .filter(|recovery| !recovery.defeated)
+            .map(|recovery| recovery.due_us)
+    }
 }
 
 impl EncounterVisit {
@@ -48,6 +67,120 @@ impl EncounterVisit {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn has_encounter_victory(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        callback: &Callback,
+        source: &str,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        position: MovementLocalPosition,
+    ) -> bool {
+        self.states
+            .quest_callbacks
+            .encounters
+            .lock()
+            .is_ok_and(|visits| {
+                visits.iter().any(|visit| {
+                    visit.recovery.as_ref().is_some_and(|recovery| {
+                        recovery.source == source
+                            && recovery.quest == callback.quest
+                            && (recovery.defeated
+                                || visit
+                                    .creatures
+                                    .iter()
+                                    .any(|&creature| runtime.retains_corpse_projection(creature)))
+                    }) && visit.participants.as_slice() == [(actor, session)]
+                        && room_contains(&visit.room, position)
+                })
+            })
+    }
+
+    pub(super) fn drain_encounter_recovery(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        map: &BundleMap,
+    ) {
+        let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
+            return;
+        };
+        let now = self.owner_now().get();
+        let closed = crate::map::floor::BundleDoors(&map.facts);
+        visits.retain_mut(|visit| {
+            let (Some(recovery), &[(actor, session)]) =
+                (&mut visit.recovery, visit.participants.as_slice())
+            else {
+                return true;
+            };
+            let current = runtime.read_actor_position(actor).ok().filter(|position| {
+                room_contains(&visit.room, position.position())
+                    && runtime.player_control_facts(actor, session).is_ok()
+                    && !states.is_dead(actor)
+            });
+            if let Some(before) = current {
+                // Keep the exact victorious visit for the treasure STEP.
+                recovery.defeated |= visit
+                    .creatures
+                    .iter()
+                    .any(|&creature| runtime.retains_corpse_projection(creature));
+                if recovery.defeated
+                    || now < recovery.due_us
+                    || !visit
+                        .creatures
+                        .iter()
+                        .any(|&creature| runtime.contains_live_creature(creature))
+                {
+                    return true;
+                }
+                if !states.spell_idle(runtime, actor, session) {
+                    return true;
+                }
+                let Some(state) = states.get_mut(runtime, actor, session) else {
+                    return true;
+                };
+                let Some(next) = state.after_base_health_recovery() else {
+                    return true;
+                };
+                let Ok(proof) = crate::map::floor::prepare_quest_encounter_ejection(
+                    runtime,
+                    self.movement_cells(),
+                    actor,
+                    session,
+                    before,
+                    recovery.return_to,
+                    &closed,
+                ) else {
+                    return true;
+                };
+                let Ok(after) = runtime.commit_source_step(proof) else {
+                    return true;
+                };
+                // Both owners stay locked from proof through publication.
+                *state = next;
+                self.project_encounter_movements(
+                    runtime,
+                    states,
+                    map,
+                    vec![(actor, session, before)],
+                    vec![after],
+                );
+                self.states.chat.push_quest_feedback(
+                    session,
+                    "Time expired. You were returned from the encounter.",
+                );
+            }
+            for &creature in &visit.creatures {
+                if runtime.contains_live_creature(creature)
+                    && runtime.remove_encounter_actor(creature).is_err()
+                {
+                    return true;
+                }
+            }
+            false
+        });
+    }
+
     pub(in crate::gameplay_transport) fn encounter_blocks_channel_switch(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -399,6 +532,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 projection,
             );
         }
+        let recovery = if let Some(recovery) = callback.effects.encounter_recovery {
+            let Some(native) = self
+                .active_generation
+                .and_then(|active| active.native_gameplay())
+            else {
+                return UseDisposition::Rejected;
+            };
+            if native.install_companion_policies(runtime).is_err()
+                || self.movement_cells.index().lookup(
+                    self.movement_cells.scope(),
+                    LogicalCell {
+                        x: i32::from(recovery.return_to.x),
+                        y: i32::from(recovery.return_to.y),
+                        z: i32::from(local(recovery.return_to).floor),
+                    },
+                ) != Ok(CollisionClass::Walkable)
+            {
+                return UseDisposition::NotPossible;
+            }
+            Some(VisitRecovery {
+                source: callback.key.clone(),
+                quest: callback.quest.clone(),
+                due_us: self
+                    .owner_now()
+                    .get()
+                    .saturating_add(u64::from(recovery.timeout_ms) * 1_000),
+                defeated: false,
+                return_to: local(recovery.return_to),
+            })
+        } else {
+            None
+        };
         let Ok(census) = runtime.positioned_melee_census() else {
             return UseDisposition::Rejected;
         };
@@ -612,7 +777,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
-            visits.retain(|visit| visit.active(runtime));
+            visits.retain(|visit| visit.recovery.is_some() || visit.active(runtime));
             if visits.len() >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
                 || visits.try_reserve(1).is_err()
             {
@@ -670,6 +835,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     room: encounter.clone(),
                     participants: party,
                     creatures: Vec::new(),
+                    recovery,
                 }),
             });
             return UseDisposition::Committed;
@@ -701,7 +867,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
+                recovery,
             });
+            states.owner_wake.notify_one();
         }
         drop(visits);
         if let Some(reservation) = reservation

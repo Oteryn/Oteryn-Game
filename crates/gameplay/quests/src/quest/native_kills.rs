@@ -189,6 +189,17 @@ pub const COUNTERS: &[Counter] = &[
         maximum: 1,
         world_change: None,
     },
+    // Crystal mission03_rational_request.lua:1-16 counts five rat deaths.
+    Counter {
+        transition: "oteryn:quest-transition/native-kills/rookie-guard-rats",
+        creature: "oteryn:creature.rat",
+        quest: "oteryn:quest.the_rookie_guard_quest",
+        track: "oteryn:quest-progress/quest/u9_1/the_rookie_guard/rat_kills",
+        gate: "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03",
+        maximum: 5,
+        authored_stage: false,
+        world_change: None,
+    },
 ];
 
 #[must_use]

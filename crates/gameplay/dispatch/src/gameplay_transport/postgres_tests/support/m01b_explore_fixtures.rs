@@ -68,6 +68,9 @@ pub(super) fn world(
     if name == super::m01c_stampede_entry_fixtures::NAME {
         return super::m01c_stampede_entry_fixtures::world(native);
     }
+    if name == super::q115_rookie_fortress_fixtures::NAME {
+        return super::q115_rookie_fortress_fixtures::world(native);
+    }
     if matches!(
         name,
         "m01b/iron-helmet/s1/ironhelmet" | "m01b/goblin-temple/s1/goblintemple"
@@ -329,6 +332,9 @@ pub(super) async fn exercise(
     callback: &Callback,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+    if callback.key.ends_with(super::q115_rookie_fortress_fixtures::CALLBACK) {
+        return super::q115_rookie_fortress_fixtures::exercise(owner, admitted, h, callback).await;
+    }
     if callback.key.ends_with(super::m01c_stampede_entry_fixtures::CALLBACK) {
         return super::m01c_stampede_entry_fixtures::exercise(owner, admitted, h).await;
     }

@@ -54,6 +54,12 @@ pub struct CallbackEffects {
     /// Source actions that refuse an active PZ lock even on a non-PZ landing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub requires_no_pz_lock: bool,
+    /// Expire an admitted solo encounter and recover its living participant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encounter_recovery: Option<EncounterRecovery>,
+    /// Require victory in the named encounter from this actor's current visit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encounter_victory: Option<String>,
     /// Current native occupants must be absent before a previously started stage commits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear_area: Option<ClearArea>,
@@ -423,6 +429,13 @@ impl Callback {
                         .all(|monster| monster.creature == "oteryn:creature.travelling_merchant")
             })
     }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterRecovery {
+    pub timeout_ms: u32,
+    pub return_to: Position,
 }
 
 pub(super) fn valid(callback: &Callback) -> bool {
@@ -924,6 +937,31 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && effects.item_reward.is_none()
             && effects.outfit_reward.is_none()
     });
+    if let Some(recovery) = effects.encounter_recovery
+        && (!personal_encounter
+            || callback.personal_room_entry().is_none()
+            || !(1..=3_600_000).contains(&recovery.timeout_ms)
+            || !pos(recovery.return_to)
+            || effects.encounter.as_ref().is_none_or(|room| {
+                room.monsters.len() != 1
+                    || (recovery.return_to.floor == room.room_min.floor
+                        && (room.room_min.x..=room.room_max.x).contains(&recovery.return_to.x)
+                        && (room.room_min.y..=room.room_max.y).contains(&recovery.return_to.y))
+            }))
+    {
+        return false;
+    }
+    if let Some(source) = &effects.encounter_victory
+        && (!super::super::valid_quest_key(source)
+            || callback.trigger != Trigger::StepIn
+            || callback.actor_kind != ActorKind::Player
+            || !callback.requires_world_admission
+            || !callback.has_personal_state()
+            || callback.teleport.is_none()
+            || operations != 0)
+    {
+        return false;
+    }
     if operations > 1
         || (operations > 0
             && ((!personal_encounter

@@ -204,12 +204,21 @@ impl PendingCallbacks {
 
 impl PendingCallbacks {
     pub(super) fn next_encounter_due_us(&self) -> Option<u64> {
-        self.timed
+        let timed = self
+            .timed
             .lock()
             .ok()?
             .iter()
-            .map(|pending| pending.next_due_us())
-            .min()
+            .map(timed_encounter::TimedEncounter::next_due_us)
+            .min();
+        let recovery = self
+            .encounters
+            .lock()
+            .ok()?
+            .iter()
+            .filter_map(encounter::EncounterVisit::recovery_due_us)
+            .min();
+        timed.into_iter().chain(recovery).min()
     }
 }
 
