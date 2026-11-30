@@ -654,15 +654,39 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         .map(|(id, _)| *id)
                 })
                 .is_some_and(|id| {
-                    eroth_crystal
-                        || map
-                            .facts
-                            .quest_callback_native_object(key, id, binding.appearance)
-                        || matches_legacy_chest_uid(map, callback, key, binding.appearance)
+                    use world_callbacks::StepInTransition;
+                    match callback.effects.step_in_transition {
+                        Some(StepInTransition::FloorChange) => {
+                            map.floors.contains(pos)
+                                && map.facts.quest_callback_native_object(
+                                    key,
+                                    id,
+                                    binding.appearance,
+                                )
+                        }
+                        Some(StepInTransition::Teleport { destination }) => {
+                            map.floors.teleport(pos) == Some(tile(destination))
+                                && map.facts.quest_callback_native_teleport(
+                                    key,
+                                    binding.appearance,
+                                    tile(destination),
+                                )
+                        }
+                        None => {
+                            eroth_crystal
+                                || map.facts.quest_callback_native_object(
+                                    key,
+                                    id,
+                                    binding.appearance,
+                                )
+                                || matches_legacy_chest_uid(map, callback, key, binding.appearance)
+                        }
+                    }
                 });
         // Counterpart adapters retain a separately authoritative legacy route.
         // Native-only selectors must never become an unconstrained fallback.
         if matched
+            || callback.effects.step_in_transition.is_some()
             || (callback.selector.position.is_none()
                 && callback.selector.unique.is_none()
                 && callback.selector.action.is_none())
@@ -2781,18 +2805,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::pvp_live::pz_blocked(states, actor, session, self.owner_now());
-        if let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport_facing(
+        if let Some(effect) = callback.effects.failure_magic
+            && let Some(at) = native(entered.position())
+        {
+            let _ = map.facts.emit_movement_effect(at, effect);
+        }
+        if let Some(snapshot) = commit_quest_step_refusal(
             runtime,
             self.movement_cells(),
             actor,
             session,
+            callback,
             entered,
-            callback.failure_teleport.map_or(origin.position(), local),
+            origin,
             blocked,
             &closed,
-            None,
-        ) && let Ok(snapshot) = runtime.commit_source_step(proof)
-        {
+        ) {
             states.stage_special_movement_step(
                 runtime,
                 map,
@@ -2826,11 +2854,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the relocation keeps the exact movement snapshot, actor and landing policy"
+)]
+fn commit_quest_step_refusal(
+    runtime: &mut ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    callback: &Callback,
+    entered: MovementPositionSnapshot,
+    origin: MovementPositionSnapshot,
+    pz_blocked: bool,
+    closed: &dyn crate::map::floor::CellBlocker,
+) -> Option<MovementPositionSnapshot> {
+    use crate::map::floor::{prepare_quest_callback_teleport, prepare_quest_step_refusal};
+    let destination = callback.failure_teleport.map_or(origin.position(), local);
+    if callback.effects.force_failure_teleport {
+        let mut relocate = |destination| {
+            let proof = prepare_quest_step_refusal(
+                runtime,
+                cells,
+                actor,
+                session,
+                entered,
+                destination,
+                pz_blocked,
+                closed,
+            )
+            .ok()?;
+            runtime.commit_source_step(proof).ok()
+        };
+        return relocate(destination).or_else(|| relocate(origin.position()));
+    }
+    let proof = prepare_quest_callback_teleport(
+        runtime,
+        cells,
+        actor,
+        session,
+        entered,
+        destination,
+        pz_blocked,
+        closed,
+    )
+    .ok()?;
+    runtime.commit_source_step(proof).ok()
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// A conditional source callback owns the route only when its full native binding
+/// A source callback owns a native route only when its full binding
 /// matches and callback selection at this tile is unambiguous. Ordinary step proofs
 /// still enforce entry collision, doors, pacing, occupancy and protection-zone rules.
 pub(super) struct CallbackPortals<'a> {
@@ -2857,18 +2933,22 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
             return false;
         };
         let guarded = |c: &Callback| {
-            c.trigger == Trigger::StepIn
-                && c.actor_kind == world_callbacks::ActorKind::Player
+            c.return_on_failure && (c.has_state() || !c.world_requirements.is_empty())
+        };
+        let player_step = |c: &Callback| {
+            c.trigger == Trigger::StepIn && c.actor_kind == world_callbacks::ActorKind::Player
+        };
+        let native_source = |c: &Callback| {
+            player_step(c)
                 && c.teleport.is_some()
-                && c.return_on_failure
-                && (c.has_state() || !c.world_requirements.is_empty())
+                && (guarded(c) || c.effects.step_in_transition.is_some())
                 && c.selector
                     .native
                     .as_ref()
                     .is_some_and(|source| tile(source.position) == at)
         };
         if !self.callbacks.iter().any(|c| {
-            guarded(c)
+            native_source(c)
                 || oteryn_gameplay_quests::quest::carried_step::native_binding(&c.key)
                     .is_some_and(|b| tile(b.position) == at)
         }) {
@@ -2894,24 +2974,25 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
             if map.facts.base_hidden(key) {
                 continue;
             }
-            for callback in self.callbacks.iter().filter(|c| {
-                c.actor_kind == world_callbacks::ActorKind::Player
-                    && c.trigger == Trigger::StepIn
-                    && matches(map, c, key)
-            }) {
+            for callback in self
+                .callbacks
+                .iter()
+                .filter(|c| player_step(c) && matches(map, c, key))
+            {
                 if selected.replace((callback, key, ordinal, id)).is_some() {
                     return false;
                 }
             }
         }
         selected.is_some_and(|(c, key, ordinal, id)| {
-            (guarded(c)
-                && c.selector.native.as_ref().is_some_and(|source| {
-                    source.ordinal == ordinal
-                        && map
-                            .facts
-                            .quest_callback_native_object(key, id, source.appearance)
-                }))
+            (native_source(c)
+                && (c.effects.step_in_transition.is_some()
+                    || c.selector.native.as_ref().is_some_and(|source| {
+                        source.ordinal == ordinal
+                            && map
+                                .facts
+                                .quest_callback_native_object(key, id, source.appearance)
+                    })))
                 || oteryn_gameplay_quests::quest::carried_step::native_binding(&c.key).is_some_and(
                     |b| {
                         map.facts.quest_callback_native_teleport(
@@ -3187,3 +3268,6 @@ mod native_selector_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod step_in_tests;
