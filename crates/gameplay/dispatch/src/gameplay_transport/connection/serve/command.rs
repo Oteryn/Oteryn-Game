@@ -1,8 +1,13 @@
 //! Decode, reserve and execute one command before producing its ordered output.
 
 use super::*;
-use crate::gameplay_transport::hotkey_equip::RejectionStage;
-use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
+use crate::gameplay_transport::{
+    forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
+};
+use oteryn_protocol_oteryn::{
+    chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition},
+    forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN,
+};
 
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
@@ -115,7 +120,11 @@ where
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
         }
-        let mut dispatch = integrity::refusal(session, command.command_type);
+        let mut dispatch = if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
+            routing::forge_world_open::refusal(session.admitted, command.payload)
+        } else {
+            integrity::refusal(session, command.command_type)
+        };
         session.sequence = session
             .sequence
             .checked_add(1)
@@ -147,9 +156,16 @@ where
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
     .await?;
-    let mut input_permit = authority
-        .enter_input(session.admitted.game_session_id)
-        .await;
+    let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
+    let forge_unavailable = forge_world_open
+        && !forge_world_open_selected(&session.admitted.continuity.selected_capabilities);
+    let mut input_permit = if forge_unavailable {
+        None
+    } else {
+        authority
+            .enter_input(session.admitted.game_session_id)
+            .await
+    };
     let guard_deferred =
         input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
@@ -285,6 +301,8 @@ where
             },
             outcome.inventory_changed,
         )
+    } else if forge_world_open && input_permit.is_none() {
+        routing::forge_world_open::refusal(session.admitted, command.payload)
     } else if input_permit.is_none()
         || !session
             .admitted
