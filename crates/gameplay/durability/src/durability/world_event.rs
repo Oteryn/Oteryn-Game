@@ -27,6 +27,7 @@ pub(super) fn prepare_catalogue()
 }
 
 pub mod changes;
+pub(crate) mod timed_objects;
 
 async fn seasonal_for_epoch(
     tx: &mut Transaction<'_, Postgres>,
@@ -97,6 +98,7 @@ pub(super) async fn record_reset(
     }
     capture_calendar(tx, world, epoch, catalogue).await?;
     changes::record(tx, world, epoch).await?;
+    timed_objects::record_reset(tx, world, epoch).await?;
     super::world_event_outcomes::capture_reset(tx, world, epoch).await?;
     Ok(())
 }
@@ -187,6 +189,9 @@ impl DurabilityRoot {
             let bound = occurrence::load(&mut tx, world, epoch).await?;
             if i16::from(bound.month) != month || i16::from(bound.day) != day { return Err(DurabilityError::InvalidStoredState); }
             let mut changes = bound.native;
+            let (phase, reward_until) = timed_objects::status(&mut tx, world, oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
+            changes.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
+            changes.lightbearer_reward_until_ms = reward_until;
             // Same key order as definition and kill writers.
             changes.fury_gates = change_active(&mut tx, world, "fury_gates").await?.then_some(changes.fury_exit);
             changes.grimvale_full_moon = change_active(&mut tx, world, "grimvale").await?;
@@ -387,6 +392,20 @@ impl DurabilityRoot {
                     state.announcement.push('.');
                     state.active = true;
                 }
+            }
+            use oteryn_gameplay_world_change::timed_objects::Phase;
+            let timed_announcement = match timed_objects::status(&mut tx, world, oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?.0 {
+                Phase::Active => "The Lightbearer is active.",
+                Phase::Reward => "Fafnar's rewards are available.",
+                _ => "",
+            };
+            if !timed_announcement.is_empty()
+                && state.announcement.len() + usize::from(!state.announcement.is_empty()) + timed_announcement.len()
+                    <= oteryn_protocol_oteryn::world_event::MAX_ANNOUNCEMENT_BYTES
+            {
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str(timed_announcement);
+                state.active = true;
             }
             let bytes = encode_world_event_state(&state).map_err(|_| DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_world_event_query_receipts(game_session_id,command_id,character_id,world_id,result) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5)")

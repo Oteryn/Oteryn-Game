@@ -1991,6 +1991,22 @@ impl DurabilityRoot {
                     if let (Some(callback), Some((permit, context, _))) = (&callback, &context)
                         && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, (&recovery, &node)).await?
                     { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
+                    use oteryn_gameplay_quests::quest::lightbearer;
+                    let timed_occurrence = if let Some(callback) = &callback
+                        && let Some(action) = lightbearer::action(&callback.key) {
+                        if !lightbearer::callbacks().map_err(|_| DurabilityError::InvalidStoredState)?
+                            .contains(callback) {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                        let Some(start) = super::super::world_event::timed_objects::admit_lightbearer(
+                            &mut tx, fence.runtime_scope.world_id(), fence.character_id, action,
+                        ).await? else {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        };
+                        Some((action, start))
+                    } else { None };
                     if native_claim {
                         let Some((permit, world, _)) = &context else { return Err(DurabilityError::InvalidStoredState); };
                         if !super::super::quest_world_callback::context_is_current(&mut tx, permit, fence, world).await? {
@@ -2012,7 +2028,13 @@ impl DurabilityRoot {
                         // occurrence. Historical receipts returned before this check.
                         let revision = format!("sha256:{}", admission.native.source_digest().iter()
                             .map(|byte| format!("{byte:02x}")).collect::<String>());
-                        let claim = if world.has_fenced_regrowth_reward() {
+                        let claim = if let Some((action, start)) = timed_occurrence
+                            && matches!(action, oteryn_gameplay_quests::quest::lightbearer::Action::Torch
+                                | oteryn_gameplay_quests::quest::lightbearer::Action::Reward { .. }) {
+                            super::super::reward_claim_mint::quest::QuestMintClaim::Cycle {
+                                track: oteryn_gameplay_quests::quest::lightbearer::EVENT, value: start,
+                            }
+                        } else if world.has_fenced_regrowth_reward() {
                             super::super::reward_claim_mint::quest::QuestMintClaim::SourceUse
                         } else if let Some(track) = world.effects.item_reward_cycle.as_deref() {
                             let initial = catalogue.track(track).ok_or(DurabilityError::InvalidStoredState)?.initial;

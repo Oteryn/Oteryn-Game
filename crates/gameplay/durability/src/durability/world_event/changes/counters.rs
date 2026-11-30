@@ -474,9 +474,12 @@ impl DurabilityRoot {
                             store(&mut tx, scope.world_id(), kind, after).await?;
                         }
                     }
-                    let Some(day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
+                    let Some(mut day) = super::load(&mut tx, scope.world_id(), epoch).await? else {
                         return Ok(false);
                     };
+                    let (phase, reward_until) = super::super::timed_objects::status(&mut tx, scope.world_id(), oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?;
+                    day.lightbearer_active = phase == oteryn_gameplay_world_change::timed_objects::Phase::Active;
+                    day.lightbearer_reward_until_ms = reward_until;
                     project(context, &day)?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(true)

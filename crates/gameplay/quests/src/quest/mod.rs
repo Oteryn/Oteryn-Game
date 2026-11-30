@@ -61,6 +61,7 @@ pub mod isle_of_evil;
 pub mod item_disguises;
 pub mod kill_objectives;
 pub mod last_creep_native;
+pub mod lightbearer;
 pub mod lions_rock;
 pub mod liquid_black;
 pub mod loader;

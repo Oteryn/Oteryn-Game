@@ -464,6 +464,8 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         counter_quest_occurrences: [0; 8],
         counter_progress: [[0; 3]; 8],
         shared_used_sources_mask: 0,
+        lightbearer_active: false,
+        lightbearer_reward_until_ms: 0,
     }
 }
 #[cfg(test)]

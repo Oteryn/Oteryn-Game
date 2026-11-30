@@ -368,7 +368,13 @@ pub(super) async fn prepare_inner(
     Ok(PreparedNativeCombatCast {
         outgoing_charms: None,
         leech_inputs: Vec::new(),
-        item_spell_leech: item_spell_augments::leech(owned, spell, &before, now),
+        item_spell_leech: item_spell_augments::leech(
+            owned,
+            spell,
+            &before,
+            now,
+            item_spell_augments::world_event_leech(runtime),
+        ),
         corpse_companion: None,
         direct_companion: None,
         field_policy_revision: None,

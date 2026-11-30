@@ -457,6 +457,44 @@ async fn observe_look_item(
         ItemLookOutcome::Text(text) => ItemLookResult::Text(text),
         ItemLookOutcome::Unavailable => return Err(unavailable),
     };
+    if let ItemKey::MapAdded(id) = key
+        && let Some((appearance, x, y, z)) =
+            oteryn_gameplay_items::event_planting::world_change_item_source(id)
+        && let Ok(callbacks) = oteryn_gameplay_quests::quest::lightbearer::callbacks()
+        && let Some(index) = callbacks.iter().find_map(|callback| {
+            use oteryn_gameplay_quests::quest::lightbearer::{Action, action};
+            let position = callback.selector.position?;
+            match action(&callback.key) {
+                Some(Action::Basin(index))
+                    if callback.selector.appearance == Some(appearance)
+                        && (position.x, position.y, position.floor.unsigned_abs()) == (x, y, z) =>
+                {
+                    Some(index)
+                }
+                _ => None,
+            }
+        })
+    {
+        let world = runtime.binding().runtime_scope().world_id();
+        drop(runtime);
+        let Ok(Some(ms)) = admission
+            .root
+            .timed_world_object_remaining_ms(
+                world,
+                oteryn_gameplay_quests::quest::lightbearer::EVENT,
+                index,
+            )
+            .await
+        else {
+            return Ok(ordinary);
+        };
+        let minutes = (ms + 59_999) / 60_000;
+        return Ok(ItemLookResult::Text(bounded_text(format!(
+            "You see a Lightbringer's Basin. It will burn for another {}h {}m.",
+            minutes / 60,
+            minutes % 60,
+        ))));
+    }
     // Crystal svargrond_arena.lua:175-190 and item.cpp:3265-3269.
     let arena_difficulty = match definition.production_key.as_str() {
         "oteryn:item.tibia.i5805" => Some("warlord"),

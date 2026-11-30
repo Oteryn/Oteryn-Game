@@ -477,6 +477,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || (!callback.has_repeating_clock()
                 && !super::per_use_reward::admitted(callback)
                 && !callback.has_fenced_regrowth_reward()
+                && !super::super::lightbearer::annual_reward(callback)
                 && !paid_craft
                 && callback
                     .storage
@@ -601,6 +602,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || !callback.has_personal_state()
             || (!effects.item_reward_per_use
                 && !callback.has_fenced_regrowth_reward()
+                && !super::super::lightbearer::annual_reward(callback)
                 && (callback
                     .storage
                     .iter()
