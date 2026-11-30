@@ -13,7 +13,7 @@ use crate::durability::bank::{
 use crate::durability::bank_audit::{BANK_DEPOSIT_MAX, BANK_TRANSFER_MAX, BANK_WITHDRAW_MAX};
 
 pub use oteryn_gameplay_npc::bank_npc::{
-    BankDialogueContext, BankNpcError, BankNpcIntent, BankNpcOperation,
+    BankAmountKind, BankDialogueContext, BankNpcError, BankNpcIntent, BankNpcOperation,
 };
 
 /// Exact bounded bank commands; no substring matches, coin exchange or promotion command.
