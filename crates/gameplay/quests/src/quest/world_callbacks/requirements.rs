@@ -11,6 +11,14 @@ impl Callback {
     /// Personal progress-only actions may include a bounded dense STEP teleport.
     /// Item consumption, rewards and reversible map actions retain their contracts.
     pub fn supports_ground_stack_guard(&self) -> bool {
+        if self
+            .effects
+            .scene
+            .as_ref()
+            .is_some_and(|scene| scene.ground_conversion)
+        {
+            return true;
+        }
         self.has_ground_stack_requirements()
             && self.actor_kind == ActorKind::Player
             && matches!(self.trigger, Trigger::Use | Trigger::StepIn)

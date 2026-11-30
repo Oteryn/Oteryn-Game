@@ -1,6 +1,6 @@
 //! Chosen Outlaw Camp route through the shipped map, USE, STEP and the quest journal.
 use super::fixture::{Harness, debug, id};
-use super::outlaw_camp_treasure_fixtures::{TREASURE_KEY, seed_treasure_key};
+use super::outlaw_camp_treasure_fixtures::TREASURE_KEY;
 use super::quest_world_callbacks_fixtures::wire;
 use super::questpc8_authored_programmes_fixtures::use_target as use_object;
 use super::{
@@ -71,7 +71,7 @@ fn outlaw_camp_full_journey() -> TestResult {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
-            .block_on(journey(admin))
+            .block_on(journey(admin, false))
     })?;
     eprintln!(
         "POSTGRES_CASE_COMPLETED outlaw_camp_full_journey duration={:?}",
@@ -80,7 +80,22 @@ fn outlaw_camp_full_journey() -> TestResult {
     Ok(())
 }
 
-async fn journey(admin: String) -> TestResult {
+#[test]
+fn outlaw_camp_power_switches_commit_ground_custody_and_scene() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("outlaw-camp-power", move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(journey(admin, true))
+    })?;
+    eprintln!("POSTGRES_CASE_COMPLETED outlaw_camp_power_switches_commit_ground_custody_and_scene");
+    Ok(())
+}
+
+async fn journey(admin: String, power_only: bool) -> TestResult {
     use oteryn_gameplay_quests::quest::{
         loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
     };
@@ -231,6 +246,10 @@ async fn journey(admin: String) -> TestResult {
     super::questpc8_magic_sword_fixtures::raise_level(&owner, &admitted, 45, 201).await?;
     assert_snapshot(&h, &owner, &admitted, &[], (0, 0, false)).await?;
 
+    if power_only {
+        return power_switches(&mut owner, &mut admitted).await;
+    }
+
     for number in [3301, 3302, 3303] {
         let claim = format!("oteryn:reward-claim.quest.key.id{number}");
         let [placement] = claims
@@ -297,8 +316,38 @@ async fn journey(admin: String) -> TestResult {
         UseDisposition::Locked
     );
     assert_snapshot(&h, &owner, &admitted, &keys, (1, 1, false)).await?;
-    // The treasure key comes from a separate mine pickup outside this route.
-    seed_treasure_key(&h).await?;
+    let oven = super::quest_world_callbacks_fixtures::callback("outlaw-camp-oven")?;
+    assert_eq!(
+        use_lever(&mut owner, &mut admitted, &oven).await?,
+        UseDisposition::Committed,
+    );
+    let claim = claims
+        .served
+        .iter()
+        .find(|entry| entry.key.as_str() == "oteryn:reward-claim.quest.key.id3304")
+        .ok_or("production key 3304 claim")?;
+    let [placement] = claim.placements.as_slice() else {
+        return Err("key 3304 placement".into());
+    };
+    let (key_cell, _) = crate::map::view::placement_of(placement.bundle_placement_key)
+        .ok_or("key 3304 coordinates")?;
+    position_actor(
+        &owner,
+        &admitted,
+        TilePos {
+            y: key_cell.y + 1,
+            ..key_cell
+        },
+    )
+    .await?;
+    let key = target(&owner, placement.bundle_placement_key)?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_object(&mut owner, &mut admitted, command, &key).await?,
+        UseDisposition::Committed
+    );
+    power_switches(&mut owner, &mut admitted).await?;
+    position_actor(&owner, &admitted, MINE).await?;
     let keys = [3301, 3302, 3303, 3304];
     unlock(&mut owner, &mut admitted, door).await?;
     assert_snapshot(&h, &owner, &admitted, &keys, (1, 1, false)).await?;
@@ -363,6 +412,273 @@ async fn journey(admin: String) -> TestResult {
             .any(|entry| entry.quest_index == journal_index && entry.completed)
     );
     Ok(())
+}
+
+fn scene_cell(position: oteryn_gameplay_quests::quest::world_callbacks::Position) -> TilePos {
+    TilePos {
+        x: position.x,
+        y: position.y,
+        floor: position.floor,
+    }
+}
+
+async fn position_actor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    cell: TilePos,
+) -> TestResult {
+    super::qengine_kill_stories_fixtures::move_actor(
+        owner,
+        admitted.runtime_actor.ok_or("positioned actor")?,
+        crate::foundation::MovementLocalPosition {
+            x: i32::from(cell.x),
+            y: i32::from(cell.y),
+            floor: -i16::from(cell.floor),
+        },
+    )
+    .await
+}
+
+async fn use_lever(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    callback: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
+) -> TestResult<UseDisposition> {
+    let selector = callback
+        .selector
+        .native
+        .as_ref()
+        .ok_or("source lever selector")?;
+    let cell = scene_cell(selector.position);
+    let approach = TilePos {
+        x: cell.x + 1,
+        ..cell
+    };
+    if actor_cell(owner, admitted).await? != approach {
+        position_actor(owner, admitted, approach).await?;
+    }
+    let target = target(
+        owner,
+        placement_key(cell, selector.ordinal).ok_or("lever placement")?,
+    )?;
+    let command = admitted.continuity.next_command_id;
+    use_object(owner, admitted, command, &target).await
+}
+
+async fn power_switches(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::{
+        connection::UseCommand,
+        item_move::LoopMoveResult,
+        item_view::ItemKey,
+        loop_move::{SourceItemOrigin, relocate_source_item},
+    };
+    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+    let switch = super::quest_world_callbacks_fixtures::callback("outlaw-camp-power-switch")?;
+    let burn = super::quest_world_callbacks_fixtures::callback("outlaw-camp-power-burn")?;
+    let switch_scene = switch.effects.scene.as_ref().ok_or("switch scene")?;
+    let burn_scene = burn.effects.scene.as_ref().ok_or("burn scene")?;
+    let transfer = switch_scene.ground_move.as_ref().ok_or("ring movement")?;
+    let ring = burn.offerings.first().ok_or("ring offering")?;
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    assert_eq!(
+        use_lever(owner, admitted, &switch).await?,
+        UseDisposition::Rejected
+    );
+    super::quest_world_callbacks_fixtures::offering(
+        owner,
+        fence,
+        &Offering {
+            position: transfer.from,
+            item: ring.item.clone(),
+            count: ring.count,
+        },
+        1,
+    )
+    .await?;
+    owner.states.loop_ground.invalidate();
+    let source = owner
+        .root
+        .read_item_loop_ground_for_scope(fence.runtime_scope)
+        .await?;
+    let [source] = source.as_slice() else {
+        return Err("one placed Power Ring".into());
+    };
+    assert_eq!(
+        use_lever(owner, admitted, &switch).await?,
+        UseDisposition::Committed
+    );
+    let moved = owner
+        .root
+        .read_item_loop_ground_for_scope(fence.runtime_scope)
+        .await?;
+    let [moved] = moved.as_slice() else {
+        return Err("one moved Power Ring".into());
+    };
+    assert_eq!(moved.item.item_instance_id, source.item.item_instance_id);
+    assert_eq!(moved.item.ground.spatial_position, spatial(transfer.to));
+    assert_eq!(
+        use_lever(owner, admitted, &burn).await?,
+        UseDisposition::Rejected
+    );
+
+    // Materialize the captured barrel through the ordinary map MOVE, then
+    // position it on the plate through the fenced Ground owner for this scenario.
+    let origin = TilePos {
+        x: 32662,
+        y: 32198,
+        floor: -7,
+    };
+    let adjacent = TilePos {
+        x: origin.x + 1,
+        ..origin
+    };
+    position_actor(owner, admitted, adjacent).await?;
+    let map = owner.bundle_map().ok_or("native World")?;
+    let actor = admitted.runtime_actor.ok_or("journey actor")?;
+    let permit = owner.spell_lane_permit().await.ok_or("Ground owner lane")?;
+    let command = |command_id| UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id,
+        item_fence: Some(fence),
+    };
+    let result = relocate_source_item(
+        owner,
+        &permit,
+        actor,
+        command(2000),
+        ItemKey::MapBase {
+            bundle_digest: map.overlay.base().digest(),
+            placement_key: placement_key(origin, 1).ok_or("barrel placement")?,
+            reset_epoch: owner.reset_epoch,
+        },
+        SourceItemOrigin::Door(origin),
+        adjacent,
+    )
+    .await;
+    assert!(matches!(result, LoopMoveResult::Committed), "{result:?}");
+    let ground = owner
+        .root
+        .read_item_loop_ground_for_scope(fence.runtime_scope)
+        .await?;
+    let requirement = &burn.world_requirements[0];
+    let barrel = ground
+        .iter()
+        .find(|row| {
+            row.item.definition.production_key
+                == requirement
+                    .ground_stack
+                    .as_ref()
+                    .and_then(|stack| stack.first())
+                    .map_or("", |item| item.item.as_str())
+        })
+        .ok_or("live Ground barrel")?;
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native Item authority")?;
+    use crate::durability::item_loop_move::{LoopDestination, LoopGround, LoopMoveRequest};
+    let ground = &barrel.item.ground;
+    let receipt = owner
+        .root
+        .commit_item_loop_move(
+            &permit,
+            owner.character,
+            owner.holder,
+            &fence,
+            crate::foundation::CommandRef::new(
+                admitted.game_session_id,
+                crate::foundation::CommandId::new(2001).map_err(debug)?,
+            ),
+            &NativeItemWeights(native),
+            LoopMoveRequest {
+                item: barrel.item.item_instance_id,
+                count: None,
+                pickup_cell: Some(ground.spatial_position.clone()),
+                destination: LoopDestination::Ground(LoopGround {
+                    spatial_position: spatial(requirement.position),
+                    map_revision: ground.map_revision.clone(),
+                    content_revision: ground.content_revision.clone(),
+                    placement_context: ground.native_room_placement_context.clone(),
+                }),
+            },
+        )
+        .await?;
+    assert!(receipt.is_ok(), "barrel placement: {receipt:?}");
+    drop(permit);
+    owner.states.loop_ground.invalidate();
+
+    assert_eq!(
+        use_lever(owner, admitted, &burn).await?,
+        UseDisposition::Committed
+    );
+    let ground = owner
+        .root
+        .read_item_loop_ground_for_scope(fence.runtime_scope)
+        .await?;
+    let [barrel] = ground.as_slice() else {
+        return Err("only the retained barrel remains".into());
+    };
+    assert_eq!(
+        barrel.item.ground.spatial_position,
+        spatial(burn.world_requirements[0].position)
+    );
+    let map = owner.bundle_map().ok_or("native World")?;
+    for edit in switch_scene.open.iter().chain(&burn_scene.open) {
+        let cell = scene_cell(edit.position);
+        if edit.remove.is_none()
+            && let Some(appearance) = edit.create
+        {
+            assert_eq!(
+                map.facts
+                    .movement_items(cell)
+                    .iter()
+                    .filter(|entry| entry.facts.appearance_id == appearance)
+                    .count(),
+                1,
+                "the burn publishes exactly one field at {cell:?}",
+            );
+        }
+        if let Some(appearance) = edit.remove {
+            let base = map
+                .overlay
+                .base()
+                .tile(cell.x, cell.y, cell.floor)
+                .ok_or("scene edit tile")?;
+            assert!(
+                !base
+                    .ids()
+                    .iter()
+                    .zip(base.depths())
+                    .filter(|(_, depth)| **depth == 0)
+                    .enumerate()
+                    .any(|(ordinal, (id, _))| {
+                        let Ok(ordinal) = u8::try_from(ordinal) else {
+                            return false;
+                        };
+                        let Some(key) = placement_key(cell, ordinal) else {
+                            return false;
+                        };
+                        map.facts
+                            .base_entry(cell, ordinal, *id)
+                            .is_some_and(|facts| {
+                                facts.appearance_id == appearance && !map.facts.base_hidden(key)
+                            })
+                    })
+            );
+        }
+    }
+    Ok(())
+}
+
+fn spatial(position: oteryn_gameplay_quests::quest::world_callbacks::Position) -> Vec<u8> {
+    crate::durability::map_item_mint_audit::map_item_spatial_position(
+        position.x,
+        position.y,
+        position.floor,
+    )
 }
 
 async fn actor_cell(
@@ -573,7 +889,14 @@ async fn assert_snapshot(
     .bind(owner.world_id.as_bytes().as_slice())
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(bag_contents, if completed { wanted[1..].to_vec() } else { Vec::new() });
+    assert_eq!(
+        bag_contents,
+        if completed {
+            wanted[1..].to_vec()
+        } else {
+            Vec::new()
+        }
+    );
     let terminal_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts
          WHERE character_id=encode($1,'hex')::uuid AND transition_key=$2",

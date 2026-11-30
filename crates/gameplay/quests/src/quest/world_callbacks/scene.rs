@@ -15,6 +15,15 @@ pub struct SceneEdit {
     pub allow_missing: bool,
 }
 
+/// Move one matching portable Ground root on scene opening.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SceneGroundMove {
+    pub from: Position,
+    pub to: Position,
+    pub appearance: u16,
+}
+
 /// Bounded source occupants transported to one safe, shared landing.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +57,11 @@ pub struct SceneEdits {
     /// Move movable ground custody through the existing item-loop/MINT owners on close.
     #[serde(default, skip_serializing_if = "is_false")]
     pub relocate_items_close: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_move: Option<SceneGroundMove>,
+    /// Consume one Ground item and publish its immovable scene replacement.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ground_conversion: bool,
 }
 
 pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
@@ -118,11 +132,49 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         })
         && scene.close.is_empty()
         && !scene.remove_self;
+    let ground_conversion = scene.ground_conversion
+        && matches!(callback.offerings.as_slice(), [offering] if offering.count == 1
+            && scene.open.iter().any(|edit| edit.position == offering.position
+                && edit.remove.is_none() && edit.passable == Some(true)))
+        && callback.requires_world_admission
+        && callback.has_personal_state()
+        && callback.actor_kind == ActorKind::Player
+        && callback
+            .world_requirements
+            .iter()
+            .any(|requirement| requirement.ground_stack.is_some())
+        && callback.offerings.iter().all(|offering| {
+            callback
+                .world_requirements
+                .iter()
+                .all(|requirement| requirement.position != offering.position)
+        })
+        && !callback.reversible
+        && scene.close.is_empty()
+        && scene.relocations.is_empty()
+        && scene.evacuate_open.is_empty()
+        && !scene.remove_self;
     callback.trigger == Trigger::Use
+        && (!scene.ground_conversion || ground_conversion)
+        && scene.ground_move.as_ref().is_none_or(|movement| {
+            (-15..=0).contains(&movement.from.floor)
+                && (-15..=0).contains(&movement.to.floor)
+                && movement.from != movement.to
+                && movement.appearance != 0
+                && !edited.contains(&movement.from)
+                && !edited.contains(&movement.to)
+                && callback.actor_kind == ActorKind::Player
+                && !scene.ground_conversion
+                && !callback.has_personal_state()
+                && !scene.relocate_items_close
+                && scene.relocations.is_empty()
+                && scene.evacuate_open.is_empty()
+                && !scene.remove_self
+        })
         && callback.lever.is_some()
         && callback.passages.is_empty()
         && callback.teleport.is_none()
-        && (callback.offerings.is_empty() || offering_scene)
+        && (callback.offerings.is_empty() || offering_scene || ground_conversion)
         && callback.item_on_target.is_none()
         && callback.native_rule.is_none()
         && callback.experience.is_none()

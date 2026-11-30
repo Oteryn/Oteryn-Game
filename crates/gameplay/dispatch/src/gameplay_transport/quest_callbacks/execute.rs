@@ -1200,6 +1200,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let coffin = VampireCoffinKind::for_callback(&callback.key);
         let mut recover_ordinary_coffin = false;
+        let ground_conversion = if !close
+            && callback
+                .effects
+                .scene
+                .as_ref()
+                .is_some_and(|scene| scene.ground_conversion)
+        {
+            let Some(scene) = map.facts.stage_scene(
+                key,
+                expected_revision,
+                after,
+                &passages,
+                &replacements,
+                projection.as_ref(),
+                close,
+            ) else {
+                return UseDisposition::Rejected;
+            };
+            Some(scene)
+        } else {
+            None
+        };
         let paid_scene = if callback.key == super::paid_projection::DREAD_LORD_SCROLL {
             let (QuestCause::Use(payment), Some(projection), Some(delay)) =
                 (cause, projection.as_mut(), callback.effects.reset_after_ms)
@@ -1773,37 +1795,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             if let Some((scene, delay)) = paid_scene {
                 scene.publish(self.owner_now().get().saturating_add(delay));
-            } else if let Some(proof) = scene_moves {
-                if let Some(publication) = scene_publication {
-                    // This stage validates the original census without storing
-                    // a runtime guard or taking a stale carrier across custody I/O.
-                    if !close || runtime.stage_source_scene_relocations(proof).is_err() {
-                        return UseDisposition::Rejected;
-                    }
-                    let Some(scene) = map.facts.stage_scene_close(
-                        key,
-                        expected_revision,
-                        after,
-                        &passages,
-                        &replacements,
-                        projection.as_ref(),
-                    ) else {
-                        return UseDisposition::Rejected;
-                    };
-                    let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                        return UseDisposition::Rejected;
-                    };
-                    // Any Character transition is already settled. The item
-                    // batch now owns reconciliation of this scene close.
-                    records.remove(&session);
-                    *publication = Some(super::scene_items::ScenePublication {
-                        map: scene,
-                        expected,
-                        fresh_effects,
-                        success_message,
-                    });
-                    return UseDisposition::Committed;
+            } else if let Some(scene) = ground_conversion {
+                scene.publish();
+            } else if let Some(publication) = scene_publication {
+                // This stage validates the original census without storing
+                // a runtime guard or taking a stale carrier across custody I/O.
+                if let Some(proof) = scene_moves
+                    && runtime.stage_source_scene_relocations(proof).is_err()
+                {
+                    return UseDisposition::Rejected;
                 }
+                let Some(scene) = map.facts.stage_scene(
+                    key,
+                    expected_revision,
+                    after,
+                    &passages,
+                    &replacements,
+                    projection.as_ref(),
+                    close,
+                ) else {
+                    return UseDisposition::Rejected;
+                };
+                let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
+                    return UseDisposition::Rejected;
+                };
+                // Any Character transition is already settled. The item
+                // batch now owns reconciliation of the staged scene.
+                records.remove(&session);
+                *publication = Some(super::scene_items::ScenePublication {
+                    map: scene,
+                    expected,
+                    revision: expected_revision,
+                    after,
+                    fresh_effects,
+                    success_message,
+                });
+                return UseDisposition::Committed;
+            } else if let Some(proof) = scene_moves {
                 let committed = match runtime.commit_source_scene_relocations(proof, apply_scene) {
                     Ok(committed) => committed,
                     Err(error) => {

@@ -230,6 +230,195 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/outlaw-camp-power-burn",
+      "quest": "oteryn:quest.authored.outlaw_camp_power",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32616,
+          "y": 32222,
+          "floor": -10
+        },
+        "unique": 30033,
+        "appearance": 2772,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32616,
+            "y": 32222,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/outlaw-camp/power-burn",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [
+        {
+          "position": {
+            "x": 32613,
+            "y": 32220,
+            "floor": -10
+          },
+          "item": "oteryn:item.tibia.i3050",
+          "count": 1
+        }
+      ],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32614,
+                "y": 32205,
+                "floor": -10
+              },
+              "remove": 1270,
+              "create": null,
+              "passable": null
+            },
+            {
+              "position": {
+                "x": 32614,
+                "y": 32206,
+                "floor": -10
+              },
+              "remove": 1791,
+              "create": 1270,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32613,
+                "y": 32220,
+                "floor": -10
+              },
+              "remove": null,
+              "create": 2118,
+              "passable": true
+            },
+            {
+              "position": {
+                "x": 32615,
+                "y": 32221,
+                "floor": -10
+              },
+              "remove": null,
+              "create": 2118,
+              "passable": true
+            }
+          ],
+          "close": [],
+          "ground_conversion": true
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1011-1020"
+      ],
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32614,
+            "y": 32209,
+            "floor": -10
+          },
+          "ground_stack": [
+            {
+              "item": "oteryn:item.tibia.i2523",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/outlaw-camp-power-switch",
+      "quest": "oteryn:quest.the_outlaw_camp_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32594,
+          "y": 32212,
+          "floor": -9
+        },
+        "unique": 30032,
+        "appearance": 2772,
+        "action": null,
+        "native": {
+          "position": {
+            "x": 32594,
+            "y": 32212,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32604,
+                "y": 32216,
+                "floor": -9
+              },
+              "remove": 1271,
+              "create": null,
+              "passable": null
+            }
+          ],
+          "close": [],
+          "ground_move": {
+            "from": {
+              "x": 32594,
+              "y": 32214,
+              "floor": -9
+            },
+            "to": {
+              "x": 32613,
+              "y": 32220,
+              "floor": -10
+            },
+            "appearance": 3050
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_outlaw_camp/actions_power_switch.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1011-1020"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/serpentine-tower-lever",
       "quest": "oteryn:quest.serpentine_tower_quest",
       "trigger": "use",
