@@ -108,6 +108,7 @@ fn scenario_case(
     );
     let m07_lion = name.starts_with("m07/lion-");
     let dread_lord = name == "dreamer-dread-lord-scroll";
+    let nightmare_document = name == super::super::nightmare_document_levers_fixtures::NIGHTMARE_DOCUMENT;
     let m07_dreamer = name.starts_with("m07/dreamer-lever-");
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
@@ -194,6 +195,7 @@ fn scenario_case(
         || lion_trial
         || m07_dreamer
         || dread_lord
+        || nightmare_document
         || qready_workbench
         || qready_craft
         || m03_pits
@@ -287,6 +289,8 @@ fn scenario_case(
         })
     } else if m07_lion {
         super::super::m07_lion_offerings_fixtures::start(name)
+    } else if nightmare_document {
+        super::super::nightmare_document_levers_fixtures::NIGHTMARE_START
     } else if dread_lord {
         super::super::m07_dreamer_levers_fixtures::DREAD_LORD_START
     } else if m07_dreamer {
@@ -1477,6 +1481,11 @@ fn scenario_case(
                     .strip_prefix("oteryn:quest-callback/")
                     .ok_or("Lion callback key")?,
             )?
+        } else if nightmare_document {
+            super::super::nightmare_document_levers_fixtures::nightmare_world(
+                generation.native_gameplay().ok_or("native Dreamer policies")?,
+                &callback,
+            )?
         } else if dread_lord {
             super::super::m07_dreamer_levers_fixtures::dread_lord_world(
                 generation.native_gameplay().ok_or("native Dreamer policies")?,
@@ -1999,7 +2008,8 @@ fn scenario_case(
                 Some(activation),
                 Some(h.root.clone()),
             );
-        let eligibility_premium = if feaster
+        let eligibility_premium = if nightmare_document
+            || feaster
             || name == "catalogue-npc-inventory"
             || matches!(
                 name,
@@ -2469,6 +2479,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if nightmare_document {
+            Box::pin(super::super::nightmare_document_levers_fixtures::exercise_nightmare_document(
+                &mut owner, &mut admitted, &h, fence.item_fence(), &callback,
+            )).await?;
         } else if dread_lord {
             Box::pin(super::super::m07_dreamer_levers_fixtures::exercise_dread_lord(
                 &mut owner,

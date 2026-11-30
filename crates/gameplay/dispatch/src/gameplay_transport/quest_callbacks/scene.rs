@@ -11,6 +11,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(scene) = &callback.effects.scene else {
             return Ok(None);
         };
+        if scene.portable_output {
+            let [output] = scene.open.as_slice() else {
+                return Err(UseDisposition::Rejected);
+            };
+            let at = tile(output.position);
+            if close
+                || map.facts.house_tile(at)
+                || map.overlay.base().tile(at.x, at.y, at.floor).is_none()
+            {
+                return Err(UseDisposition::Rejected);
+            }
+            // Ground custody is written by the offering transaction. The
+            // ordinary timed source projection publishes only the lever.
+            return Ok(None);
+        }
         let (edits, opposite) = if close {
             (&scene.close, &scene.open)
         } else {
