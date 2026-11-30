@@ -28,12 +28,12 @@ class ConvertSpawnsTest(unittest.TestCase):
 
     def test_counts(self):
         # Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
-        self.assertEqual(len(self.records), 55085)
+        self.assertEqual(len(self.records), 55086)
         self.assertEqual(
-            sum(len(r["declaration"]["points"]) for r in self.records), 88487
+            sum(len(r["declaration"]["points"]) for r in self.records), 88488
         )
-        self.assertEqual(self.index["record_count"], 55085)
-        self.assertEqual(self.index["point_count"], 88487)
+        self.assertEqual(self.index["record_count"], len(self.records))
+        self.assertEqual(self.index["point_count"], 88488)
 
     def test_crystal_revision_delta_accounts_for_every_exact_source_point(self):
         capture = cs.crystal_capture()
@@ -143,6 +143,28 @@ class ConvertSpawnsTest(unittest.TestCase):
             points[0]["boss_policy"], {"respawn": {"min_s": 90, "max_s": 90}}
         )
         self.assertNotIn("respawn_ms", points[0])
+
+    def test_enusat_resolves_its_source_hold_as_a_fixed_boss(self):
+        held = next(
+            row for row in self.held
+            if row["reasons"] == ["UNBOUND_CREATURE:Enusat the Onyx Wing"]
+        )
+        points = [
+            (record["declaration"]["identity"]["key"], point)
+            for record in self.records
+            for point in record["declaration"]["points"]
+            if point["creature"] == "oteryn:creature.enusat_the_onyx_wing"
+        ]
+        self.assertEqual(len(points), 1)
+        key, point = points[0]
+        self.assertEqual(key, f"{held['key']}.fixed_boss")
+        self.assertEqual(point["cell"], {
+            axis: int(held["raw_attributes"][attribute])
+            for axis, attribute in (("floor", "centerz"), ("x", "centerx"), ("y", "centery"))
+        })
+        seconds = int(held["raw_points"][0]["spawntime"])
+        self.assertEqual(point["boss_policy"], {"respawn": {"min_s": seconds, "max_s": seconds}})
+        self.assertNotIn("respawn_ms", point)
 
     def test_public_pharaohs_retain_their_exact_spawn_and_respawn(self):
         points = [
