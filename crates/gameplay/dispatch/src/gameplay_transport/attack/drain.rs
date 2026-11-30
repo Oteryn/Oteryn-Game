@@ -642,12 +642,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|roll| u64::try_from(roll).ok()) else {
                 continue;
             };
+            let attack_root = &root;
             for (index, target) in targets.into_iter().enumerate() {
                 let extension = target != primary;
                 let charm_target = AutoAttackTarget::classify(extension, has_area);
+                let cleave = extension && !has_area;
                 let train = !has_area || index == 0;
                 selected.target = target;
-                // Independent tagged draws for each cleave target; the primary draw is unchanged.
+                // Off-target mitigation and charm draws retain their target-specific roots.
                 let root = if extension {
                     GameplayDecisionRoot::from_bytes(
                         sha2::Sha256::new()
@@ -675,7 +677,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 };
-                let base_critical = (offence.critical_chance, offence.critical_damage);
                 let mut offence = offence.clone();
                 if let Ok(snapshot) = runtime.companion_snapshot(target) {
                     let outcomes = charm_target.outcomes(
@@ -696,8 +697,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                     charm_combat::bonuses(&mut offence, &outcomes);
                 }
-                let charm_critical =
-                    base_critical != (offence.critical_chance, offence.critical_damage);
                 let Some((mut damage, revision)) = (if has_area {
                     area_damage
                 } else {
@@ -771,26 +770,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         melee_damage::split(
                             selected.weapon.weapon,
                             damage,
-                            (extension && !has_area).then_some(offence.cleave),
+                            cleave.then_some(offence.cleave),
                         )
                     })
                 else {
                     continue;
                 };
                 let extend_component = |value| {
-                    if extension {
-                        // Only area secondaries can receive assigned critical charms here.
-                        if charm_critical && value > 0 {
-                            u32::try_from(value)
-                                .ok()
-                                .map(|value| i64::from(offence.critical(value, critical_roll)))
-                        } else {
-                            Some(value)
-                        }
+                    if cleave {
+                        // Cleave extensions skip critical and Fatal Hit processing.
+                        Some(value)
                     } else {
+                        // Fatal Hit uses the attack's roll for every blast target.
                         equipped_offence::critical_swing(
                             &offence,
-                            &root,
+                            attack_root,
                             entry.actor,
                             swing.lineage,
                             ordinal,
