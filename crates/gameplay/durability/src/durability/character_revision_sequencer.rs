@@ -156,6 +156,11 @@ impl RevisionSlot {
         *self.cursor = None;
     }
 
+    /// A Ground AddItem transaction may have advanced this recipient's journal.
+    pub fn observe_ground_add(&mut self) {
+        *self.cursor = None;
+    }
+
     /// A capture pickup or its NPC dialogue can advance the root in the item lane.
     pub fn observe_capture_progress(&mut self) {
         *self.cursor = None;

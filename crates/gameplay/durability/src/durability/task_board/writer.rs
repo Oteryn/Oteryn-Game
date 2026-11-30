@@ -58,7 +58,7 @@ impl DurabilityRoot {
         match (&request.action, request.cause) {
             (
                 _,
-                QuestCause::SourceThink(_) | QuestCause::SourceStep(_) | QuestCause::MonsterStep(_),
+                QuestCause::SourceThink(_) | QuestCause::SourceStep(_) | QuestCause::MonsterStep(_) | QuestCause::GroundAdd(_),
             ) => {
                 return Err(Error::AuthorityRejected);
             }

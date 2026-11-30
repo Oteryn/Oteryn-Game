@@ -151,10 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(facts) = map.facts.base_entry(position, ordinal, id) else {
             return Err(refusal);
         };
-        if !callback
-            .lever
-            .is_some_and(|pair| facts.appearance_id == pair[1])
-        {
+        if !super::scene::closes_scene(map, callback, facts.appearance_id)? {
             return Ok(None);
         }
         let Some(native_state) = self.active_generation.and_then(|g| g.native_gameplay()) else {

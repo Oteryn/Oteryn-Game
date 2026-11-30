@@ -53,6 +53,9 @@ pub struct SceneEvacuation {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SceneEdits {
+    /// Multiple unchanged controls can toggle the same scene by its physical object.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub toggle_by_presence: bool,
     /// Each distinct position must be occupied by a live player when stepping in.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub player_pads: Vec<Position>,
@@ -151,7 +154,22 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         })
         && scene.close.is_empty()
         && !scene.remove_self;
-    let movement_scene = callback.actor_kind == ActorKind::Player
+    let valid_control = if scene.toggle_by_presence {
+        callback.reversible
+            && callback.lever.is_none()
+            && callback.selector.native.is_some()
+            && matches!(
+                (scene.open.as_slice(), scene.close.as_slice()),
+                ([open], [close]) if open.position == close.position
+                    && open.remove.is_some() && open.remove == close.create
+                    && open.create.is_none() && close.remove.is_none()
+                    && !open.allow_missing && close.passable == Some(false)
+            )
+    } else {
+        callback.lever.is_some()
+    };
+    let movement_scene = !scene.toggle_by_presence
+        && callback.actor_kind == ActorKind::Player
         && callback.selector.position.is_some()
         && callback.selector.ordinal == Some(0)
         && callback.lever.is_none()
@@ -190,7 +208,7 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
                 .iter()
                 .chain(&callback.selector.position_aliases)
                 .all(|position| pads.contains(position)));
-    ((callback.trigger == Trigger::Use && callback.lever.is_some()) || movement_scene)
+    ((callback.trigger == Trigger::Use && valid_control) || movement_scene)
         && pads_valid
         && (!scene.portable_output
         || (offering_scene

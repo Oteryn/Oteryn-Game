@@ -126,6 +126,8 @@ pub enum QuestCause {
     /// A sealed actual native onThink callback, in its own occurrence namespace.
     SourceThink(SourceThinkOccurrence),
     SourceStep(SourceStepOccurrence),
+    /// The exact durable burn receipt of a committed Ground AddItem callback.
+    GroundAdd([u8; 16]),
     /// One exact creature translation, shared by all quest credit recipients.
     MonsterStep(SourceStepOccurrence),
 }
@@ -142,6 +144,7 @@ impl QuestCause {
             Self::CreatureDeath(_) => "creature_death",
             Self::SourceThink(_) => "source_think",
             Self::SourceStep(_) => "source_step",
+            Self::GroundAdd(_) => "ground_add",
             Self::MonsterStep(_) => "monster_step",
         }
     }
@@ -162,6 +165,7 @@ impl QuestCause {
             Self::CreatureDeath(occurrence) => (*occurrence.as_bytes(), 0),
             Self::SourceThink(occurrence) => (*occurrence.as_bytes(), 0),
             Self::SourceStep(occurrence) | Self::MonsterStep(occurrence) => (*occurrence.as_bytes(), 0),
+            Self::GroundAdd(transaction) => (transaction, 0),
         }
     }
 
@@ -185,6 +189,7 @@ impl QuestCause {
             "creature_death" if ordinal == 0 => {
                 Self::CreatureDeath(ExperienceRewardOccurrence::from_bytes(id).map_err(invalid)?)
             }
+            "ground_add" if ordinal == 0 && super::spell_item_transaction::uuid_v7(&id) => Self::GroundAdd(id),
             "monster_step" if ordinal == 0 => Self::MonsterStep(
                 SourceStepOccurrence::from_bytes(id).ok_or(DurabilityError::InvalidStoredState)?,
             ),
@@ -752,6 +757,7 @@ mod collection;
 pub mod encounter_deaths;
 pub mod grizzly;
 pub mod grizzly_boss;
+pub(super) mod ground_add;
 mod hero_of_bounac;
 pub mod native_doors;
 pub mod kill_objectives;

@@ -61,6 +61,7 @@ mod effects;
 pub mod escort;
 mod feaster_routes;
 pub mod ground;
+pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
 #[cfg(test)]
@@ -858,6 +859,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/l6-tomb-rooms.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/ancient-tomb-wall.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/shared-access-callbacks.json"
