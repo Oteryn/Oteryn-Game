@@ -54,6 +54,8 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    use super::super::demon_helmet_access_fixtures as demon_helmet;
+    let demon_access = demon_helmet::matches(name);
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
@@ -214,8 +216,11 @@ fn scenario_case(
         || diprath_room
         || native_story
         || native_upper
-        || paradox_journey;
-    let start = if vampire_coffin {
+        || paradox_journey
+        || demon_access;
+    let start = if demon_access {
+        demon_helmet::start(name)?
+    } else if vampire_coffin {
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
         let reverse = if name.ends_with("-climb") {
@@ -1206,7 +1211,12 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if hot_cuisine_books {
+        let world = if demon_access {
+            demon_helmet::world(
+                generation.native_gameplay().ok_or("Demon Helmet native content")?,
+                name,
+            )?
+        } else if hot_cuisine_books {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::world(
                 TilePos { x: 33064, y: 32529, floor: -5 },
@@ -3294,6 +3304,8 @@ fn scenario_case(
                 &h,
             ))
             .await?;
+        } else if demon_access {
+            Box::pin(demon_helmet::exercise(&mut owner, &mut admitted, name)).await?;
         } else if name == "authored-life-ring-bridge" {
             Box::pin(super::super::questpc8_life_ring_bridge_fixtures::exercise(
                 &mut owner,

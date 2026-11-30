@@ -1880,7 +1880,7 @@ impl BundleFacts {
             .unwrap_or_default()
     }
 
-    /// Only live, current portals resolve; the timer and explicit removal retire both ends.
+    /// Resolve a current timed or scene-owned portal.
     pub fn quest_portal_destination(&self, pos: TilePos, now: u64) -> Option<TilePos> {
         let states = self.callbacks.lock().ok()?;
         let portal = states.portals.get(&pos)?;
@@ -2130,6 +2130,7 @@ impl BundleFacts {
                 facts,
                 passable,
                 payment,
+                destination: None,
                 ..
             },
         ] = mutations.as_slice()
@@ -2215,6 +2216,10 @@ impl BundleFacts {
                     positions.insert(position);
                 }
                 QuestSceneMutation::Create {
+                    destination: Some(_),
+                    ..
+                } => return None,
+                QuestSceneMutation::Create {
                     position, passable, ..
                 } => {
                     positions.insert(position);
@@ -2225,6 +2230,12 @@ impl BundleFacts {
             }
         }
         let mut current = self.callbacks.lock().ok()?;
+        if positions
+            .iter()
+            .any(|position| current.portals.contains_key(position))
+        {
+            return None;
+        }
         let mut staged = Arc::clone(&current);
         if !Self::project_quest_callback(
             &mut staged,
@@ -2300,6 +2311,7 @@ impl BundleFacts {
                 facts,
                 passable: true,
                 payment: Some(receipt),
+                destination: None,
                 reuse_existing: true,
             }],
             false,
@@ -2806,6 +2818,7 @@ pub enum QuestSceneMutation {
         facts: EntryFacts,
         passable: bool,
         payment: Option<CommandRef>,
+        destination: Option<TilePos>,
         /// Accept an existing entry only if this scene owns it and its facts match.
         reuse_existing: bool,
     },
@@ -2895,6 +2908,13 @@ fn project_scene(
                 if entries.is_empty() {
                     states.movement_items.remove(position);
                 }
+                if states
+                    .portals
+                    .get(position)
+                    .is_some_and(|portal| portal.entry == Some(id))
+                {
+                    states.portals.remove(position);
+                }
                 states.changed.remove(&id.get());
                 states
                     .paid_scene_items
@@ -2905,8 +2925,14 @@ fn project_scene(
                 facts,
                 passable,
                 payment,
+                destination,
                 reuse_existing,
             } => {
+                if destination.is_some()
+                    && (!passable || payment.is_some() || states.portals.contains_key(position))
+                {
+                    return false;
+                }
                 let identity = (*position, owner, facts.appearance_id);
                 if payment.is_some_and(|receipt| {
                     !passable || states.paid_scene_items.contains_key(&receipt)
@@ -2951,6 +2977,18 @@ fn project_scene(
                         facts: *facts,
                     });
                 states.scene_items.insert(identity, (entry, *passable));
+                if let Some(destination) = destination {
+                    states.portals.insert(
+                        *position,
+                        DynamicPortal {
+                            owner: entry.get(),
+                            destination: *destination,
+                            entry: Some(entry),
+                            owner_revision: None,
+                            expires: None,
+                        },
+                    );
+                }
                 if let Some(receipt) = payment {
                     states.paid_scene_items.insert(*receipt, identity);
                 }
@@ -2967,6 +3005,74 @@ fn project_scene(
 mod primal_pod_removal_tests {
     use super::*;
     use std::num::NonZeroU32;
+
+    #[test]
+    fn quest_scene_portal_publishes_and_retires_with_its_scene() {
+        let map = BundleFacts::default();
+        let position = TilePos {
+            x: 8,
+            y: 8,
+            floor: -7,
+        };
+        let destination = TilePos {
+            floor: -6,
+            ..position
+        };
+        let facts = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: 1949,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        let create = QuestSceneMutation::Create {
+            position,
+            facts,
+            passable: true,
+            payment: None,
+            destination: Some(destination),
+            reuse_existing: false,
+        };
+        let remove = QuestSceneMutation::RemoveCreated {
+            position,
+            appearance: facts.appearance_id,
+            allow_missing: false,
+        };
+        let scene = |mutations| QuestCallbackProjection::Scene {
+            mutations,
+            remove_self: false,
+            source_reset: None,
+        };
+        assert!(!map.apply_quest_callback(
+            1,
+            0,
+            facts,
+            &[],
+            &[],
+            false,
+            Some(&scene(vec![create.clone(), create.clone()])),
+        ));
+        assert_eq!(map.quest_portal_destination(position, 0), None);
+        assert!(map.movement_items(position).is_empty());
+        assert_eq!(map.object_revision(1), 0);
+
+        assert!(map.apply_quest_callback(1, 0, facts, &[], &[], false, Some(&scene(vec![create]))));
+        assert_eq!(
+            map.quest_portal_destination(position, u64::MAX),
+            Some(destination)
+        );
+        assert_eq!(map.movement_items(position).len(), 1);
+
+        let close = scene(vec![remove]);
+        assert!(!map.apply_quest_callback(2, 0, facts, &[], &[], true, Some(&close)));
+        assert_eq!(map.quest_portal_destination(position, 0), Some(destination));
+        assert!(map.apply_quest_callback(1, 1, facts, &[], &[], true, Some(&close)));
+        assert_eq!(map.quest_portal_destination(position, 0), None);
+        assert!(map.movement_items(position).is_empty());
+    }
 
     #[test]
     fn prepared_scene_keeps_unrelated_map_publications() -> Result<(), String> {
@@ -2992,6 +3098,7 @@ mod primal_pod_removal_tests {
                 facts: entry,
                 passable: false,
                 payment: None,
+                destination: None,
                 reuse_existing: false,
             }],
             remove_self: false,
@@ -3268,6 +3375,7 @@ mod lifecycle_tests {
                 facts: item,
                 passable: true,
                 payment: None,
+                destination: None,
                 reuse_existing: false,
             }],
             remove_self: false,
@@ -3318,6 +3426,7 @@ mod lifecycle_tests {
                 facts: item,
                 passable,
                 payment: None,
+                destination: None,
                 reuse_existing: true,
             }],
             remove_self: false,

@@ -1,6 +1,52 @@
 use super::*;
 use crate::map::facts::{QuestCallbackProjection, QuestSceneMutation};
 
+pub(super) fn player_pads_occupied(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    callback: &Callback,
+) -> bool {
+    let Some(scene) = &callback.effects.scene else {
+        return true;
+    };
+    scene.player_pads.is_empty()
+        || runtime.scene_actor_census().is_ok_and(|actors| {
+            scene.player_pads.iter().all(|pad| {
+                actors.iter().any(|entry| {
+                    entry.position.position() == local(*pad)
+                        && matches!(
+                            entry.kind,
+                            oteryn_gameplay_entities::SceneActorKind::Player(_)
+                        )
+                        && !states.is_dead(entry.actor)
+                })
+            })
+        })
+}
+
+pub(super) fn visible_scene_placement(map: &BundleMap, position: TilePos, appearance: u16) -> bool {
+    map.overlay
+        .base()
+        .tile(position.x, position.y, position.floor)
+        .is_some_and(|base| {
+            base.ids()
+                .iter()
+                .zip(base.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .enumerate()
+                .any(|(ordinal, (id, _))| {
+                    u8::try_from(ordinal).ok().is_some_and(|ordinal| {
+                        placement_key(position, ordinal)
+                            .is_some_and(|key| !map.facts.base_hidden(key))
+                            && map
+                                .facts
+                                .base_entry(position, ordinal, *id)
+                                .is_some_and(|entry| entry.appearance_id == appearance)
+                    })
+                })
+        })
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn prepare_quest_scene(
         &self,
@@ -34,12 +80,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if map.facts.house_tile(at) {
                 return Err(UseDisposition::Rejected);
             }
+            let destination = edit.destination.map(tile);
+            if destination.is_some_and(|to| {
+                map.facts.house_tile(to) || map.overlay.base().tile(to.x, to.y, to.floor).is_none()
+            }) {
+                return Err(UseDisposition::Rejected);
+            }
             let base = map
                 .overlay
                 .base()
                 .tile(at.x, at.y, at.floor)
                 .ok_or(UseDisposition::Rejected)?;
             let source = if let Some(appearance) = edit.remove {
+                if opposite.iter().any(|other| {
+                    other.position == edit.position
+                        && other.create == Some(appearance)
+                        && other.destination.is_some()
+                }) {
+                    if edit.create.is_some() {
+                        return Err(UseDisposition::Rejected);
+                    }
+                    mutations.push(QuestSceneMutation::RemoveCreated {
+                        position: at,
+                        appearance,
+                        allow_missing: edit.allow_missing,
+                    });
+                    continue;
+                }
                 let mut candidates = base
                     .ids()
                     .iter()
@@ -79,6 +146,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
+            if callback.trigger == Trigger::StepOut
+                && edit
+                    .create
+                    .is_some_and(|appearance| visible_scene_placement(map, at, appearance))
+            {
+                continue;
+            }
             let created = edit
                 .create
                 .map(|appearance| {
@@ -92,6 +166,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // revision; it does not manufacture another overlay object on every toggle.
             if source.is_none()
                 && edit.remove.is_none()
+                && destination.is_none()
                 && let (Some(facts), Some(passable)) = (created, edit.passable)
             {
                 let mut hidden = base
@@ -121,6 +196,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 }
             }
+            if callback.trigger == Trigger::StepOut {
+                // A movement reset restores an original placement shared by all pads.
+                return Err(UseDisposition::Rejected);
+            }
             mutations.push(match (source, created, edit.passable) {
                 (Some((key, revision)), Some(facts), Some(passable)) => {
                     QuestSceneMutation::Replace {
@@ -136,6 +215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     facts,
                     passable,
                     payment: None,
+                    destination,
                     reuse_existing: callback.key == super::paid_projection::DREAD_LORD_SCROLL,
                 },
                 _ => return Err(UseDisposition::Rejected),

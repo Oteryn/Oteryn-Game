@@ -1,0 +1,305 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/demon-helmet-lever",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "use",
+      "selector": {
+        "unique": 30007,
+        "appearance": 2772,
+        "native": {
+          "position": {
+            "x": 33330,
+            "y": 31574,
+            "floor": -15
+          },
+          "ordinal": 2,
+          "appearance": 2772
+        }
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 33316,
+                "y": 31574,
+                "floor": -15
+              },
+              "create": 1949,
+              "passable": true,
+              "destination": {
+                "x": 33328,
+                "y": 31592,
+                "floor": -14
+              }
+            },
+            {
+              "position": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "remove": 1842
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33316,
+                "y": 31574,
+                "floor": -15
+              },
+              "remove": 1949
+            },
+            {
+              "position": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "create": 1842,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33314,
+                "y": 31575,
+                "floor": -15
+              },
+              "players_to": {
+                "x": 33315,
+                "y": 31575,
+                "floor": -15
+              },
+              "creatures_to": {
+                "x": 33315,
+                "y": 31575,
+                "floor": -15
+              },
+              "all": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/action-lever.lua:3",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/action-lever.lua:3"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/demon-helmet-walls-open",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33190,
+          "y": 31629,
+          "floor": -13
+        },
+        "position_aliases": [
+          {
+            "x": 33191,
+            "y": 31629,
+            "floor": -13
+          }
+        ],
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "player_pads": [
+            {
+              "x": 33190,
+              "y": 31629,
+              "floor": -13
+            },
+            {
+              "x": 33191,
+              "y": 31629,
+              "floor": -13
+            }
+          ],
+          "open": [
+            {
+              "position": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            },
+            {
+              "position": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            },
+            {
+              "position": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "remove": 1295,
+              "allow_missing": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/movement-walls.lua:15",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/movement-walls.lua:15"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/demon-helmet-walls-close",
+      "quest": "oteryn:quest.demon_helmet_quest",
+      "trigger": "step_out",
+      "selector": {
+        "position": {
+          "x": 33190,
+          "y": 31629,
+          "floor": -13
+        },
+        "position_aliases": [
+          {
+            "x": 33191,
+            "y": 31629,
+            "floor": -13
+          }
+        ],
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "open": [],
+          "close": [
+            {
+              "position": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "create": 1295,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33210,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            },
+            {
+              "from": {
+                "x": 33211,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            },
+            {
+              "from": {
+                "x": 33212,
+                "y": 31630,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 31631,
+                "floor": -13
+              },
+              "all": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/demon_helmet/movement-walls.lua:44",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/demon_helmet/movement-walls.lua:44"
+      ]
+    }
+  ]
+}
