@@ -228,7 +228,7 @@ else:
         # Indices passed to e2e_row_selected in the Rust journeys.
         rows = {
             "g35": ((267, "G35.full"),),
-            "town_extension": ((103, "C16c.client"), (110, "C20b.client"), (230, "C20b.full")),
+            "town_extension": ((74, "C17b.full"), (103, "C16c.client"), (106, "C17b.client"), (110, "C20b.client"), (230, "C20b.full")),
             "w11": ((22, "W11.full"),),
             "w19a": ((12, "W19a.full"), (216, "W19a.client")),
         }[mode]

@@ -442,7 +442,7 @@ async fn prepare_caster(
     request_fixture_control(
         uuid_text(previous.as_bytes()),
         "--profile",
-        "c17b-sorcerer".into(),
+        "c17b-sorcerer".to_owned(),
     )
     .await?;
     if let Some((id, count)) = weapon {
