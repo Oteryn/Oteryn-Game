@@ -29,6 +29,7 @@ REPOSITORY_PINS = {
     "item_keys": "tools/content-schema/native-gameplay/item-keys.json",
     "progression": "rulesets/character/experience/native-section.json",
     "loot_tables": "tools/content-schema/native-gameplay/loot-tables.json",
+    "library_corpse_item_profiles": "content/items/definitions/library-corpse-profiles.json",
 }
 NATIVE_MANIFEST = "content/spells.manifest.json"
 # The closed coin table of crates/gameplay/domain/src/domain/currency.rs (D175/D176): the

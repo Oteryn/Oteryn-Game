@@ -54,10 +54,9 @@ pub struct Panel {
     pub auto_track_value: u64,
     pub auto_tracked: std::collections::BTreeSet<u32>,
     pub loot_receipt_sequence: u64,
-    pub pending_drop_groups: std::collections::VecDeque<super::tracking::PendingDropGroup>,
+    pub pending_drop_groups: super::tracking::PendingDropGroups,
     pub tracked_loot_receipts: u64,
     pub pending_drop_alerts: std::collections::VecDeque<super::tracking::DropAlert>,
-    // Pending item IDs with the lowest enabled threshold from receipts that aged out of the queue.
     pub pending_drop_values: std::collections::BTreeMap<u32, Option<u64>>,
     pub loot_tracked: std::collections::BTreeSet<u32>,
     pub loot_only_tracked: bool,
