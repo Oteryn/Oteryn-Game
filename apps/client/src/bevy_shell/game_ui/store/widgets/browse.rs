@@ -101,11 +101,13 @@ pub(super) fn products(
     label(commands, skin, details, "Description / offer details");
     if let Some(page) = &panel.browser.page {
         for (index, category) in page.categories.iter().enumerate() {
-            let title = if category.parent.is_empty() {
-                category.title.clone()
+            let indent = if category.parent.is_empty() { "" } else { "  " };
+            let selected = if category.key == panel.browser.category {
+                "› "
             } else {
-                format!("  {}", category.title)
+                ""
             };
+            let title = format!("{indent}{selected}{}", category.title);
             button(
                 commands,
                 skin,
