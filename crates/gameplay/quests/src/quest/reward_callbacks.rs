@@ -708,6 +708,9 @@ pub(super) fn retain_shadows_predecessor(
     Ok(())
 }
 
+const ORAMOND_NATIVE_ROOTS: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json");
+
 const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/shared-reward-callbacks.json"),
     include_str!("../../../../../content/quests/npc-callbacks/q115-secret-library.json"),
@@ -740,7 +743,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/m39-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
+    ORAMOND_NATIVE_ROOTS,
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json"),
@@ -1215,6 +1218,19 @@ fn external_track_owners() -> Result<&'static [(String, String)], String> {
             for objective in super::death_objectives::load()? {
                 owners.push((objective.quest.clone(), objective.stage.clone()));
                 owners.push((objective.quest.clone(), objective.counter.clone()));
+            }
+            // The shared reward document declares the voting track consumed by
+            // outfit requirements. Its native roots report owns the write in a
+            // separate document, including when validating the shared file alone.
+            let roots: Document =
+                serde_json::from_str(ORAMOND_NATIVE_ROOTS).map_err(|error| error.to_string())?;
+            for callback in roots.callbacks {
+                owners.extend(
+                    callback
+                        .state_ops
+                        .into_iter()
+                        .map(|operation| (callback.quest.clone(), operation.track)),
+                );
             }
             Ok(owners)
         })

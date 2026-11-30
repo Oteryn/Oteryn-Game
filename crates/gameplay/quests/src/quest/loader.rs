@@ -1157,6 +1157,9 @@ mod tests {
             // QMECH source cohorts retain their separate registration owners.
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
@@ -1187,6 +1190,8 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
+            include_str!("../../../../../content/quests/world-callbacks/q115-secret-library.json"),
+            include_str!("../../../../../content/quests/world-callbacks/shadows-of-yalahar.json"),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(
@@ -1206,10 +1211,13 @@ mod tests {
             include_str!("../../../../../content/quests/authored-world-callbacks.json"),
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),
+            include_str!("../../../../../content/quests/world-callbacks/spirithunters.json"),
             include_str!("../../../../../content/quests/world-callbacks/targuna-arrival.json"),
+            include_str!("../../../../../content/quests/world-callbacks/the-first-dragon.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
             ),
+            include_str!("../../../../../content/quests/world-callbacks/what-a-foolish-quest.json"),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
@@ -1306,6 +1314,7 @@ mod tests {
             "last-creep-native-quara-hydromancer",
             "last-creep-native-return",
             "last-creep-native-start",
+            "last-creep-native-winner",
             "last-creep-native-zombie",
             "m02/nomads-land/window",
             "m44-lions-amphora-0",
@@ -1348,6 +1357,8 @@ mod tests {
             "rottin-wood/place-net",
             "srv7-reliable-ram",
             "uneasy-alliance-crystal",
+            "worldchg-m31/down_the_drain/egress",
+            "worldchg-m31/down_the_drain/entry",
             "worldchg-m31/fire_from_the_earth/volcano",
             "worldchg-m31/fury_gates/dungeon",
             "worldchg-m31/fury_gates/egress",
@@ -1364,7 +1375,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81);
+        assert_eq!(expected.len() - before_qmech_native, 84);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",
@@ -1406,12 +1417,13 @@ mod tests {
         ))? {
             assert!(expected.insert(callback.key));
         }
-        assert_eq!(
-            callbacks
-                .into_iter()
-                .map(|callback| callback.key)
-                .collect::<std::collections::BTreeSet<_>>(),
-            expected
+        let actual: std::collections::BTreeSet<_> =
+            callbacks.into_iter().map(|callback| callback.key).collect();
+        assert!(
+            actual == expected,
+            "missing: {:?}; unexpected: {:?}",
+            expected.difference(&actual).collect::<Vec<_>>(),
+            actual.difference(&expected).collect::<Vec<_>>(),
         );
         Ok(())
     }
