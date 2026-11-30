@@ -169,7 +169,16 @@ pub(super) async fn join_peer_with(
     spatial_snapshot: (u32, Vec<u8>),
     raw: &[(u32, u64, u32, Vec<u8>)],
 ) -> Result<(), BoxError> {
-    join_peer_with_spatial_baseline(stream, advertised, selected, extra, spatial_snapshot, raw, (5, 40)).await
+    join_peer_with_spatial_baseline(
+        stream,
+        advertised,
+        selected,
+        extra,
+        spatial_snapshot,
+        raw,
+        (5, 40),
+    )
+    .await
 }
 
 pub(super) async fn join_peer_with_spatial_baseline(
@@ -287,7 +296,11 @@ fn admission_rejects_each_missing_extension_prerequisite() -> Result<(), BoxErro
             advertised.push(extension);
             for missing in required {
                 let (client, mut server) = tokio::io::duplex(1024);
-                let selected = advertised.iter().copied().filter(|id| id != missing).collect::<Vec<_>>();
+                let selected = advertised
+                    .iter()
+                    .copied()
+                    .filter(|id| id != missing)
+                    .collect::<Vec<_>>();
                 let peer = tokio::spawn(async move {
                     read_frame(&mut server).await?;
                     // Encode the common header and construct field 10 independently.
@@ -333,4 +346,13 @@ fn admission_rejects_each_missing_extension_prerequisite() -> Result<(), BoxErro
         }
         Ok(())
     })?
+}
+
+#[test]
+fn advertised_capability_ids_are_strictly_ascending() {
+    assert!(
+        CLIENT_SUPPORTED_CAPABILITIES
+            .windows(2)
+            .all(|pair| pair[0] < pair[1])
+    );
 }
