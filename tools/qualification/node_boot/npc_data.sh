@@ -7,7 +7,7 @@ node_boot_stage_npc_data() {
     # The privileged runner stages as the operator and serves as a separate user.
     umask 022
     python3 "$GAME_SOURCE/deploy/synology-game/stage_npc_data.py" \
-      "$GAME_SOURCE/deploy/synology-game/npc-data.pin.json" "$GAME_SOURCE" "$WORK/npc-data" >/dev/null
+      "$GAME_SOURCE/deploy/synology-game/npc-data.pin.json" "$GAME_SOURCE" "$WORK/npc-data"
   )
   "${as_operator[@]}" mv -- "$WORK/npc-data" "$BASE/npc-data"
   NODE_NPC_ARGS=(--npc-data-project "$BASE/npc-data/content/world"

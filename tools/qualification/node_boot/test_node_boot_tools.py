@@ -299,6 +299,14 @@ class ClassARowWiringTests(unittest.TestCase):
         self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
 
 class KnobTests(unittest.TestCase):
+    def test_world_bundle_stages_the_pinned_npc_catalogue(self):
+        setup = section("MAP_REVISION=map-s3b-1", 'install_owned "$SERVICE_UID"')
+        self.assertIn(
+            'source "$GAME_SOURCE/tools/qualification/node_boot/npc_data.sh"\n'
+            '  node_boot_stage_npc_data\nfi',
+            setup,
+        )
+
     def test_world_node_launch_passes_pinned_npc_catalogue(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
