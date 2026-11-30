@@ -84,6 +84,19 @@ mod hotkey_equip_transport;
 #[path = "features/0004-item-view-move/protocol.rs"]
 pub mod item_movement;
 mod join;
+/// Negotiated player and own-actor observation codecs used with `Session::gated_command`.
+pub mod live_status {
+    pub use oteryn_protocol_oteryn::actor_spell::{
+        CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_MANA_SHIELD_REMAINING,
+        decode_mana_shield_remaining,
+    };
+    pub use oteryn_protocol_oteryn::attack::decode_attack_target_intent as decode_follow_state;
+    pub use oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE;
+    pub use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_PLAYER_STATUS_V1, COMMAND_TYPE_PLAYER_STATUS_QUERY, PlayerPresence,
+        PlayerStatus, decode_player_status_query, encode_player_status_query,
+    };
+}
 mod map_transport;
 mod outcomes;
 mod player_trade_transport;
@@ -111,7 +124,7 @@ use join::JoinAcceptance;
 pub use oteryn_protocol_oteryn::coin_market;
 pub use oteryn_protocol_oteryn::coin_transfer;
 pub use oteryn_protocol_oteryn::depot::{
-    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply,
+    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
 };
 /// Guild command and query wire values for the selected client feature.
 pub use oteryn_protocol_oteryn::guild;
@@ -153,15 +166,14 @@ pub use chat_extended::{
     ChannelListExtension, ChannelNotice, ChannelNoticeKind, ChannelParticipants, LineExtra,
     NoticeEntry,
 };
-use oteryn_protocol_oteryn::actor_spell::{
-    self, AimedSpellCastIntent, SpellAimMode, SpellCastIntent,
-};
+use oteryn_protocol_oteryn::actor_spell::{self, AimedSpellCastIntent, SpellAimMode};
 /// Spell types a client names when it casts and draws vitals: re-exported so the client needs no
 /// direct `protocol-oteryn` edge (ADR-0020 section 1).
 pub use oteryn_protocol_oteryn::actor_spell::{
-    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, SpellCastDisposition, SpellTarget,
+    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, SpellCastDisposition, SpellCastIntent, SpellTarget,
     SpellTargetPosition,
 };
+pub use oteryn_protocol_oteryn::actor_spell_v2;
 use oteryn_protocol_oteryn::attack::{self, CAPABILITY_ATTACK_V1};
 /// The capability-17 attack types a client sends and draws from, re-exported so it needs no
 /// direct `protocol-oteryn` edge (ADR-0020 section 1).
@@ -284,6 +296,7 @@ use std::fmt;
 use std::future::Future;
 use std::io;
 use std::num::NonZeroU32;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub use vip_presence::expire_vip_presence;
@@ -308,7 +321,7 @@ use capability_support::{capability_of_domain, gated_routes};
 pub const STEP_RETRY_ATTEMPTS: u32 = 4;
 pub const STEP_RETRY_INITIAL_BACKOFF: Duration = Duration::from_millis(100);
 
-/// A state domain of a selected capability from the join snapshot, payload undecoded.
+/// A state domain's snapshot metadata and undecoded payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatedSnapshot {
     pub domain_id: u32,
@@ -394,6 +407,7 @@ pub struct Session<S> {
     duplicates: Vec<DuplicateOutcome>,
     last_probe_id: u64,
     selected_capabilities: Vec<u32>,
+    admission_snapshots: Option<Arc<[GatedSnapshot]>>,
     gated_snapshots: Vec<GatedSnapshot>,
     actor_cooldown_snapshot: Option<ActorCooldownUpdate>,
     gated_revisions: Vec<(u32, u64)>,

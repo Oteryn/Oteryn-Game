@@ -47,6 +47,7 @@ pub struct ExerciseCheckpoint {
     pub spent: u32,
     pub family: usize,
     pub gain_per_charge: u64,
+    pub rate_at_unix_seconds: i64,
 }
 #[derive(Debug, Clone)]
 pub struct ExerciseCommitted {
@@ -206,8 +207,10 @@ impl DurabilityRoot {
                 let result=ExerciseCommitted {revision:CharacterRevision::new(row.try_get::<String,_>("committed_character_revision")?.parse().map_err(unavailable)?).map_err(unavailable)?,build:DurableBuildState::stored(&stored,"vocation", "")?,weapon:TrainingWeapon {revision:row.try_get::<String,_>("weapon_revision")?.parse().map_err(unavailable)?,charges:u32::try_from(row.try_get::<i32,_>("charges_after")?).map_err(unavailable)?}};
                 tx.commit(deadline).await?;return Ok(result);
             }
+            use oteryn_gameplay_foundation::scheduled_events::{rates_at, scale_gain};
+            let rate = rates_at(request.rate_at_unix_seconds).skill;
             if !context.rates.enabled || request.family>6 || request.spent==0 || request.spent>request.before.charges
-                || !context.rates.dummies.values().any(|percentage| context.rates.exercise_gain(request.family,*percentage)==Ok(request.gain_per_charge))
+                || !context.rates.dummies.values().any(|percentage| context.rates.exercise_gain(request.family,*percentage).map(|gain| scale_gain(gain,rate))==Ok(request.gain_per_charge))
                 || request.definition.full.remaining_ms().is_some() {return Err(DurabilityError::Unavailable);}
             assert_gameplay_fence(&mut tx,&fence,&node).await?.map_err(unavailable)?;
             let before=load_build(&mut tx,fence.character_id).await?;
@@ -243,5 +246,51 @@ impl DurabilityRoot {
             tx.commit(deadline).await?;
             Ok(ExerciseCommitted {revision,build:after,weapon:TrainingWeapon {revision:weapon_revision,charges:remaining}})
         }) }).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oteryn_gameplay_foundation::scheduled_events::{
+        NEUTRAL_RATE, Schedule, current_rates, test_clock,
+    };
+    use oteryn_gameplay_progression::loop_training::TrainingRates;
+
+    #[test]
+    fn exercise_training_stays_unmultiplied_during_events() -> Result<(), String> {
+        let rates = TrainingRates::from_json(include_bytes!(
+            "../../../../../rulesets/training/crystal-201189f-v1.json"
+        ))
+        .map_err(|error| format!("{error:?}"))?;
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"double skill","startdate":"01/01/2030","enddate":"01/02/2030",
+                "ingame":{"skillrate":200}}]}"#,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        const START: i64 = 1_893_456_000;
+        let exercise_gains = || {
+            rates
+                .weapons
+                .values()
+                .flat_map(|weapon| {
+                    rates
+                        .dummies
+                        .values()
+                        .map(|&percent| rates.exercise_gain(weapon.family, percent))
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| format!("{error:?}"))
+        };
+        let outside = {
+            let _clock = test_clock::set(schedule.clone(), START - 1);
+            assert_eq!(current_rates().skill, NEUTRAL_RATE);
+            exercise_gains()?
+        };
+        assert!(!outside.is_empty());
+
+        let _clock = test_clock::set(schedule, START);
+        assert_eq!(current_rates().skill, 2 * NEUTRAL_RATE);
+        assert_eq!(exercise_gains()?, outside);
+        Ok(())
     }
 }

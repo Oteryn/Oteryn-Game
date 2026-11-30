@@ -277,7 +277,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut at = from;
     for direction in path {
         let expected = destination(world, at, direction).ok_or("missing planned landing")?;
-        at = harness_support::route_step(&mut client, direction, expected).await?;
+        harness_support::route_step_expected(&mut client, direction, expected).await?;
+        at = expected;
         verdict::Harness::global().progress("walk");
     }
     // Global House auction rules let the bidder choose a maximum bounded by bank funds.

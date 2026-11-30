@@ -17,6 +17,7 @@ impl<S: SessionStream> Session<S> {
         deadline: Duration,
         appearance_items: Option<AppearanceItemDictionary<'_>>,
         mut accepted_fields: JoinAcceptance,
+        mut frames: Option<&mut Vec<Vec<u8>>>,
     ) -> Result<Self, SessionError> {
         let session_generation = accepted_fields.connection_generation;
         let selected_capabilities = accepted_fields.selected_capabilities.clone();
@@ -55,8 +56,17 @@ impl<S: SessionStream> Session<S> {
             return Err(FoundationProtocolError::MalformedEnvelope.into());
         }
 
-        let assembled_body =
-            snapshot_transfer::read_body(&mut stream, deadline, session_generation, &begin).await?;
+        if let Some(frames) = frames.as_deref_mut() {
+            frames.push(begin_frame);
+        }
+        let assembled_body = snapshot_transfer::read_body_recording(
+            &mut stream,
+            deadline,
+            session_generation,
+            &begin,
+            frames,
+        )
+        .await?;
 
         let projected_scope = activity_scope::current_projection(
             &assembled_body,
@@ -115,6 +125,7 @@ impl<S: SessionStream> Session<S> {
             container_views,
             inventory_revision,
             container_revision,
+            admission_snapshots,
             mut gated_snapshots,
             actor_cooldown_snapshot,
             gated_revisions,
@@ -176,6 +187,14 @@ impl<S: SessionStream> Session<S> {
                     .map_err(|_| FoundationProtocolError::MalformedFrame)?,
             });
         }
+        if selected_capabilities.contains(&actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2) {
+            if events.len() >= MAX_QUEUED_EVENTS {
+                return Err(SessionError::EventQueueOverflow {
+                    limit: MAX_QUEUED_EVENTS,
+                });
+            }
+            events.push(SessionEvent::SpellParametersSelected);
+        }
         Ok(Self {
             bulletin: None,
             stream,
@@ -201,6 +220,7 @@ impl<S: SessionStream> Session<S> {
             duplicates: Vec::new(),
             last_probe_id: 0,
             selected_capabilities,
+            admission_snapshots,
             gated_snapshots,
             actor_cooldown_snapshot,
             gated_revisions,

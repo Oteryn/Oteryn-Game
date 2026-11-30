@@ -15,6 +15,7 @@ import monster_seven_spell_overlay as overlay
 import pegasus_feather_item_profile
 import qengine_reward_item_profiles as qengine
 import register_spell_families as registration
+import s06_golden_box_profile
 import soul_war_appearance_profiles as source_appearances
 from srx1_profile_updates import compact_item_record
 
@@ -112,6 +113,7 @@ class AcceptedOverlayTests(unittest.TestCase):
         successor_proofs = {
             elephant_corpse_profiles.PROOF,
             pegasus_feather_item_profile.PROOF,
+            s06_golden_box_profile.PROOF,
             "tools/content-schema/native-gameplay/engnpc2-slug-corpse-profiles.json",
             "tools/content-schema/native-gameplay/m42-hot-ingredient-profile.json",
             "tools/content-schema/native-gameplay/questpc5-parchment-profile.json",
@@ -176,6 +178,8 @@ class AcceptedOverlayTests(unittest.TestCase):
             45,
         )
         self.assertIn(qengine.PROOF, actual)
+        golden_box_proof = s06_golden_box_profile.PROOF
+        self.assertEqual(actual[golden_box_proof], (ROOT / golden_box_proof).read_bytes())
         self.assertEqual(
             json.loads(actual[item_details.WEIGHT_FACTS]),
             {
@@ -271,7 +275,7 @@ class AcceptedOverlayTests(unittest.TestCase):
             r
             for r in after["records"]
             if r["production_definition"]["production_key"]
-            not in registration.CONSUMABLE_PROFILE_KEYS
+            not in registration.POTION_KEYS
         ]
         for old, new in zip(before["records"], retained, strict=True):
             if (
@@ -286,9 +290,9 @@ class AcceptedOverlayTests(unittest.TestCase):
         added = [
             r
             for r in after["records"]
-            if r["production_definition"]["production_key"] in registration.CONSUMABLE_PROFILE_KEYS
+            if r["production_definition"]["production_key"] in registration.POTION_KEYS
         ]
-        self.assertEqual(len(added), 19)
+        self.assertEqual(len(added), 18)
         world = json.loads(
             (ROOT / "content/world/definitions/reference.json").read_bytes()
         )
@@ -373,12 +377,12 @@ class AcceptedOverlayTests(unittest.TestCase):
         sources = [
             r
             for r in json.loads(actual_read(world_path))["records"]
-            if r["identity"]["key"] in registration.CONSUMABLE_PROFILE_KEYS
+            if r["identity"]["key"] in registration.POTION_KEYS
         ]
         bindings = [
             b
             for b in json.loads(actual_read(bindings_path))["bindings"]
-            if b["target"]["key"] in registration.CONSUMABLE_PROFILE_KEYS
+            if b["target"]["key"] in registration.POTION_KEYS
         ]
         for operator in (
             "missing",

@@ -1873,10 +1873,13 @@ impl PreparedMagnitudeOwner {
             };
             let armor_value =
                 signed_round(f64::from(base) * (1.0 - f64::from(penetration) / 10000.0))?;
-            let blocked = if armor_value > 3 {
-                checked_draw(draw, armor_value / 2, armor_value - (armor_value % 2 + 1))?
+            // TibiaWiki's Armor Reduction bounds, as in ordinary weapon combat.
+            let minimum = armor_value / 2;
+            let maximum = (2 * minimum - 1).max(0);
+            let blocked = if minimum == maximum {
+                minimum
             } else {
-                i64::from(armor_value > 0)
+                checked_draw(draw, minimum, maximum)?
             };
             value = value.saturating_sub(blocked).max(0);
         }
@@ -2221,6 +2224,8 @@ mod tests {
     use crate::spell::Vocation;
     use crate::spell::cast::CharacterCastFacts;
     use crate::spell::native_combat::CombatPlan;
+
+    mod armor_reduction;
 
     fn id(n: u8) -> [u8; 16] {
         let mut id = [n; 16];
