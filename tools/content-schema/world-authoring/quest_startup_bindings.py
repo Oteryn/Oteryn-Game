@@ -19,6 +19,8 @@ CAPTURE = Path(
 )
 SUMMARY = "tools/content-schema/world-authoring/samples/world-base-capture-v1.json"
 SPECS = (
+    *(("item.lua", "ItemUnique", uid, "unique") for uid in range(2150, 2181)),
+    *(("chest.lua", "ChestUnique", uid, "unique") for uid in range(1300, 1310)),
     ("tile.lua", "TileAction", 50022, "action"),
     ("teleport.lua", "TeleportAction", 50022, "action"),
     # Adventurers' Guild exits (adventurers_guild.lua).

@@ -2153,6 +2153,7 @@ pub fn record_creature_kill(
         .map(|identity| identity.firing_id);
     let daily_boost = runtime.daily_boost().cloned();
     // Freeze the principal's Prey boost on the death turn, before any command can reroll it.
+    let first_projection = !runtime.retains_corpse_projection(target);
     if crate::combat::project_fixed_one_creature_death(&mut runtime.borrow_combat_death(), target)
         .is_err()
     {
@@ -2173,6 +2174,14 @@ pub fn record_creature_kill(
         refuse("no_loot_binding", "unknown");
         return;
     };
+    if wild
+        && first_projection
+        && let Some(states) = sink.prey
+    {
+        states
+            .quest_combat_gates
+            .record(runtime, target, &creature, now_ms);
+    }
     if wild && let Some(states) = sink.prey {
         states.encounter_phases.shared_deaths.note_death(
             runtime,

@@ -762,6 +762,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if blocked && callback.effects.requires_no_pz_lock {
             return UseDisposition::NotPossible;
         }
+        if !states
+            .quest_combat_gates
+            .allows(runtime, callback, self.owner_now().get() / 1_000)
+        {
+            let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
+                return UseDisposition::Rejected;
+            };
+            // A durable attempt admitted while the window was open must settle
+            // even if its acknowledgment arrives after the window closes.
+            let retry = records.get(&session).is_some_and(|pending| {
+                pending.actor == actor
+                    && pending.cause == cause
+                    && pending.expected == expected
+                    && pending.callback == callback.key
+                    && pending.key == key
+                    && pending.revision == expected_revision
+                    && pending.context.is_some()
+            });
+            if !retry {
+                if records
+                    .get(&session)
+                    .is_some_and(|pending| pending.context.is_none() && pending.cause == cause)
+                {
+                    records.remove(&session);
+                }
+                return UseDisposition::Rejected;
+            }
+        }
         let mut destination = if close && callback.opening_only {
             None
         } else {

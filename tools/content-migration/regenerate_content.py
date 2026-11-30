@@ -176,6 +176,7 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/inquisition_wards.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/targuna_arrival.py", "--check"],
@@ -1117,6 +1118,7 @@ def main() -> int:
             "--apply",
         ]
     )
+    run(["python3", "tools/content-schema/quest-authoring/inquisition_wards.py"])
     run(["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py"])
     run(["python3", "tools/content-schema/quest-authoring/targuna_arrival.py"])
     run(

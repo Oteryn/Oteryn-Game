@@ -186,6 +186,7 @@ pub struct ChannelSpellStates {
     pub(in crate::gameplay_transport) next_map_initialization_pass_us: u64,
     pub(in crate::gameplay_transport) next_party_deadline_pass_us: u64,
     pub(in crate::gameplay_transport) monster_summons: crate::monster_summon::NativeSummonOwner,
+    pub(super) quest_combat_gates: super::quest_callbacks::personal_encounter::CombatGates,
     pub(super) soul_war_callbacks: super::soul_war_callbacks::SoulWarCallbacks,
     pub(super) cloak_blood_steps: Vec<std::sync::Arc<super::soul_war_cloak_blood::step::PendingBloodStep>>,
     /// Routing hint only; SQL re-proves the actual pool and its source at entry.
@@ -372,6 +373,7 @@ impl Default for ChannelSpellStates {
             monster_chains: None,
             monster_composed: Default::default(),
             monster_summons: Default::default(),
+            quest_combat_gates: Default::default(),
             soul_war_callbacks: Default::default(),
             cloak_blood_steps: Vec::new(),
             cloak_blood_cells: Default::default(),
