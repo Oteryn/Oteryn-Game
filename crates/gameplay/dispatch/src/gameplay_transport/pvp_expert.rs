@@ -123,47 +123,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         connection_generation: u64,
         requested: Option<ExpertFightModes>,
     ) -> Result<Option<ExpertFightModes>, DurabilityError> {
-        let Some((fence, world, black)) =
-            self.expert_context(session, connection_generation).await?
-        else {
-            return Ok(None);
-        };
         #[cfg(test)]
-        super::character_gameplay_fence::test_pause::after_read(
-            super::character_gameplay_fence::test_pause::Read::Expert,
-        )
-        .await;
-        // The observation can race a mode command. Read the flags and normalize
-        // them in the same runtime turn that publishes the result.
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
-        if !current_actor(&runtime, actor, &fence)
-            || !super::character_gameplay_fence::current_activity_connection(self, actor, &fence)
-        {
-            return Ok(None);
-        }
-        if states.get(&runtime, actor, session).is_none() {
-            return Ok(None);
-        }
-        let mut modes = requested.unwrap_or_else(|| attack.expert_modes(actor, session));
-        match world {
-            WorldPvpType::Hardcore => {
-                modes.expert = ExpertMode::RedFist;
-                modes.modes.secure = false;
-            }
-            WorldPvpType::Optional => modes.expert = ExpertMode::Dove,
-            WorldPvpType::Open if black && modes.expert == ExpertMode::RedFist => {
+        let mut pause_read = true;
+        loop {
+            let Some((fence, world, black)) =
+                self.expert_context(session, connection_generation).await?
+            else {
+                return Ok(None);
+            };
+            #[cfg(test)]
+            if std::mem::take(&mut pause_read) {
+                use super::character_gameplay_fence::test_pause::Read;
                 if requested.is_some() {
-                    return Ok(None);
+                    super::character_gameplay_fence::test_pause::after_read(Read::ExpertCommand)
+                        .await;
                 }
-                modes.expert = ExpertMode::Dove;
+                super::character_gameplay_fence::test_pause::after_read(Read::Expert).await;
             }
-            WorldPvpType::Open => {}
+            // The observation can race a mode command. Read the flags and normalize
+            // them in the same runtime turn that publishes the result.
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            let Ok(mut attack) = self.states.attack.try_lock() else {
+                drop(states);
+                drop(runtime);
+                drop(self.states.attack.lock().await);
+                continue;
+            };
+            if !current_actor(&runtime, actor, &fence)
+                || !super::character_gameplay_fence::current_activity_connection(
+                    self, actor, &fence,
+                )
+            {
+                return Ok(None);
+            }
+            if states.get(&runtime, actor, session).is_none() {
+                return Ok(None);
+            }
+            let mut modes = requested.unwrap_or_else(|| attack.expert_modes(actor, session));
+            match world {
+                WorldPvpType::Hardcore => {
+                    modes.expert = ExpertMode::RedFist;
+                    modes.modes.secure = false;
+                }
+                WorldPvpType::Optional => modes.expert = ExpertMode::Dove,
+                WorldPvpType::Open if black && modes.expert == ExpertMode::RedFist => {
+                    if requested.is_some() {
+                        return Ok(None);
+                    }
+                    modes.expert = ExpertMode::Dove;
+                }
+                WorldPvpType::Open => {}
+            }
+            return Ok(attack
+                .set_expert_modes(&runtime, actor, session, modes)
+                .then_some(modes));
         }
-        Ok(attack
-            .set_expert_modes(&runtime, actor, session, modes)
-            .then_some(modes))
     }
 }
 

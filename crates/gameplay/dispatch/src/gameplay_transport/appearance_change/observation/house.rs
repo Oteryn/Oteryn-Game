@@ -48,6 +48,9 @@ pub(in crate::gameplay_transport::appearance_change) async fn read_state(
             ),
         ) => Err(super::ReadFailure::Durable(error)),
         Err(AppearanceWriteError::Fence(
+            crate::durability::character_progression::CharacterProgressionError::CharacterRevisionMismatch,
+        )) => Err(super::ReadFailure::RevisionChanged),
+        Err(AppearanceWriteError::Fence(
             crate::durability::character_progression::CharacterProgressionError::RespawnPending,
         )) => Err(super::ReadFailure::RespawnPending),
         Err(_) => Ok(None),

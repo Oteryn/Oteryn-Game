@@ -15,7 +15,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         | Case::ResidentLetter
         | Case::ResidentMail
         | Case::ResidentMount
-        | Case::ResidentAppearanceRevoked
+        | Case::ResidentAppearanceRevoked | Case::ResidentAppearanceBusy
         | Case::ResidentQuest => (
             "oteryn:item.tibia.i3505".into(),
             "oteryn:item.tibia.i3505".into(),
@@ -96,7 +96,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         )?
     } else if matches!(
         case,
-        Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked
+        Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked | Case::ResidentAppearanceBusy
     ) {
         super::super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
@@ -115,7 +115,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     };
     let cosmetics = if matches!(
         case,
-        Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked
+        Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked | Case::ResidentAppearanceBusy
     ) {
         let mut packet = cosmetics_test_packet();
         packet["authoring"]["document"]["content_revision"] = "content-1".into();
@@ -208,7 +208,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ResidentTimedEquip(_)
             | Case::ResidentMount
             | Case::ResidentTick
-            | Case::ResidentAppearanceRevoked
+            | Case::ResidentAppearanceRevoked | Case::ResidentAppearanceBusy
     ) {
         super::super::tutorial_vitals_fixture::publish_native_activation(h, &native_pin).await?;
     }
@@ -218,7 +218,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ResidentTimedEquip(_)
             | Case::ResidentMount
             | Case::ResidentTick
-            | Case::ResidentAppearanceRevoked
+            | Case::ResidentAppearanceRevoked | Case::ResidentAppearanceBusy
     ) {
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
@@ -337,7 +337,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::ResidentLetter => &[4, 6, 15, 49, 86, 115, 508, 509, 511, 596],
         Case::ResidentMail => &[4, 6, 86, 115],
         Case::ResidentEquip | Case::ResidentTimedEquip(_) => &[4, 6, 12, 15, 86],
-        Case::ResidentMount | Case::ResidentAppearanceRevoked => &[6, 13, 25, 49, 86, 502],
+        Case::ResidentMount | Case::ResidentAppearanceRevoked | Case::ResidentAppearanceBusy => &[6, 13, 25, 49, 86, 502],
         Case::ResidentQuest => &[6, 49, 86, 500],
         Case::Carried | Case::Foreign => &[4, 6, 15, 49, 86],
     };
@@ -345,7 +345,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         owner.offered_capabilities(),
         matches!(
             case,
-            Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked
+            Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked | Case::ResidentAppearanceBusy
         ),
     );
     let offered = crate::gameplay_transport::server_info::offered(&offered, true);
@@ -394,7 +394,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ResidentEquip
             | Case::ResidentTimedEquip(_)
             | Case::ResidentMount
-            | Case::ResidentAppearanceRevoked
+            | Case::ResidentAppearanceRevoked | Case::ResidentAppearanceBusy
             | Case::ResidentQuest
             | Case::Decoration(_, _)
             | Case::NativeNoop(_)
@@ -467,6 +467,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             sqlx::query("INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING")
                 .bind(id(42).as_slice()).bind(HOUSE).bind(position).execute(&h.pool).await?;
         }
+    }
+    if case == Case::ResidentAppearanceBusy {
+        return super::super::house_resident_reads_fixtures::appearance_busy(h, &owner, admitted).await;
     }
     if case == Case::ResidentAppearanceRevoked {
         return super::super::house_resident_reads_fixtures::appearance_revoked(h, &owner, admitted).await;

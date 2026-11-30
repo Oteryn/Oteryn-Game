@@ -15,6 +15,7 @@ struct DepartingPeer<'o, 'a, 'f, 's> {
     session: GameSessionId,
     armed: Cell<bool>,
     skipped: Cell<bool>,
+    revision_writer: Option<&'o Harness>,
 }
 impl FreshAdmissionAuthority for DepartingPeer<'_, '_, '_, '_> {
     async fn observe_character_inventory(
@@ -60,7 +61,25 @@ impl FreshAdmissionAuthority for DepartingPeer<'_, '_, '_, '_> {
         empty: bool,
         entities: Vec<appearance::EntityRef>,
     ) -> Result<Observation, ObservationError> {
-        if self.armed.replace(false) {
+        let armed = self.armed.replace(false);
+        if armed && let Some(harness) = self.revision_writer {
+            use crate::gameplay_transport::character_gameplay_fence::test_pause::{Pause, READ_PAUSE, Read};
+            let pause = std::sync::Arc::new(Pause::for_session(self.session));
+            let observation = READ_PAUSE.scope(
+                (Read::Appearance, pause.clone()),
+                self.owner.appearance_observation_projected_result(actor, session, empty, entities),
+            );
+            let bump_revision = async {
+                pause.reached.notified().await;
+                let result = bump_peer_appearance_revision(harness).await;
+                pause.resume.notify_one();
+                result
+            };
+            let (observation, revision) = tokio::join!(observation, bump_revision);
+            revision.map_err(|_| ObservationError::Unavailable)?;
+            return observation;
+        }
+        if armed {
             let peer = appearance::EntityRef {
                 identity: self.peer.placement_identity(),
                 generation: self.peer.actor_local_generation(),
@@ -92,14 +111,36 @@ impl FreshAdmissionAuthority for DepartingPeer<'_, '_, '_, '_> {
     }
 }
 
+async fn bump_peer_appearance_revision(harness: &Harness) -> TestResult {
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    for statement in [
+        "UPDATE game_character_roots SET character_revision=character_revision+1 WHERE character_id=encode($1,'hex')::uuid",
+        "UPDATE game_character_progression_state SET character_revision=character_revision+1 WHERE character_id=encode($1,'hex')::uuid",
+    ] {
+        let changed = sqlx::query(statement).bind(id(41).as_slice()).execute(&mut *tx).await?;
+        assert_eq!(changed.rows_affected(), 1);
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+#[test]
+fn appearance_revision_race_keeps_visible_peer_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::item_look_fixtures::large_stack(|| scenario(true))
+}
+
 #[test]
 fn appearance_census_departure_race_keeps_live_connection_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::item_look_fixtures::large_stack(scenario)
+    super::item_look_fixtures::large_stack(|| scenario(false))
 }
-fn scenario() -> TestResult {
+fn scenario(change_revision: bool) -> TestResult {
     use super::appearance_change_postgres_fixtures::observer_visibility_tests;
     run(async |admin| {
         let harness = Harness::create_appearance(admin, "appearance_census_departure").await?;
@@ -191,6 +232,7 @@ fn scenario() -> TestResult {
             session: dependencies.admitted.game_session_id,
             armed: Cell::new(false),
             skipped: Cell::new(false),
+            revision_writer: change_revision.then_some(&harness),
         };
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         tokio::time::timeout(Duration::from_secs(10), async {
@@ -206,8 +248,17 @@ fn scenario() -> TestResult {
                 end = &mut serving => return Err(format!("census departure disconnected observer: {end:?}").into()),
                 value = read_appearance_mappings(&mut client) => value?,
             };
-            assert_eq!(forgotten.forgets, vec![dead]);
-            assert!(projection.skipped.get());
+            if change_revision {
+                assert!(forgotten.forgets.is_empty(), "a changed revision must keep the visible peer");
+                let before = initial.bindings.iter().find(|binding| binding.entity == dead)
+                    .ok_or("initial peer appearance binding")?;
+                assert!(forgotten.upserts.iter().any(|binding|
+                    binding.entity == dead && binding.root_revision == before.root_revision + 1
+                ));
+            } else {
+                assert_eq!(forgotten.forgets, vec![dead]);
+                assert!(projection.skipped.get());
+            }
             // A later visibility pass still answers a live peer's liveness ACK.
             use tokio::io::{AsyncReadExt, AsyncWriteExt};
             loop {
@@ -231,7 +282,11 @@ fn scenario() -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        eprintln!("PG_EXECUTED appearance_census_departure skipped=1 connection_live=1");
+        if change_revision {
+            eprintln!("PG_EXECUTED appearance_revision_race peer_visible=1");
+        } else {
+            eprintln!("PG_EXECUTED appearance_census_departure skipped=1 connection_live=1");
+        }
         harness.cleanup().await
     })
 }

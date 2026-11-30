@@ -2788,15 +2788,23 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut tx=item_tx::begin_spell_owner_transaction(holder,deadline).await?;
             let authority=item_tx::assert_spell_item_authority_in_transaction(&mut tx,permit,owner.root,owner.character,
                 owner.holder,&item_fence,command,content.source_digest()).await.map_err(|_|DurabilityError::Unavailable)?;
-            // The item transaction holds admission and the Character fence during
-            // the skull sample. Rebuild live cast facts after taking the runtime turn.
-            let (corpse_restrictions, attack_target, pvp_modes) = if corpse_cast {
-                let restrictions = native_companion_item_cast::read_corpse_restrictions(
+            // Observe both durable restriction samples before taking the runtime.
+            // The final live proof, cast preparation and slot reservation then
+            // share one runtime turn.
+            let (prepare_restrictions, corpse_restrictions, attack_target, pvp_modes) = if corpse_cast {
+                let prepare_restrictions = native_companion_item_cast::read_corpse_restrictions(
                     &mut tx, owner.root, &authority,
                 ).await?;
                 #[cfg(test)]
                 super::super::character_gameplay_fence::test_pause::after_read(
                     super::super::character_gameplay_fence::test_pause::Read::Companion,
+                ).await;
+                let restrictions = native_companion_item_cast::read_corpse_restrictions(
+                    &mut tx, owner.root, &authority,
+                ).await?;
+                #[cfg(test)]
+                super::super::character_gameplay_fence::test_pause::after_read(
+                    super::super::character_gameplay_fence::test_pause::Read::CompanionReread,
                 ).await;
                 let runtime = owner.runtime.lock().await;
                 let states = owner.states.spell_states.lock().await;
@@ -2815,11 +2823,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let attack_target = legacy.as_ref().and_then(|r| r.creature).or(state.target);
                 let pvp_modes = attack.expert_modes(actor, session);
                 *guards = Some((runtime, states, objects));
-                (restrictions, attack_target, pvp_modes)
+                (prepare_restrictions, restrictions, attack_target, pvp_modes)
             } else {
-                (None, attack_target, pvp_modes)
+                (None, None, attack_target, pvp_modes)
             };
-            let retained_attempt = pending.is_some();
             let owned = {
                 let (runtime,states,objects)=match guards.as_mut(){
                     Some((runtime,states,objects))=>(&mut **runtime,&mut **states,&**objects),
@@ -2897,7 +2904,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         }
                     } else if native_companion_item_cast::applicable(spell) {
                         native_companion_item_cast::prepare(&mut tx,owner.root,&authority,runtime,states,room,objects,content,&owned,
-                            owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),corpse_restrictions.as_ref()).await
+                            owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),prepare_restrictions.as_ref()).await
                     } else if native_world_item_cast::applicable(spell) {
                         native_world_item_cast::prepare(&mut tx,owner.root,&authority,runtime,states,room,objects,content,&owned,
                             owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),&mut draw).await
@@ -2962,37 +2969,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     *pending=Some(PendingNativeCast{actor,session,intent,rune,legacy:legacy.clone(),parameter:parameter.clone(),fence,prepared,owned:owned.clone(),request,bounty_leech});
                 }
                 owned
-            };
-            // Keep both restriction samples in the item transaction. Commit-time
-            // target, rune, player and combat checks run in the next runtime turn.
-            let (corpse_restrictions, pvp_modes) = if corpse_cast {
-                *guards = None;
-                let restrictions = native_companion_item_cast::read_corpse_restrictions(
-                    &mut tx, owner.root, &authority,
-                ).await?;
-                #[cfg(test)]
-                super::super::character_gameplay_fence::test_pause::after_read(
-                    super::super::character_gameplay_fence::test_pause::Read::CompanionReread,
-                ).await;
-                let runtime = owner.runtime.lock().await;
-                let states = owner.states.spell_states.lock().await;
-                let objects = owner.door.lock().await;
-                let attack = owner.states.attack.lock().await;
-                if !super::super::pvp_expert::current_actor(&runtime, actor, &item_fence)
-                    || !super::super::character_gameplay_fence::current_activity_connection(owner, actor, &item_fence)
-                    || runtime.content_pin().server_artifact_digest() != content.source_digest()
-                {
-                    if !retained_attempt {
-                        *pending = None;
-                        return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected()));
-                    }
-                    return Err(DurabilityError::Unavailable);
-                }
-                let modes = attack.expert_modes(actor, session);
-                *guards = Some((runtime, states, objects));
-                (restrictions, modes)
-            } else {
-                (None, pvp_modes)
             };
             let verdict = {
                 let (runtime, states, objects) = guards.as_mut()

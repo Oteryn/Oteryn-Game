@@ -78,7 +78,7 @@ fn native_soulpit_scenario(
 enum G36Case {
     Entry,
     Dismount,
-    Interleave(Read, bool),
+    Interleave(Read, bool, bool),
     Constraint,
     FailedRead,
 }
@@ -99,27 +99,37 @@ fn g36_soulpit_wire_dismount_uses_activity_custody_postgres() -> TestResult {
 
 #[test]
 fn g36_soulpit_mount_rechecks_control_after_appearance_read_postgres() -> TestResult {
-    g36_soulpit_scenario(G36Case::Interleave(Read::Mount, false))
+    g36_soulpit_scenario(G36Case::Interleave(Read::Mount, false, false))
 }
 
 #[test]
 fn g36_soulpit_appearance_rechecks_control_after_read_postgres() -> TestResult {
-    g36_soulpit_scenario(G36Case::Interleave(Read::Appearance, false))
+    g36_soulpit_scenario(G36Case::Interleave(Read::Appearance, false, false))
 }
 
 #[test]
 fn g36_soulpit_appearance_rechecks_control_after_reread_postgres() -> TestResult {
-    g36_soulpit_scenario(G36Case::Interleave(Read::AppearanceReread, false))
+    g36_soulpit_scenario(G36Case::Interleave(Read::AppearanceReread, false, false))
 }
 
 #[test]
 fn g36_soulpit_expert_observation_rechecks_control_postgres() -> TestResult {
-    g36_soulpit_scenario(G36Case::Interleave(Read::Expert, false))
+    g36_soulpit_scenario(G36Case::Interleave(Read::Expert, false, false))
 }
 
 #[test]
 fn g36_soulpit_expert_command_rechecks_control_postgres() -> TestResult {
-    g36_soulpit_scenario(G36Case::Interleave(Read::Expert, true))
+    g36_soulpit_scenario(G36Case::Interleave(Read::Expert, true, false))
+}
+
+#[test]
+fn g36_soulpit_appearance_publisher_releases_runtime_on_spell_state_contention_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Interleave(Read::AppearanceReread, false, true))
+}
+
+#[test]
+fn g36_soulpit_expert_publisher_rechecks_control_after_attack_contention_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Interleave(Read::ExpertCommand, true, true))
 }
 
 #[test]
@@ -132,34 +142,43 @@ fn g36_soulpit_failed_read_is_retryable_postgres() -> TestResult {
     g36_soulpit_scenario(G36Case::FailedRead)
 }
 
+async fn g36_seed_expert_policy(
+    h: &Harness,
+    scope: crate::foundation::RuntimeScopeRefV1,
+) -> TestResult {
+    let store = crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(h.root.clone());
+    use crate::foundation::admission_authority_publication::{AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1};
+    let guard = store.load(&[AdmissionAuthorityGuardKeyV1::Runtime(scope)]).await?
+        .into_iter().next().flatten().ok_or("scope guard")?;
+    let AdmissionAuthorityGuardStateV1::Runtime { world_policy_revision, .. } = guard.state else {
+        return Err("scope guard must name the policy".into());
+    };
+    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING")
+        .bind(scope.world_id().as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'g36-expert-fixture') ON CONFLICT DO NOTHING")
+        .bind(scope.world_id().as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
+    Ok(())
+}
+
 async fn g36_interleave_read(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
     point: Read,
     setting_modes: bool,
+    hold_publisher: bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
     let actor = admitted.runtime_actor.ok_or("activity actor")?;
     let session = admitted.game_session_id;
     let generation = admitted.continuity.connection_generation;
-    if point == Read::Expert {
+    if matches!(point, Read::Expert | Read::ExpertCommand) {
         let scope = admitted.item_fence.ok_or("scope fence")?.runtime_scope;
-        let store = crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(h.root.clone());
-        use crate::foundation::admission_authority_publication::{AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1};
-        let guard = store.load(&[AdmissionAuthorityGuardKeyV1::Runtime(scope)]).await?
-            .into_iter().next().flatten().ok_or("scope guard")?;
-        let AdmissionAuthorityGuardStateV1::Runtime { world_policy_revision, .. } = guard.state else {
-            return Err("scope guard must name the policy".into());
-        };
-        sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING")
-            .bind(scope.world_id().as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
-        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'g36-expert-fixture') ON CONFLICT DO NOTHING")
-            .bind(scope.world_id().as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
+        g36_seed_expert_policy(h, scope).await?;
     }
     let pause = std::sync::Arc::new(Pause::default());
     let reading = READ_PAUSE.scope((point, pause.clone()), async {
-        match point {
+        let accepted = match point {
             Read::Mount => owner.mount(actor, UseCommand { game_session_id: session,
                 command_id: admitted.continuity.next_command_id, item_fence: admitted.item_fence }, false).await == Some(true),
             Read::Appearance | Read::AppearanceReread => owner.appearance_observation_projected_result(
@@ -171,17 +190,59 @@ async fn g36_interleave_read(
                 actor, session, generation, oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
             ).await.is_ok_and(|disposition| disposition == AttackIntentDisposition::Ok),
             Read::Expert => owner.observe_expert_modes(actor, session, generation).await.is_some(),
+            Read::ExpertCommand => {
+                use oteryn_protocol_oteryn::pvp_expert::{COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT, ExpertFightModes, encode_expert_fight_modes};
+                assert!(admitted.continuity.selected_capabilities.command_selected(COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT));
+                let command = admitted.continuity.next_command_id;
+                let (status, payload, _, _) = super::guild_wire_fixtures::exchange_capture(
+                    owner, &mut admitted, command, COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+                    |_| Ok(encode_expert_fight_modes(&ExpertFightModes::default())), false, &mut Vec::new(),
+                ).await?;
+                let disposition = oteryn_protocol_oteryn::attack::decode_attack_intent_result(&payload).map_err(debug)?;
+                assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Rejected);
+                disposition == AttackIntentDisposition::Ok
+            }
             Read::Companion | Read::CompanionReread => false,
-        }
+        };
+        Ok::<_, Box<dyn std::error::Error>>(accepted)
     });
     let mut reading = std::pin::pin!(reading);
     let accepted = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         tokio::select! {
             accepted = reading.as_mut() => {
-                return Err(format!("{point:?} finished before its read barrier (accepted={accepted})").into());
+                return Err(format!("{point:?} finished before its read barrier (result={accepted:?})").into());
             }
             () = pause.reached.notified() => {}
         }
+        let publication = if hold_publisher {
+            let spell_states = if point == Read::AppearanceReread {
+                Some(owner.states.spell_states.lock().await)
+            } else {
+                None
+            };
+            let attack = if point == Read::ExpertCommand {
+                Some(owner.states.attack.lock().await)
+            } else {
+                None
+            };
+            pause.resume.notify_one();
+            let result = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(reading.as_mut(), cx))
+            }).await;
+            {
+                let mut runtime = owner.runtime.try_lock().map_err(|_| "publisher held the runtime while waiting for state")?;
+                runtime.record_control_loss(actor, session, crate::foundation::ControlLossMark {
+                    epoch: 1,
+                    grace_deadline: i64::MAX,
+                }).map_err(debug)?;
+            }
+            drop(attack);
+            drop(spell_states);
+            match result {
+                std::task::Poll::Ready(accepted) => accepted,
+                std::task::Poll::Pending => reading.await,
+            }
+        } else {
         {
             let mut runtime = owner.runtime.try_lock().map_err(|_| "SQL held the activity runtime")?;
             runtime.record_control_loss(actor, session, crate::foundation::ControlLossMark {
@@ -190,7 +251,9 @@ async fn g36_interleave_read(
             }).map_err(debug)?;
         }
         pause.resume.notify_one();
-        Ok::<_, Box<dyn std::error::Error>>(reading.await)
+        reading.await
+        };
+        publication
     }).await??;
     assert!(!accepted, "{point:?} must re-prove player control before publishing");
     Ok(())
@@ -352,7 +415,7 @@ fn run_native_soulpit_scenario(
                 .map_err(debug)?;
             // Issue all ready/session proofs after native catalogue parsing.
             let needs_appearance = matches!(g36, Some(G36Case::Dismount | G36Case::Interleave(
-                Read::Mount | Read::Appearance | Read::AppearanceReread, _,
+                Read::Mount | Read::Appearance | Read::AppearanceReread, _, _,
             )));
             // Appearance requires a sex-bearing Character creation receipt.
             let h = if needs_appearance {
@@ -457,10 +520,19 @@ fn run_native_soulpit_scenario(
                 current.current_transport().ok_or("current transport")?;
             admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
             admitted.first_entry = FirstEntryOutcome::Positioned;
+            if matches!(g36, Some(G36Case::Interleave(Read::ExpertCommand, _, _))) {
+                g36_seed_expert_policy(
+                    &h, admitted.item_fence.ok_or("source scope fence")?.runtime_scope,
+                ).await?;
+            }
             // This native scene exercises inventory, combat, map, presentation,
             // Source surfaces/icons and their dependencies. Unrelated feature
             // providers are not installed by this focused fixture.
             let mut supported = vec![4,6,7,10,11,12,15,17,18,23,30,92,117,370,371,385];
+            if matches!(g36, Some(G36Case::Interleave(Read::ExpertCommand, _, _))) {
+                supported.push(oteryn_protocol_oteryn::pvp_expert::CAPABILITY_PVP_EXPERT_V1);
+                supported.sort_unstable();
+            }
             if matches!(g36, Some(G36Case::Dismount)) {
                 supported.extend([13, 25, oteryn_protocol_oteryn::actor_motion::CAPABILITY_ACTOR_MOTION_V1]);
                 supported.sort_unstable();
@@ -721,8 +793,8 @@ fn run_native_soulpit_scenario(
                         .get(fence.runtime_scope, fence.scope_ownership_generation.get())
                         .ok_or("native Instance")?;
                     let destination = owner.runtime_view(&registered);
-                    if let Some(G36Case::Interleave(point, setting_modes)) = g36 {
-                        g36_interleave_read(&h, &destination, admitted, point, setting_modes).await?;
+                    if let Some(G36Case::Interleave(point, setting_modes, hold_publisher)) = g36 {
+                        g36_interleave_read(&h, &destination, admitted, point, setting_modes, hold_publisher).await?;
                     } else {
                         use oteryn_protocol_oteryn::actor_motion::{COMMAND_TYPE_MOUNT, encode_mount};
                         assert!(admitted.continuity.selected_capabilities.command_selected(COMMAND_TYPE_MOUNT));

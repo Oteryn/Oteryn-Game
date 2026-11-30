@@ -177,6 +177,7 @@ pub(super) enum Case {
     ResidentEquip,
     ResidentTimedEquip(super::house_resident_reads_fixtures::ClockCase),
     ResidentAppearanceRevoked,
+    ResidentAppearanceBusy,
     ResidentMount,
     ResidentQuest,
     Nested,
@@ -207,7 +208,7 @@ pub(super) fn run_case(case: Case) -> TestResult {
                 let started = std::time::Instant::now();
                 let h = if matches!(
                     case,
-                    Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked
+                    Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked | Case::ResidentAppearanceBusy
                 ) {
                     Harness::create_appearance(admin, "house_balloon").await?
                 } else {

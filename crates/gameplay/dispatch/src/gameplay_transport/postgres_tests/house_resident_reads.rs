@@ -66,6 +66,11 @@ fn house_resident_revoked_appearance_postgres() -> TestResult {
 }
 
 #[test]
+fn house_resident_appearance_row_busy_keeps_socket_ingress_postgres() -> TestResult {
+    run_case(Case::ResidentAppearanceBusy)
+}
+
+#[test]
 fn house_resident_mount_and_dismount_visible_postgres() -> TestResult {
     run_case(Case::ResidentMount)
 }

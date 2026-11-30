@@ -102,6 +102,7 @@ pub(in crate::gameplay_transport) mod test_pause {
         Appearance,
         AppearanceReread,
         Expert,
+        ExpertCommand,
         Companion,
         CompanionReread,
     }
@@ -110,10 +111,36 @@ pub(in crate::gameplay_transport) mod test_pause {
     pub struct Pause {
         pub reached: tokio::sync::Notify,
         pub resume: tokio::sync::Notify,
+        session: Option<crate::foundation::GameSessionId>,
+        consumed: std::sync::atomic::AtomicBool,
+    }
+
+    impl Pause {
+        pub fn for_session(session: crate::foundation::GameSessionId) -> Self {
+            Self {
+                session: Some(session),
+                ..Self::default()
+            }
+        }
     }
 
     tokio::task_local! {
         pub static READ_PAUSE: (Read, Arc<Pause>);
+    }
+
+    pub async fn after_appearance_read(read: Read, session: crate::foundation::GameSessionId) {
+        if let Ok(Some(pause)) = READ_PAUSE.try_with(|(wanted, pause)| {
+            (*wanted == read
+                && pause.session.is_none_or(|wanted| wanted == session)
+                && (pause.session.is_none()
+                    || !pause
+                        .consumed
+                        .swap(true, std::sync::atomic::Ordering::Relaxed)))
+            .then(|| Arc::clone(pause))
+        }) {
+            pause.reached.notify_one();
+            pause.resume.notified().await;
+        }
     }
 
     pub async fn after_read(read: Read) {

@@ -73,6 +73,69 @@ pub(super) async fn appearance_revoked(
     Ok(())
 }
 
+pub(super) async fn appearance_busy(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use std::time::Duration;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = serve_admitted(
+            &mut server,
+            admitted,
+            owner,
+            LivenessPolicy { interval: Duration::from_millis(200), missed_limit: 1 },
+        ).await;
+        drop(server);
+        end
+    };
+    let observing = async {
+        loop {
+            let raw = super::item_look_fixtures::read_frame(&mut client).await?;
+            if decode_wire_envelope(&raw).map_err(debug)?.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let mut writer = h.pool.begin().await?;
+        sqlx::query("SELECT house_key FROM game_house_properties WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 FOR UPDATE")
+            .bind(id(42).as_slice())
+            .bind(super::house_balloon_fixtures::HOUSE)
+            .fetch_one(&mut *writer)
+            .await?;
+
+        // The House appearance service runs every second. Seven acknowledged probes
+        // also cover the following service turn while the property writer holds its row.
+        for _ in 0..7 {
+            tokio::time::timeout(Duration::from_millis(850), async {
+                loop {
+                    let raw = super::item_look_fixtures::read_frame(&mut client).await?;
+                    let envelope = decode_wire_envelope(&raw).map_err(debug)?;
+                    if envelope.message_type() == MessageType::LivenessProbe {
+                        let probe = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload()).map_err(debug)?;
+                        let ack = oteryn_protocol_oteryn::encode_liveness_ack(
+                            admitted.continuity.connection_generation, probe, 0,
+                        ).map_err(debug)?;
+                        crate::gameplay_transport::tcp_tls::write_frame(&mut client, &ack).await?;
+                        break;
+                    }
+                }
+                Ok::<_, Box<dyn std::error::Error>>(())
+            }).await.map_err(|_| "House appearance stalled ingress while the property was locked")??;
+        }
+        writer.rollback().await?;
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let (served, ()) = tokio::try_join!(async { Ok(serving.await) }, observing)?;
+        assert!(matches!(served, ConnectionEnd::AdmittedThenDisconnected(_)));
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }).await??;
+    Ok(())
+}
+
 pub(super) async fn presentation_exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,

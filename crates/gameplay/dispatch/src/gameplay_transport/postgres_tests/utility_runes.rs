@@ -64,6 +64,7 @@ enum Case {
     AnimateBlackSkull,
     AnimateControlLoss,
     AnimateControlLossOnReread,
+    AnimateConcurrentSpawn,
     NonCorpse,
 }
 
@@ -123,6 +124,11 @@ fn utility_runes_animate_rechecks_control_after_skull_reread_postgres() -> TestR
     scenario(Case::AnimateControlLossOnReread)
 }
 
+#[test]
+fn utility_runes_animate_uses_current_slot_after_concurrent_spawn_postgres() -> TestResult {
+    scenario(Case::AnimateConcurrentSpawn)
+}
+
 fn scenario(case: Case) -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -145,12 +151,13 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             | Case::AnimateBlackSkull
             | Case::AnimateControlLoss
             | Case::AnimateControlLossOnReread
+            | Case::AnimateConcurrentSpawn
             | Case::NonCorpse
             | Case::AnimateRat
             | Case::AnimateRatDragged
             | Case::AnimateRatSuccessor
     );
-    let committed = matches!(case, Case::Convince | Case::Animate) || rat;
+    let committed = matches!(case, Case::Convince | Case::Animate | Case::AnimateConcurrentSpawn) || rat;
     let harness =
         Harness::create_with_admission_seed(admin, "utility_runes", !rat, false)
             .await?;
@@ -640,17 +647,32 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     tokio::time::timeout(std::time::Duration::from_secs(60), async {
-        let (served, cast) = if matches!(case, Case::AnimateControlLoss | Case::AnimateControlLossOnReread) {
+        let (served, cast) = if matches!(case, Case::AnimateControlLoss | Case::AnimateControlLossOnReread | Case::AnimateConcurrentSpawn) {
             use crate::gameplay_transport::character_gameplay_fence::test_pause::{Pause, READ_PAUSE, Read};
             let point = if case == Case::AnimateControlLoss { Read::Companion } else { Read::CompanionReread };
             let pause = std::sync::Arc::new(Pause::default());
             let changing = async {
                 pause.reached.notified().await;
                 let mut runtime = owner.runtime.try_lock().map_err(|_| "skull read held the runtime")?;
-                runtime.record_control_loss(actor, session, crate::foundation::ControlLossMark {
-                    epoch: 1,
-                    grace_deadline: i64::MAX,
-                }).map_err(debug)?;
+                if case == Case::AnimateConcurrentSpawn {
+                    runtime.configure_boss_spawns(vec![crate::foundation::BossSpawn {
+                        key: "animate-concurrent-spawn".into(),
+                        creature: "oteryn:creature.rat".into(),
+                        position: MovementLocalPosition { y: CASTER.y - 2, ..CASTER },
+                        policy: oteryn_gameplay_content::content::BossPolicy::Respawn { min_s: 1, max_s: 1 },
+                        actor: None,
+                        cycle: 0,
+                        pending_claim: false,
+                    }]).map_err(debug)?;
+                    runtime.realize_boss_spawn("animate-concurrent-spawn", 1)
+                        .map_err(debug)?
+                        .ok_or("the concurrent boss must occupy the free slot")?;
+                } else {
+                    runtime.record_control_loss(actor, session, crate::foundation::ControlLossMark {
+                        epoch: 1,
+                        grace_deadline: i64::MAX,
+                    }).map_err(debug)?;
+                }
                 pause.resume.notify_one();
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
@@ -658,7 +680,9 @@ async fn run_case(admin: String, case: Case) -> TestResult {
                 async { Ok(join_two(READ_PAUSE.scope((point, pause.clone()), serving), casting).await) },
                 changing,
             )?;
-            owner.runtime.lock().await.restore_control(actor, session, 1).map_err(debug)?;
+            if case != Case::AnimateConcurrentSpawn {
+                owner.runtime.lock().await.restore_control(actor, session, 1).map_err(debug)?;
+            }
             (served, cast)
         } else {
             join_two(serving, casting).await
