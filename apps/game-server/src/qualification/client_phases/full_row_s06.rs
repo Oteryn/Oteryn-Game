@@ -161,6 +161,7 @@ pub(super) async fn wait_for_selection(
         }
         if let Some(selected) = &state.catalogue.selected
             && &selected.selection == requested
+            && selected.revision == committed
             && state.catalogue.root_revision == committed
         {
             let binding = own_binding(client, state)?;
@@ -272,8 +273,8 @@ pub(super) async fn assert_stored_selection(
     Ok(root.parse()?)
 }
 
-fn exact_relog_root(committed: u64, catalogue: u64, binding: u64) -> bool {
-    catalogue == committed && binding == committed
+fn exact_relog_root(committed: u64, durable: u64, catalogue: u64, binding: u64) -> bool {
+    durable == committed && catalogue == committed && binding == committed
 }
 
 async fn outfit_and_refusal(
@@ -955,6 +956,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             .map(|outfit| outfit.permitted_addons)
             .ne([mounted.addons])
         || !exact_relog_root(
+            committed,
             durable_root,
             persisted.catalogue.root_revision,
             persisted_binding.root_revision,
@@ -969,7 +971,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             .iter()
             .find(|outfit| outfit.key == mounted.outfit_key);
         return Err(format!(
-            "step=fresh-admission observed=new-session-{}-selected-{:?}-outfit-{:?}-mount-owned-{}-catalogue-root-{}-binding-root-{}-binding-selection-{:?}-look-{:?} need=mount-{mount}-exact-root-{durable_root}-selection-{selected_revision}",
+            "step=fresh-admission observed=new-session-{}-selected-{:?}-outfit-{:?}-mount-owned-{}-catalogue-root-{}-binding-root-{}-binding-selection-{:?}-look-{:?} durable-root={durable_root} need=mount-{mount}-exact-root-{committed}-selection-{selected_revision}",
             fresh.join_snapshot().game_session_id != previous,
             persisted.catalogue.selected,
             option,
@@ -1002,9 +1004,9 @@ mod tests {
 
     #[test]
     fn relog_rejects_agreement_on_an_unexpected_root() {
-        assert!(exact_relog_root(11, 11, 11));
-        assert!(!exact_relog_root(11, 15, 15));
-        assert!(!exact_relog_root(11, 11, 15));
+        assert!(exact_relog_root(11, 11, 11, 11));
+        assert!(!exact_relog_root(11, 15, 15, 15));
+        assert!(!exact_relog_root(11, 11, 11, 15));
     }
 
     #[test]
