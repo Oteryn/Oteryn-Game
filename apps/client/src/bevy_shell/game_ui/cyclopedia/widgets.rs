@@ -129,7 +129,8 @@ pub(super) fn render(
         .id();
     commands.entity(content).add_child(page);
     let (body, content) = (content, page);
-    for choice in Tab::ALL {
+    let credits = panel.kill_credits.selected.then_some(Tab::KillCredits);
+    for choice in Tab::ALL.into_iter().chain(credits) {
         let button = sized_button(
             commands,
             skin,

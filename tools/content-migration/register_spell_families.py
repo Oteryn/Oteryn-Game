@@ -1119,6 +1119,16 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
+    import crusher_item_profile
+
+    crusher_item_profile.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import drome_item_profiles
 
     drome_item_profiles.admit(
@@ -1970,6 +1980,7 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     import native_item_consumer_facts
 
     native_item_consumer_facts.apply(root, items, loot_admissions)
+    item_detail_source_facts.apply_global_shield_defence(items, capture)
     # The complete source closure must fit native_gameplay's Item-profile input
     # bound. Only the final active serialization is compact;
     # record order/values are unchanged and donor captures stay readable.

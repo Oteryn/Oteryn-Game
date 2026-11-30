@@ -17,7 +17,8 @@ pub const MAX_DAILY_REWARD_VIEW_BYTES: usize = 128;
 pub const MAX_DAILY_REWARD_RESULT_BYTES: usize = 20;
 
 use crate::charm_wire::{
-    CyclopediaWireError, WireResult, push_message_field, push_varint_field, read_uint32_fields,
+    CyclopediaWireError, WireResult, push_message_field, push_varint_field, read_uint32,
+    read_uint32_fields, read_varint, set_once,
 };
 
 /// One click; the server resolves day, tier and every reward amount.
@@ -66,7 +67,69 @@ pub struct DailyRewardWall {
     pub claim_enabled: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DailyRewardAccess {
+    pub remote_eligible: bool,
+    pub instant_access_tokens: u32,
+}
+
 impl DailyRewardWall {
+    pub fn decode(bytes: &[u8]) -> WireResult<Self> {
+        Self::from_fields(wall_fields(bytes)?)
+    }
+
+    pub fn decode_remote(bytes: &[u8]) -> WireResult<(Self, DailyRewardAccess)> {
+        let [
+            day,
+            streak,
+            jokers,
+            claimed,
+            enabled,
+            None,
+            Some(eligible),
+            Some(tokens),
+        ] = wall_fields(bytes)?
+        else {
+            return Err(CyclopediaWireError::Malformed);
+        };
+        Ok((
+            Self::from_fields([day, streak, jokers, claimed, enabled])?,
+            DailyRewardAccess {
+                remote_eligible: wall_bool(eligible)?,
+                instant_access_tokens: tokens,
+            },
+        ))
+    }
+
+    fn from_fields(fields: [Option<u32>; 5]) -> WireResult<Self> {
+        let [
+            Some(lane_day),
+            Some(streak),
+            Some(jokers),
+            Some(claimed),
+            Some(claim_enabled),
+        ] = fields
+        else {
+            return Err(CyclopediaWireError::Malformed);
+        };
+        let wall = Self {
+            lane_day: u8::try_from(lane_day).map_err(|_| CyclopediaWireError::Malformed)?,
+            streak,
+            jokers: u8::try_from(jokers).map_err(|_| CyclopediaWireError::Malformed)?,
+            claimed: wall_bool(claimed)?,
+            claim_enabled: wall_bool(claim_enabled)?,
+        };
+        wall.validate()?;
+        Ok(wall)
+    }
+
+    fn validate(self) -> WireResult<()> {
+        if !(1..=30).contains(&self.lane_day) || self.streak > 100_000 || self.jokers > 3 {
+            return Err(CyclopediaWireError::Malformed);
+        }
+        Ok(())
+    }
+
     pub fn encode_remote(
         self,
         remote_eligible: bool,
@@ -80,9 +143,7 @@ impl DailyRewardWall {
 
     /// V2 claim status; tier and reward amounts are resolved by the server.
     pub fn encode(self) -> WireResult<Vec<u8>> {
-        if !(1..=30).contains(&self.lane_day) || self.streak > 100_000 || self.jokers > 3 {
-            return Err(CyclopediaWireError::Malformed);
-        }
+        self.validate()?;
         let mut bytes = Vec::new();
         for (field, value) in [
             u64::from(self.lane_day),
@@ -97,6 +158,34 @@ impl DailyRewardWall {
             push_varint_field(&mut bytes, field as u64 + 1, value);
         }
         Ok(bytes)
+    }
+}
+
+fn wall_fields<const N: usize>(bytes: &[u8]) -> WireResult<[Option<u32>; N]> {
+    if bytes.len() > MAX_DAILY_REWARD_VIEW_BYTES {
+        return Err(CyclopediaWireError::LimitExceeded);
+    }
+    let mut cursor = 0;
+    let mut fields = [None; N];
+    while cursor < bytes.len() {
+        let key = read_varint(bytes, &mut cursor)?;
+        let field = usize::try_from(key >> 3).map_err(|_| CyclopediaWireError::Malformed)?;
+        if key & 7 != 0 || field == 0 {
+            return Err(CyclopediaWireError::Malformed);
+        }
+        let slot = fields
+            .get_mut(field - 1)
+            .ok_or(CyclopediaWireError::Malformed)?;
+        set_once(slot, read_uint32(bytes, &mut cursor)?)?;
+    }
+    Ok(fields)
+}
+
+fn wall_bool(value: u32) -> WireResult<bool> {
+    match value {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(CyclopediaWireError::Malformed),
     }
 }
 
