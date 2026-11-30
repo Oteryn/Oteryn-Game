@@ -210,6 +210,157 @@ pub(super) struct CallbackStates {
     batch_blockers: BTreeSet<TilePos>,
     presences: BTreeMap<u64, (TilePos, EntryId)>,
     naginata_picks: Vec<NaginataPick>,
+    mummy_projection: Option<(u8, bool, bool)>,
+}
+
+impl BundleFacts {
+    /// Select the exact native jar. A decorative jar of the same appearance
+    /// never acquires this position and top-level ordinal.
+    pub fn mummy_jar_step(&self, base: &super::super::WorldBase, key: u64) -> Option<u8> {
+        use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+        let (at, ordinal) = view::placement_of(key)?;
+        let step = mummy::bindings()?.jars.iter().position(|jar| {
+            let (x, y, floor) = jar.cell();
+            (
+                i32::from(at.x),
+                i32::from(at.y),
+                i16::from(at.floor),
+                ordinal,
+            ) == (x, y, floor, jar.ordinal)
+        })?;
+        self.exact_mummy_entry(base, at, ordinal, mummy::JAR)?;
+        u8::try_from(step).ok()
+    }
+
+    fn exact_mummy_entry(
+        &self,
+        base: &super::super::WorldBase,
+        at: TilePos,
+        ordinal: u8,
+        appearance: u16,
+    ) -> Option<EntryFacts> {
+        if self.house_tile(at) {
+            return None;
+        }
+        let tile = base.tile(at.x, at.y, at.floor)?;
+        let (&id, _) = tile
+            .ids()
+            .iter()
+            .zip(tile.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .nth(usize::from(ordinal))?;
+        // The projection may already own the callback mutex. Authenticate the
+        // immutable placement directly, without entering the composed view.
+        let facts = self.entry(at, ordinal, id, None, &RotationStates::default())?;
+        (facts.appearance_id == appearance).then_some(facts)
+    }
+
+    pub fn project_mummy_objects(
+        &self,
+        base: &super::super::WorldBase,
+        state: oteryn_gameplay_world_change::counter::ordered_use::State,
+        now_ms: u64,
+    ) -> bool {
+        use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+        let Some(bindings) = mummy::bindings() else {
+            return false;
+        };
+        let (wall, barrier) = mummy::walls(state, now_ms);
+        let stamp = (state.completed, wall, barrier);
+        let Ok(mut guard) = self.callbacks.lock() else {
+            return false;
+        };
+        if guard.mummy_projection == Some(stamp) {
+            return true;
+        }
+        let mut staged = (**guard).clone();
+        let position = |placement: &mummy::Placement| {
+            let (x, y, floor) = placement.cell();
+            Some(TilePos {
+                x: u16::try_from(x).ok()?,
+                y: u16::try_from(y).ok()?,
+                floor: i8::try_from(floor).ok()?,
+            })
+        };
+        for (index, jar) in bindings.jars.iter().enumerate() {
+            let Some(at) = position(jar) else {
+                return false;
+            };
+            if base.tile(at.x, at.y, at.floor).is_none() {
+                continue;
+            }
+            let Some(key) = placement_key(at, jar.ordinal) else {
+                return false;
+            };
+            let Some(native) = self.exact_mummy_entry(base, at, jar.ordinal, mummy::JAR) else {
+                return false;
+            };
+            let after = if index < usize::from(state.completed) {
+                let Some(mut facts) = self.movement_item_facts(mummy::BROKEN) else {
+                    return false;
+                };
+                facts.bound = true;
+                facts
+            } else {
+                native
+            };
+            let (revision, before) = staged.changed.get(&key).copied().unwrap_or((0, native));
+            if before.appearance_id != after.appearance_id {
+                let Some(revision) = revision.checked_add(1) else {
+                    return false;
+                };
+                if staged.key_reserved(key) {
+                    return false;
+                }
+                staged.changed.insert(key, (revision, after));
+            }
+        }
+        for placement in &bindings.walls {
+            let Some(at) = position(placement) else {
+                return false;
+            };
+            if base.tile(at.x, at.y, at.floor).is_none() {
+                continue;
+            }
+            let Some(key) = placement_key(at, placement.ordinal) else {
+                return false;
+            };
+            if self
+                .exact_mummy_entry(base, at, placement.ordinal, mummy::WALL)
+                .is_none()
+                || staged.key_reserved(key)
+            {
+                return false;
+            }
+            if wall {
+                staged.hidden.remove(&key);
+            } else {
+                staged.hidden.insert(key);
+            }
+            if barrier || staged.presences.contains_key(&key) {
+                let Some(mut facts) = self.movement_item_facts(mummy::BARRIER) else {
+                    return false;
+                };
+                facts.bound = true;
+                if !staged.project(
+                    key,
+                    &QuestCallbackProjection::ItemPresence {
+                        position: at,
+                        entry: facts,
+                    },
+                    !barrier,
+                ) {
+                    return false;
+                }
+            }
+        }
+        if !staged.has_capacity(0) {
+            return false;
+        }
+        staged.mummy_projection = Some(stamp);
+        *guard = Arc::new(staged);
+        true
+    }
 }
 
 impl CallbackStates {

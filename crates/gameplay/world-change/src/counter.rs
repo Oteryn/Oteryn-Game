@@ -733,6 +733,8 @@ mod tests {
     }
 }
 
+pub mod ordered_use;
+
 /// Personal participation required in a projected World phase.
 #[derive(Debug, Clone, Copy)]
 pub struct PersonalPhaseGate {

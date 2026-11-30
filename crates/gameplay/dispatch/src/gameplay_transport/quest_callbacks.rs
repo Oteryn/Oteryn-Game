@@ -24,6 +24,7 @@ mod goblin_elevator;
 mod ground_stack;
 mod mead;
 pub(super) mod monsters;
+mod mummy;
 mod paid_projection;
 mod party_transfer;
 mod personal_encounter;
@@ -110,6 +111,7 @@ struct ObservedWorldCallback {
 pub(super) struct PendingCallbacks {
     pub(super) elemental: std::sync::Mutex<std::collections::HashMap<[u8; 16], ExactActorRef>>,
     personal: personal_encounter::Cohorts,
+    mummy: std::sync::Mutex<std::collections::HashMap<GameSessionId, mummy::Pending>>,
     scene_item_receipts: scene_items::SceneItemReceipts,
     #[cfg(test)]
     pub(super) delay_scene_commit_ack: std::sync::atomic::AtomicBool,
@@ -767,6 +769,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn reconcile_quest_callback_receipts(&self, session: GameSessionId) -> bool {
         if !self.reconcile_scene_receipts_for_session(session).await
             || !self.reconcile_soul_war_reward_receipts(session).await
+            || !self.reconcile_mummy_use(session).await
         {
             return false;
         }
@@ -929,6 +932,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     pub(super) fn has_pending_quest_callback(&self, session: GameSessionId) -> bool {
         if self.states.grizzly_boss.has_pending(session)
+            || self
+                .states
+                .quest_callbacks
+                .mummy
+                .lock()
+                .map_or(true, |records| records.contains_key(&session))
             || self
                 .states
                 .quest_callbacks
@@ -1360,6 +1369,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             super::world_map::resolve_map_target(&source, target, |_| None::<()>).ok()?
         };
+        if let Some(step) = map
+            .facts
+            .mummy_jar_step(map.overlay.base(), resolved.placement_key)
+        {
+            let disposition = self
+                .use_mummy_jar(actor, command, map, target, &resolved, step)
+                .await;
+            return Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            });
+        }
         if !self
             .reconcile_pending_scene_items(map, resolved.placement_key)
             .await

@@ -160,7 +160,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
                     assert_eq!(gate.kind, CounterKind::MagesTower);
                     Ok(context.0.to_vec())
                 },
-                |context, day, qualification| {
+                |context, day, qualification, _| {
                     assert_eq!(day.counter_stages[CounterKind::MagesTower.index()], 2);
                     context.1 = qualification.clone();
                     Ok(())

@@ -61,6 +61,126 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ordered_use_projects_successive_jar_and_wall_states() {
+        use oteryn_gameplay_world_change::counter::ordered_use::{State, mummy};
+        use oteryn_world_bundle::{bundle, sector};
+
+        let binding = mummy::bindings().expect("bindings");
+        let [jar, wall] = [binding.jars[0], binding.walls[0]];
+        let to_pos = |placement: mummy::Placement| {
+            let [x, y, z] = placement.position;
+            TilePos {
+                x,
+                y,
+                floor: -i8::try_from(z).expect("floor"),
+            }
+        };
+        let [jar_at, wall_at] = [to_pos(jar), to_pos(wall)];
+        let (bytes, mut pins) = crate::map::boot::tests::bundle_with_items(
+            "oteryn:item.tibia.i12511",
+            "oteryn:item.tibia.i1603",
+        );
+        let mut manifest = bundle::read(&bytes).expect("fixture").manifest;
+        manifest.world = bundle::Extent {
+            min_x: jar_at.x.min(wall_at.x),
+            min_y: jar_at.y.min(wall_at.y),
+            max_x: jar_at.x.max(wall_at.x),
+            max_y: jar_at.y.max(wall_at.y),
+            floors: vec![wall_at.floor, jar_at.floor],
+        };
+        let item = |palette| sector::Item {
+            palette,
+            depth: 0,
+            attrs: Default::default(),
+        };
+        let mut sectors =
+            [(jar_at, jar.ordinal, 3), (wall_at, wall.ordinal, 4)].map(|(at, ordinal, palette)| {
+                bundle::Sector {
+                    floor: at.floor,
+                    sx: at.x / 32,
+                    sy: at.y / 32,
+                    tiles: vec![sector::Tile {
+                        x: at.x,
+                        y: at.y,
+                        flags: 0,
+                        house: 0,
+                        zones: vec![],
+                        items: vec![item(0); usize::from(ordinal)]
+                            .into_iter()
+                            .chain([item(palette)])
+                            .collect(),
+                    }],
+                }
+            });
+        sectors.sort_by_key(bundle::order);
+        let bytes = oteryn_world_bundle::writer::write(&manifest, &sectors, &Default::default())
+            .expect("written");
+        pins.digest = bundle::read(&bytes).expect("read").digest;
+        let base = crate::map::load(&bytes, &pins).expect("base");
+        let id = |seed| {
+            let mut bytes = [seed; 16];
+            bytes[6] = 0x70;
+            bytes[8] = 0x80;
+            bytes
+        };
+        let world = crate::map::boot::boot(
+            &bytes,
+            &crate::map::boot::BootPins {
+                map_revision: crate::map::overlay::map_revision(&base),
+                bundle: pins,
+                start: jar_at,
+            },
+            crate::foundation::WorldId::decode(&id(51)).expect("world"),
+            crate::foundation::ChannelId::decode(&id(52)).expect("channel"),
+            |key| {
+                let (reference, solid) = match key {
+                    "oteryn:item.tibia.i12511" => (1, false),
+                    "oteryn:item.tibia.i1603" => (2, true),
+                    "oteryn:item.tibia.i12506" => (3, false),
+                    "oteryn:item.tibia.i3514" => (4, true),
+                    _ => return None,
+                };
+                Some(ItemDefinition {
+                    reference: NonZeroU32::new(reference)?,
+                    solid: Some(solid),
+                    blocks_projectile: solid,
+                    pickupable: false,
+                    door: false,
+                })
+            },
+        )
+        .expect("boot");
+        let facts = world.facts();
+        let jar_key = placement_key(jar_at, jar.ordinal).expect("jar");
+        assert_eq!(facts.mummy_jar_step(world.base(), jar_key), Some(0));
+        let first = State {
+            completed: 1,
+            ..State::default()
+        };
+        assert!(facts.project_mummy_objects(world.base(), first, 10));
+        let revision = facts.object_revision(jar_key);
+        assert!(revision > 0);
+        let final_jar = State {
+            completed: mummy::RULES.steps,
+            opened_ms: Some(20),
+            ..State::default()
+        };
+        assert!(facts.project_mummy_objects(world.base(), final_jar, 20));
+        assert_eq!(facts.object_revision(jar_key), revision);
+        assert!(!facts.quest_callback_blocked(world.base(), wall_at, true));
+        assert!(facts.project_mummy_objects(world.base(), final_jar, 20 + mummy::BARRIER_MS));
+        assert!(facts.quest_callback_blocked(world.base(), wall_at, true));
+        assert_eq!(facts.movement_items(wall_at).len(), 1);
+        assert!(facts.project_mummy_objects(
+            world.base(),
+            State::default(),
+            21 + mummy::BARRIER_MS
+        ));
+        assert!(facts.movement_items(wall_at).is_empty());
+        assert!(facts.object_revision(jar_key) > revision);
+    }
+
+    #[test]
     fn worldchg_mage_phase_hides_only_native_entry_and_restores_it() {
         use oteryn_world_bundle::{bundle, sector};
         let (bytes, mut pins) = crate::map::boot::tests::bundle_with_items(

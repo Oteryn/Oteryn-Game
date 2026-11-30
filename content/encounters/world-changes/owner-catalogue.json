@@ -1836,7 +1836,7 @@
       "key": "the_mummy_s_curse",
       "title": "The Mummy's Curse World Change",
       "quest": "oteryn:quest.the_mummys_curse_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1849,6 +1849,10 @@
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
           "locator": "corpus-manifest.json;retained Crystal9f5/Canary04b8/Crystal-summer00ce components audited;no native title inferred from metadata"
+        },
+        {
+          "path": "content/encounters/world-changes/mummys-curse.json",
+          "locator": "Native jar, barrier and encounter bindings"
         }
       ],
       "source_refs": [
@@ -1869,10 +1873,11 @@
           "url": "https://tibia.fandom.com/index.php?curid=55049&oldid=1084983"
         }
       ],
-      "reason": "Jar actionids 50006-50010, chances and boss/wall coordinates exist. Native shared jar/world composition is absent; duplicate boss spawn and conflicting wall timing in retained donor are unresolved.",
-      "missing_facts": [
-        "Jar actionids 50006-50010, chances and boss/wall coordinates exist. Native shared jar/world composition is absent; duplicate boss spawn and conflicting wall timing in retained donor are unresolved."
-      ]
+      "reason": "Native ordered jar Use opens the Channel tomb, admits one Horestis, and projects the scheduled walls and Honour Guard recovery.",
+      "missing_facts": [],
+      "trigger": {
+        "kind": "ordered_use"
+      }
     },
     {
       "key": "their_masters_voice",

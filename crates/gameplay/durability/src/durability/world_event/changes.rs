@@ -125,6 +125,11 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
+            Some(oteryn_gameplay_world_change::counter::ordered_use::mummy::KEY)
+                if entry["trigger"]["kind"] == "ordered_use" =>
+            {
+                continue;
+            }
             Some(key) if oteryn_gameplay_world_change::owner::timed_hatch::events()
                 .iter().any(|event| event.key == key) => continue,
             Some(key) if entry["binding"]["kind"] == "daily_encounter"
