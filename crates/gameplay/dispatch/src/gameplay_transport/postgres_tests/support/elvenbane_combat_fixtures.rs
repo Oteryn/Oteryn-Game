@@ -157,7 +157,13 @@ pub(super) async fn fight_until_lethal(
     chase: ChaseMode,
 ) -> TestResult {
     ComposedFreshAdmission::with_fixture_attack_turns(Box::pin(fight_using_owner_turns(
-        owner, member, target, generation, potion, chase,
+        owner,
+        member,
+        target,
+        generation,
+        potion,
+        heal_at_missing,
+        chase,
     )))
     .await
 }
@@ -168,6 +174,7 @@ async fn fight_using_owner_turns(
     target: crate::foundation::ExactActorRef,
     generation: u64,
     potion: &str,
+    heal_at_missing: u32,
     chase: ChaseMode,
 ) -> TestResult {
     let player = member.runtime_actor.ok_or("player")?;
