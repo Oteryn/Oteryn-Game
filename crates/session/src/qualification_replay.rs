@@ -10,9 +10,7 @@ pub async fn replay_production_path<R>(
     server_wire: &[u8],
     expected_commands: &[u8],
     admission: crate::Admission<'_>,
-    drive_ui: impl AsyncFnOnce(
-        &mut ReplaySession<'_, '_>,
-    ) -> Result<R, Box<dyn std::error::Error>>,
+    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> Result<R, Box<dyn std::error::Error>>,
 ) -> Result<R, Box<dyn std::error::Error>> {
     if server_wire.is_empty() || expected_commands.is_empty() {
         return Err("production replay requires captured server frames and client commands".into());

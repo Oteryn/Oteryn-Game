@@ -14,6 +14,8 @@ from pathlib import Path
 
 from convert_world_metadata import SCRIPT_TELEPORTS
 from jsonschema import Draft202012Validator
+from quest_chest_bindings import REVISION as STARTUP_REVISION
+from quest_chest_bindings import STARTUP_TELEPORT_NAMESPACE
 
 HERE = Path(__file__).resolve().parent
 SCHEMA = json.loads((HERE / "world-metadata.schema.json").read_text(encoding="utf-8"))
@@ -128,6 +130,11 @@ def family_records(
     keys = [r.get("declaration", {}).get("identity", {}).get("key") for r in records]
     if keys != sorted(keys) or len(set(keys)) != len(keys):
         errors.append(f"{family}: keys must be unique and sorted")
+    crystal_traversal = {}
+    if family == "Transition.Teleport":
+        from crystal_traversal import donor_transitions
+
+        crystal_traversal = donor_transitions()
     for record in records:
         declaration = record.get("declaration", {})
         key = declaration.get("identity", {}).get("key")
@@ -138,10 +145,17 @@ def family_records(
                 "revision": "definition-r1",
             }:
                 errors.append(f"{key}: source binding target differs from identity")
+            expected_revision = (
+                STARTUP_REVISION
+                if family == "Transition.Teleport"
+                and bound.get("identity_namespace") == STARTUP_TELEPORT_NAMESPACE
+                else summary["source"].get("revision")
+            )
             if (
                 family not in OWN_SOURCE_REVISION
                 and bound.get("identity_namespace") != WIKI_NAMESPACE
-                and bound.get("source_revision") != summary["source"].get("revision")
+                and bound.get("source_revision") != expected_revision
+                and record != crystal_traversal.get(key)
             ):
                 errors.append(
                     f"{key}: source binding revision differs from the pinned source"

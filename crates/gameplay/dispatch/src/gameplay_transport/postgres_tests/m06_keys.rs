@@ -15,3 +15,13 @@ fn m06_carried_keys_use_wire_lock_wrong_key_replay_and_relog() -> TestResult {
         .map_err(|_| "M06 wire panic")??;
     Ok(())
 }
+
+#[test]
+fn holderwait_key_use_with_bypasses_imbuement_receipt_probe_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| super::m06_keys_fixtures::holder_contention(4321))
+}
+
+#[test]
+fn holderwait_fenced_key_inventory_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| super::m06_keys_fixtures::holder_contention(4322))
+}

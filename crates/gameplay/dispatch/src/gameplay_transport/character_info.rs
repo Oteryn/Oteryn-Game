@@ -1,5 +1,7 @@
 //! CHARACTER-INFO-1 transport seam. Native owners resolve identity and facts.
-use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterTitle, PageRequest};
+use crate::durability::character_title::CharacterInfoReadError;
+use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest};
+use crate::durability::character_title::TitleSelection;
 
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 
@@ -29,6 +31,8 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CharacterInfoReply {
     Payload(Vec<u8>),
+    TitleIneligible(CharacterTitle),
+    Refused(CharacterInfoRefusal),
     Rejected,
     Terminal(oteryn_protocol_oteryn::FoundationProtocolError),
 }
@@ -205,11 +209,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .select_character_title_at(self.character, self.holder, fence, title, now)
                 .await
             {
-                Ok(revision) => {
+                Ok(TitleSelection::Selected(revision)) => {
                     let mut bytes = vec![3];
                     bytes.extend_from_slice(&revision.to_le_bytes());
                     CharacterInfoReply::Payload(bytes)
                 }
+                Ok(TitleSelection::Ineligible(title)) => CharacterInfoReply::TitleIneligible(title),
                 Err(_) => CharacterInfoReply::Rejected,
             },
             CharacterInfoOperation::QuerySelf(page) => {
@@ -266,13 +271,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return CharacterInfoReply::Rejected;
         }
+        let refuse = |error| match error {
+            CharacterInfoReadError::AuthorizationDenied => {
+                CharacterInfoReply::Refused(CharacterInfoRefusal::AuthorizationDenied)
+            }
+            CharacterInfoReadError::Authority(_) => CharacterInfoReply::Rejected,
+        };
         let mut bytes = match self
             .root
             .read_character_info(self.character, fence.character_id, target, page, now)
             .await
         {
             Ok(bytes) => bytes,
-            Err(_) => return CharacterInfoReply::Rejected,
+            Err(error) => return refuse(error),
         };
         let titles = match self
             .root
@@ -288,7 +299,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(titles) => titles,
-            Err(_) => return CharacterInfoReply::Rejected,
+            Err(error) => return refuse(error),
         };
         bytes.push(u8::try_from(titles.earned.len()).unwrap_or(u8::MAX));
         bytes.extend(titles.earned.into_iter().map(|(title, _)| title.id()));

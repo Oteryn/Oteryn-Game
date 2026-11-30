@@ -116,7 +116,7 @@ async fn promotion(clients: &SeamClients<'_>) -> TestResult<Option<String>> {
     Ok(purchase)
 }
 
-pub(super) async fn approach_npc(
+async fn approach_npc(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
@@ -211,7 +211,7 @@ async fn talk_with(
     }
 }
 
-pub(super) async fn talk(
+async fn talk(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
     text: &str,
@@ -417,7 +417,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             let mut earned_prerequisites = false;
             let (npc, unpromoted, unpaid_gold, quote, confirmation) = loop {
                 let npc = approach_npc(&mut client, world, &metadata.npcs, "oteryn:npc.king_tibianus").await?;
-                if talk(&mut client, npc, "hi").await?.is_empty() {
+                if talk(&mut client, npc, "Hail King!").await?.is_empty() {
                     return Err("step=promotion-greeting observed=empty-conversation".into());
                 }
                 let unpromoted = promotion(clients).await?;

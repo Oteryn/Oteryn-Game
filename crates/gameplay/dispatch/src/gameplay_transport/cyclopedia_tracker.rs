@@ -79,7 +79,16 @@ macro_rules! composed_methods {
             &self,
             admitted: $crate::gameplay_transport::connection::AdmittedSession,
         ) -> Option<Vec<u8>> {
-            self.cyclopedia_tracker_domain_snapshot(admitted).await
+            $crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
+                .retry_unavailable(async || {
+                    self.cyclopedia_tracker_domain_snapshot(admitted)
+                        .await
+                        .ok_or(
+                            $crate::gameplay_transport::connection::AdmissionRefusal::Unavailable,
+                        )
+                })
+                .await
+                .ok()
         }
 
         async fn cyclopedia_tracker_refresh(
@@ -209,36 +218,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         kind: TrackerKind,
     ) -> Option<TrackerSnapshot> {
-        let Some(_permit) = self.spell_lane_permit().await else {
-            super::operator_event(&format!(
-                "event=cyclopedia_tracker_read_refused kind={kind:?} reason=Busy"
-            ));
-            return None;
-        };
-        let tracked = match self
+        let _permit = self.spell_lane_permit().await?;
+        let rewards = self.reward_table();
+        let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, None)
+            .cyclopedia_tracker(self.character, self.holder, fence, kind, None, |key| {
+                stages(rewards, kind, key, 0).is_some()
+            })
             .await
-        {
-            Ok(Some(tracked)) => tracked,
-            Ok(None) => {
-                super::operator_event(&format!(
-                    "event=cyclopedia_tracker_read_refused kind={kind:?} reason=StaleFence"
-                ));
-                return None;
-            }
-            Err(error) => {
-                let reason = match error {
-                    crate::durability::DurabilityError::RootUnavailable => "RootUnavailable",
-                    _ => "DurabilityError",
-                };
-                super::operator_event(&format!(
-                    "event=cyclopedia_tracker_read_refused kind={kind:?} reason={reason}"
-                ));
-                return None;
-            }
-        };
-        Some(snapshot(self.reward_table(), kind, tracked))
+            .ok()??;
+        Some(snapshot(rewards, kind, tracked))
     }
 
     pub(in crate::gameplay_transport) async fn cyclopedia_tracker_domain_snapshot(
@@ -321,7 +310,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let _permit = self.spell_lane_permit().await.ok_or(TrackerRefusal::Busy)?;
         let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, change)
+            .cyclopedia_tracker(self.character, self.holder, fence, kind, change, |key| {
+                stages(rewards, kind, key, 0).is_some()
+            })
             .await
             .map_err(|error| match error {
                 crate::durability::DurabilityError::RootUnavailable => TrackerRefusal::Busy,

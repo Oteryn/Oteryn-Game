@@ -39,7 +39,7 @@ async fn enter(
     rat: bool,
     capture: &WireCapture,
 ) -> TestResult<DevClientSession> {
-    let mut client = connect_character_recorded(clients, tag, 1, Some(capture.clone())).await?;
+    let mut client = connect_character_recording(clients, tag, 1, Some(capture.clone())).await?;
     let session = client.session_mut();
     let joined = session
         .gated_snapshot(tr::STATE_DOMAIN_CYCLOPEDIA_TRACKER)
@@ -316,16 +316,16 @@ async fn save_session(
     directory: &Path,
     phase: usize,
     manifest: &mut std::fs::File,
-    capture: &WireCapture,
+    capture: WireCapture,
     mut capacity: harness_support::CapacityAssertions,
 ) -> TestResult<Vec<String>> {
-    let wire = capture.take();
+    let (server, commands) = capture.finish().await?;
     expect(
-        !wire.server.is_empty() && !wire.commands.is_empty(),
+        !server.is_empty() && !commands.is_empty(),
         "capture-empty",
         phase,
     )?;
-    let mut unread = wire.server.as_slice();
+    let mut unread = server.as_slice();
     let mut trace = None;
     let mut failures = Vec::new();
     while !unread.is_empty() {
@@ -362,13 +362,13 @@ async fn save_session(
         directory,
         manifest,
         &format!("p22a-{phase}-server.bin"),
-        &wire.server,
+        &server,
     )?;
     write_capture(
         directory,
         manifest,
         &format!("p22a-{phase}-commands.bin"),
-        &wire.commands,
+        &commands,
     )?;
     Ok(failures)
 }
@@ -619,7 +619,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     read(&mut client, "bosstiary-after-unknown", BOSS, false).await?;
 
     leave(&mut client, clients).await?;
-    capacity_failures.extend(save_session(directory, 1, &mut manifest, &capture, capacity).await?);
+    drop(client);
+    capacity_failures.extend(save_session(directory, 1, &mut manifest, capture, capacity).await?);
+    let capture = WireCapture::default();
     let mut client = enter(clients, 0xd3, true, &capture).await?;
     expect(
         client_custody(&client)? == inventory,
@@ -650,7 +652,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     read(&mut client, "bosstiary-after-remove", BOSS, false).await?;
 
     leave(&mut client, clients).await?;
-    capacity_failures.extend(save_session(directory, 2, &mut manifest, &capture, capacity).await?);
+    drop(client);
+    capacity_failures.extend(save_session(directory, 2, &mut manifest, capture, capacity).await?);
+    let capture = WireCapture::default();
     let mut client = enter(clients, 0xd4, false, &capture).await?;
     expect(
         client_custody(&client)? == inventory,
@@ -667,7 +671,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     read(&mut client, "relog-after-remove", BEST, false).await?;
     read(&mut client, "relog-bosstiary-after-remove", BOSS, false).await?;
     leave(&mut client, clients).await?;
-    capacity_failures.extend(save_session(directory, 3, &mut manifest, &capture, capacity).await?);
+    drop(client);
+    capacity_failures.extend(save_session(directory, 3, &mut manifest, capture, capacity).await?);
     manifest.sync_all()?;
     evidence(
         "e2e_capture scenario=P22a.client status=CAPTURED evidence=p22a-server-and-command-streams",

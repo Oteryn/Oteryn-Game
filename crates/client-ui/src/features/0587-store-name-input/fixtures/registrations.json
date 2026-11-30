@@ -3,18 +3,20 @@
     "mechanic": "0587-store-name-input",
     "kind": "handlers",
     "id": "0587-store-name-input-request",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [
       6337
     ],
     "direction": "client_to_server",
-    "reason": "Character Name Change syntax validation awaits native client wiring.",
+    "capability": 587,
+    "entry": "gated_command.rs::gated_command",
+    "entry_owner": "session",
     "not_applicable": {
-      "state": "This capability defines no state domain.",
-      "protocol": "Character Name Change syntax validation uses solicited command results.",
-      "view": "The native client has no view for this extension.",
-      "input": "The native client does not send these commands.",
-      "settings": "The extension defines no client settings."
+      "state": "Projection is retained by the main Store panel.",
+      "protocol": "Solicited Store command results are reduced by the main Store feature.",
+      "view": "Rendered by the native Store window.",
+      "input": "Requested by the native Store window.",
+      "settings": "This capability defines no player settings."
     }
   }
 ]

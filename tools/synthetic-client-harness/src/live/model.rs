@@ -69,6 +69,7 @@ pub enum Notice {
     DoorStale,
     DoorTooFar,
     DoorRejected,
+    UseTemporarilyUnavailable,
     SpellCast(SpellCastDisposition),
     /// A chat intent was accepted; its line or room change arrives as a pushed delta.
     ChatSent,
@@ -122,6 +123,7 @@ impl Notice {
             Self::DoorStale => "door state was stale",
             Self::DoorTooFar => "too far from the door",
             Self::DoorRejected => "use rejected",
+            Self::UseTemporarilyUnavailable => "use temporarily unavailable",
             Self::SpellCast(disposition) => match disposition {
                 SpellCastDisposition::Cast => "spell cast",
                 SpellCastDisposition::CoolingDown => "spell cooling down",
@@ -390,6 +392,7 @@ impl RenderModel {
             UseDisposition::StaleState => Notice::DoorStale,
             UseDisposition::TooFar => Notice::DoorTooFar,
             UseDisposition::Rejected => Notice::DoorRejected,
+            UseDisposition::TemporarilyUnavailable => Notice::UseTemporarilyUnavailable,
             // ITEM-USE-WIRE-1: item-use dispositions; the harness selects no capability 15, so they
             // never decode.
             UseDisposition::RequirementNotMet
@@ -539,6 +542,7 @@ impl RenderModel {
             UseDisposition::Committed => Notice::CorpseOpened,
             UseDisposition::StaleState => Notice::ItemStale,
             UseDisposition::TooFar => Notice::ItemTooFar,
+            UseDisposition::TemporarilyUnavailable => Notice::UseTemporarilyUnavailable,
             _ => Notice::CorpseUnavailable,
         };
         next
@@ -637,7 +641,6 @@ impl RenderModel {
                     }
                     next.overlay_revision = delta.new_revision;
                 }
-                SessionEvent::ActorVitals(delta) => next.vitals = Some(delta.value),
                 SessionEvent::ChatLine(delta) => {
                     if let Some(chat) = next.chat.as_mut() {
                         chat.push(delta.value.clone());
@@ -658,7 +661,11 @@ impl RenderModel {
                         items.corpse = delta.value.clone();
                     }
                 }
-                _ => {}
+                _ => {
+                    if let Some(delta) = event.actor_vitals() {
+                        next.vitals = Some(delta.value);
+                    }
+                }
             }
         }
         next
