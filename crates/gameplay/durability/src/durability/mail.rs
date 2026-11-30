@@ -22,6 +22,7 @@ pub enum MailPostRefusal {
     RecipientInboxFull,
     Exhausted,
     MailboxOutOfReach,
+    MailboxQuestRequired,
     ReplayConflict,
 }
 
@@ -32,9 +33,17 @@ pub enum MailPostOutcome {
     Refused(MailPostRefusal),
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MailQuestRequirement {
+    pub quest: &'static str,
+    pub track: &'static str,
+    pub minimum: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailPostTarget {
     Reachable(u64),
+    QuestRestricted(u64, MailQuestRequirement),
     ReplayOnly(u64),
 }
 
@@ -73,9 +82,10 @@ impl crate::durability::DurabilityRoot {
         item: [u8; 16],
         target: MailPostTarget,
     ) -> Result<MailPostOutcome, DurabilityError> {
-        let (mailbox_placement_key, fresh_refusal) = match target {
-            MailPostTarget::Reachable(key) => (key, None),
-            MailPostTarget::ReplayOnly(key) => (key, Some(MailPostRefusal::MailboxOutOfReach)),
+        let (mailbox_placement_key, fresh_refusal, requirement) = match target {
+            MailPostTarget::Reachable(key) => (key, None, None),
+            MailPostTarget::QuestRestricted(key, rule) => (key, None, Some(rule)),
+            MailPostTarget::ReplayOnly(key) => (key, Some(MailPostRefusal::MailboxOutOfReach), None),
         };
         let invalid_fence = fresh_refusal.unwrap_or(MailPostRefusal::NotMailable);
         let record = recovery
@@ -126,6 +136,22 @@ impl crate::durability::DurabilityRoot {
             }
             if !character_item_fence_is_current(&mut tx, &node, &fence, command, fence.character_id, *world_id.as_bytes(), *channel_id.as_bytes()).await? {
                 return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable));
+            }
+            if let Some(rule) = requirement {
+                // Quest writes and mail share the locked sender root. Check the live
+                // character here, after exact receipt replay and before moving custody.
+                let eligible: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks \
+                     WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key=$3 AND value >= $4)",
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(rule.quest)
+                .bind(rule.track)
+                .bind(rule.minimum)
+                .fetch_one(&mut *tx).await?;
+                if !eligible {
+                    return Ok(MailPostOutcome::Refused(MailPostRefusal::MailboxQuestRequired));
+                }
             }
             // The address was a hint read before the ordered root locks. Recheck it
             // under the sender lock before using the derived recipient and stamp.
