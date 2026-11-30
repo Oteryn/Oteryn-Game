@@ -1298,7 +1298,7 @@ pub struct DurabilityRoot {
     /// Connect options for the chat relay pool (CHAT-2B): the root endpoint without the WP3
     /// budget. `None` when the root was built without them.
     relay_options: Option<Box<PgConnectOptions>>,
-    /// A separately admitted holder shared by all retained-receipt publishers for this root.
+    /// A separate bounded holder used by retained receipt publication and detached map reads.
     retained_receipt_publisher_pool: Arc<OnceLock<Option<PgPool>>>,
     _root_i_charge: Option<Arc<RootICharge>>,
     pub(super) staff_trust: Arc<
@@ -2013,6 +2013,23 @@ pub struct IssuedSemanticPass {
     owner: PassOwner,
 }
 
+/// A completed operation whose holder still needs an observed pool return.
+#[must_use = "finish the observed holder return after releasing volatile guards"]
+pub struct SemanticPassReturn<T> {
+    pass: IssuedSemanticPass,
+    result: Result<T, DurabilityError>,
+}
+
+impl<T> SemanticPassReturn<T> {
+    pub fn result(&self) -> &Result<T, DurabilityError> {
+        &self.result
+    }
+
+    pub async fn finish(self) -> Result<T, DurabilityError> {
+        self.pass.return_result(self.result).await
+    }
+}
+
 impl IssuedSemanticPass {
     pub async fn run<T, F>(self, operation: F) -> Result<T, DurabilityError>
     where
@@ -2036,10 +2053,30 @@ impl IssuedSemanticPass {
     /// copied authority. Holder acquisition, deadline, unknown-COMMIT handling
     /// and observed pool return are exactly the ordinary semantic-pass path.
     pub async fn run_with_context<T, C, F>(
-        mut self,
+        self,
         context: &mut C,
         operation: F,
     ) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        self.run_before_pool_return(context, operation).await.finish().await
+    }
+
+    /// Lets an owner release volatile guards before observing SQLx's return ping.
+    pub async fn run_before_pool_return<T, C, F>(
+        mut self,
+        context: &mut C,
+        operation: F,
+    ) -> SemanticPassReturn<T>
     where
         T: Send,
         C: Send,
@@ -2061,7 +2098,10 @@ impl IssuedSemanticPass {
             Err(_) => Err(DurabilityError::RootPassDeadlineExceeded),
         };
         self.owner.finished = true;
+        SemanticPassReturn { pass: self, result }
+    }
 
+    async fn return_result<T>(mut self, result: Result<T, DurabilityError>) -> Result<T, DurabilityError> {
         let held = self.owner.issued.elapsed();
         let deadline_exceeded = matches!(&result, Err(DurabilityError::RootPassDeadlineExceeded));
         if deadline_exceeded || held >= SLOW_PASS_REPORT {
