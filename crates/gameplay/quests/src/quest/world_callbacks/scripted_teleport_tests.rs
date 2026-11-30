@@ -46,7 +46,10 @@ fn every_machine_counterpart_keeps_one_catalogue_scoped_admission_owner() -> Res
     let mut checked = 0;
     for callback in load_for(catalogue)?
         .iter()
-        .filter(|c| c.quest == "oteryn:quest.25_years_of_tibia_quest")
+        .filter(|c| {
+            c.quest == "oteryn:quest.25_years_of_tibia_quest"
+                && !c.key.starts_with("oteryn:quest-callback/m03/25-years/lion-statue-")
+        })
     {
         let transition = catalogue
             .transition(&callback.key)
@@ -59,5 +62,54 @@ fn every_machine_counterpart_keeps_one_catalogue_scoped_admission_owner() -> Res
         checked += 1;
     }
     assert_eq!(checked, 18);
+    Ok(())
+}
+
+#[test]
+fn temporal_tides_lion_statues_keep_the_flower_and_preserve_progress() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callbacks = resolved_callbacks(catalogue)?;
+    for (source, destination) in [(33516, 33521), (33521, 33516)] {
+        let key = format!("oteryn:quest-callback/m03/25-years/lion-statue-{source}");
+        let callback = callbacks
+            .iter()
+            .find(|callback| callback.key == key)
+            .ok_or_else(|| format!("missing Temporal Tides lion statue {source}"))?;
+        assert_eq!(
+            callback.selector.native,
+            Some(NativeSelector {
+                position: Position {
+                    x: source,
+                    y: 31043,
+                    floor: -8,
+                },
+                ordinal: 2,
+                appearance: 34015,
+            })
+        );
+        assert_eq!(
+            callback.teleport,
+            Some(Position {
+                x: destination,
+                y: 31044,
+                floor: -8,
+            })
+        );
+        assert!(callback.effects.scripted_teleport);
+        assert_eq!(
+            callback.present,
+            [super::super::reward_callbacks::ItemAmount {
+                item: "oteryn:item.tibia.i34008".into(),
+                count: 1,
+                fluid_subtype: None,
+            }]
+        );
+        assert!(callback.offerings.is_empty());
+        assert!(!callback.has_state_writes());
+        let transition = catalogue.transition(&key).ok_or("lion statue transition")?;
+        crate::quest::admission_binding::validate_for_catalogue(catalogue, transition, true)?;
+    }
     Ok(())
 }
