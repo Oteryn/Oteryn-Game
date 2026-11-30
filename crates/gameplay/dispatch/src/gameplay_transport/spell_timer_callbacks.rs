@@ -191,14 +191,8 @@ fn apply_due_under_current_owners(
     casters: &[QualifiedCaster],
     now: oteryn_simulation_determinism::SemanticTimeMicros,
     content: &crate::content::native_gameplay::NativeGameplayState,
+    attack: &mut super::super::attack::ChannelAttackStates,
 ) -> Result<FireReport, Error> {
-    // Another owner may be updating the combat lock. Keep the callback due for
-    // the next turn and let other users of the runtime make progress.
-    let Ok(mut attack) = owner.states.attack.try_lock() else {
-        return Ok(FireReport::default());
-    };
-    // Both physical/state locks stayed held across every fenced SQL owner read.
-    // Each due callback independently compares the exact active source again.
     let proofs = states
         .spell_timers
         .as_ref()
@@ -245,7 +239,7 @@ fn apply_due_under_current_owners(
     }
     let mut context = super::owner_commit::DueCharmCommit {
         states,
-        attack: &mut attack,
+        attack,
         content,
         catalogue: owner.imported_charms,
     };
@@ -357,7 +351,7 @@ fn apply_due_under_current_owners(
         }
     }
     owner.record_spell_kills_locked(
-        &attack,
+        attack,
         states,
         runtime,
         report.receipts.iter().map(|receipt| &receipt.batch),
@@ -377,7 +371,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     async fn drain_native_ai_timer_unit(&self) -> Result<FireReport, Error> {
         let now = self.owner_now();
-        let selected = {
+        let selection = {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
             let Some(timer) = states.spell_timers.as_ref() else {
@@ -388,8 +382,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &runtime,
                     crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now.get()),
                 )?
-                .map(|payload| payload.binding().command)
+                .map(|payload| (payload.binding().command, payload.binding().attacker))
         };
+        let selected = selection.map(|(command, _)| command);
         // Refresh external access before taking the Channel owner locks: refresh
         // itself reads those owners and must never recursively acquire the turn.
         let ordinary = {
@@ -459,6 +454,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_native_health_names(permit)
             .await
             .map_err(|_| Error::StaleOwner)?;
+        let current = if let Some((command, attacker)) = selection {
+            let store = FreshAdmissionStore::from_root(self.root.clone());
+            let Ok((current, _)) = store.current_session_at(command.game_session_id()).await else {
+                return Ok(FireReport::default());
+            };
+            let character = crate::domain::CharacterId::from_bytes(*attacker.as_bytes())
+                .map_err(|_| Error::StaleOwner)?;
+            let character_available = self
+                .root
+                .read_current_character(self.character, character)
+                .await
+                .is_ok();
+            Some((current, character, character_available))
+        } else {
+            None
+        };
         let mut runtime = self.runtime.lock().await;
         let native_health_observations = self
             .seal_native_health_observations(&runtime, health_names)
@@ -468,6 +479,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(FireReport::default());
         };
         let at = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now.get());
+        if timer
+            .next_due_payload(&runtime, at)?
+            .map(|payload| (payload.binding().command, payload.binding().attacker))
+            != selection
+        {
+            return Ok(FireReport::default());
+        }
         let proposals = timer
             .due_native_ai_sources(at)
             .into_iter()
@@ -480,7 +498,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .collect::<Vec<_>>();
         let mut casters: Vec<QualifiedCaster> = Vec::new();
-        let store = FreshAdmissionStore::from_root(self.root.clone());
         for source in proposals {
             if Some(source.command()) != selected {
                 continue;
@@ -502,7 +519,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 continue;
             }
-            let Ok((current, _)) = store.current_session_at(session).await else {
+            let Some((current, character, character_available)) = current.as_ref() else {
                 continue;
             };
             let changed_strike_generation = states.spell_timers.as_ref().is_some_and(|timer| {
@@ -527,22 +544,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 strikes::cancel(&runtime, &mut states, source.command())?;
                 continue;
             }
-            let character = crate::domain::CharacterId::from_bytes(*source.attacker().as_bytes())
-                .map_err(|_| Error::StaleOwner)?;
-            if self
-                .root
-                .read_current_character(self.character, character)
-                .await
-                .is_err()
-            {
-                continue;
+            if !character_available {
+                return Ok(FireReport::default());
             }
             let lease = current.current_character_lease().generation();
             if lease == 0 {
                 continue;
             }
             let fence = crate::durability::item_transfer::CurrentCharacterItemFence {
-                character_id: character,
+                character_id: *character,
                 game_session_id: session,
                 connection_generation: current.current_connection_generation(),
                 character_lease_generation: lease,
@@ -681,11 +691,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(Error::StaleOwner)?
                 .2
                 .clone();
-            let objects = self.door.lock().await;
-            let pass = self
-                .root
-                .try_issue_semantic_pass()
-                .map_err(|_| Error::StaleOwner)?;
+            let Ok(objects) = self.door.try_lock() else {
+                return Ok(FireReport::default());
+            };
+            let Ok(pass) = self.root.try_issue_semantic_pass() else {
+                return Ok(FireReport::default());
+            };
             let mut accepted = None;
             let mut context = (
                 self,
@@ -794,7 +805,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                         .map_err(|_| DurabilityError::Unavailable)?;
                     owned.set_native_health_observations(native_health_observations.to_vec());
-                    if saved.resolved.is_none() {
+                    let prepared = if saved.resolved.is_none() {
                         let phase_now = owner.owner_now();
                         let leech_rates = super::super::item_spell_augments::leech(
                             &owned, &saved.binding.source, state, phase_now,
@@ -957,13 +968,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 requests,
                             )
                             .map_err(|_| DurabilityError::Unavailable)?;
-                        states
-                            .presentations
-                            .as_mut()
-                            .ok_or(DurabilityError::Unavailable)?
-                            .hold_prepared_before_sql(runtime, &presentation, &batch)
-                            .map_err(|_| DurabilityError::Unavailable)?;
-                        let resolved = crate::spell::ordinary_timer::ResolvedOrdinaryCombat {
+                        Some(crate::spell::ordinary_timer::ResolvedOrdinaryCombat {
                             augments: crate::spell::delayed_execution::DueSpellAugments {
                                 leech, candidates, talisman:talisman.clone(), children:Default::default(),
                             },
@@ -972,16 +977,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             presentation: std::sync::Arc::new(presentation),
                             magnitude: std::sync::Arc::new(magnitude),
                             owned: owned.clone(),
-                        };
-                        // Retain before the committing await. An ambiguous SQL outcome never
-                        // permits a second draw; each retry still qualifies live owners above.
-                        states
-                            .spell_timers
-                            .as_mut()
-                            .ok_or(DurabilityError::Unavailable)?
-                            .retain_ordinary_numeric(runtime, occurrence, resolved)
-                            .map_err(|_| DurabilityError::Unavailable)?;
-                    }
+                        })
+                    } else {
+                        None
+                    };
                     if let Some(resolved) = &saved.resolved {
                         if resolved.owned.binding() != owned.binding()
                             || resolved.owned.durable_build() != owned.durable_build()
@@ -1016,14 +1015,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             )
                             .map_err(|_| DurabilityError::Unavailable)?;
                     }
-                    // Apply physical HP and publish its actual receipt before releasing
-                    // the SQL authority locks. No awaited gap can rebase the source proof.
+                    // Defer with the original due payload if the combat owner is busy.
+                    let Ok(mut attack) = owner.states.attack.try_lock() else {
+                        **accepted = Some(FireReport::default());
+                        return Ok(());
+                    };
+                    if let Some(resolved) = prepared {
+                        states
+                            .presentations
+                            .as_mut()
+                            .ok_or(DurabilityError::Unavailable)?
+                            .hold_prepared_before_sql(runtime, &resolved.presentation, &resolved.batch)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        states
+                            .spell_timers
+                            .as_mut()
+                            .ok_or(DurabilityError::Unavailable)?
+                            .retain_ordinary_numeric(runtime, occurrence, resolved)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                    }
                     **accepted = Some(
                         apply_due_under_current_owners(
-                            owner, runtime, states, casters, owner.owner_now(), content,
+                            owner, runtime, states, casters, owner.owner_now(), content, &mut attack,
                         )
                         .map_err(|_| DurabilityError::Unavailable)?,
                     );
+                    drop(attack);
                     tx.rollback()
                         .await
                         .map_err(|_| DurabilityError::Unavailable)?;
@@ -1036,6 +1053,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(report);
             }
         }
+        let Ok(mut attack) = self.states.attack.try_lock() else {
+            return Ok(FireReport::default());
+        };
         apply_due_under_current_owners(
             self,
             &mut runtime,
@@ -1045,6 +1065,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.active_generation
                 .and_then(|active| active.native_gameplay())
                 .ok_or(Error::StaleOwner)?,
+            &mut attack,
         )
     }
 }

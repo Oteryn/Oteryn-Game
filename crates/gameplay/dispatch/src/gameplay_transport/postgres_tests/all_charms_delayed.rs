@@ -719,6 +719,15 @@ async fn scenario_with_harness(
             .map_err(debug)?;
             assert!(deferred.receipts.is_empty(), "a busy combat owner leaves the hit due");
             drop(attack);
+            {
+                let runtime = deps.runtime.lock().await;
+                let mut states = owner.states.spell_states.lock().await;
+                states
+                    .get_mut(&runtime, actor, session)
+                    .ok_or("current caster")?
+                    .advance_batch_revision()
+                    .map_err(debug)?;
+            }
         }
         let report = owner.drain_native_ai_timers().await.map_err(debug)?;
         assert!(

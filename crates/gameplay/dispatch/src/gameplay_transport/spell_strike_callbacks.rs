@@ -132,11 +132,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         access: &(impl crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner + Sync),
         native_health_observations: &[oteryn_gameplay_entities::NativeHealthChangeObservation],
     ) -> Result<FireReport, Error> {
-        let objects = self.door.lock().await;
-        let pass = self
-            .root
-            .try_issue_semantic_pass()
-            .map_err(|_| Error::StaleOwner)?;
+        let Ok(objects) = self.door.try_lock() else {
+            return Ok(FireReport::default());
+        };
+        let Ok(pass) = self.root.try_issue_semantic_pass() else {
+            return Ok(FireReport::default());
+        };
         let mut accepted = None;
         let mut context = (runtime, states, &mut accepted);
         pass.run_with_context(&mut context, |holder, deadline, ctx| Box::pin(async move {
@@ -160,12 +161,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.root, self.character, self.holder, fence, saved.binding.command, runtime, saved.binding.caster,
                 state, active, access, self.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
             owned.set_native_health_observations(native_health_observations.to_vec());
-            if let Some(resolved) = &saved.resolved {
+            let prepared = if let Some(resolved) = &saved.resolved {
                 if resolved.owned.binding() != owned.binding() || resolved.owned.durable_build() != owned.durable_build()
                     || resolved.owned.equipment() != owned.equipment() || resolved.owned.magnitude() != owned.magnitude() {
                     return Err(DurabilityError::Unavailable);
                 }
                 validate_numeric(runtime, states, saved).map_err(|_|DurabilityError::Unavailable)?;
+                None
             } else {
                 use sha2::{Digest, Sha256};
                 let hash = Sha256::new().chain_update(b"oteryn:delayed-strike-due:v1")
@@ -190,11 +192,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
                     return Ok(());
                 };
+                Some(resolved)
+            };
+            let Ok(mut attack) = self.states.attack.try_lock() else {
+                **accepted = Some(FireReport::default());
+                return Ok(());
+            };
+            if let Some(resolved) = prepared {
+                states.presentations.as_mut().ok_or(DurabilityError::Unavailable)?
+                    .hold_prepared_before_sql(runtime, &resolved.presentation, &resolved.batch)
+                    .map_err(|_| DurabilityError::Unavailable)?;
                 states.spell_timers.as_mut().ok_or(DurabilityError::Unavailable)?
                     .retain_strike(runtime, saved, resolved, crate::foundation::owner_timer::SemanticTimeMicros::from_micros(self.owner_now().get()))
                     .map_err(|_|DurabilityError::Unavailable)?;
             }
-            **accepted = Some(apply_due_under_current_owners(self, runtime, states, casters, self.owner_now(), content).map_err(|_|DurabilityError::Unavailable)?);
+            **accepted = Some(apply_due_under_current_owners(self, runtime, states, casters, self.owner_now(), content, &mut attack).map_err(|_|DurabilityError::Unavailable)?);
+            drop(attack);
             tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
             Ok(())
         })).await.map_err(|_|Error::StaleOwner)?;

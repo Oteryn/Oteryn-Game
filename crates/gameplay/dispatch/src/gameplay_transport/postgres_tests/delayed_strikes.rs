@@ -1340,6 +1340,24 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .clock_origin
             .checked_sub(Duration::from_millis(advance_ms))
             .ok_or("clock")?;
+        if plan.case == Case::Echo {
+            let attack = owner.states.attack.lock().await;
+            let deferred = tokio::time::timeout(
+                Duration::from_secs(5),
+                owner.drain_native_ai_timers(),
+            )
+            .await?
+            .map_err(debug)?;
+            assert!(deferred.receipts.is_empty(), "a busy combat owner leaves Echo due");
+            drop(attack);
+            let runtime = deps.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            states
+                .get_mut(&runtime, actor, session)
+                .ok_or("current caster")?
+                .advance_batch_revision()
+                .map_err(debug)?;
+        }
         let report = owner.drain_native_ai_timers().await.map_err(debug)?;
         assert!(
             report.blocked.is_none(),

@@ -117,7 +117,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
         // Momentum writes spell cooldowns under the same lane as their other writers.
         let permit = if advance_momentum {
-            self.spell_lane_permit().await
+            self.root
+                .with_periodic_lock_budget(self.spell_lane_permit())
+                .await
         } else {
             None
         };

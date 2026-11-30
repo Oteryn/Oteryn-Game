@@ -132,6 +132,16 @@ fn field_runes_postgres_parked_player_entry_retries_contended_replacement() -> T
 }
 
 #[test]
+fn field_runes_postgres_parked_entry_reproves_victim_after_replacement_insert_wait() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::EntryRecoveryStale)
+                .await
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_player_contact_recovers_committed_damage() -> TestResult {
     large_stack(|| {
         run(async |admin| {
@@ -343,6 +353,7 @@ enum Scenario {
     Ordinary,
     HolderBusy,
     EntryRecoveryContended,
+    EntryRecoveryStale,
     DestroyField,
     DestroyFar,
     DestroyBlocked,
@@ -3205,7 +3216,7 @@ async fn drive_player_field(
     } else {
         0
     };
-    if scenario == Scenario::EntryRecoveryContended {
+    if matches!(scenario, Scenario::EntryRecoveryContended | Scenario::EntryRecoveryStale) {
         let mut permit = owner.spell_lane_permit().await.ok_or("field lane")?;
         let pass = owner.acquire_field_step_pass().await;
         let mut rolled_back = crate::gameplay_transport::field_removal::faults::arm(
@@ -3237,7 +3248,56 @@ async fn drive_player_field(
             .execute(&mut *blocker)
             .await?;
         drop(permit);
-        let retry = owner.root.with_periodic_lock_budget(owner.spell_lane_permit()).await;
+        if scenario == Scenario::EntryRecoveryStale {
+            let retry = owner.spell_lane_permit();
+            let change = async {
+                tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                    loop {
+                        let waiting: bool = sqlx::query_scalar(
+                            "SELECT EXISTS (SELECT FROM pg_locks \
+                             WHERE relation = 'game_player_field_cycles'::regclass \
+                             AND mode = 'RowExclusiveLock' AND NOT granted)",
+                        )
+                        .fetch_one(&mut *blocker)
+                        .await?;
+                        if waiting {
+                            return Ok::<_, sqlx::Error>(());
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await??;
+                {
+                    let runtime = owner
+                        .runtime
+                        .try_lock()
+                        .map_err(|_| "recovery owns the runtime during INSERT")?;
+                    let mut states = owner.states.spell_states.try_lock().map_err(debug)?;
+                    states
+                        .get_mut(&runtime, target, session)
+                        .ok_or("victim state")?
+                        .advance_batch_revision()
+                        .map_err(debug)?;
+                }
+                blocker.rollback().await?;
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let (permit, changed) = tokio::join!(retry, change);
+            changed?;
+            drop(permit.ok_or("stale replacement was retired")?);
+            assert_eq!(player_health(owner, target, session).await?, original);
+            let installed: i64 = sqlx::query_scalar("SELECT count(*) FROM game_player_field_cycles")
+                .fetch_one(&harness.pool)
+                .await?;
+            assert_eq!(installed, 0, "stale replacement must roll back");
+            eprintln!("FIELD-RUNES changed victim while the replacement INSERT was blocked");
+            return Ok(());
+        }
+        let retry = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            owner.tick_spell_periodic(target, session),
+        )
+        .await?;
         assert!(retry.is_none(), "a failed INSERT must leave the entry parked");
         assert_eq!(player_health(owner, target, session).await?, original);
         blocker.rollback().await?;
@@ -3250,6 +3310,7 @@ async fn drive_player_field(
             assert!(crate::spell::actor_conditions::has_periodic_damage(state));
             assert_eq!(runtime.read_actor_position(target).map_err(debug)?, position);
         }
+        eprintln!("FIELD-RUNES periodic recovery retried the contended INSERT");
         return Ok(());
     }
     let (server, client) = tokio::io::duplex(1 << 20);

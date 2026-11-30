@@ -362,16 +362,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
-        // Resolve a retained attempt with its regular transaction budget. The
-        // short budget applies only to work that can remain due for another tick.
-        let mut permit = self.spell_lane_permit().await?;
         self.root
-            .with_periodic_lock_budget(self.tick_spell_periodic_turn(
-                &mut permit,
-                actor,
-                session,
-                clock,
-            ))
+            .with_periodic_lock_budget(async {
+                let mut permit = self.spell_lane_permit().await?;
+                self.tick_spell_periodic_turn(&mut permit, actor, session, clock)
+                    .await
+            })
             .await
     }
 
@@ -613,6 +609,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         cycle.combat_ticks,
                     )
                     .await?;
+                pending.record_cycle(&mut tx, &read).await?;
                 let mut window = permit.open_commit_window(pending, super::player_field::park);
                 #[cfg(test)]
                 if super::super::field_removal::faults::take(

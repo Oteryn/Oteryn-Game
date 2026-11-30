@@ -138,6 +138,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 ticks,
             )
             .await?;
+        pending.record_cycle(tx, read).await?;
         // A rejected initial combat application must not leave a condition
         // that begins hurting once immunity or a PvP restriction expires.
         if !pending.qualified {
@@ -640,9 +641,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .as_bytes(),
         )
         .into();
-        crate::durability::pvp_live::record_field_cycle_in_transaction(tx, read, cycle, binding)
-            .await
-            .map_err(|_| DurabilityError::Unavailable)?;
         let wheel_shielding = before
             .wheel_battle_instinct(runtime, actor, now_us)
             .ok_or(DurabilityError::Unavailable)?
@@ -680,14 +678,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         let Ok(pass) = self.root.try_issue_semantic_pass() else {
             return;
         };
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        let mut context = (self, &mut *runtime, &mut *states, &mut window);
+        let mut context = (self, &mut window);
         let result = pass
-            .run_with_context(&mut context, |holder, deadline, context| {
+            .run_with_context(&mut context, |holder, deadline, (owner, window)| {
                 Box::pin(async move {
-                    let (owner, runtime, states, window) = context;
-                    let mut tx = crate::durability::spell_item_transaction::begin_field_owner_transaction(holder,deadline).await?;
+                    let mut tx = storage::begin_field_owner_transaction(holder, deadline).await?;
                     let pending = window.attempt();
                     let read = storage::read_standing_player_tile_in_transaction(
                         &mut tx,
@@ -704,32 +699,32 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     let committed = crate::durability::pvp_live::field_cycle_matches_in_transaction(
                         &mut tx, &read, pending.cycle, pending.binding,
                     ).await.map_err(|_|DurabilityError::Unavailable)?;
-                    if committed { for (occurrence, binding) in &pending.receipts {
-                        if !
-                            crate::durability::pvp_live::field_pvp_receipt_matches_in_transaction(
-                                &mut tx,
-                                &read,
-                                *occurrence,
-                                *binding,
-                            )
-                            .await
-                            .map_err(|_| DurabilityError::Unavailable)? { return Err(DurabilityError::Unavailable); }
-                    } }
-                    if !committed {
-                        if !pending.matches_current(runtime, states) {
-                            tx.into_inner().rollback().await?;
+                    if committed {
+                        for (occurrence, binding) in &pending.receipts {
+                            if !crate::durability::pvp_live::field_pvp_receipt_matches_in_transaction(
+                                &mut tx, &read, *occurrence, *binding,
+                            ).await.map_err(|_| DurabilityError::Unavailable)? {
+                                return Err(DurabilityError::Unavailable);
+                            }
+                        }
+                        tx.into_inner().rollback().await?;
+                        return Ok(true);
+                    }
+
+                    let (replacement, players) = {
+                        let runtime = owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                        let mut states = owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                        if !pending.matches_current(&runtime, &states) {
                             return Ok(false);
                         }
-                        // The physical STEP already happened. Retry the same
-                        // retained condition occurrence after a proven rollback,
-                        // re-reading every current source/PvP fence, without
-                        // issuing movement or consuming a second condition tick.
+                        // The physical STEP already happened. Re-stage the same condition
+                        // occurrence using current source and PvP authority.
                         let replacement = owner
                             .stage_player_field_ticks(
                                 &mut tx,
                                 window.permit(),
-                                runtime,
-                                states,
+                                &runtime,
+                                &mut states,
                                 &read,
                                 pending.actor,
                                 pending.session,
@@ -741,32 +736,40 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                                 pending.ticks.clone(),
                             )
                             .await?;
-                        if replacement.next != pending.next
-                            || replacement.receipts != pending.receipts
-                            || replacement.cycle != pending.cycle
-                            || replacement.binding != pending.binding
+                        let players = replacement.recovery_players(&runtime, &states);
+                        (replacement, players)
+                    };
+                    if replacement.next != pending.next
+                        || replacement.receipts != pending.receipts
+                        || replacement.cycle != pending.cycle
+                        || replacement.binding != pending.binding
+                    {
+                        // Absence of the cycle under the scope lock proved rollback.
+                        return Ok(false);
+                    }
+                    replacement.record_cycle(&mut tx, &read).await?;
+                    {
+                        let runtime = owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                        let states = owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                        if !replacement.matches_current(&runtime, &states)
+                            || replacement.recovery_players(&runtime, &states) != players
                         {
-                            // Absence of the cycle under the scope lock proved
-                            // rollback. Current legality may have changed since
-                            // the physical step; discard the obsolete successor
-                            // instead of holding the entire channel lane forever.
-                            tx.into_inner().rollback().await?;
                             return Ok(false);
                         }
-                        *window.attempt_mut() = replacement;
-                        crate::durability::pvp_live::commit_live_pvp_transaction(
-                            tx.into_inner(), deadline, window,
-                        )
-                        .await?;
-                    } else {
-                        tx.into_inner().rollback().await?;
                     }
+                    *window.attempt_mut() = replacement;
+                    crate::durability::pvp_live::commit_live_pvp_transaction(
+                        tx.into_inner(), deadline, window,
+                    )
+                    .await?;
                     Ok(true)
                 })
             })
             .await;
         match result {
             Ok(true) => {
+                let mut runtime = self.runtime.lock().await;
+                let mut states = self.states.spell_states.lock().await;
                 if window.attempt().matches_current(&runtime, &states) {
                     window.install().install(&mut runtime, &mut states);
                 }
@@ -779,7 +782,68 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
+#[derive(PartialEq, Eq)]
+struct FieldRecoveryPlayer {
+    actor: ExactActorRef,
+    session: GameSessionId,
+    revision: u64,
+    position: Option<crate::foundation::MovementPositionSnapshot>,
+    control_loss: Option<(u64, i64)>,
+    staff_visibility: Option<(bool, bool, u64)>,
+    in_tibiadrome: bool,
+    dead: bool,
+}
+
 impl PendingPlayerField {
+    fn recovery_players(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> Vec<FieldRecoveryPlayer> {
+        states
+            .actors
+            .iter()
+            .filter(|(actor, session, _)| {
+                (*actor, *session) == (self.actor, self.session)
+                    || self.ticks.iter().any(|tick| {
+                        tick.provenance.lineage.as_ref().is_some_and(|lineage| {
+                            lineage.source_actor_placement == actor.placement_identity()
+                                && lineage.source_session == *session.as_bytes()
+                        })
+                    })
+            })
+            .map(|(actor, session, state)| FieldRecoveryPlayer {
+                actor: *actor,
+                session: *session,
+                revision: state.revision(),
+                position: runtime.read_actor_position(*actor).ok(),
+                control_loss: runtime
+                    .player_control_facts(*actor, *session)
+                    .ok()
+                    .and_then(|control| control.control_loss)
+                    .map(|mark| (mark.epoch, mark.grace_deadline)),
+                staff_visibility: runtime.actor_staff_visibility(*actor).ok(),
+                in_tibiadrome: runtime.is_tibiadrome(*actor),
+                dead: states.is_dead(*actor),
+            })
+            .collect()
+    }
+
+    pub(super) async fn record_cycle(
+        &self,
+        tx: &mut Type2Transaction<'_>,
+        read: &storage::StandingTileRead,
+    ) -> Result<(), DurabilityError> {
+        crate::durability::pvp_live::record_field_cycle_in_transaction(
+            tx,
+            read,
+            self.cycle,
+            self.binding,
+        )
+        .await
+        .map_err(|_| DurabilityError::Unavailable)
+    }
+
     pub(super) fn retain_step_cooldowns(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -820,6 +884,7 @@ impl PendingPlayerField {
                     current.position() == self.position
                         && current.context() == runtime.pinned_movement_context()
                 })
+            && self.fence.runtime_scope == runtime.binding().runtime_scope()
             && self.fence.scope_ownership_generation == runtime.binding().scope_generation()
             && runtime.content_pin().server_artifact_digest() == self.content
     }

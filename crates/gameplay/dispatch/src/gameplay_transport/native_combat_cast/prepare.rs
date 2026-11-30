@@ -1610,12 +1610,6 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
             cues,
         )
         .map_err(|_| SpellCastDisposition::Rejected)?;
-    states
-        .presentations
-        .as_mut()
-        .ok_or(SpellCastDisposition::Rejected)?
-        .hold_prepared_before_sql(runtime, &presentation, &lowered.batch)
-        .map_err(|_| SpellCastDisposition::Rejected)?;
     Ok(Some(crate::spell::delayed_execution::ResolvedStrike {
         augments: crate::spell::delayed_execution::DueSpellAugments {
             leech,
