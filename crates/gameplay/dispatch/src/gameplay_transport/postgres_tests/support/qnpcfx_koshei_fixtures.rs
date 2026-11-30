@@ -40,7 +40,7 @@ pub(super) async fn exercise(
 ) -> TestResult {
     if from_bank {
         // BANK-FEE-0 admits Account bank debits only after the production Type2 V2 activation.
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
             .execute(&h.pool)
             .await?;
     }
