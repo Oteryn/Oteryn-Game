@@ -398,7 +398,7 @@ pub(super) async fn activity_clock_origin_in_transaction(
     ).await?.channel)
 }
 
-/// Read and lock the actual victim equipment before staging a charged swing.
+/// Read and lock the actual victim equipment before entering the Channel combat lane.
 pub async fn read_combat_equipment_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
@@ -406,12 +406,69 @@ pub async fn read_combat_equipment_in_transaction(
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
     content_digest: [u8; 32],
-) -> Result<(EquipmentAuthority, EquipmentSnapshot)> {
-    let recovery = recovery.record_for(root).map_err(|_| rejected("combat equipment recovery"))?;
+) -> Result<EquipmentSnapshot> {
     let authority =
-        assert_current_equipment_in_transaction(tx, &recovery, node, fence, None, content_digest).await?;
-    let equipment = read_equipment_in_transaction(tx, &authority).await?;
-    Ok((authority, equipment))
+        assert_combat_equipment_authority(tx, root, recovery, node, fence, content_digest).await?;
+    read_equipment_in_transaction(tx, &authority).await
+}
+
+/// Rebind the victim's writer authority to the harm transaction without loading equipment.
+pub async fn assert_combat_equipment_authority(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    content_digest: [u8; 32],
+) -> Result<EquipmentAuthority> {
+    let recovery = recovery
+        .record_for(root)
+        .map_err(|_| rejected("combat equipment recovery"))?;
+    assert_current_equipment_in_transaction(tx, &recovery, node, fence, None, content_digest).await
+}
+
+/// Compare the staged equipment and item revisions, retaining their locks through the
+/// caller's transaction. A concurrent owner is a retry and must never wait on a worn row
+/// while the caller holds the Channel. Custody writers advance the equipment revision.
+pub async fn check_combat_equipment_revisions(
+    tx: &mut Transaction<'_, Postgres>,
+    expected: &EquipmentSnapshot,
+) -> std::result::Result<(), DurabilityError> {
+    use super::SqlxFailureClass;
+    let retry_contention = |error: sqlx::Error| match DurabilityError::from(error) {
+        DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+            DurabilityError::RootUnavailable
+        }
+        other => other,
+    };
+    let current: Option<bool> = sqlx::query_scalar(
+        "SELECT true FROM game_character_equipment_state
+         WHERE character_id=encode($1,'hex')::uuid AND revision=$2::text::numeric FOR UPDATE NOWAIT",
+    )
+    .bind(expected.character.as_slice())
+    .bind(expected.revision.to_string())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(retry_contention)?;
+    if current != Some(true) {
+        return Err(DurabilityError::RootUnavailable);
+    }
+    for item in &expected.items {
+        let current: Option<bool> = sqlx::query_scalar(
+            "SELECT true FROM game_item_instances
+             WHERE item_instance_id=encode($1,'hex')::uuid AND state_revision=$2::text::numeric
+             FOR UPDATE NOWAIT",
+        )
+        .bind(item.item_instance_id.as_slice())
+        .bind(item.state_revision.to_string())
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(retry_contention)?;
+        if current != Some(true) {
+            return Err(DurabilityError::RootUnavailable);
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn combat_charge_fence(

@@ -284,6 +284,11 @@ pub struct ChannelAttackStates {
 
 impl ChannelAttackStates {
     #[cfg(test)]
+    pub(super) fn pending_pvp_count(&self) -> usize {
+        self.pending_pvp.len()
+    }
+
+    #[cfg(test)]
     pub(super) fn test_creature_blocks(&self, actor: ExactActorRef) -> Option<u8> {
         self.blocks
             .iter()

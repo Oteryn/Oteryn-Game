@@ -8,6 +8,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
+        let equipment = if let Some(named) = target {
+            let candidate = {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                runtime
+                    .visible_entities()
+                    .players
+                    .into_iter()
+                    .find_map(|player| {
+                        if player.actor == actor
+                            || player.actor.placement_identity() != named.identity
+                            || player.generation != named.generation
+                        {
+                            return None;
+                        }
+                        let (session, _) = runtime.present_player_lease(player.actor).ok()?;
+                        states.get(&runtime, player.actor, session)?;
+                        Some((
+                            player.actor,
+                            session,
+                            runtime.content_pin().server_artifact_digest(),
+                        ))
+                    })
+            };
+            if let Some((target, session, digest)) = candidate {
+                match self.stage_pvp_equipment(target, session, digest).await {
+                    Ok(equipment) => equipment,
+                    // The attack wire's command refusal leaves the session and held target intact.
+                    Err(_) => {
+                        return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let permit = if target.is_some() {
             let Some(permit) = self.spell_lane_permit().await else {
                 return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
@@ -63,6 +101,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     game_session_id,
                     command_id,
                     target,
+                    equipment.as_ref(),
                 )
                 .await
         {

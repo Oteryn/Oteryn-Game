@@ -57,6 +57,19 @@ pub struct LivePvpFacts {
     world_id: [u8; 16],
     actor_placement: [u8; 16],
     target_placement: [u8; 16],
+    target_session: GameSessionId,
+    target_connection: crate::foundation::ConnectionGeneration,
+}
+
+impl LivePvpFacts {
+    pub fn matches_equipment_fence(
+        &self,
+        fence: &super::item_transfer::CurrentCharacterItemFence,
+    ) -> bool {
+        fence.character_id.as_bytes() == &self.target
+            && fence.game_session_id == self.target_session
+            && fence.connection_generation == self.target_connection
+    }
 }
 
 /// Both identities come from independently current admitted sessions, never from command bytes.
@@ -182,6 +195,8 @@ pub async fn read_live_pvp_in_transaction(
         world_id,
         actor_placement: actor.placement_identity(),
         target_placement: target.placement_identity(),
+        target_session,
+        target_connection: current.current_connection_generation(),
     })
 }
 
