@@ -7,12 +7,295 @@ import json
 import re
 import sys
 import shutil
+import sqlite3
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from fractions import Fraction
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from complete_loot_quality_fields import half_even
 from complete_loot_quality_fields import read, sha, csv_rows, norm, source, item_index, item_table, BUCKETS
+from wiki_br_capture import field_lines, infobox
 
 BASE_SHA = '1b87ba6bee339bbd0e485cecaf7d8862607a8bf473f8f5f44221142b79afa1c5'
+
+DONORS = {
+    'crystal': ('zimbadev/crystalserver', '201189f871d23597b82caf88fd611454a2ddefb8', 'data-global/monster'),
+    'canary': ('opentibiabr/canary', '47dfd51f45280a59a1d3e50ba7edd573d7234446', 'data-otservbr-global/monster'),
+}
+BR_API = 'https://www.tibiawiki.com.br/api.php'
+EN_API = 'https://tibia.fandom.com/api.php'
+WIKI_CUT = '2026-09-28T00:00:00Z'
+
+
+def definition_records(paths):
+    return {record['definition']['identity']['key']: record
+            for path in sorted(paths) for record in read(path)['records']}
+
+
+def world_loot(root):
+    creatures = definition_records((root / 'content/creatures/definitions').glob('creatures-*.json'))
+    tables = definition_records((root / 'content/loot').glob('loot-*.json'))
+    native = read(root / 'tools/content-schema/native-gameplay/loot-tables.json')
+    native_tables = {table['identity']['key']: table for table in native['tables']}
+    effective = {row['creature']['key']: native_tables[row['loot']['key']]
+                 for row in native['creature_loot'] if row['loot'] is not None}
+    return creatures, tables, effective
+
+
+def entry_ids(entries):
+    for entry in entries:
+        yield entry['item']['key']
+        yield from entry_ids(entry.get('children', []))
+
+
+def donor_tables(donor, checkout):
+    repository, revision, directory = DONORS[donor]
+    names = defaultdict(set)
+    id_names = {}
+    xml = checkout / 'data/items/items.xml'
+    xml_lines = {int(match[1]): line for line, text in enumerate(xml.read_text().splitlines(), 1)
+                 if (match := re.search(r'<item\b[^>]*\bid="(\d+)"', text))}
+    for item in ET.parse(xml).getroot().iter('item'):
+        if item.get('id') and item.get('name'):
+            number = int(item.get('id'))
+            title = norm(item.get('name'))
+            names[title].add(number)
+            id_names[number] = title
+    for path in sorted((checkout / directory).rglob('*.lua')):
+        content = path.read_text(encoding='utf-8-sig')
+        registration = re.search(r'Game\.createMonsterType\(\s*"([^"]+)"\s*\)', content)
+        if not registration:
+            continue
+        block = re.search(r'^\s*monster\.loot\s*=\s*\{([^\n]*\}|.*?^\s*\})', content, re.M | re.S)
+        relative = path.relative_to(checkout).as_posix()
+        evidence = dict(repository=repository, branch='main', revision=revision, path=relative,
+                        classification='OTS_HYPOTHESIS_ONLY')
+        if not block:
+            yield norm(registration[1]), evidence, []
+            continue
+        rows = []
+        first = content.count('\n', 0, block.start(1)) + 1
+        for line, text in enumerate(block[1][:-1].splitlines(), first):
+            text = text.split('--', 1)[0].strip()
+            if not text:
+                continue
+            row = re.fullmatch(r'\{([^{}]*)\},?', text)
+            if not row:
+                rows.append(dict(line=line, unsupported=True))
+                continue
+            values = [re.fullmatch(r'\s*(\w+)\s*=\s*("[^"]+"|\d+)\s*', part) for part in row[1].split(',')]
+            fields = {value[1]: value[2] for value in values if value}
+            if (set(fields) - {'name', 'id', 'chance', 'minCount', 'maxCount'}
+                    or len(fields) != len(values) or 'chance' not in fields):
+                rows.append(dict(line=line, unsupported=True))
+                continue
+            title = norm(fields['name'][1:-1]) if 'name' in fields else id_names.get(int(fields.get('id', 0)))
+            ids = names[title] if 'name' in fields else {int(fields.get('id', 0))}
+            if not title or len(ids) != 1 or not ids <= xml_lines.keys():
+                rows.append(dict(line=line, unresolved_item=fields.get('name') or fields.get('id')))
+                continue
+            number = next(iter(ids))
+            minimum = int(fields.get('minCount', 1))
+            maximum = int(fields.get('maxCount', 1))
+            chance = int(fields['chance'])
+            if not (0 < chance <= 100000 and 1 <= minimum <= maximum <= 65535):
+                rows.append(dict(line=line, unsupported=True))
+                continue
+            rows.append(dict(line=line, item_id=number, item_name=title, min_count=minimum,
+                             max_count=maximum, chance=chance, denominator=100000,
+                             item_xml_line=xml_lines[number]))
+        yield norm(registration[1]), evidence, rows
+
+
+def english_items(text):
+    loot = re.search(r'^\|\s*loot\s*=(.*?)(?=^\|\s*\w+\s*=|\Z)', text, re.M | re.S | re.I)
+    if not loot:
+        return
+    first = text.count('\n', 0, loot.start(1)) + 1
+    for match in re.finditer(r'\{\{Loot[ _]Item\s*\|([^{}]+)\}\}', loot[1], re.I):
+        fields = [field.strip() for field in match[1].split('|')]
+        if re.fullmatch(r'\d+(?:\s*[-–]\s*\d+)?', fields[0]):
+            amount = tuple(int(value) for value in re.split(r'\s*[-–]\s*', fields.pop(0)))
+        else:
+            amount = None
+        if fields and (len(fields) == 1 or (len(fields) == 2 and fields[1].casefold() in
+                ('', 'common', 'uncommon', 'semi-rare', 'rare', 'very rare', 'always', 'unknown'))):
+            quantity = (max(1, amount[0]), amount[-1]) if amount else None
+            yield norm(fields[0]), quantity, first + loot[1].count('\n', 0, match.start()), match[0]
+
+
+def archive_page(db, title):
+    return db.execute('SELECT title, revised, wikitext FROM pages WHERE title = ? COLLATE NOCASE',
+                      (title,)).fetchone()
+
+
+def wiki_revision(api, title):
+    query = dict(action='query', format='json', formatversion=2, prop='revisions', titles=title,
+                 rvprop='ids|timestamp|content', rvslots='main', rvlimit=1,
+                 rvstart=WIKI_CUT, rvdir='older')
+    request = urllib.request.Request(api + '?' + urllib.parse.urlencode(query), headers={
+        'User-Agent': 'OterynContentResearch/1.0 (+https://github.com/Oteryn/Oteryn-Game)'})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        page = json.load(response)['query']['pages'][0]
+    if not page.get('revisions'):
+        return None
+    revision = page['revisions'][0]
+    text = revision['slots']['main']['content']
+    return dict(api=api, title=page['title'], page_id=page['pageid'], revision_id=revision['revid'],
+                timestamp=revision['timestamp'], content_sha256=hashlib.sha256(text.encode()).hexdigest()), text
+
+
+def scan_world(root, crystal, canary, archive):
+    creatures, tables, effective = world_loot(root)
+    donors = defaultdict(lambda: defaultdict(list))
+    for donor, checkout in (('crystal', crystal), ('canary', canary)):
+        for name, evidence, rows in donor_tables(donor, checkout):
+            donors[name][donor].append((evidence, rows))
+    report = {}
+    titles = Counter(norm(record['authoring']['profile']['details']['display_name']) for record in creatures.values())
+    with sqlite3.connect(archive.resolve().as_uri() + '?mode=ro', uri=True) as db:
+        for creature, record in sorted(creatures.items()):
+            definition = record['definition']
+            title = record['authoring']['profile']['details']['display_name']
+            table = tables[definition['loot']['key']]['definition'] if definition['loot'] else None
+            existing = set(entry_ids(table['entries'])) if table else set()
+            existing.update(entry_ids(effective.get(creature, {}).get('entries', [])))
+            page = archive_page(db, title)
+            english = list(english_items(page[2])) if page else []
+            english_names = {row[0] for row in english}
+            missing = []
+            for donor, matches in donors[norm(title)].items():
+                for evidence, rows in matches:
+                    for row in rows:
+                        if ('item_id' in row and f"oteryn:item.tibia.i{row['item_id']}" not in existing):
+                            missing.append(dict(row, donor=donor, source=evidence))
+            if missing or not existing:
+                report[creature] = dict(title=title, before=bool(existing), donor_missing=missing,
+                                        before_ref=definition['loot'], before_ids=sorted(existing),
+                                        before_count=len(table['entries']) if table else 0,
+                                        before_digest=hashlib.sha256(json.dumps(table, sort_keys=True).encode()).hexdigest(),
+                                        exact_actor=titles[norm(title)] == 1,
+                                        donor_matches=dict(donors[norm(title)]),
+                                        english_candidates=sorted({row['item_name'] for row in missing} & english_names),
+                                        english_items=sorted(english_names))
+    return report
+
+
+def wiki_captures(report, archive):
+    titles = sorted({row['title'] for row in report.values() if row['exact_actor'] and row['english_candidates']})
+    if not titles:
+        return {}
+    try:
+        first_english = wiki_revision(EN_API, titles[0])
+    except (OSError, ValueError, KeyError) as error:
+        print(f'English MediaWiki API unavailable ({error}); using retained wikitext archive.', file=sys.stderr)
+        use_archive = True
+    else:
+        use_archive = False
+    with sqlite3.connect(archive.resolve().as_uri() + '?mode=ro', uri=True) as db:
+        archived = {title: archive_page(db, title) for title in titles}
+
+    def capture(title):
+        br = wiki_revision(BR_API, title)
+        if not use_archive:
+            en = first_english if title == titles[0] else wiki_revision(EN_API, title)
+        else:
+            page = archived[title]
+            en = (dict(archive='Tibia Fandom MediaWiki current-pages export',
+                       url='https://tibia.fandom.com/wiki/' + urllib.parse.quote(page[0].replace(' ', '_')),
+                       title=page[0], timestamp=page[1], content_sha256=hashlib.sha256(page[2].encode()).hexdigest()), page[2])
+        return title, (br, en)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return dict(pool.map(capture, titles))
+
+
+def qualify_world(root, report, captures, archive):
+    items = definition_records((root / 'content/items/definitions').glob('items-*.json'))
+    item_names = {}
+    for key, record in items.items():
+        presentation = record['definition'].get('semantics', {}).get('presentation', {}).get('value', {})
+        if name := presentation.get('name', {}).get('value'):
+            item_names[key] = norm(name)
+    relevant_items = {name for row in report.values() for name in row['english_candidates']}
+    with sqlite3.connect(archive.resolve().as_uri() + '?mode=ro', uri=True) as db:
+        item_pages = {name: archive_page(db, name) for name in relevant_items}
+    completed, excluded = {}, defaultdict(list)
+    for creature, row in report.items():
+        title = row['title']
+        br, en = captures.get(title, (None, None))
+        if not row['exact_actor']:
+            excluded['Display name also belongs to a different Creature definition.'].append(creature)
+            continue
+        if not row['english_candidates']:
+            reason = ('No missing donor roll corroborated by the English ordinary-loot field.' if row['donor_missing']
+                      else 'No supported independent donor loot roll found.')
+            excluded[reason].append(creature)
+            continue
+        if not br or not en or any(norm(page[0]['title']) != norm(title) for page in (br, en)):
+            excluded['Exact Wiki creature page could not be confirmed on both sites.'].append(creature)
+            continue
+        _, fields = infobox(br[1])
+        lines = field_lines(br[1])
+        br_rows = {name: (field, quantity, explicit) for name, field, quantity, conditional, explicit
+                   in parsed_observations(fields) if not conditional and field in lines}
+        en_rows = {name: (quantity, line, text) for name, quantity, line, text in english_items(en[1])}
+        candidates = defaultdict(list)
+        existing_names = {item_names.get(key) for key in row['before_ids']}
+        for roll in row['donor_missing']:
+            if roll['item_name'] not in existing_names:
+                candidates[roll['item_name']].append(roll)
+        expected = (en_rows.keys() & br_rows.keys() & candidates.keys()) if row['before'] else (en_rows.keys() | br_rows.keys())
+        additions, blocked = [], []
+        for name in sorted(expected):
+            donor_rows = candidates[name]
+            if name not in br_rows or name not in en_rows or not donor_rows:
+                blocked.append(f'{name}: missing a matching donor or Wiki entry')
+                continue
+            field, br_quantity, explicit = br_rows[name]
+            en_quantity, en_line, en_text = en_rows[name]
+            values = {(roll['item_id'], roll['min_count'], roll['max_count'], roll['chance']) for roll in donor_rows}
+            if len(values) != 1 or any(count > 1 for count in Counter(roll['donor'] for roll in donor_rows).values()):
+                blocked.append(f'{name}: ambiguous or conflicting donor rolls')
+                continue
+            (number, minimum, maximum, chance), = values
+            item_key = f'oteryn:item.tibia.i{number}'
+            if item_key not in items:
+                blocked.append(f'{name}: Item {number} is absent from the definitions')
+                continue
+            item_page = item_pages.get(name)
+            id_field = re.search(r'^\|\s*itemid\s*=\s*(\d+)\s*$', item_page[2], re.M) if item_page else None
+            if not id_field or int(id_field[1]) != number:
+                observed = id_field[1] if id_field else 'unavailable'
+                blocked.append(f'{name}: donor Item {number} differs from English Wiki Item ID ({observed})')
+                continue
+            if ((explicit and br_quantity != (minimum, maximum)) or (en_quantity and en_quantity != (minimum, maximum))
+                    or ('|always}}' in en_text.casefold() and chance != 100000)):
+                blocked.append(f'{name}: donor conflicts with a Wiki count or certainty')
+                continue
+            additions.append(dict(item_id=number, item_name=name, min_count=minimum, max_count=maximum,
+                                  probability_ppm=chance * 10, donors=donor_rows,
+                                  br=dict(field=field, line=lines[field], text=fields[field]),
+                                  en=dict(field='loot', line=en_line, text=en_text),
+                                  en_item=dict(title=item_page[0], timestamp=item_page[1], field='itemid', value=number,
+                                               line=item_page[2].count('\n', 0, id_field.start()) + 1,
+                                               content_sha256=hashlib.sha256(item_page[2].encode()).hexdigest(),
+                                               url='https://tibia.fandom.com/wiki/' + urllib.parse.quote(item_page[0].replace(' ', '_')))))
+        if blocked or not additions:
+            excluded['; '.join(blocked) or 'No missing ordinary roll appears on both Wiki pages.'].append(creature)
+            continue
+        if not row['before'] and any(roll.get('unsupported') or 'unresolved_item' in roll
+                                    for matches in row['donor_matches'].values() for _, rolls in matches for roll in rolls):
+            excluded['Source table also contains an unsupported or unresolved roll.'].append(creature)
+            continue
+        completed[creature] = dict(title=title, before_ref=row['before_ref'], before_count=row['before_count'],
+                                   before_digest=row['before_digest'], br=br[0], en=en[0], entries=additions)
+    return dict(schema='OTERYN_T2_LOOT_COMPLETION/v1', completed_count=len(completed),
+                evidence_policy='TIBIAWIKI_STRUCTURED confirms identity and presence. Donor chances and counts are OTS_HYPOTHESIS_ONLY for game version 15.30.',
+                completed=completed, excluded=dict(sorted(excluded.items())))
 
 def parsed_observations(fields):
     for field, text in fields.items():
@@ -261,5 +544,24 @@ def build(baseline, out):
     return packet
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--baseline',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
-    a=p.parse_args(); print(json.dumps(build(a.baseline,a.out)['counts']))
+    if sys.argv[1:2] == ['scan-world']:
+        parser = argparse.ArgumentParser(description='Find missing loot in the current definition shards.')
+        for option in ('root', 'crystal', 'canary', 'archive', 'out'):
+            parser.add_argument('--' + option, type=Path, required=True)
+        args = parser.parse_args(sys.argv[2:])
+        report = scan_world(args.root, args.crystal, args.canary, args.archive)
+        args.out.write_text(json.dumps(report, ensure_ascii=False) + '\n')
+        print(json.dumps(dict(candidates=len(report), english_candidates=sum(bool(row['english_candidates']) for row in report.values()),
+                              no_existing_loot=sum(not row['before'] for row in report.values()))))
+    elif sys.argv[1:2] == ['qualify-world']:
+        parser = argparse.ArgumentParser(description='Cross-check missing donor rolls with both TibiaWikis.')
+        for option in ('root', 'report', 'archive', 'out'):
+            parser.add_argument('--' + option, type=Path, required=True)
+        args = parser.parse_args(sys.argv[2:])
+        report = read(args.report)
+        result = qualify_world(args.root, report, wiki_captures(report, args.archive), args.archive)
+        args.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n')
+        print(json.dumps(dict(completed=result['completed_count'], excluded=sum(map(len, result['excluded'].values())))))
+    else:
+        p=argparse.ArgumentParser(description=__doc__);p.add_argument('--baseline',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
+        a=p.parse_args(); print(json.dumps(build(a.baseline,a.out)['counts']))
