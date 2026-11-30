@@ -3,8 +3,8 @@ use crate::domain::character_build::cumulative_progress;
 
 #[test]
 fn offline_settlement_weights_only_eligible_time_in_the_event_window() -> Result<(), DurabilityError> {
-    const START: i64 = 1_788_508_800;
-    const END: i64 = 1_788_768_000;
+    const START: i64 = 1_788_494_400; // September 4, 04:00 UTC.
+    const END: i64 = 1_788_753_600; // September 7, 04:00 UTC (exclusive).
     const SECONDS: u32 = 600;
 
     let context = TrainingContext {
