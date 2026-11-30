@@ -885,6 +885,19 @@ impl ChannelActorCarrier {
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;
+        if !health_change_resolved
+            && self.has_linked_waves(index)
+            && let Some(source) = source
+        {
+            let heal = self.linked_wave_preheal(continuity, actor_ref, source, binding, ordinal)?;
+            if heal > 0
+                && let Slot::CreatureOccupied { spell_combat, .. } = &self.slots[index]
+            {
+                damage_phase_health = original_health
+                    .saturating_add(heal)
+                    .min(spell_combat.maximum_health);
+            }
+        }
         let mut actual_damage = effective_damage;
         let mut prepared_w01_conditions = None;
         // Source prepareDeath can cancel the complete hit while healing or

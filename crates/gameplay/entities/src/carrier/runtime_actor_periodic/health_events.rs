@@ -81,6 +81,30 @@ impl PeriodicHealthEvents {
         } else {
             damage
         };
+        let index = runtime.carrier.validate_ref(&runtime.continuity, actor.0)?;
+        if runtime.carrier.has_linked_waves(index) {
+            let source = runtime.carrier.soul_war_health_context(
+                &runtime.continuity,
+                tick.provenance.source.filter(|actor| {
+                    runtime
+                        .carrier
+                        .validate_ref(&runtime.continuity, actor.0)
+                        .is_ok()
+                }),
+                None,
+                Some(now_us / 1000),
+                SoulWarPlayerSourceOrigin::Condition,
+                runtime.content_pin(),
+            )?;
+            let heal = runtime.carrier.linked_wave_preheal(
+                &runtime.continuity,
+                actor.0,
+                &source,
+                &tick.due.to_be_bytes(),
+                u64::from(tick.sequence),
+            )?;
+            *health = health.saturating_add(heal).min(maximum);
+        }
         let Some(policy) = self.callback.as_ref() else {
             return Ok(damage);
         };

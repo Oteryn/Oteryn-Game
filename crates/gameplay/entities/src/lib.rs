@@ -110,6 +110,7 @@ pub use runtime_actor_carrier::EncounterSpawnError;
 pub use runtime_actor_carrier::ExactSpeedRatio;
 #[allow(unused_imports)]
 pub use runtime_actor_carrier::FirstEntryPosition;
+pub use runtime_actor_carrier::LinkedWavePlan;
 #[cfg(any(test, feature = "test-support"))]
 #[allow(unused_imports)] // Each path-included Foundation test crate uses only some fixtures.
 pub use runtime_actor_carrier::MovementActorFixture;
