@@ -142,13 +142,16 @@ impl PlayView {
         let Some(source) = mailbox.world_context.targeting else {
             return false;
         };
-        if self.context_creature_position(target).is_some() {
+        if let Some(position) = self.context_creature_position(target) {
             PlayLink::submit_use_with(
                 &mut mailbox,
                 &link.commands,
                 source,
                 Target::Creature(target),
-                None,
+                Some(Selection {
+                    position,
+                    binding: None,
+                }),
             );
         } else {
             mailbox
