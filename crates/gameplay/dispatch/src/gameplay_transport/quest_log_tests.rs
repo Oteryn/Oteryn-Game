@@ -805,16 +805,26 @@ mod connection {
 
     type CapScenario = (Vec<Vec<u8>>, usize);
 
-    fn track_at_and_over_cap(premium: bool, cap: u8) -> Result<CapScenario, String> {
+    fn track_at_and_over_cap(
+        premium: bool,
+        cap: u8,
+        continuity: SessionContinuity,
+    ) -> Result<CapScenario, String> {
         std::thread::Builder::new()
             .stack_size(64 << 20)
-            .spawn(move || run_cap_scenario(premium, cap).map_err(|error| error.to_string()))
+            .spawn(move || {
+                run_cap_scenario(premium, cap, continuity).map_err(|error| error.to_string())
+            })
             .map_err(|error| error.to_string())?
             .join()
             .map_err(|_| "mission tracker test panicked".to_owned())?
     }
 
-    fn run_cap_scenario(premium: bool, cap: u8) -> Result<CapScenario, Box<dyn Error>> {
+    fn run_cap_scenario(
+        premium: bool,
+        cap: u8,
+        continuity: SessionContinuity,
+    ) -> Result<CapScenario, Box<dyn Error>> {
         let mut authority = QuestAuthority::new(Some(listed()));
         authority.premium = premium;
         let missions = (0..=cap)
@@ -843,7 +853,7 @@ mod connection {
             .build()?
             .block_on(serve(
                 &authority,
-                session(selected(&[16, 577]))?,
+                session(continuity)?,
                 &[track(1, cap)?, track(2, cap + 1)?],
             ))?;
         assert!(frames.contains(&result(1, 1, CommandStatus::Accepted)));
@@ -851,14 +861,51 @@ mod connection {
     }
 
     #[test]
+    fn fixture_quest_log_negotiates_mission_tracking_and_enforces_both_caps() -> TestResult {
+        use crate::gameplay_transport::capabilities::{
+            ITEM_VIEW_OFFERED_CAPABILITIES, PRODUCTION_OFFERED_CAPABILITIES,
+        };
+        use oteryn_protocol_oteryn::quest_log::{
+            CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACKING_V1,
+            MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
+        };
+        let supported = [
+            CAPABILITY_QUEST_LOG_V1,
+            CAPABILITY_QUEST_MISSION_TRACKING_V1,
+        ];
+        for offered in [
+            PRODUCTION_OFFERED_CAPABILITIES,
+            ITEM_VIEW_OFFERED_CAPABILITIES,
+        ] {
+            let selection =
+                SelectedCapabilities::select(offered, &supported).ok_or("fixture selection")?;
+            assert_eq!(selection.as_slice(), supported);
+            for (premium, cap) in [
+                (false, MAX_FREE_TRACKED_MISSIONS),
+                (true, MAX_PREMIUM_TRACKED_MISSIONS),
+            ] {
+                let continuity = SessionContinuity {
+                    selected_capabilities: selection,
+                    ..SessionContinuity::FRESH
+                };
+                assert_eq!(
+                    track_at_and_over_cap(premium, cap as u8, continuity)?.1,
+                    cap
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn quest_tracker_free_cap_is_five() -> TestResult {
-        assert_eq!(track_at_and_over_cap(false, 5)?.1, 5);
+        assert_eq!(track_at_and_over_cap(false, 5, selected(&[16, 577]))?.1, 5);
         Ok(())
     }
 
     #[test]
     fn quest_tracker_premium_cap_is_twenty() -> TestResult {
-        assert_eq!(track_at_and_over_cap(true, 20)?.1, 20);
+        assert_eq!(track_at_and_over_cap(true, 20, selected(&[16, 577]))?.1, 20);
         Ok(())
     }
 
@@ -878,7 +925,7 @@ mod connection {
             .and_then(|entry| entry["max_result_payload_bytes"].as_u64())
             .ok_or("missing mission tracking result bound")?;
         for (premium, cap) in [(false, 5), (true, 20)] {
-            let (frames, _) = track_at_and_over_cap(premium, cap)?;
+            let (frames, _) = track_at_and_over_cap(premium, cap, selected(&[16, 577]))?;
             let payload = [8, cap];
             let refusal = encode_command_result(1, 3, 2, CommandStatus::Rejected, &payload)?;
             assert!(

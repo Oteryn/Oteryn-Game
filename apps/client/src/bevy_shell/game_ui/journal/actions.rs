@@ -85,7 +85,9 @@ pub(super) fn perform(
             state.selected_spell = Some(id);
             return true;
         }
-        Kind::Track => return link.quest_toggle_tracking(),
+        Kind::Track => {
+            return link.quest_toggle_tracking(state.displayed_quest, state.displayed_mission);
+        }
         Kind::Cast => {
             if action.key.tab != Tab::Spells {
                 return false;

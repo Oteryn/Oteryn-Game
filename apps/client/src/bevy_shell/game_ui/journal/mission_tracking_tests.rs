@@ -9,8 +9,9 @@ use oteryn_protocol_oteryn::{
 use oteryn_session::{Admission, CharacterId, CommandStatus, Session, read_frame, write_frame};
 use quest_log::{
     CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACKING_V1, MAX_FREE_TRACKED_MISSIONS,
-    QuestLine, QuestLog, QuestLogView, QuestMission, TrackedMission, decode_quest_mission_track,
-    encode_quest_log, encode_quest_log_missions,
+    MAX_PREMIUM_TRACKED_MISSIONS, QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView,
+    QuestMission, QuestMissionTrackRefusal, QuestRefusal, TrackedMission, decode_quest_log_query,
+    decode_quest_mission_track, encode_quest_log, encode_quest_log_missions,
 };
 use std::time::Duration;
 use tokio::io::DuplexStream;
@@ -184,10 +185,12 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         };
         let mut state = State {
             key: Some(key),
+            displayed_quest: Some(73),
             ..default()
         };
         let values = Values::default();
         for kind in [Kind::Mission(73, 2), Kind::Track] {
+            state.displayed_mission = Some(2);
             assert!(perform(
                 &mut host,
                 &mut state,
@@ -247,9 +250,12 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
                 .count(),
             2
         );
-        assert!(view.tracker.contains("10 free, 25 Premium"));
+        assert!(view.tracker.contains(&format!(
+            "{MAX_FREE_TRACKED_MISSIONS} Free / {MAX_PREMIUM_TRACKED_MISSIONS} Premium"
+        )));
 
         for kind in [Kind::Mission(73, 3), Kind::Track] {
+            state.displayed_mission = Some(3);
             assert!(perform(
                 &mut host,
                 &mut state,
@@ -266,19 +272,73 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
                 .len(),
             MAX_FREE_TRACKED_MISSIONS + 1
         );
-        write_frame(
-            &mut server,
-            &encode_command_result(1, 3, command.command_id, CommandStatus::Rejected, &[])?,
-        )
-        .await?;
-        wait_for(&host, |panel| panel.state.refusal.is_some()).await?;
-        let confirmed_panel = panel(&host)?;
-        assert_eq!(confirmed_panel.state.log.tracked, log.tracked);
-        assert!(
-            model::quests(&confirmed_panel, 0, false)
-                .status
-                .contains("Check your tracker limit")
-        );
+        // Both commands receive quest progress already on the wire before their refusal.
+        let cap = MAX_FREE_TRACKED_MISSIONS as u32;
+        for (sequence, response, expected) in [
+            (
+                3,
+                QuestMissionTrackRefusal::TrackingCapReached { cap }.encode(),
+                QuestRefusal::TrackingCapReached { cap },
+            ),
+            (5, Vec::new(), QuestRefusal::Rejected),
+        ] {
+            let command_id = if sequence == 3 {
+                command.command_id
+            } else {
+                assert!(perform(
+                    &mut host,
+                    &mut state,
+                    Action {
+                        key,
+                        kind: Kind::Track
+                    },
+                    &values
+                ));
+                let frame = read_frame(&mut server).await?;
+                decode_wire_envelope(&frame)?.client_command(1)?.command_id
+            };
+            let revision = sequence / 2;
+            log.tracked[0].missions[0].text = format!("Progress {revision}");
+            let delta = encode_quest_log_missions(&log).map_err(|_| "progress encode")?;
+            write_frame(
+                &mut server,
+                &encode_state_delta(1, sequence, 16, revision, revision + 1, 1, &delta)?,
+            )
+            .await?;
+            write_frame(
+                &mut server,
+                &encode_command_result(
+                    1,
+                    sequence + 1,
+                    command_id,
+                    CommandStatus::Rejected,
+                    &response,
+                )?,
+            )
+            .await?;
+            write_frame(&mut server, &encode_liveness_probe(1, sequence)?).await?;
+            let ack = read_frame(&mut server).await?;
+            assert_eq!(
+                decode_wire_envelope(&ack)?.liveness_ack(1)?.probe_id,
+                sequence
+            );
+            wait_for(&host, |panel| panel.state.revision == Some(revision + 1)).await?;
+            let confirmed_panel = panel(&host)?;
+            assert_eq!(confirmed_panel.state.revision, Some(revision + 1));
+            assert_eq!(confirmed_panel.state.log.tracked, log.tracked);
+            assert_eq!(confirmed_panel.state.refusal, Some(expected));
+            let status = if sequence == 3 {
+                "Tracking limit reached"
+            } else {
+                "Quest request refused"
+            };
+            assert!(
+                model::quests(&confirmed_panel, 0, false)
+                    .status
+                    .contains(status)
+            );
+            assert!(quest_log::mission_tracking_status(&confirmed_panel).contains(status));
+        }
 
         assert!(perform(
             &mut host,
@@ -295,13 +355,13 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         assert!(command.payload.is_empty());
         write_frame(
             &mut server,
-            &encode_command_result(1, 4, command.command_id, CommandStatus::Accepted, &[])?,
+            &encode_command_result(1, 7, command.command_id, CommandStatus::Accepted, &[])?,
         )
         .await?;
         log.tracked.clear();
         let delta = encode_quest_log_missions(&log).map_err(|_| "clear delta encode")?;
-        write_frame(&mut server, &encode_state_delta(1, 5, 16, 1, 2, 1, &delta)?).await?;
-        wait_for(&host, |panel| panel.state.revision == Some(2)).await?;
+        write_frame(&mut server, &encode_state_delta(1, 8, 16, 3, 4, 1, &delta)?).await?;
+        wait_for(&host, |panel| panel.state.revision == Some(4)).await?;
         assert!(panel(&host)?.state.log.tracked.is_empty());
         drop(host);
         task.await?;
@@ -326,6 +386,7 @@ fn gap_0577_legacy_quest_tracking_keeps_command_22_bytes() -> Result<(), Error> 
         };
         let mut state = State {
             key: Some(key),
+            displayed_quest: Some(73),
             ..default()
         };
         assert!(perform(
@@ -346,6 +407,332 @@ fn gap_0577_legacy_quest_tracking_keeps_command_22_bytes() -> Result<(), Error> 
             &encode_command_result(1, 1, command.command_id, CommandStatus::Accepted, &[])?,
         )
         .await?;
+        drop(host);
+        task.await?;
+        Ok(())
+    })
+}
+
+fn click_automation(app: &mut App, label: &str) -> Result<(), Error> {
+    let world = app.world_mut();
+    let mut buttons = world.query_filtered::<(Entity, &Children), With<tracker::ButtonAction>>();
+    let entity = buttons
+        .iter(world)
+        .find_map(|(entity, children)| {
+            children
+                .iter()
+                .any(|child| world.get::<Text>(child).is_some_and(|text| text.0 == label))
+                .then_some(entity)
+        })
+        .ok_or_else(|| format!("missing {label} control"))?;
+    world.trigger(Activate { entity });
+    Ok(())
+}
+
+#[test]
+fn native_tracker_automates_missions_through_the_session() -> Result<(), Error> {
+    run_case(async || {
+        let (host, commands, outbox) = super::super::tests::host()?;
+        let (client, mut server) = tokio::io::duplex(4096);
+        let mut log = super::super::tests::quest_state().log;
+        let Some(QuestLogView::Line(discovered)) = log.view.take() else {
+            return Err("discovered line".into());
+        };
+        log.tracked = (1..=MAX_FREE_TRACKED_MISSIONS)
+            .map(|index| QuestLine {
+                quest_index: index as u32,
+                ..discovered.clone()
+            })
+            .collect();
+        let caps = [
+            CAPABILITY_QUEST_LOG_V1,
+            CAPABILITY_QUEST_MISSION_TRACKING_V1,
+        ];
+        let snapshot = encode_quest_log_missions(&log).map_err(|_| "snapshot encode")?;
+        let session = admit(client, &mut server, &caps, &snapshot).await?;
+        let task = tokio::spawn(run_session(session, commands, outbox));
+        wait_for(&host, |panel| panel.state.revision == Some(0)).await?;
+        host.play.as_ref().ok_or("play")?.link.open_quest_tracker();
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .insert_non_send(host)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        tracker::install(&mut app);
+        app.update();
+        click_automation(&mut app, "Auto-track new quests: Off")?;
+        click_automation(&mut app, "Auto-untrack completed missions: Off")?;
+
+        // Opening the tracker requests the discovery baseline. Its next poll adds quest 73.
+        for (sequence, list) in [
+            (1, Vec::new()),
+            (
+                2,
+                vec![QuestListEntry {
+                    quest_index: discovered.quest_index,
+                    completed: false,
+                }],
+            ),
+        ] {
+            let frame = read_frame(&mut server).await?;
+            let command = decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(command.command_type, 22);
+            assert_eq!(
+                decode_quest_log_query(command.payload),
+                Ok(QuestLogQuery::ListOnly)
+            );
+            let payload = encode_quest_log(&QuestLog {
+                view: Some(QuestLogView::List(list.clone())),
+                ..default()
+            })
+            .map_err(|_| "discovery list encode")?;
+            write_frame(
+                &mut server,
+                &encode_command_result(
+                    1,
+                    sequence,
+                    command.command_id,
+                    CommandStatus::Accepted,
+                    &payload,
+                )?,
+            )
+            .await?;
+            wait_for(app.world().non_send::<HostOwner>(), |panel| {
+                panel.tracker.observed_list()
+                    && panel.state.list == list
+                    && !panel.tracking_pending()
+            })
+            .await?;
+            app.update();
+        }
+        let frame = read_frame(&mut server).await?;
+        let command = decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_type, 22);
+        assert_eq!(
+            decode_quest_log_query(command.payload),
+            Ok(QuestLogQuery::Quest {
+                quest_index: discovered.quest_index
+            }),
+        );
+        write_frame(
+            &mut server,
+            &encode_command_result(1, 3, command.command_id, CommandStatus::Accepted, &[])?,
+        )
+        .await?;
+        let new_pair = TrackedMission {
+            quest_index: discovered.quest_index,
+            mission_index: discovered.missions[0].mission_index,
+        };
+        log.view = Some(QuestLogView::Line(discovered));
+        let delta = encode_quest_log_missions(&log).map_err(|_| "detail delta encode")?;
+        write_frame(&mut server, &encode_state_delta(1, 4, 16, 0, 1, 1, &delta)?).await?;
+        let owner = app.world().non_send::<HostOwner>();
+        wait_for(owner, |panel| panel.state.revision == Some(1)).await?;
+        let tick_at = std::time::Instant::now() + Duration::from_secs(1);
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .quest_tracker_tick(tick_at);
+        let frame = read_frame(&mut server).await?;
+        let command = decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_type, 6318);
+        let requested =
+            decode_quest_mission_track(command.payload).map_err(|_| "automation request")?;
+        assert_eq!(requested.len(), MAX_FREE_TRACKED_MISSIONS + 1);
+        assert_eq!(requested.last(), Some(&new_pair));
+        let cap = MAX_FREE_TRACKED_MISSIONS as u32;
+        write_frame(
+            &mut server,
+            &encode_command_result(
+                1,
+                5,
+                command.command_id,
+                CommandStatus::Rejected,
+                &QuestMissionTrackRefusal::TrackingCapReached { cap }.encode(),
+            )?,
+        )
+        .await?;
+        wait_for(app.world().non_send::<HostOwner>(), |panel| {
+            panel.state.refusal == Some(QuestRefusal::TrackingCapReached { cap })
+        })
+        .await?;
+        app.update();
+        let world = app.world_mut();
+        let mut texts = world.query::<&Text>();
+        assert!(
+            texts
+                .iter(world)
+                .any(|text| text.0 == format!("Tracking limit reached ({cap} missions)"))
+        );
+        assert_eq!(
+            panel(world.non_send::<HostOwner>())?.state.log.tracked,
+            log.tracked
+        );
+        click_automation(&mut app, "Auto-track new quests: On")?;
+
+        // Once a tracked mission completes, the enabled auto-remove sends the smaller selection.
+        log.tracked[0].missions[0].done = true;
+        let delta = encode_quest_log_missions(&log).map_err(|_| "completion delta encode")?;
+        write_frame(&mut server, &encode_state_delta(1, 6, 16, 1, 2, 1, &delta)?).await?;
+        wait_for(app.world().non_send::<HostOwner>(), |panel| {
+            panel.state.revision == Some(2)
+        })
+        .await?;
+        let owner = app.world().non_send::<HostOwner>();
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .quest_tracker_tick(tick_at + Duration::from_secs(1));
+        let frame = read_frame(&mut server).await?;
+        let command = decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_type, 6318);
+        let requested =
+            decode_quest_mission_track(command.payload).map_err(|_| "auto-remove request")?;
+        assert_eq!(requested.len(), MAX_FREE_TRACKED_MISSIONS - 1);
+        assert!(requested.iter().all(|pair| pair.quest_index != 1));
+        write_frame(
+            &mut server,
+            &encode_command_result(1, 7, command.command_id, CommandStatus::Accepted, &[])?,
+        )
+        .await?;
+        log.tracked.remove(0);
+        let delta = encode_quest_log_missions(&log).map_err(|_| "cleanup delta encode")?;
+        write_frame(&mut server, &encode_state_delta(1, 8, 16, 2, 3, 1, &delta)?).await?;
+        wait_for(owner, |panel| panel.state.revision == Some(3)).await?;
+        assert_eq!(panel(owner)?.state.log.tracked, log.tracked);
+        drop(app);
+        task.await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn journal_reduces_a_lapsed_tracker_in_one_replacement() -> Result<(), Error> {
+    run_case(async || {
+        let (mut host, commands, outbox) = super::super::tests::host()?;
+        let (client, mut server) = tokio::io::duplex(4096);
+        let mut log = super::super::tests::quest_state().log;
+        let Some(QuestLogView::Line(line)) = log.view.clone() else {
+            return Err("journal line".into());
+        };
+        log.tracked = (0..MAX_FREE_TRACKED_MISSIONS + 2)
+            .map(|index| {
+                let mut mission = line.missions[0].clone();
+                mission.mission_index = index as u32;
+                mission.done = index == 0;
+                QuestLine {
+                    missions: vec![mission],
+                    ..line.clone()
+                }
+            })
+            .collect();
+        let caps = [
+            CAPABILITY_QUEST_LOG_V1,
+            CAPABILITY_QUEST_MISSION_TRACKING_V1,
+        ];
+        let snapshot = encode_quest_log_missions(&log).map_err(|_| "snapshot encode")?;
+        let session = admit(client, &mut server, &caps, &snapshot).await?;
+        let task = tokio::spawn(run_session(session, commands, outbox));
+        wait_for(&host, |panel| panel.state.revision == Some(0)).await?;
+        host.play.as_ref().ok_or("play")?.link.quest_set_open(true);
+        let key = Key {
+            generation: host.generation(),
+            tab: Tab::Quests,
+        };
+        let mut state = State {
+            key: Some(key),
+            displayed_quest: Some(line.quest_index),
+            displayed_mission: Some(1),
+            ..default()
+        };
+        let values = Values::default();
+        let cleanup = Action {
+            key,
+            kind: Kind::CleanTracker,
+        };
+        assert!(perform(&mut host, &mut state, cleanup, &values));
+        let frame = read_frame(&mut server).await?;
+        let command = decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_type, 6318);
+        assert_eq!(
+            decode_quest_mission_track(command.payload)
+                .map_err(|_| "cleanup request")?
+                .len(),
+            MAX_FREE_TRACKED_MISSIONS + 1
+        );
+        let cap = MAX_FREE_TRACKED_MISSIONS as u32;
+        write_frame(
+            &mut server,
+            &encode_command_result(
+                1,
+                1,
+                command.command_id,
+                CommandStatus::Rejected,
+                &QuestMissionTrackRefusal::TrackingCapReached { cap }.encode(),
+            )?,
+        )
+        .await?;
+        wait_for(&host, |panel| {
+            panel.state.refusal == Some(QuestRefusal::TrackingCapReached { cap })
+        })
+        .await?;
+
+        assert!(perform(&mut host, &mut state, cleanup, &values));
+        assert_eq!(panel(&host)?.state.log.tracked, log.tracked);
+        assert!(
+            model::quests(&panel(&host)?, 0, false)
+                .status
+                .contains("Untrack 1 more")
+        );
+        assert!(perform(
+            &mut host,
+            &mut state,
+            Action {
+                key,
+                kind: Kind::Mission(line.quest_index, 1)
+            },
+            &values
+        ));
+        assert!(perform(
+            &mut host,
+            &mut state,
+            Action {
+                key,
+                kind: Kind::Track
+            },
+            &values
+        ));
+        let frame = read_frame(&mut server).await?;
+        let command = decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(command.command_type, 6318);
+        let replacement =
+            decode_quest_mission_track(command.payload).map_err(|_| "lapse replacement")?;
+        assert_eq!(
+            replacement,
+            (2..MAX_FREE_TRACKED_MISSIONS as u32 + 2)
+                .map(|mission_index| TrackedMission {
+                    quest_index: line.quest_index,
+                    mission_index
+                })
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(panel(&host)?.state.log.tracked, log.tracked);
+        write_frame(
+            &mut server,
+            &encode_command_result(1, 2, command.command_id, CommandStatus::Accepted, &[])?,
+        )
+        .await?;
+        log.tracked.drain(..2);
+        let delta = encode_quest_log_missions(&log).map_err(|_| "replacement delta encode")?;
+        write_frame(&mut server, &encode_state_delta(1, 3, 16, 0, 1, 1, &delta)?).await?;
+        wait_for(&host, |panel| panel.state.revision == Some(1)).await?;
+        assert_eq!(panel(&host)?.state.log.tracked, log.tracked);
         drop(host);
         task.await?;
         Ok(())

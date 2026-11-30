@@ -38,15 +38,17 @@ impl View {
         )
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn current_quest_tracker_premium(&self) -> Option<bool> {
-        self.current_premium().or_else(|| {
+    pub(crate) fn current_quest_tracker_premium(&self) -> Option<(Instant, bool)> {
+        let requested_at = self.requested_at?;
+        let premium = self.current_premium().or_else(|| {
             // Free observations carry no Premium benefit lease.
             let status = self.game_status.as_ref()?;
             (status.state != oteryn_client_runtime::premium_overview::State::Unavailable
                 && status.valid_for_us == 0
-                && self.requested_at?.elapsed() < Duration::from_secs(30))
+                && requested_at.elapsed() < Duration::from_secs(30))
             .then_some(false)
-        })
+        })?;
+        Some((requested_at, premium))
     }
     pub fn fresh(&self) -> bool {
         self.fresh_until.is_some_and(|t| t > Instant::now())

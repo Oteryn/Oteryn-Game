@@ -87,6 +87,7 @@ fn journal_quest_launcher_selection_and_tracking_reach_existing_owner() -> Resul
     };
     let mut state = State {
         key: Some(key),
+        displayed_quest: Some(73),
         ..default()
     };
     let values = actions::Values::default();
@@ -704,6 +705,7 @@ fn questlog_track_toggle() -> Result {
     };
     let mut state = State {
         key: Some(key),
+        displayed_quest: Some(73),
         ..default()
     };
     let values = actions::Values::default();

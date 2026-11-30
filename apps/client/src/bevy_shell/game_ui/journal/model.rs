@@ -127,7 +127,12 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
                         "{}{}{}",
                         mission.name,
                         if mission.done { " (completed)" } else { "" },
-                        if panel.state.mission_tracking
+                        if panel.mission_removals.contains(&quest_log::TrackedMission {
+                            quest_index: line.quest_index,
+                            mission_index: mission.mission_index,
+                        }) {
+                            " (marked for removal)"
+                        } else if panel.state.mission_tracking
                             && panel.confirmed_missions().any(|pair| {
                                 pair.quest_index == line.quest_index
                                     && pair.mission_index == mission.mission_index
@@ -170,6 +175,11 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             .nth(1)
             .unwrap_or("Quest request refused; refresh the list.")
             .to_owned()
+    } else if let Some(cap) = panel.mission_removal_cap {
+        let remaining = panel.state.log.tracked.len() - panel.mission_removals.len();
+        let excess = remaining.saturating_sub(cap);
+        let plural = if excess == 1 { "" } else { "s" };
+        format!("Untrack {excess} more mission{plural} to keep {cap}.")
     } else {
         format!(
             "{} quests · {} completed · {} hidden · {} tracked · Page {} / {}",

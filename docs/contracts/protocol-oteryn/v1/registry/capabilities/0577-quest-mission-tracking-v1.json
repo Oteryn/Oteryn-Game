@@ -10,6 +10,6 @@
     6318
   ],
   "state_domains": [],
-  "offered": false,
-  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES only; requires the composed Quest Log content and session copy."
+  "offered": true,
+  "offer_gate": "Available in every offer set with the Quest Log capability."
 }

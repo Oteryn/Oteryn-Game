@@ -26,7 +26,6 @@ struct Windows {
     generation: Option<u64>,
     slots: [bool; 8],
     lines: Vec<(String, QuestLine)>,
-    mission_count: Option<String>,
     status: String,
     full: bool,
     automation: Option<(bool, bool)>,
@@ -63,10 +62,6 @@ fn project(
         .as_ref()
         .filter(|p| p.tracker_automation_available())
         .map(|p| (p.tracker.auto_add, p.tracker.auto_remove));
-    let mission_count = panel
-        .as_ref()
-        .filter(|p| p.state.mission_tracking)
-        .map(oteryn_client_ui::quest_log::mission_tracking_summary);
     let lines = panel
         .as_ref()
         .map(|panel| {
@@ -93,8 +88,7 @@ fn project(
     let changed = windows.lines != lines
         || windows.full != full
         || windows.status != status
-        || windows.automation != automation
-        || windows.mission_count != mission_count;
+        || windows.automation != automation;
     windows.automation = automation;
     windows.status = status;
     windows.full = full;
@@ -107,7 +101,6 @@ fn project(
         }
     }
     windows.lines = lines;
-    windows.mission_count = mission_count;
     let Some(generation) = generation else {
         return;
     };
@@ -185,26 +178,21 @@ fn project(
                     "Auto-track new quests: Off"
                 },
             );
-            button(
-                &mut commands,
-                Control::AutoRemove,
-                if auto_remove {
-                    "Auto-untrack completed quests: On"
-                } else {
-                    "Auto-untrack completed quests: Off"
-                },
-            );
+            let missions = panel
+                .as_ref()
+                .is_some_and(|panel| panel.state.mission_tracking);
+            let label = match (missions, auto_remove) {
+                (true, true) => "Auto-untrack completed missions: On",
+                (true, false) => "Auto-untrack completed missions: Off",
+                (false, true) => "Auto-untrack completed quests: On",
+                (false, false) => "Auto-untrack completed quests: Off",
+            };
+            button(&mut commands, Control::AutoRemove, label);
         }
         if !full {
             button(&mut commands, Control::Add, "New tracker window");
         }
         button(&mut commands, Control::Close, "Close tracker");
-        if let Some(count) = &windows.mission_count {
-            let text = commands
-                .spawn(source::text(count, source::font(skins.font.clone(), false)))
-                .id();
-            commands.entity(root).add_child(text);
-        }
         for (title, line) in &windows.lines {
             let heading = commands
                 .spawn(source::text(title, source::font(skins.font.clone(), true)))

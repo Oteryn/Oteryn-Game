@@ -1,24 +1,25 @@
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_ui::quest_log::QuestPanel;
 
-#[cfg(bevy_shell)]
 pub(super) fn mission_allowance(mailbox: &crate::play::mailbox::Mailbox) -> Option<usize> {
-    use oteryn_client_ui::quest_log::{MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS};
     if !mailbox.quest.state.mission_tracking {
         return None;
     }
-    mailbox
-        .premium_game
-        .view
-        .current_quest_tracker_premium()
-        .map(|premium| {
-            if premium {
-                MAX_PREMIUM_TRACKED_MISSIONS
-            } else {
-                MAX_FREE_TRACKED_MISSIONS
-            }
-        })
-        .or(mailbox.quest.mission_tracking_cap)
+    let reported_cap = mailbox.quest.mission_tracking_cap_observed
+        .filter(|at| at.elapsed() < std::time::Duration::from_secs(30))
+        .zip(mailbox.quest.mission_tracking_cap);
+    #[cfg(bevy_shell)]
+    if let Some((observed_at, premium)) = mailbox.premium_game.view.current_quest_tracker_premium()
+        && reported_cap.is_none_or(|(reported_at, _)| observed_at >= reported_at)
+    {
+        use oteryn_client_ui::quest_log::{MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS};
+        return Some(if premium {
+            MAX_PREMIUM_TRACKED_MISSIONS
+        } else {
+            MAX_FREE_TRACKED_MISSIONS
+        });
+    }
+    reported_cap.map(|(_, cap)| cap)
 }
 
 impl PlayLink {
@@ -34,6 +35,8 @@ impl PlayLink {
         mailbox.quest.open = open;
         if !open {
             mailbox.quest.tracker_selection = None;
+            mailbox.quest.mission_removals.clear();
+            mailbox.quest.mission_removal_cap = None;
         }
     }
     /// Mission selection is accepted only against the currently confirmed quest line.
@@ -81,10 +84,7 @@ impl PlayLink {
     pub fn quest_panel(&self) -> QuestPanel {
         let mailbox = lock(&self.mailbox);
         let mut panel = mailbox.quest.clone();
-        #[cfg(bevy_shell)]
-        {
-            panel.mission_tracking_cap = mission_allowance(&mailbox);
-        }
+        panel.mission_tracking_cap = mission_allowance(&mailbox);
         if let Some(line) = panel.tracker_line() {
             panel.state.log.view = Some(oteryn_client_ui::quest_log::QuestLogView::Line(
                 line.clone(),

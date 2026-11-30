@@ -96,7 +96,7 @@ pub enum TrackerRequest {
 
 impl QuestPanel {
     pub fn tracker_automation_available(&self) -> bool {
-        self.state.selected && !self.state.mission_tracking
+        self.state.selected
     }
 }
 
@@ -204,7 +204,10 @@ pub fn tracker_request(
                 }
             }
             let attempt = (t.generation, desired.clone());
-            if desired != confirmed && t.attempted.as_ref() != Some(&attempt) {
+            if desired.len() <= limit
+                && desired != confirmed
+                && t.attempted.as_ref() != Some(&attempt)
+            {
                 let additions = desired
                     .iter()
                     .copied()

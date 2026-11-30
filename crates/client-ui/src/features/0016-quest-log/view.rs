@@ -141,6 +141,8 @@ pub fn mission_tracking_summary(panel: &QuestPanel) -> String {
 pub fn mission_tracking_status(panel: &QuestPanel) -> String {
     if let Some(QuestRefusal::TrackingCapReached { cap }) = panel.state.refusal {
         lfmt!("Tracking limit reached ({} missions)", cap)
+    } else if panel.state.refusal.is_some() {
+        tr!("Quest request refused; refresh the list").into()
     } else {
         mission_tracking_summary(panel)
     }

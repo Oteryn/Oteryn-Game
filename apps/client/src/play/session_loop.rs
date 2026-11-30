@@ -236,7 +236,14 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     outbox.performance_command_result(started.elapsed());
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
                     match command.capability {
-                        oteryn_session::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1 => outbox.quest_tracking_result(&result),
+                        oteryn_session::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1 => {
+                            // Every event drained here arrived before this command result.
+                            if !publish(&mut session, &outbox, &mut held) {
+                                outbox.push(session.drain());
+                                outbox.quest_tracking_result(&result);
+                            }
+                            continue;
+                        },
                         502 if !mount_accepted => outbox.mount_result(result.status),
                         449 => {
                             outbox.spellbook_details_result(&result);

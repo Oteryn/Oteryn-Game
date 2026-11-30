@@ -127,43 +127,6 @@ fn journal_sort_cycles_through_both_alphabetical_orders() -> Result {
 }
 
 #[test]
-fn tracker_automation_controls_are_hidden_in_mission_mode() -> Result {
-    let (host, _commands, outbox) = host()?;
-    let mut state = quest_state();
-    state.mission_tracking = true;
-    outbox.bevy_journal_quest_state(state);
-    let link = &host.play.as_ref().ok_or("play")?.link;
-    link.open_quest_tracker();
-    link.quest_toggle_tracker_automation(false);
-    link.quest_toggle_tracker_automation(true);
-
-    let count = oteryn_client_ui::quest_log::mission_tracking_summary(&link.quest_panel());
-
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
-        .init_asset::<Image>()
-        .init_asset::<Font>()
-        .insert_non_send(host)
-        .add_systems(Startup, crate::bevy_shell::ui::setup);
-    tracker::install(&mut app);
-    app.update();
-
-    let world = app.world_mut();
-    let mut text = world.query::<&Text>();
-    assert!(text.iter(world).any(|text| text.0 == "Quest tracker"));
-    assert!(
-        !text
-            .iter(world)
-            .any(|text| text.0.starts_with("Auto-track") || text.0.starts_with("Auto-untrack"))
-    );
-    assert!(text.iter(world).any(|text| text.0 == count));
-    let owner = world.get_non_send::<HostOwner>().ok_or("host owner")?;
-    let panel = owner.play.as_ref().ok_or("play")?.link.quest_panel();
-    assert!(!panel.tracker.auto_add && !panel.tracker.auto_remove);
-    Ok(())
-}
-
-#[test]
 fn tracker_auto_add_tracks_only_new_quests_after_confirmation() -> Result {
     tracker_automation(false)
 }
@@ -608,6 +571,8 @@ fn journal_tracks_selected_mission_with_capability_577() -> Result {
     };
     let mut state = State {
         key: Some(key),
+        displayed_quest: Some(73),
+        displayed_mission: Some(1),
         ..default()
     };
     assert!(actions::perform(
@@ -640,5 +605,75 @@ fn journal_tracks_selected_mission_with_capability_577() -> Result {
         mission_index: 1,
     });
     assert_eq!(decode_quest_mission_track(&command.payload), Ok(expected));
+    Ok(())
+}
+
+#[test]
+fn track_rejects_unpainted_quest_and_mission_updates() -> Result {
+    for (next_quest, next_mission) in [(73, 2), (2, 1)] {
+        let (owner, mut commands, outbox) = host()?;
+        let mut snapshot = quest_state();
+        snapshot.mission_tracking = true;
+        outbox.bevy_journal_quest_state(snapshot.clone());
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        link.quest_set_open(true);
+        assert!(link.quest_select_mission(73, 1));
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<InputFocus>()
+            .add_message::<bevy::input::keyboard::KeyboardInput>()
+            .insert_non_send(owner)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        app.update();
+
+        let Some(QuestLogView::Line(line)) = &mut snapshot.log.view else {
+            return Err("journal line".into());
+        };
+        line.quest_index = next_quest;
+        line.missions[0].mission_index = next_mission;
+        outbox.push(vec![oteryn_session::SessionEvent::QuestLog(
+            oteryn_session::AppliedDelta {
+                server_sequence: 2,
+                base_revision: 1,
+                new_revision: 2,
+                value: snapshot.log,
+            },
+        )]);
+
+        let track_button =
+            |app: &mut App| -> std::result::Result<Entity, Box<dyn std::error::Error>> {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &Action)>()
+                    .iter(world)
+                    .find_map(|(entity, action)| {
+                        matches!(action.kind, Kind::Track).then_some(entity)
+                    })
+                    .ok_or_else(|| "Track button missing".into())
+            };
+        let entity = track_button(&mut app)?;
+        app.world_mut().trigger(Activate { entity });
+        assert!(
+            commands.try_recv().is_err(),
+            "unpainted selection was tracked"
+        );
+
+        app.update();
+        let entity = track_button(&mut app)?;
+        app.world_mut().trigger(Activate { entity });
+        let PlayCommand::Feature(command) = commands.try_recv()? else {
+            return Err("missing mission tracking command after repaint".into());
+        };
+        assert_eq!(
+            oteryn_client_runtime::quest_log::decode_quest_mission_track(&command.payload),
+            Ok(vec![oteryn_client_runtime::quest_log::TrackedMission {
+                quest_index: next_quest,
+                mission_index: next_mission
+            }])
+        );
+    }
     Ok(())
 }

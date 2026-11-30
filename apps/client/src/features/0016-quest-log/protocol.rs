@@ -38,6 +38,9 @@ impl Outbox {
         panel.tracker_selection = None;
         panel.pending_mission_tracking = false;
         panel.mission_tracking_cap = None;
+        panel.mission_tracking_cap_observed = None;
+        panel.mission_removals.clear();
+        panel.mission_removal_cap = None;
         if matches!(
             &state.log.view,
             Some(oteryn_client_runtime::quest_log::QuestLogView::List(_))
@@ -58,6 +61,8 @@ impl Outbox {
         }
         if result.status == CommandStatus::Accepted && result.payload.is_empty() {
             mailbox.quest_tracking_accepted_at = Some(result.server_sequence);
+            mailbox.quest.mission_removals.clear();
+            mailbox.quest.mission_removal_cap = None;
             return;
         }
         mailbox.quest.pending_mission_tracking = false;
@@ -69,6 +74,10 @@ impl Outbox {
                 QuestMissionTrackRefusal::decode(&result.payload)
         {
             panel.mission_tracking_cap = Some(cap as usize);
+            panel.mission_tracking_cap_observed = Some(std::time::Instant::now());
+            if panel.mission_removal_cap.is_some() {
+                panel.mission_removal_cap = Some(cap as usize);
+            }
             panel.state.refusal = Some(QuestRefusal::TrackingCapReached { cap });
         } else if let Err(refusal) = panel.state.record_result(result.status, &result.payload) {
             panel.state.refusal = Some(refusal);
@@ -209,6 +218,13 @@ pub(in crate::play) fn reduce(
             panel.tracker.observe(&panel.state.list);
         }
         panel.tracker.confirm_state(&panel.state);
+        panel.mission_removals.retain(|pair| {
+            oteryn_client_ui::quest_log::tracked_missions(&panel.state.log.tracked, false)
+                .any(|tracked| tracked == *pair)
+        });
+        if panel.mission_removals.is_empty() {
+            panel.mission_removal_cap = None;
+        }
         if panel.tracker_selection.is_some() && panel.tracker_line().is_none() {
             panel.tracker_selection = None;
         }

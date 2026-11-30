@@ -15,6 +15,9 @@ pub struct QuestPanel {
     pub pending_query: Option<QuestLogQuery>,
     pub pending_mission_tracking: bool,
     pub mission_tracking_cap: Option<usize>,
+    pub mission_tracking_cap_observed: Option<std::time::Instant>,
+    pub mission_removal_cap: Option<usize>,
+    pub mission_removals: std::collections::BTreeSet<TrackedMission>,
     pub tracker: QuestTracker,
 }
 
