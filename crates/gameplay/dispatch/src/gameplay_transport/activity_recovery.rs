@@ -1,6 +1,9 @@
 //! Authenticated activity-session routing and authoritative scope projection.
 //! Historical links and authored cells never restore control or reset live state.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::{
+    ComposedFreshAdmission,
+    connection::{ActivityScopeProjection, AdmittedSession},
+};
 use crate::durability::activity_handoff::ActivityHandoffOwner;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{GameSessionState, RuntimeScopeRefV1};
@@ -42,6 +45,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ActivityHandoffOwner::new(self.root.clone())
                     .note_transfer_input(self.holder, fence, controller.transport)
                     .await
+                    .map_err(|error| match error {
+                        crate::durability::DurabilityError::Database(
+                            crate::durability::SqlxFailureClass::RetryableStatement,
+                        )
+                        | crate::durability::DurabilityError::CommitOutcomeUnknown => {
+                            crate::durability::DurabilityError::RootUnavailable
+                        }
+                        other => other,
+                    })
             })
             .await
     }
@@ -52,24 +64,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn project_activity_scope(
         &self,
         admitted: AdmittedSession,
-    ) -> Result<Option<Vec<u8>>, ()> {
+    ) -> Result<ActivityScopeProjection, ()> {
         if !admitted
             .continuity
             .selected_capabilities
             .contains(oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1)
         {
-            return Ok(None);
+            return Ok(ActivityScopeProjection::Unclassified);
         }
         let (Some(fence), Some(controller), Some(actor)) = (
             admitted.item_fence,
             admitted.controller,
             admitted.runtime_actor,
         ) else {
-            return Ok(None);
+            return Ok(ActivityScopeProjection::Unclassified);
         };
         // House's older virtual custody remains its own accepted protocol path.
         if actor.runtime_scope() != fence.runtime_scope {
-            return Ok(None);
+            // The durable lookup found no activity destination/return on this
+            // session. Those bindings are only inserted on new GameSession IDs.
+            return Ok(ActivityScopeProjection::Ordinary);
         }
         let handoffs = ActivityHandoffOwner::new(self.root.clone());
         let retry =
@@ -174,7 +188,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             lease_generation: fence.character_lease_generation,
             selection: candidate.selected_capabilities,
         })
-        .map(Some)
+        .map(ActivityScopeProjection::Snapshot)
         .map_err(|_| ())
     }
 }

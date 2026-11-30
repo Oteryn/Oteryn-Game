@@ -157,8 +157,14 @@ where
     let mut input_permit = authority
         .enter_input(session.admitted.game_session_id)
         .await;
-    let guard_deferred =
-        input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
+    let guard_deferred = input_permit.is_some()
+        && !guards(
+            authority,
+            &mut session.admitted,
+            command,
+            session.ordinary_activity_session,
+        )
+        .await?;
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -538,6 +544,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ordinary_activity_session: Option<GameSessionId>,
 ) -> Result<bool, ServeEnd> {
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
@@ -551,6 +558,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     };
     let failure = match house_input {
         Err(error) => Some(("house_transfer_input", error)),
+        Ok(()) if ordinary_activity_session == Some(admitted.game_session_id) => None,
         Ok(()) => authority
             .activity_transfer_input(*admitted)
             .await

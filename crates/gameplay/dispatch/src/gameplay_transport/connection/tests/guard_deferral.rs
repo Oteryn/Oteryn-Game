@@ -11,6 +11,7 @@ struct GuardAuthority {
     movement: StepAuthority,
     failure: Cell<Option<fn() -> DurabilityError>>,
     activity: bool,
+    ordinary_activity: bool,
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
 }
 
@@ -44,6 +45,19 @@ impl FreshAdmissionAuthority for GuardAuthority {
 
     async fn house_transfer_input(&self, _: AdmittedSession) -> Result<(), DurabilityError> {
         if self.activity { Ok(()) } else { self.guard() }
+    }
+
+    async fn activity_scope_snapshot(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<ActivityScopeProjection, ()> {
+        if self.ordinary_activity {
+            // A different owner acquires the holder after the admission read.
+            self.failure.set(Some(|| DurabilityError::RootUnavailable));
+            Ok(ActivityScopeProjection::Ordinary)
+        } else {
+            Ok(ActivityScopeProjection::Unclassified)
+        }
     }
 
     async fn activity_transfer_input(&self, _: AdmittedSession) -> Result<(), DurabilityError> {
@@ -203,6 +217,7 @@ fn guard_case(
                         },
                         failure: Cell::new(Some(failure)),
                         activity,
+                        ordinary_activity: false,
                         commands: Default::default(),
                     };
                     let (end, frames) = drive_session(
@@ -287,6 +302,48 @@ fn guard_case(
                         assert!(authority.movement.steps.borrow().is_empty());
                     }
                 }
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "guard test thread panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn ordinary_input_runs_when_the_holder_is_taken_after_join() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let authority = GuardAuthority {
+                    movement: StepAuthority {
+                        steps: RefCell::new(Vec::new()),
+                        tutorial_notices: Default::default(),
+                    },
+                    failure: Cell::new(None),
+                    activity: true,
+                    ordinary_activity: true,
+                    commands: Default::default(),
+                };
+                let (end, _) = drive_session(
+                    &authority,
+                    positioned()?,
+                    &[command(
+                        1,
+                        1,
+                        u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT),
+                        StepDirection::East,
+                    )],
+                )
+                .await?;
+                assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+                assert_eq!(*authority.movement.steps.borrow(), [StepDirection::East]);
+                assert!(
+                    authority.failure.get().is_some(),
+                    "command tried to acquire the busy holder"
+                );
                 Ok(())
             })
             .map_err(|error| error.to_string())
@@ -410,6 +467,7 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
                     },
                     failure: Cell::new(Some(|| DurabilityError::RootUnavailable)),
                     activity: false,
+                    ordinary_activity: false,
                     commands: Default::default(),
                 };
                 let commands = [

@@ -89,7 +89,7 @@ where
         );
     }
     record_join_progress("activity_scope", admitted.first_entry);
-    if let Some(payload) = authority
+    let activity_scope = authority
         .activity_scope_snapshot(*admitted)
         .await
         .map_err(|_| {
@@ -97,8 +97,10 @@ where
                 "event=join_prepare_failed phase=activity_scope",
                 ServeEnd::Disconnected,
             )
-        })?
-    {
+        })?;
+    let ordinary_activity_session = matches!(activity_scope, ActivityScopeProjection::Ordinary)
+        .then_some(admitted.game_session_id);
+    if let Some(payload) = activity_scope.into_payload() {
         // Initial/recovery projection is in the already admitted destination
         // stream. Its receipt binding precedes spatial and item state atomically.
         payloads.push(
@@ -520,6 +522,7 @@ async fn live<A: FreshAdmissionAuthority>(
         input_after_refresh: false,
         next_periodic_refresh: 0,
         activity_ack: None,
+        ordinary_activity_session,
         cast_chat_revision: u64::from(cast_chat_active),
         require_session_binding: false,
         spell_catalog,

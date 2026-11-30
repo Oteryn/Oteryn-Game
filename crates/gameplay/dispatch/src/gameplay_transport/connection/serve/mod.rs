@@ -103,6 +103,7 @@ struct ServeState {
     cadence: tokio::time::Interval,
     liveness: Liveness,
     frames: FrameReader,
+    ordinary_activity_session: Option<GameSessionId>,
     activity_ack: Option<oteryn_protocol_oteryn::activity_scope::ActivityScopeAck>,
     reconcile_original_bank: bool,
     commands: crate::gameplay_transport::session_ingress::SessionCommandStream,

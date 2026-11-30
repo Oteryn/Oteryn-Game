@@ -301,6 +301,24 @@ pub struct ResumeAttempt<'a> {
     pub supported_capabilities: &'a [u32],
 }
 
+/// Activity scope projection from the current durable session.
+pub enum ActivityScopeProjection {
+    /// This GameSession has no activity destination or return to protect.
+    Ordinary,
+    /// The admitted scope does not provide an activity classification.
+    Unclassified,
+    Snapshot(Vec<u8>),
+}
+
+impl ActivityScopeProjection {
+    pub(crate) fn into_payload(self) -> Option<Vec<u8>> {
+        match self {
+            Self::Snapshot(payload) => Some(payload),
+            Self::Ordinary | Self::Unclassified => None,
+        }
+    }
+}
+
 /// Authority-committed admission: the only state that lets a transport claim a
 /// GameSession.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -951,7 +969,7 @@ where
                 resumed.continuity.server_sequence += 1;
                 return Ok(resumed);
             }
-            if activity_scope.is_none()
+            if !matches!(activity_scope, ActivityScopeProjection::Snapshot(_))
                 && (resumed.game_session_id != resume.game_session_id
                     || resumed.item_fence.is_some_and(|f| {
                         matches!(
