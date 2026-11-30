@@ -16,6 +16,7 @@ fn state_delta_decoder_round_trips_through_existing_server_encoder()
             delta_type: 1,
             payload: &[0xaa, 0xbb],
             npc_purchase_attribution: None,
+            dropped_party_loot_tracker_fragments: 0,
         }
     );
     Ok(())
@@ -48,6 +49,7 @@ fn state_delta_decoder_applies_the_encoders_semantic_bounds() {
             delta_type: 1,
             payload: &[],
             npc_purchase_attribution: None,
+            dropped_party_loot_tracker_fragments: 0,
         })
     );
 }

@@ -742,9 +742,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if !raid_notices::selected(admitted) {
             return None;
         }
-        self.states
-            .server_messages
-            .take_for_connection(admitted, &self.states.analyser)
+        self.states.server_messages.take_for_connection(admitted)
     }
 
     async fn server_messages_changed(&self, admitted: AdmittedSession) {

@@ -1118,6 +1118,7 @@ pub fn encode_state_delta(
             delta_type,
             payload,
             npc_purchase_attribution: None,
+            dropped_party_loot_tracker_fragments: 0,
         },
     )
 }
@@ -1155,6 +1156,7 @@ pub fn encode_npc_purchase_inventory_delta(
             delta_type: item_view::DELTA_TYPE_CHARACTER_INVENTORY_V1,
             payload,
             npc_purchase_attribution: Some(NpcPurchaseAttribution(&packed)),
+            dropped_party_loot_tracker_fragments: 0,
         },
     )
 }
@@ -1171,6 +1173,7 @@ fn encode_state_delta_body(
         delta_type,
         payload,
         npc_purchase_attribution,
+        dropped_party_loot_tracker_fragments,
     } = delta;
     if connection_generation == 0
         || server_sequence == 0
@@ -1191,6 +1194,9 @@ fn encode_state_delta_body(
     push_bytes(&mut body, 5, payload);
     if let Some(attribution) = npc_purchase_attribution {
         push_bytes(&mut body, 16, attribution.0);
+    }
+    if dropped_party_loot_tracker_fragments != 0 {
+        push_scalar(&mut body, 17, dropped_party_loot_tracker_fragments);
     }
     Ok(server_frame(
         MessageType::StateDelta,
@@ -1586,6 +1592,7 @@ pub struct StateDeltaView<'a> {
     pub delta_type: u32,
     pub payload: &'a [u8],
     pub npc_purchase_attribution: Option<NpcPurchaseAttribution<'a>>,
+    pub dropped_party_loot_tracker_fragments: u64,
 }
 
 /// Ordered command IDs covered by one NPC-purchase inventory replacement.
@@ -1625,6 +1632,7 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
     let (mut domain_id, mut base_revision, mut new_revision, mut delta_type, mut delta_payload) =
         (None, None, None, None, None);
     let mut attribution = None;
+    let mut dropped_party_loot_tracker_fragments = None;
     while cursor < payload.len() {
         let key = read_varint(payload, &mut cursor)?;
         let field = decode_field_number(key)?;
@@ -1650,6 +1658,12 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
                 MAX_NPC_PURCHASE_COMMAND_IDS * 10,
                 FoundationProtocolError::PayloadLimitExceeded,
             )?,
+            17 => read_singular_varint(
+                payload,
+                &mut cursor,
+                wire,
+                &mut dropped_party_loot_tracker_fragments,
+            )?,
             _ => skip_field(payload, &mut cursor, wire)?,
         }
     }
@@ -1666,6 +1680,12 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
     {
         return Err(FoundationProtocolError::MalformedEnvelope);
     }
+    if dropped_party_loot_tracker_fragments.is_some()
+        && (domain_id != Some(zones_nologout::STATE_DOMAIN_SERVER_MESSAGES)
+            || delta_type != Some(zones_nologout::DELTA_TYPE_PARTY_LOOT_NOTICE_V1))
+    {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
     let npc_purchase_attribution = attribution
         .map(NpcPurchaseAttribution::decode)
         .transpose()?;
@@ -1677,6 +1697,7 @@ pub fn decode_state_delta(payload: &[u8]) -> Result<StateDeltaView<'_>, Foundati
             delta_type,
             payload: delta_payload.unwrap_or(&[]),
             npc_purchase_attribution,
+            dropped_party_loot_tracker_fragments: dropped_party_loot_tracker_fragments.unwrap_or(0),
         }),
         _ => Err(FoundationProtocolError::MalformedEnvelope),
     }

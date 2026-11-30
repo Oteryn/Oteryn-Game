@@ -190,7 +190,7 @@ impl PlayerStatus {
 pub struct PartyLootNotice {
     pub text: String,
     pub tracker: Option<PartyLootTracker>,
-    /// Local queue metadata. Capability 690 carries only text and the optional tracker.
+    /// Queue loss carried as optional StateDelta metadata outside the capability 690 payload.
     pub dropped_tracker_fragments: u64,
 }
 
@@ -229,6 +229,31 @@ pub fn encode_party_loot_notice(notice: &PartyLootNotice) -> WireResult<Vec<u8>>
         push_message_field(&mut payload, 2, &encoded);
     }
     Ok(payload)
+}
+
+/// Keep the capability 690 payload readable by clients that skip unknown StateDelta fields.
+pub fn encode_party_loot_delta(
+    connection_generation: u64,
+    server_sequence: u64,
+    base_revision: u64,
+    new_revision: u64,
+    notice: &PartyLootNotice,
+) -> WireResult<Vec<u8>> {
+    let payload = encode_party_loot_notice(notice)?;
+    crate::encode_state_delta_body(
+        connection_generation,
+        server_sequence,
+        crate::StateDeltaView {
+            domain_id: STATE_DOMAIN_SERVER_MESSAGES,
+            base_revision,
+            new_revision,
+            delta_type: DELTA_TYPE_PARTY_LOOT_NOTICE_V1,
+            payload: &payload,
+            npc_purchase_attribution: None,
+            dropped_party_loot_tracker_fragments: notice.dropped_tracker_fragments,
+        },
+    )
+    .map_err(|_| ServerMessageError::Malformed)
 }
 
 pub fn decode_party_loot_notice(payload: &[u8]) -> WireResult<PartyLootNotice> {

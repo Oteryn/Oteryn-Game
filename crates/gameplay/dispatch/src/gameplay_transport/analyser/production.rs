@@ -79,15 +79,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn analyser_loot(
         &self,
         entry: &crate::gameplay_transport::kill_reward::PendingKillSettlement,
+        party_xp_pending: bool,
         committed: &[(
             crate::durability::item_mint::CommittedItemMint,
             crate::combat::LootDefinitionRef,
             u32,
         )],
     ) -> Vec<(AnalyserItemCount, String)> {
-        if committed.is_empty() {
-            return Vec::new();
-        }
         let principal = &entry.facts.principal;
         let generation = self.states.analyser.loot_generation(principal);
         let messages = &self.states.server_messages;
@@ -112,7 +110,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &runtime,
             &receipts,
             index,
-            (principal, &entry.creature),
+            (principal, &entry.creature, party_xp_pending),
             self.active_generation
                 .and_then(|generation| generation.native_gameplay()),
             committed,
@@ -338,7 +336,7 @@ impl AnalyserStreams {
         runtime: &ChannelRuntimeV1,
         receipts: &Mutex<DeathReceipts>,
         index: &crate::content::item_ref::ItemDefinitionIndex,
-        kill: (&CapturedRewardPrincipal, &str),
+        kill: (&CapturedRewardPrincipal, &str, bool),
         native: Option<&crate::content::native_gameplay::NativeGameplayState>,
         committed: &[(
             crate::durability::item_mint::CommittedItemMint,
@@ -346,7 +344,7 @@ impl AnalyserStreams {
             u32,
         )],
     ) -> Vec<(AnalyserItemCount, String)> {
-        let (principal, creature) = kill;
+        let (principal, creature, party_xp_pending) = kill;
         if !owns_kill_loot(runtime, principal) {
             return Vec::new();
         }
@@ -403,7 +401,14 @@ impl AnalyserStreams {
                 },
             );
         }
-        items
+        // The typed notice must carry chat and the confirmed tracker fragment together.
+        // Retain the items independently of the personal mint receipts until XP settles.
+        receipts.pending_party_loot.extend(items);
+        if party_xp_pending {
+            Vec::new()
+        } else {
+            std::mem::take(&mut receipts.pending_party_loot)
+        }
     }
 }
 

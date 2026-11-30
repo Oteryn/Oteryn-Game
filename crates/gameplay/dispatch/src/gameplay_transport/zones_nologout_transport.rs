@@ -104,14 +104,9 @@ pub(in crate::gameplay_transport) async fn emit_notification<S: AsyncWrite + Unp
         {
             return Some(());
         }
-        let payload = encode_party_loot_notice(loot).ok()?;
-        return emit_delta(
-            stream,
-            admitted,
-            sequence,
-            DELTA_TYPE_PARTY_LOOT_NOTICE_V1,
-            &payload,
-        )
+        return emit_state_delta(stream, admitted, sequence, |generation, seq, base, new| {
+            encode_party_loot_delta(generation, seq, base, new, loot).ok()
+        })
         .await;
     }
     if matches!(notice.message, ServerMessage::BossDefeated(_))
@@ -142,19 +137,36 @@ pub(super) async fn emit_delta<S: AsyncWrite + Unpin>(
     delta_type: u32,
     payload: &[u8],
 ) -> Option<()> {
+    emit_state_delta(stream, admitted, sequence, |generation, seq, base, new| {
+        encode_state_delta(
+            generation,
+            seq,
+            STATE_DOMAIN_SERVER_MESSAGES,
+            base,
+            new,
+            delta_type,
+            payload,
+        )
+        .ok()
+    })
+    .await
+}
+
+async fn emit_state_delta<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    admitted: &mut AdmittedSession,
+    sequence: &mut u64,
+    encode: impl FnOnce(u64, u64, u64, u64) -> Option<Vec<u8>>,
+) -> Option<()> {
     let next_sequence = sequence.checked_add(1)?;
     let revision = admitted.continuity.server_message_revision;
     let next_revision = revision.checked_add(1)?;
-    let frame = encode_state_delta(
+    let frame = encode(
         admitted.continuity.connection_generation,
         next_sequence,
-        STATE_DOMAIN_SERVER_MESSAGES,
         revision,
         next_revision,
-        delta_type,
-        payload,
-    )
-    .ok()?;
+    )?;
     write_frame(stream, &frame).await.ok()?;
     *sequence = next_sequence;
     admitted.continuity.server_sequence = next_sequence;

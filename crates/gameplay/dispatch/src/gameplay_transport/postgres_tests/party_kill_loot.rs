@@ -11,6 +11,11 @@ fn committed_party_loot_with_shared_xp_reaches_the_tracker() -> super::TestResul
 }
 
 #[test]
+fn committed_party_loot_reaches_the_tracker_after_xp_retry() -> super::TestResult {
+    run(Case::PartyLootRetry)
+}
+
+#[test]
 fn committed_party_loot_with_inactive_peer_reaches_chat_without_tracker_credit() -> super::TestResult {
     run(Case::PartyLootInactive)
 }

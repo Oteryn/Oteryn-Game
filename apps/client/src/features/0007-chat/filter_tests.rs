@@ -277,6 +277,43 @@ fn party_loot_routes_to_loot_or_server_log_without_personal_credit() {
 }
 
 #[test]
+fn party_loot_marks_each_hidden_destination_unread() {
+    use oteryn_client_ui::chat::ChannelTab;
+    use oteryn_protocol_oteryn::zones_nologout::PartyLootNotice;
+
+    for destination in [Some(ChannelTab::Loot), Some(ChannelTab::ServerLog), None] {
+        let (link, _commands, outbox) = play_channel();
+        outbox.chat_initialize(true);
+        {
+            let mut mailbox = lock(&link.mailbox);
+            let console = &mut mailbox.chat.console;
+            console.drop_channel(&ChannelTab::Loot);
+            console.drop_channel(&ChannelTab::ServerLog);
+            if let Some(tab) = &destination {
+                console.open_channel(tab.clone());
+            }
+            console.open_channel(ChannelTab::Conversation("Other player".into()));
+        }
+        assert!(!link.chat_panel().console.tab_unread(destination.as_ref()));
+
+        outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: ServerMessage::PartyLoot(PartyLootNotice {
+                text: "Loot of Rat: 1 × gold coin".into(),
+                tracker: None,
+                dropped_tracker_fragments: 0,
+            }),
+        })]);
+        assert!(
+            link.chat_panel().console.tab_unread(destination.as_ref()),
+            "missing unread indicator for {destination:?}"
+        );
+    }
+}
+
+#[test]
 fn party_loot_overflow_preserves_announcements_and_system_sound() {
     use oteryn_protocol_oteryn::zones_nologout::PartyLootNotice;
 
@@ -462,7 +499,7 @@ fn party_loot_shared_xp_updates_tracker_count_chart_and_selection() {
     })]);
 
     let panel = link.analyser_panel();
-    assert_eq!(panel.pending_drop_values.get(&1), Some(&5));
+    assert_eq!(panel.pending_drop_values.get(&1), Some(&Some(5)));
     assert!(panel.auto_tracked.contains(&2));
     link.analyser_track_item("1", true);
     let panel = link.analyser_panel();

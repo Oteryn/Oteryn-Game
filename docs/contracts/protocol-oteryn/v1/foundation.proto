@@ -196,6 +196,10 @@ message StateDelta {
   // strictly increasing, nonzero command IDs covered by this replacement.
   repeated uint64 npc_purchase_command_ids = 16 [packed = true];
 
+  // Capability 690, domain 57/type 3 only. Lost Loot Tracker fragments for this
+  // recipient. Kept outside the original two-field PartyLootNoticeV1 payload.
+  uint64 dropped_party_loot_tracker_fragments = 17;
+
   reserved 6 to 15;
 }
 

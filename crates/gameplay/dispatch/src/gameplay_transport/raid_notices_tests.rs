@@ -401,10 +401,7 @@ fn party_loot_backlog_cannot_block_staff_raid_or_personal_notices() -> TestResul
 
 #[test]
 fn party_loot_backlog_reports_evicted_tracker_fragments() -> TestResult {
-    use oteryn_protocol_oteryn::{
-        analyser::{AnalyserFact, AnalyserItemCount, decode_analyser_facts},
-        zones_nologout::PartyLootTracker,
-    };
+    use oteryn_protocol_oteryn::{analyser::AnalyserItemCount, zones_nologout::PartyLootTracker};
     use std::num::{NonZeroU16, NonZeroU32};
 
     let hub = ServerMessageHub::default();
@@ -446,7 +443,7 @@ fn party_loot_backlog_reports_evicted_tracker_fragments() -> TestResult {
         let Some(ServerNotification {
             message: ServerMessage::PartyLoot(notice),
             ..
-        }) = hub.take_for_connection(peer_connection, &analyser)
+        }) = hub.take_for_connection(peer_connection)
         else {
             return Err("missing surviving party loot notice".into());
         };
@@ -454,14 +451,10 @@ fn party_loot_backlog_reports_evicted_tracker_fragments() -> TestResult {
         assert_eq!(notice.dropped_tracker_fragments, 2);
     }
     assert!(hub.take(peer, 1).is_none());
-    let warning = analyser.next(actor, peer, 1).ok_or("analyser loss fact")?;
-    assert_eq!(
-        decode_analyser_facts(&warning).map_err(|error| format!("{error:?}"))?,
-        [AnalyserFact::Dropped(
-            NonZeroU32::new(u32::try_from(2 * MAX_ANNOUNCEMENTS)?).ok_or("loss count")?
-        )],
+    assert!(
+        analyser.next(actor, peer, 1).is_none(),
+        "party loot eviction must not enqueue a personal analyser loss"
     );
-    assert!(analyser.next(actor, peer, 1).is_none());
     Ok(())
 }
 
@@ -522,7 +515,7 @@ async fn party_loot_overflow_preserves_capability_690_wire_bytes() -> TestResult
             assert!(hub.take(peer, 1).is_some());
         }
         let notice = hub
-            .take_notification(peer, 1)
+            .take_for_connection(connection)
             .ok_or("surviving party loot notice")?;
         let (mut reader, mut writer) = tokio::io::duplex(8192);
         let mut admitted = connection;
@@ -540,6 +533,7 @@ async fn party_loot_overflow_preserves_capability_690_wire_bytes() -> TestResult
         let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
         let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
         assert_eq!(delta.delta_type, DELTA_TYPE_PARTY_LOOT_NOTICE_V1);
+        assert_eq!(delta.dropped_party_loot_tracker_fragments, 1);
         // Capability 690 clients accept text (field 1) and optional loot (field 2).
         let mut expected = vec![0x0a, u8::try_from(text.len())?];
         expected.extend_from_slice(text.as_bytes());

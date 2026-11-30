@@ -94,7 +94,10 @@ pub(super) fn apply<S: SessionStream>(
             });
         }
         check_delta(&delta, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, entry.1)?;
-        decode_party_loot_notice(delta.payload).map(ServerMessage::PartyLoot)
+        decode_party_loot_notice(delta.payload).map(|mut notice| {
+            notice.dropped_tracker_fragments = delta.dropped_party_loot_tracker_fragments;
+            ServerMessage::PartyLoot(notice)
+        })
     } else {
         check_delta(&delta, 1, entry.1)?;
         decode_server_message(delta.payload)

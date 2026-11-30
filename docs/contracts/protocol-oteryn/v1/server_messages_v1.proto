@@ -41,5 +41,5 @@ message PartyLootNoticeV1 {
   // Uses the KillLoot fact encoding with gold zero. Only the loot tracker
   // consumes this field. It gives no personal analyser or screenshot credit.
   bytes tracker = 2;
-  // Server-side tracker loss uses the existing analyser Dropped fact.
+  // Server-side tracker loss travels in StateDelta metadata.
 }

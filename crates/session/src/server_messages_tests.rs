@@ -158,8 +158,7 @@ fn party_membership_notices_share_the_domain_57_revision_only_when_selected() ->
 #[test]
 fn party_loot_notice_is_negotiated_independently_of_the_analyser() -> Result<(), BoxError> {
     use oteryn_protocol_oteryn::zones_nologout::{
-        CAPABILITY_PARTY_LOOT_NOTICE_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, PartyLootNotice,
-        encode_party_loot_notice,
+        CAPABILITY_PARTY_LOOT_NOTICE_V1, PartyLootNotice, encode_party_loot_delta,
     };
     assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY_PARTY_LOOT_NOTICE_V1));
     for selected in [false, true] {
@@ -185,14 +184,12 @@ fn party_loot_notice_is_negotiated_independently_of_the_analyser() -> Result<(),
             peer.await??;
             assert!(!session.is_selected(10));
             let notice = PartyLootNotice {
-                dropped_tracker_fragments: 0,
+                dropped_tracker_fragments: 2,
                 text: "Loot of Rat: 1 × gold coin".into(),
                 tracker: None,
             };
-            let payload =
-                encode_party_loot_notice(&notice).map_err(|error| format!("{error:?}"))?;
-            let frame =
-                encode_state_delta(1, 41, 57, 0, 1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, &payload)?;
+            let frame = encode_party_loot_delta(1, 41, 0, 1, &notice)
+                .map_err(|error| format!("{error:?}"))?;
             let event = session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload());
             if selected {
                 assert!(matches!(event?, SessionEvent::ServerMessage(delta)

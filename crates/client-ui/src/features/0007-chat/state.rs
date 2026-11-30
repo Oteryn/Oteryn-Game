@@ -249,6 +249,16 @@ impl Console {
     /// Retain a notice and notify the most specific open tab that displays it.
     pub fn push_notice(&mut self, class: super::NoticeClass, text: &str, received: u64) {
         self.notices.push(class, text, received);
+        self.mark_notice_unread(class);
+    }
+
+    /// Preserve the full typed loot message and notify its destination tab.
+    pub fn push_party_loot(&mut self, text: &str, received: u64) {
+        self.notices.push_party_loot(text, received);
+        self.mark_notice_unread(super::NoticeClass::Loot);
+    }
+
+    fn mark_notice_unread(&mut self, class: super::NoticeClass) {
         if !self.show_server_messages || !self.filters.shows_notice(class) {
             return;
         }

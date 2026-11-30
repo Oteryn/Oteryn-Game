@@ -3249,6 +3249,20 @@ pub fn bind_settled_corpse(
         Err(error) => CorpseBind::Refused(error),
     }
 }
+fn xp_retryable(
+    xp: &Result<
+        crate::durability::character_progression::ExperienceCommitOutcome,
+        CombatDeathRewardXpError,
+    >,
+) -> bool {
+    matches!(
+        xp,
+        Err(CombatDeathRewardXpError::Progression(
+            CharacterProgressionError::Unavailable(_)
+        ))
+    )
+}
+
 fn classify(
     creature: &str,
     outcome: &Result<CreatureDeathRewardWithBestiaryOutcome, CreatureDeathRewardAdmissionError>,
@@ -3274,12 +3288,7 @@ fn classify(
         Err(CombatDeathRewardXpError::NoProgressionBinding)
     );
     let retry = rewards.loot.as_ref().is_err_and(loot_unknown)
-        || matches!(
-            rewards.xp,
-            Err(CombatDeathRewardXpError::Progression(
-                CharacterProgressionError::Unavailable(_)
-            ))
-        )
+        || xp_retryable(&rewards.xp)
         || matches!(
             outcome.bestiary,
             Err(CombatDeathRewardBestiaryError::Progress(
@@ -4604,7 +4613,11 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         let mut party_loot = Vec::new();
         if let Ok(outcome) = &outcome {
             party_loot = admission
-                .analyser_loot(&entry, &outcome.rewards.committed_loot)
+                .analyser_loot(
+                    &entry,
+                    party_was_settled && xp_retryable(&outcome.rewards.xp),
+                    &outcome.rewards.committed_loot,
+                )
                 .await;
             if !party_was_settled && let Ok(xp) = &outcome.rewards.xp {
                 let award = match xp {
@@ -5053,29 +5066,35 @@ mod party_loot_tests {
 
     #[tokio::test]
     async fn party_kill_loot_notice_reaches_members() -> TestResult {
-        check_party_kill_loot(false, false, false).await
+        check_party_kill_loot(false, false, false, false).await
     }
 
     #[tokio::test]
     async fn party_kill_loot_does_not_change_a_peers_personal_totals() -> TestResult {
-        check_party_kill_loot(true, false, false).await
+        check_party_kill_loot(true, false, false, false).await
     }
 
     #[tokio::test]
     async fn party_loot_negotiation_preserves_the_legacy_wire_bytes() -> TestResult {
-        check_party_kill_loot(false, true, true).await
+        check_party_kill_loot(false, true, true, false).await
     }
 
     #[tokio::test]
     async fn party_loot_enabled_without_shared_xp_preserves_chat_without_tracker_credit()
     -> TestResult {
-        check_party_kill_loot(false, true, false).await
+        check_party_kill_loot(false, true, false, false).await
+    }
+
+    #[tokio::test]
+    async fn party_loot_replays_after_shared_xp_retry() -> TestResult {
+        check_party_kill_loot(false, true, true, true).await
     }
 
     async fn check_party_kill_loot(
         accounting: bool,
         negotiate: bool,
         shared_xp_eligible: bool,
+        retry_xp: bool,
     ) -> TestResult {
         use crate::gameplay_transport::capabilities::{
             PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
@@ -5211,14 +5230,14 @@ mod party_loot_tests {
         let generations = messages
             .loot_generations()
             .ok_or("connection generations")?;
-        let publish = || {
+        let publish = |xp_pending: bool, has_mint: bool| {
             let items = streams.publish_kill_loot(
                 &runtime,
                 &receipts,
                 &index,
-                (&principal, creature),
+                (&principal, creature, xp_pending),
                 None,
-                &committed,
+                if has_mint { &committed } else { &[] },
             );
             crate::gameplay_transport::analyser::publish_party_loot(
                 &messages,
@@ -5227,7 +5246,11 @@ mod party_loot_tests {
                 (&party, &generations),
                 (creature, creature),
                 &items,
-                shared_loot.as_ref(),
+                if xp_pending {
+                    None
+                } else {
+                    shared_loot.as_ref()
+                },
             );
         };
         let expected = vec![AnalyserFact::KillLoot {
@@ -5245,7 +5268,7 @@ mod party_loot_tests {
             // The peer has its own loot awaiting delivery when the party member kills.
             streams.push(member.0, member.1, expected[0].clone());
         }
-        publish();
+        publish(retry_xp, true);
         let bytes = streams
             .next(actor, session, 1)
             .ok_or("owner's committed loot")?;
@@ -5265,6 +5288,13 @@ mod party_loot_tests {
         }
         for (actor, session, _) in [member, other_member] {
             assert!(streams.next(actor, session, 1).is_none());
+        }
+        if retry_xp {
+            publish(false, false);
+            assert!(
+                streams.next(actor, session, 1).is_none(),
+                "replayed personal loot"
+            );
         }
         if negotiate {
             let legacy_text = format!("Loot of {creature}: 1 {key}.");
@@ -5313,7 +5343,7 @@ mod party_loot_tests {
         }
         assert!(streams.next(outsider.0, outsider.1, 1).is_none());
         assert!(messages.take(outsider.1, 1).is_none());
-        publish();
+        publish(false, true);
         for (actor, session, _) in players {
             assert!(streams.next(actor, session, 1).is_none(), "replayed mint");
             assert!(messages.take(session, 1).is_none(), "replayed loot notice");

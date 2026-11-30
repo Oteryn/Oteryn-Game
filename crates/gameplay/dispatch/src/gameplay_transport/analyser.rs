@@ -218,23 +218,6 @@ impl AnalyserStreams {
         Some(())
     }
 
-    pub(super) fn record_dropped(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        generation: u64,
-        count: u64,
-    ) {
-        if let Ok(mut streams) = self.0.lock()
-            && let Some(held) = streams.get_mut(&session)
-            && held.actor == actor
-            && held.generation == generation
-        {
-            held.pending
-                .record_dropped(u32::try_from(count).unwrap_or(u32::MAX));
-        }
-    }
-
     pub(super) fn next(
         &self,
         actor: ExactActorRef,
@@ -363,6 +346,7 @@ pub(super) struct DeathReceipts {
     pub(super) boss_defeated: bool,
     pub(super) kill: bool,
     pub(super) loot: HashSet<[u8; 16]>,
+    pub(super) pending_party_loot: Vec<(AnalyserItemCount, String)>,
     pub(super) xp: HashSet<crate::domain::CharacterId>,
     pub(super) recipients: Option<Vec<(crate::domain::CharacterId, ExactActorRef, GameSessionId)>>,
     pub(super) shared_loot: Option<super::party_kill_settlement::SharedLootRecipients>,

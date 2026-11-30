@@ -94,7 +94,14 @@ pub fn party_loot_tracker(
     for item in items {
         let id = item.item_type.get();
         let count = u64::from(item.count.get());
-        super::tracking::check_value(panel, id, panel.auto_track_value);
+        let threshold = panel.auto_track_value;
+        if super::tracking::check_value(panel, id, threshold)
+            && threshold != 0
+            && let Some(minimum) = panel.pending_drop_values.get_mut(&id)
+        {
+            // Resolve the value without adding a personal drop group or screenshot receipt.
+            *minimum = Some(minimum.map_or(threshold, |old| old.min(threshold)));
+        }
         // Receipt zero keeps party drops out of personal alert reconciliation.
         super::tracking::record(panel, id, count, now, race, 0);
         if super::state::items::record_item(&mut panel.loot, id, count, seconds).is_none() {

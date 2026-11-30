@@ -90,13 +90,14 @@ pub(super) enum Case {
     PartyLootReconnect,
     PartyLootModeChanged,
     PartyLootReceiptWait,
+    PartyLootRetry,
 }
 
 impl Case {
     fn party_loot(self) -> bool {
         matches!(
             self,
-            Self::PartyLoot | Self::PartyLootShared | Self::PartyLootInactive | Self::PartyLootLock
+            Self::PartyLoot | Self::PartyLootShared | Self::PartyLootRetry | Self::PartyLootInactive | Self::PartyLootLock
                 | Self::PartyLootReconnect | Self::PartyLootModeChanged | Self::PartyLootReceiptWait
         )
     }
@@ -361,7 +362,7 @@ async fn scenario(
         if y == 12
             && !matches!(
                 case,
-                Case::Concurrent | Case::OneHit | Case::PartyLootShared | Case::Eqmod2 | Case::CharmSecondary
+                Case::Concurrent | Case::OneHit | Case::PartyLootShared | Case::PartyLootRetry | Case::Eqmod2 | Case::CharmSecondary
             )
             && !matches!(task_board_case, Case::TaskBoardTalisman)
         {
@@ -708,7 +709,7 @@ async fn scenario(
         return super::equipped_offence_fixtures::qualify(&mut owner, h, &players).await;
     }
     let shared_xp = !case.party_loot()
-        || matches!(case, Case::PartyLootShared | Case::PartyLootInactive | Case::PartyLootModeChanged);
+        || matches!(case, Case::PartyLootShared | Case::PartyLootRetry | Case::PartyLootInactive | Case::PartyLootModeChanged);
     owner
         .states
         .chat
@@ -1131,7 +1132,7 @@ async fn scenario(
             )
             .map_err(debug)?;
     }
-    if matches!(case, Case::OneHit | Case::PartyLootShared) {
+    if matches!(case, Case::OneHit | Case::PartyLootShared | Case::PartyLootRetry) {
         // The ally earns real activity first; the killer's first hit is lethal.
         let (actor, session) = players[1];
         let target_actor = {
@@ -1207,7 +1208,7 @@ async fn scenario(
                 && (staged_ally
                     || matches!(
                         case,
-                        Case::Inactive | Case::OneHit | Case::PartyLootShared | Case::PartyLootInactive | Case::ForgeIdle | Case::EliteNoShared
+                        Case::Inactive | Case::OneHit | Case::PartyLootShared | Case::PartyLootRetry | Case::PartyLootInactive | Case::ForgeIdle | Case::EliteNoShared
                     )))
         {
             continue;
@@ -1682,7 +1683,7 @@ async fn scenario(
             }
             for change in [Change::NoticeGeneration, Change::AnalyserGeneration, Change::ActorFence] {
                 let attack = owner.states.attack.lock().await;
-                let mut publication = std::pin::pin!(owner.analyser_loot(&entry, &loot));
+                let mut publication = std::pin::pin!(owner.analyser_loot(&entry, false, &loot));
                 assert_pending(publication.as_mut()).await;
                 {
                     let mut runtime = owner.runtime.try_lock().map_err(|_| "receipt wait retained the runtime lock")?;
@@ -1775,6 +1776,33 @@ async fn scenario(
         }
         return Ok(());
     }
+    if matches!(case, Case::PartyLootRetry) {
+        // The real shared XP transaction fails, but the independent corpse mint can commit.
+        sqlx::raw_sql(
+            "CREATE FUNCTION test_retry_party_xp() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'injected party XP retry' USING ERRCODE = '40001'; END $$;
+             CREATE TRIGGER test_retry_party_xp BEFORE INSERT ON game_party_kill_xp_receipts
+             FOR EACH ROW EXECUTE FUNCTION test_retry_party_xp()",
+        )
+        .execute(&h.pool).await?;
+        assert_eq!(owner.drain_kill_rewards(players[0].1).await, DrainOutcome::Deferred);
+        let (xp, coins): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM game_party_kill_xp_receipts),
+                    (SELECT count(*) FROM game_item_instances i
+                     JOIN game_item_nested_entries e USING(item_instance_id)
+                     JOIN game_item_ground_locations g ON g.item_instance_id = e.parent_item_instance_id
+                     WHERE i.definition_production_key = $1)",
+        )
+        .bind(crate::domain::currency::Coin::Gold.production_key())
+        .fetch_one(&h.pool).await?;
+        assert_eq!((xp, coins), (0, 1), "only the loot committed before retry");
+        sqlx::raw_sql(
+            "DROP TRIGGER test_retry_party_xp ON game_party_kill_xp_receipts;
+             DROP FUNCTION test_retry_party_xp()",
+        )
+        .execute(&h.pool).await?;
+        h.root.maintain_ready_once().await?;
+    }
     if matches!(case, Case::PartyLootLock) {
         assert_party_loot_does_not_wait_for_world_lock(&owner, h, players[0].1).await?;
     } else if matches!(case, Case::Concurrent) {
@@ -1835,12 +1863,12 @@ async fn scenario(
         assert_eq!(delta.delta_type, DELTA_TYPE_PARTY_LOOT_NOTICE_V1);
         let notice = decode_party_loot_notice(delta.payload).map_err(debug)?;
         assert!(notice.text.starts_with("Loot of Rat:"), "{notice:?}");
-        if matches!(case, Case::PartyLootShared | Case::PartyLootInactive) {
+        if matches!(case, Case::PartyLootShared | Case::PartyLootRetry | Case::PartyLootInactive) {
             let shared: bool = sqlx::query_scalar("SELECT shared FROM game_party_kill_xp_receipts")
                 .fetch_one(&h.pool).await?;
-            assert_eq!(shared, matches!(case, Case::PartyLootShared));
+            assert_eq!(shared, matches!(case, Case::PartyLootShared | Case::PartyLootRetry));
         }
-        assert_eq!(notice.tracker.is_some(), matches!(case, Case::PartyLootShared));
+        assert_eq!(notice.tracker.is_some(), matches!(case, Case::PartyLootShared | Case::PartyLootRetry));
         if let Some(tracker) = &notice.tracker {
             oteryn_client_ui::analyser::protocol::party_loot_tracker(
                 &mut panel, tracker.race, &tracker.items, notice.dropped_tracker_fragments,
