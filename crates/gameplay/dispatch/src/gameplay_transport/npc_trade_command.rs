@@ -195,7 +195,7 @@ pub(super) async fn trade(
     else {
         return Err(Box::new(NpcTradeStep::rejected()));
     };
-    let budget = AdmissionRetryBudget::for_command(admission.root);
+    let mut budget = AdmissionRetryBudget::for_command(admission.root);
     let command_ref = CommandRef::new(session, command_id);
     let occurrence = occurrence(session, command.command_id, intent.npc_actor);
     match retry_trade_holder(
@@ -234,6 +234,9 @@ pub(super) async fn trade(
         Ok(Some(_)) | Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
     }
 
+    // The lane owner can need the holder. Release the receipt checkout's
+    // priority before waiting for that owner, without renewing the command budget.
+    drop(budget.waiter.take());
     let Some(permit) = admission.spell_lane_permit().await else {
         return Err(Box::new(NpcTradeStep::Unknown));
     };

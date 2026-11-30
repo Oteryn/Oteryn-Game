@@ -52,12 +52,6 @@ async fn wait_inventory(client: &mut DevClientSession) -> TestResult<oteryn_dev_
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let (account, character) = super::full_row_w19a::shopper_account(clients).await?;
-    let clients = &SeamClients {
-        accounts: &[account],
-        characters: &[character],
-        ..*clients
-    };
     let mut client = super::full_row_w19a::connect_buyer(clients, 0x8f).await?;
     let index = provisioning::item_index()?;
     let bag_ref = provisioning::item_reference(&index, BAG_ID)?;
@@ -136,13 +130,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let after_payload = item_view::encode_character_inventory_with_equip_drop(&after, true)
         .map_err(|error| format!("inventory encode: {error:?}"))?;
+    let (result, reply, _, _) = logout_retrying_busy(&mut client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout refused: {reply}").into());
+    }
     capture("w19a-before.bin", &before_payload);
     capture("w19a-after.bin", &after_payload);
     capture(
         "w19a-expected.txt",
         visible(&after).as_bytes(),
     );
-    let _ = client.session_mut().logout().await;
     Ok(format!("bundle={} rewards={}", bag_ref.get(), rule.picks))
 }
 

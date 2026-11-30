@@ -46,7 +46,13 @@ impl Watch {
             let failed_pass = state.stall.is_some() && line.contains(" status=PASS ");
             drop(state);
             if failed_exit || failed_pass {
-                for status in ["PASS", "SKIPPED", "MISSING-SERVER", "MISSING-CLIENT"] {
+                for status in [
+                    "PASS",
+                    "CAPTURED",
+                    "SKIPPED",
+                    "MISSING-SERVER",
+                    "MISSING-CLIENT",
+                ] {
                     line = line.replacen(&format!(" status={status} "), " status=FAIL ", 1);
                 }
             }
@@ -204,6 +210,31 @@ mod tests {
             let error = blocked.as_ref().err().ok_or("expected fixture block")?;
             second.remember(error.as_ref());
             assert_eq!(second.failure().0, Cause::BlockedBy { root });
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn nodeboot_fx2_failed_dedicated_release_overrides_client_capture() -> TestResult {
+        runtime()?.block_on(async {
+            let harness = Box::leak(Box::new(Harness::new(true, None)));
+            let mut watch = Watch::new("W19a.client", harness);
+            watch.scenario = Some("W19a.client");
+            watch
+                .state()
+                .pending
+                .push("e2e_all scenario=W19a.client status=CAPTURED evidence=inventory".to_owned());
+            let release = harness.fixture_failed(
+                test_fixture(1),
+                0,
+                &std::io::Error::other("release expired"),
+            );
+            watch.remember(release.as_ref());
+            watch.state().failed_exit = true;
+            let lines = watch.take_verdicts();
+            assert_eq!(lines.len(), 1);
+            assert!(lines[0].contains(" status=FAIL "));
+            assert!(lines[0].contains("cause=precondition"));
             Ok(())
         })
     }

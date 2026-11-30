@@ -160,7 +160,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w11|w19a
+node_boot_row_selection() { # batch|w11|w19a|w01b
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -197,7 +197,11 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        rows = ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
+        rows = {
+            "w11": ((22, "W11.full"),),
+            "w19a": ((12, "W19a.full"), (216, "W19a.client")),
+            "w01b": ((13, "W01b.full"),),
+        }[mode]
         for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
@@ -1202,6 +1206,18 @@ w19a_rows() {
   node_boot_row_selection w19a
 }
 
+kept_stack_has_character() {
+  local count
+  count="$(psql_admin oteryn_node_boot -v account="$1" -v world="$WORLD_ID" <<'SQL'
+SELECT count(*) FROM (
+    SELECT 1 FROM game_character_roots
+     WHERE account_id = :'account'::uuid AND world_id = :'world'::uuid
+     LIMIT 2
+) AS fixture;
+SQL
+)" && [[ "$count" == 1 ]]
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1878,6 +1894,15 @@ if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
   reused_w19a="$(w19a_rows)"
   if [[ -n "$reused_w19a" && "${kept_seasonal_fixture:-}" != christmas_epoch_1 ]]; then
     result='BLOCKED reason=kept_stack_requires_christmas_epoch_1'
+    exit 2
+  fi
+  if [[ -n "$reused_w19a" ]] && ! kept_stack_has_character "$W19A_ACCOUNT_ID"; then
+    result='BLOCKED reason=kept_stack_requires_w19a_character'
+    exit 2
+  fi
+  if [[ "$NODE_BOOT_WORLD" == 1 && -n "$(node_boot_row_selection w01b)" ]] &&
+    ! kept_stack_has_character "$W01B_ACCOUNT_ID"; then
+    result='BLOCKED reason=kept_stack_requires_w01b_character'
     exit 2
   fi
   stage "$seam_stage_name" -- seam_stages

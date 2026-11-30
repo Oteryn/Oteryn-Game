@@ -148,9 +148,9 @@ async fn wait_until(
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("logout reply={reply:?}").into());
+    let (result, reply, _, _) = logout_retrying_busy(client).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("logout reply={reply}").into());
     }
     Ok(())
 }
@@ -202,13 +202,6 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
         .iter()
         .try_fold(TOWN, |at, &direction| destination(world, at, direction))
         .ok_or("W01b fixture route has no landing")?;
-    let accounts = [required("NODE_BOOT_W01B_ACCOUNT_ID")?];
-    let characters = [super::full_row_g01::fixture_character(clients, &accounts[0]).await?];
-    let clients = &SeamClients {
-        accounts: &accounts,
-        characters: &characters,
-        ..*clients
-    };
     progress.begin("admission");
     place_observer(clients, start).await?;
     let mut client = connect_character(clients, 0xb1, 0).await?;

@@ -1175,15 +1175,23 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(12) {
                 verdict::indexed("W19a.full", async {
-                    full_row_w19a::run_packet(clients).await;
-                    release_row_characters(clients).await
+                    run_dedicated_row(
+                        clients,
+                        "NODE_BOOT_W19A_ACCOUNT_ID",
+                        full_row_w19a::run_packet,
+                    )
+                    .await
                 })
                 .await;
             }
             if e2e_row_selected(13) {
                 verdict::indexed("W01b.full", async {
-                    full_row_w01b::run_packet(clients).await;
-                    release_row_characters(clients).await
+                    run_dedicated_row(
+                        clients,
+                        "NODE_BOOT_W01B_ACCOUNT_ID",
+                        full_row_w01b::run_packet,
+                    )
+                    .await
                 })
                 .await;
             }
@@ -2624,8 +2632,12 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(216) {
                 verdict::indexed("W19a.client", async {
-                    client_row_w19a::run_packet(clients).await;
-                    release_row_characters(clients).await
+                    run_dedicated_row(
+                        clients,
+                        "NODE_BOOT_W19A_ACCOUNT_ID",
+                        client_row_w19a::run_packet,
+                    )
+                    .await
                 })
                 .await;
             }

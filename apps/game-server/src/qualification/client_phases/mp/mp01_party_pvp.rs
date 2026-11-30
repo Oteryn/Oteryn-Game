@@ -176,11 +176,13 @@ async fn relog(bots: &mut [Bot<'_, '_>], joined: bool, birth: &str) -> TestResul
         (Err(error), _) | (_, Err(error)) => failures.push(error.to_string()),
     }
     // Terminal release removes membership: world_party.rs:792 and terminal_release.rs:88.
-    for (index, bot) in bots.iter_mut().enumerate() {
+    for index in 0..bots.len() {
         let observation: TestResult = async {
-            if !party(bot, None).await?.members.is_empty() || !durable_party(bot).await?.is_empty() {
+            let view = bots::with_live_peers(bots, index, async |bot| party(bot, None).await).await?;
+            if !view.members.is_empty() || !durable_party(bots, index).await?.is_empty() {
                 return Err("terminal logout retained membership;source:crates/gameplay/durability/src/durability/world_party.rs:792".into());
             }
+            let bot = &mut bots[index];
             verify_pvp_state(bot).await?;
             if index == 3 {
                 starter::check_profile(bot, Some(birth)).await?;
@@ -262,26 +264,20 @@ async fn party_journey(bots: &mut [Bot<'_, '_>], world: &BundleWorld) -> TestRes
         bots::approach(bots, 0, peer, world, false).await?;
         bots::invite_accept(bots, 0, peer).await?;
     }
-    let (outside, members) = bots.split_last_mut().ok_or("MP01 non-member missing")?;
-    super::observations::while_servicing_liveness(party_views(members), async || {
-        bots::pump(std::slice::from_mut(outside)).await.map(|_| ())
-    })
-    .await??;
-    if !party(outside, None).await?.members.is_empty() || !durable_party(outside).await?.is_empty()
-    {
-        return Err("MP01 D unexpectedly belongs to the party".into());
-    }
-    Ok(())
+    party_views(bots).await
 }
 
 async fn party_views(bots: &mut [Bot<'_, '_>]) -> TestResult {
-    let mut expected = bots.iter().map(|b| b.name.as_str()).collect::<Vec<_>>();
+    let outside = bots.len().checked_sub(1).ok_or("MP01 non-member missing")?;
+    let mut expected = bots[..outside]
+        .iter()
+        .map(|b| b.name.clone())
+        .collect::<Vec<_>>();
     expected.sort_unstable();
-    let expected = expected.into_iter().map(str::to_owned).collect::<Vec<_>>();
     let leader = bots[0].name.to_owned();
     let mut party_id = None;
-    for bot in bots {
-        let view = party(bot, None).await?;
+    for index in 0..outside {
+        let view = bots::with_live_peers(bots, index, async |bot| party(bot, None).await).await?;
         let mut members = view
             .members
             .iter()
@@ -294,11 +290,11 @@ async fn party_views(bots: &mut [Bot<'_, '_>]) -> TestResult {
         {
             return Err(format!(
                 "MP01 participant={} party view={view:?};expected={expected:?}",
-                bot.name
+                bots[index].name
             )
             .into());
         }
-        let rows = durable_party(bot).await?;
+        let rows = durable_party(bots, index).await?;
         let mut names = rows.iter().map(|r| r.1.as_str()).collect::<Vec<_>>();
         names.sort_unstable();
         if names != expected
@@ -309,25 +305,46 @@ async fn party_views(bots: &mut [Bot<'_, '_>]) -> TestResult {
         {
             return Err(format!(
                 "MP01 participant={} durable party differs:{rows:?}",
-                bot.name
+                bots[index].name
             )
             .into());
         }
         party_id = rows.first().map(|r| r.0.to_owned());
         evidence(&format!(
             "MP_CHECK MP01 party-view PASS participant={} members={members:?} PG={rows:?}",
-            bot.name
+            bots[index].name
         ));
+    }
+    let outside_view =
+        bots::with_live_peers(bots, outside, async |bot| party(bot, None).await).await?;
+    if !outside_view.members.is_empty() || !durable_party(bots, outside).await?.is_empty() {
+        return Err("MP01 D unexpectedly belongs to the party".into());
     }
     Ok(())
 }
 
+async fn durable_party(
+    bots: &mut [Bot<'_, '_>],
+    index: usize,
+) -> TestResult<Vec<(String, String, String)>> {
+    let bot = &bots[index];
+    let query = durable_party_rows(bot.pair.url, bot.character, bot.pair.world);
+    super::observations::while_servicing_liveness(query, async || {
+        bots::pump(bots).await.map(|_| ())
+    })
+    .await?
+}
+
 /// Read-only qualification observation, following death.rs's bounded durable receipt reader.
 /// No runtime authority is fabricated to call a production writer/read-under-write-lock port.
-async fn durable_party(bot: &Bot<'_, '_>) -> TestResult<Vec<(String, String, String)>> {
-    let mut database = sqlx::PgConnection::connect(bot.pair.url).await?;
+async fn durable_party_rows(
+    url: &str,
+    character: [u8; 16],
+    world: [u8; 16],
+) -> TestResult<Vec<(String, String, String)>> {
+    let mut database = sqlx::PgConnection::connect(url).await?;
     let rows = sqlx::query_as("SELECT p.party_id::text,r.name,l.name FROM game_party_members own JOIN game_parties p ON p.party_id=own.party_id JOIN game_party_members m ON m.party_id=p.party_id JOIN game_character_roots r ON r.character_id=m.character_id JOIN game_character_roots l ON l.character_id=p.leader_character_id WHERE own.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid ORDER BY m.seq LIMIT 50")
-        .bind(bot.character.as_slice()).bind(bot.pair.world.as_slice()).fetch_all(&mut database).await?;
+        .bind(character.as_slice()).bind(world.as_slice()).fetch_all(&mut database).await?;
     database.close().await?;
     Ok(rows)
 }

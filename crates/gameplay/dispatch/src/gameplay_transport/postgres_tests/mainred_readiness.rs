@@ -231,3 +231,108 @@ fn mainred_fresh_house_probe_replenishes_retired_holder_postgres() -> TestResult
         h.cleanup().await
     })
 }
+
+#[test]
+fn npc_trade_empty_receipt_yields_holder_to_the_existing_spell_lane_owner() -> TestResult {
+    use crate::durability::{DB_PASS_DEADLINE, DurabilityError, DurabilityRoot};
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::npc_trade_command::{Mode, trade};
+    use oteryn_protocol_oteryn::npc_service::{NpcTradeIntent, NpcTradeSide};
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+
+    run(async |admin| {
+        let h = Harness::create_with_admission_seed(admin, "mainred_npc_trade_queue", false, false)
+            .await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&h, &authority);
+        let session = deps.admitted.game_session_id;
+        let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+            h.root.clone(),
+        )
+        .current_session_at(session)
+        .await?;
+        let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
+        for (index, mode) in [
+            Mode::Direct,
+            Mode::Packed,
+            Mode::SellAll { include_equipped: false },
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let lane = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let mut holder = h.root.try_acquire_ready().map_err(debug)?;
+            let mut shopper = Box::pin(DurabilityRoot::with_holder_owner(trade(
+                &owner,
+                deps.actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id: 100 + u64::try_from(index)?,
+                    item_fence: Some(fence),
+                },
+                NpcTradeIntent {
+                    npc_actor: EntityRef { identity: [7; 16], generation: 1 },
+                    catalogue_revision: 1,
+                    offer_index: 0,
+                    side: if matches!(mode, Mode::SellAll { .. }) { NpcTradeSide::Sell } else { NpcTradeSide::Buy },
+                    quantity: 1,
+                    expected_unit_price: 1,
+                },
+                mode,
+            )));
+            assert!(poll_fn(|cx| Poll::Ready(shopper.as_mut().poll(cx))).await.is_pending());
+            let _ = holder
+                .return_to_pool_observed_until(Instant::now() + DB_PASS_DEADLINE)
+                .await;
+            assert!(h.root.is_ready());
+
+            // Poll the real receipt read until its holder checkout has completed.
+            // The contender and the lane owner have different holder-owner keys.
+            let mut checked_out = false;
+            tokio::time::timeout(DB_PASS_DEADLINE, poll_fn(|cx| {
+                if shopper.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(Err("trade completed while the spell lane was held"));
+                }
+                if !h.root.is_ready() {
+                    checked_out = true;
+                } else if checked_out {
+                    return Poll::Ready(Ok(()));
+                }
+                Poll::Pending
+            })).await??;
+
+            // Allow the receipt future to process the returned holder before
+            // checking admission for the existing lane owner. This window is
+            // shorter than the queue's waiting liveness.
+            let acquired = tokio::time::timeout(Duration::from_millis(350), async {
+                loop {
+                    tokio::select! {
+                        result = shopper.as_mut() => {
+                            let _ = result;
+                            return Err("trade completed while the spell lane was held".into());
+                        }
+                        _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                    }
+                    match h.root.try_issue_semantic_pass() {
+                        Ok(pass) => return pass.run(|_, _| Box::pin(async { Ok(()) })).await.map_err(|error| error.into()),
+                        Err(DurabilityError::RootUnavailable) => {}
+                        Err(error) => return Err(Box::<dyn std::error::Error>::from(error)),
+                    }
+                }
+            }).await;
+            drop(lane);
+            acquired.map_err(|_| "receipt priority starved the lane owner's idle checkout")??;
+            assert!(matches!(
+                shopper.await.map_err(|step| *step),
+                Err(crate::gameplay_transport::npc_trade_command::NpcTradeStep::Refused(_))
+            ));
+        }
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}

@@ -214,3 +214,24 @@ fn a_committed_sell_all_reports_the_units_its_item_burns_sold() {
         );
     }
 }
+
+#[test]
+fn nodeboot_fx2_npc_trade_yields_receipt_priority_before_entering_lane()
+-> Result<(), Box<dyn std::error::Error>> {
+    let source = include_str!("npc_trade_command.rs");
+    let trade = source
+        .split_once("async fn trade(")
+        .ok_or("shared trade missing")?
+        .1;
+    let receipt = trade
+        .find(".read_npc_trade(")
+        .ok_or("receipt replay missing")?;
+    let release = trade
+        .find("drop(budget.waiter.take())")
+        .ok_or("receipt ticket retained")?;
+    let lane = trade
+        .find("admission.spell_lane_permit()")
+        .ok_or("lane acquisition missing")?;
+    assert!(receipt < release && release < lane);
+    Ok(())
+}

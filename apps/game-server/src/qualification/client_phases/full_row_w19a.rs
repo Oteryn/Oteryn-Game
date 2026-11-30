@@ -336,19 +336,7 @@ pub(super) async fn connect_buyer(
     connect_character(clients, tag, 0).await
 }
 
-pub(super) async fn shopper_account(clients: &SeamClients<'_>) -> TestResult<(String, [u8; 16])> {
-    let account = required("NODE_BOOT_W19A_ACCOUNT_ID")?;
-    let character = super::full_row_g01::fixture_character(clients, &account).await?;
-    Ok((account, character))
-}
-
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let (account, character) = shopper_account(clients).await?;
-    let clients = &SeamClients {
-        accounts: &[account],
-        characters: &[character],
-        ..*clients
-    };
     let mut client = connect_buyer(clients, 0xa9).await?;
     let purchase_sequence = acquire_bundles(&mut client, clients).await?;
     let before_refusal = quantities(&client)?;

@@ -899,7 +899,7 @@ sleep() { :; }
                         self.assertIn("missing node event", result.stderr)
                         self.assertNotIn("node_seasonal_fixture=", result.stdout)
 
-    def test_reused_world_checks_christmas_before_running_seam(self):
+    def test_reused_world_checks_season_and_dedicated_rows_before_running_seam(self):
         dispatch = re.search(
             r"(?ms)^seam_stage_name=seam_stages\n.*?(?=^else\n)", TEXT
         ).group(0)
@@ -908,44 +908,57 @@ sleep() { :; }
                 "set -Eeuo pipefail",
                 "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_REUSE_STACK=1",
                 "NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=$1",
+                "WORLD_ID=world; W19A_ACCOUNT_ID=shopper; W01B_ACCOUNT_ID=observer",
                 '[[ -z "$2" ]] || kept_seasonal_fixture=$2',
                 "trap 'echo \"${result:-}\"' EXIT",
                 'stage() { echo "ran $1"; }',
+                'psql_admin() { cat >/dev/null; case "$3" in '
+                'account=shopper) echo "$shopper_count" ;; '
+                'account=observer) echo "$observer_count" ;; '
+                '*) return 1 ;; esac; }',
+                "shopper_count=$3; observer_count=$4",
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
+                function("kept_stack_has_character"),
                 dispatch,
                 "fi",
             )
         )
-        for batch, fixture, allowed in (
-            ("0:1", "", True),
-            ("13:1", "", True),
-            ("12:1", "", False),
-            ("216:1", "", False),
-            ("+12:1", "", False),
-            ("0:18446744073709551615", "", False),
-            ("12:1", "christmas_epoch_1", True),
-            ("216:1", "christmas_epoch_1", True),
+        christmas = "christmas_epoch_1"
+        season_missing = "kept_stack_requires_christmas_epoch_1"
+        shopper_missing = "kept_stack_requires_w19a_character"
+        observer_missing = "kept_stack_requires_w01b_character"
+        for batch, season, shopper, observer, reason in (
+            ("0:1", "", "0", "0", None),
+            ("13:1", "", "0", "1", None),
+            ("13:1", "", "0", "0", observer_missing),
+            ("13:1", "", "0", "2", observer_missing),
+            ("12:1", "", "1", "0", season_missing),
+            ("216:1", "", "1", "0", season_missing),
+            ("+12:1", "", "1", "0", season_missing),
+            ("0:18446744073709551615", "", "1", "1", season_missing),
+            ("12:1", christmas, "1", "0", None),
+            ("216:1", christmas, "1", "0", None),
+            ("12:1", christmas, "0", "1", shopper_missing),
+            ("216:1", christmas, "0", "1", shopper_missing),
+            ("12:2", christmas, "1", "0", observer_missing),
         ):
-            with self.subTest(batch=batch, fixture=fixture):
+            with self.subTest(batch=batch, season=season, shopper=shopper, observer=observer):
                 result = subprocess.run(
-                    ["bash", "-c", script, "w19a", batch, fixture],
+                    ["bash", "-c", script, "reuse", batch, season, shopper, observer],
                     capture_output=True,
                     text=True,
                     check=False,
                 )
                 self.assertEqual(
                     result.returncode,
-                    0 if allowed else 2,
+                    0 if reason is None else 2,
                     result.stdout + result.stderr,
                 )
-                if allowed:
+                if reason is None:
                     self.assertIn("ran seam_stages", result.stdout)
                 else:
-                    self.assertEqual(
-                        result.stdout.strip(),
-                        "BLOCKED reason=kept_stack_requires_christmas_epoch_1",
-                    )
+                    self.assertEqual(result.stdout.strip(), f"BLOCKED reason={reason}")
 
 
 if __name__ == "__main__":
