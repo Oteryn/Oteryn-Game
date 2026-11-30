@@ -1,5 +1,6 @@
 //! Quest-owned Soul War state, command receipts and native creature-death consumers.
 //! No client command can supply a killed boss or a final encounter outcome.
+use crate::durability::db::commit_semantic_read;
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
@@ -27,7 +28,10 @@ mod native;
 mod reward;
 pub(in crate::durability) mod storage;
 mod terminal;
-pub use native::{apply_soul_war_kill_in_transaction, soul_war_experience_in_transaction};
+pub use native::{
+    apply_soul_war_kill_in_transaction, soul_war_experience_for_shares_in_transaction,
+    soul_war_experience_in_transaction,
+};
 pub(crate) use reward::confirm_soul_war_reward_in_transaction;
 pub use reward::{
     PendingSoulWarReward, SOUL_WAR_REWARD_CLAIM, SOUL_WAR_REWARD_PLACEMENT,
@@ -103,7 +107,7 @@ impl DurabilityRoot {
                     let state = storage::load(&mut tx, fence.character_id)
                         .await?
                         .expired(now);
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(state))
                 })
             })
@@ -135,7 +139,7 @@ impl DurabilityRoot {
                     storage::lock_occurrence(&mut tx, fence.character_id, &key).await?;
                     let found =
                         storage::replay(&mut tx, fence.character_id, &key, &binding).await?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(found)
                 })
             })

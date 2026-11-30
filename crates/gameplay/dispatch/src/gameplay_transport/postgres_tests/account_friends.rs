@@ -8,6 +8,9 @@ use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::{AdmittedSession, FirstEntryOutcome},
 };
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
 use oteryn_protocol_oteryn::{CommandStatus, vip};
 async fn call(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -33,18 +36,27 @@ async fn call(
 }
 #[test]
 fn account_friends_postgres_main_consent_revocation_replay_and_fences() -> TestResult {
+    run_scenario(true)
+}
+
+#[test]
+fn account_friends_postgres_free_invite_is_refused_without_writes() -> TestResult {
+    run_scenario(false)
+}
+
+fn run_scenario(premium: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|e| e.to_string()))?
+        .spawn(move || scenario(premium).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "account Friends test thread failed")??;
     Ok(())
 }
-fn scenario() -> TestResult {
-    run(async |admin| {
+fn scenario(premium: bool) -> TestResult {
+    run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "account_friends", true, false).await?;
         prepare_current_session(&h).await?;
@@ -60,7 +72,22 @@ fn scenario() -> TestResult {
             .await
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
-        let owner = deps.owner(&h, &authority);
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        h.root
+            .latch_premium_activation(
+                &activation.activation_id,
+                activation.switch_over_us,
+                activation.switch_over_us + 60_000_000,
+            )
+            .await?;
+        let coordinator = SpellPremiumCoordinator::new(
+            if premium { consumer } else { Default::default() },
+            Some(clock),
+            Some(activation),
+            Some(h.root.clone()),
+        );
+        let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = Some(&coordinator);
         deps.initialize(&owner).await;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
@@ -71,9 +98,37 @@ fn scenario() -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[43])
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[vip::CAPABILITY_VIP_V1])
                 .ok_or("VIP capability")?;
         use vip::Operation::*;
+        // A second account supplies the accepted counterpart; no character VIP grant is added.
+        use crate::durability::guild_chat_fixture as characters;
+        let peer = characters::sid(90, 1);
+        let peer_account = characters::sid(90, 2);
+        characters::historical_character(
+            &h.pool,
+            90,
+            crate::domain::CharacterId::from_bytes(peer).map_err(debug)?,
+            peer_account,
+            id(42),
+            "Alice",
+        )
+        .await?;
+        if !premium {
+            let reply = call(&owner, &mut admitted, 1, FriendInvite, 0, "Alice").await?;
+            let rows: (i64, i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM game_account_friends),
+                        (SELECT count(*) FROM game_account_social_profiles),
+                        (SELECT count(*) FROM game_account_friend_receipts)",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!((reply.code, rows), (10, (0, 0, 0)));
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let query = call(&owner, &mut admitted, 1, FriendsQuery, 0, "").await?;
         assert_eq!(query.code, 1);
         let view: serde_json::Value = serde_json::from_str(&query.view)?;
@@ -93,19 +148,6 @@ fn scenario() -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(view["main_character"].as_str(), Some(own.as_str()));
-        // A second account supplies the accepted counterpart; no character VIP grant is added.
-        use crate::durability::guild_chat_fixture as characters;
-        let peer = characters::sid(90, 1);
-        let peer_account = characters::sid(90, 2);
-        characters::historical_character(
-            &h.pool,
-            90,
-            crate::domain::CharacterId::from_bytes(peer).map_err(debug)?,
-            peer_account,
-            id(42),
-            "Alice",
-        )
-        .await?;
         let base = super::fixture::fence(1)?.item_fence();
         let peer_fence = characters::historical_session(
             &h.pool,

@@ -14,6 +14,8 @@ mod e2ei_c;
 
 #[path = "full_e2ef3_e2ei-b.rs"]
 mod full_e2ef3_e2ei_b;
+#[cfg(test)]
+pub(super) use full_e2ef3_e2ei_b::CHAIR as FULL_I09_CHAIR;
 
 #[path = "full_e2ef3_e2ei-d.rs"]
 mod full_e2ef3_e2ei_d;
@@ -150,6 +152,64 @@ fn quantities(client: &oteryn_dev_client::DevClientSession) -> TestResult<BTreeM
         *totals.entry(entry.item_definition_ref.get()).or_default() += u64::from(entry.count.get());
     }
     Ok(totals)
+}
+
+pub(super) fn decode_purchase_window(
+    selected: &[u32],
+    payload: &[u8],
+) -> Result<
+    oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
+    oteryn_protocol_oteryn::npc_service::NpcServiceWireError,
+> {
+    use oteryn_protocol_oteryn::{npc_service, trade_details::CAPABILITY_TRADE_DETAILS_V1};
+    npc_service::decode_npc_trade_window_for(
+        payload,
+        selected.contains(&CAPABILITY_TRADE_DETAILS_V1),
+    )
+}
+
+#[test]
+fn acquisition_dispatch_decodes_the_negotiated_npc_purchase_quote() -> TestResult {
+    use oteryn_protocol_oteryn::npc_service as npc;
+    use oteryn_protocol_oteryn::trade_details::{CAPABILITY_TRADE_DETAILS_V1, NpcQuoteDetails};
+
+    let mut window = npc::NpcTradeWindow {
+        open: Some((
+            oteryn_dev_client::EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            },
+            9,
+        )),
+        offers: vec![npc::NpcOffer {
+            item_definition_ref: 42,
+            side: npc::NpcTradeSide::Buy,
+            count: 1,
+            unit_price: 50,
+        }],
+        details: Vec::new(),
+    };
+    let legacy = npc::encode_npc_trade_window(&window)
+        .map_err(|error| format!("legacy acquisition window: {error:?}"))?;
+    assert_eq!(
+        decode_purchase_window(&[], &legacy)
+            .map_err(|error| format!("acquisition discarded the legacy BUY quote: {error:?}"))?,
+        window,
+    );
+
+    window.details.push(NpcQuoteDetails {
+        name: "Pick".into(),
+        maximum_quantity: 2,
+    });
+    let negotiated = npc::encode_npc_trade_window_for(&window, true)
+        .map_err(|error| format!("negotiated acquisition window: {error:?}"))?;
+    assert_eq!(
+        decode_purchase_window(&[CAPABILITY_TRADE_DETAILS_V1], &negotiated).map_err(
+            |error| format!("acquisition discarded the negotiated BUY quote: {error:?}")
+        )?,
+        window,
+    );
+    Ok(())
 }
 
 /// A bag must already be in real carried custody. This never calls `provision`.
