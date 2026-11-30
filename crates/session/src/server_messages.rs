@@ -7,6 +7,11 @@ use oteryn_protocol_oteryn::zones_nologout::{
     decode_party_loot_notice, decode_server_message,
 };
 
+pub(super) fn is_party_loot(event: &SessionEvent) -> bool {
+    matches!(event, SessionEvent::ServerMessage(delta)
+        if matches!(delta.value, ServerMessage::PartyLoot(_)))
+}
+
 pub(super) fn validate_join(
     selected: &[u32],
     snapshots: &[GatedSnapshot],

@@ -53,23 +53,29 @@ pub fn party_loot_tracker(
         return;
     }
     let seconds = panel.clock.seconds();
-    let mut report = panel.reports.remove(super::Tool::LootTracker.key());
-    if let Some(report) = &mut report {
-        report.swap(panel);
-    }
+    let key = super::Tool::LootTracker.key();
+    let mut report = panel
+        .reports
+        .remove(key)
+        .unwrap_or_else(|| super::state::Report {
+            loot: panel.loot.clone(),
+            loot_drops: panel.loot_drops.clone(),
+            omitted_drops: panel.omitted_drops,
+            omitted_items: panel.omitted_items,
+            ..Default::default()
+        });
+    report.swap(panel);
     for item in items {
-        super::tracking::record(
-            panel,
-            item.item_type.get(),
-            u64::from(item.count.get()),
-            seconds,
-            race,
-        );
+        let id = item.item_type.get();
+        let count = u64::from(item.count.get());
+        super::tracking::check_value(panel, id, panel.auto_track_value);
+        super::tracking::record(panel, id, count, seconds, race);
+        if super::state::items::record_item(&mut panel.loot, id, count, seconds).is_none() {
+            panel.omitted_items = panel.omitted_items.saturating_add(count);
+        }
     }
-    if let Some(mut report) = report {
-        report.swap(panel);
-        panel.reports.insert(super::Tool::LootTracker.key(), report);
-    }
+    report.swap(panel);
+    panel.reports.insert(key, report);
 }
 
 fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {

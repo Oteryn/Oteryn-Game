@@ -14,3 +14,14 @@ fn committed_party_loot_with_shared_xp_reaches_the_tracker() -> super::TestResul
 fn committed_party_loot_does_not_hold_the_spell_lane_during_world_contention() -> super::TestResult {
     run(Case::PartyLootLock)
 }
+
+
+#[test]
+fn committed_party_loot_rechecks_recipient_generation_after_the_roster_read() -> super::TestResult {
+    run(Case::PartyLootReconnect)
+}
+
+#[test]
+fn committed_party_loot_does_not_hold_runtime_while_waiting_for_attack_receipts() -> super::TestResult {
+    run(Case::PartyLootReceiptWait)
+}

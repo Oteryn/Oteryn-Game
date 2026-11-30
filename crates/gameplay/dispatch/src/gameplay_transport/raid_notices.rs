@@ -32,6 +32,7 @@ struct Recipient {
     party_loot: bool,
     soulpit_completion: Option<[u8; 16]>,
     queue: VecDeque<Arc<ServerNotification>>,
+    loot_queue: VecDeque<PartyLootNotice>,
 }
 
 #[derive(Default)]
@@ -106,6 +107,7 @@ impl ServerMessageHub {
                 party_loot,
                 soulpit_completion: None,
                 queue: VecDeque::new(),
+                loot_queue: VecDeque::new(),
             },
         );
         true
@@ -146,21 +148,57 @@ impl ServerMessageHub {
         self.changed.notify_waiters();
         true
     }
-    pub(super) fn send_party_loot(&self, session: GameSessionId, notice: &PartyLootNotice) {
+    pub(super) fn loot_generations(&self) -> Option<HashMap<GameSessionId, u64>> {
+        let state = self.state.lock().ok()?;
+        Some(
+            state
+                .recipients
+                .iter()
+                .map(|(session, recipient)| (*session, recipient.connection_generation))
+                .collect(),
+        )
+    }
+
+    /// Keep the roster read bound to the connections that were present when it started.
+    pub(super) fn send_party_loot(
+        &self,
+        source: (GameSessionId, Option<u64>),
+        recipients: &[(GameSessionId, u64)],
+        notice: &PartyLootNotice,
+    ) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
-        let Some(recipient) = state.recipients.get_mut(&session) else {
-            return;
-        };
-        if !recipient.party_loot || recipient.queue.len() >= MAX_ANNOUNCEMENTS {
+        if state
+            .recipients
+            .get(&source.0)
+            .map(|r| r.connection_generation)
+            != source.1
+        {
             return;
         }
-        recipient
-            .queue
-            .push_back(Arc::new(ServerMessage::PartyLoot(notice.clone()).into()));
+        let mut queued = false;
+        for &(session, generation) in recipients {
+            let Some(recipient) = state.recipients.get_mut(&session) else {
+                continue;
+            };
+            if !recipient.party_loot || recipient.connection_generation != generation {
+                continue;
+            }
+            if recipient.loot_queue.len() == MAX_ANNOUNCEMENTS {
+                recipient.loot_queue.pop_front();
+            }
+            let mut notice = notice.clone();
+            if session == source.0 {
+                notice.tracker = None;
+            }
+            recipient.loot_queue.push_back(notice);
+            queued = true;
+        }
         drop(state);
-        self.changed.notify_waiters();
+        if queued {
+            self.changed.notify_waiters();
+        }
     }
 
     /// A selected peer uses the categorized surface even if its bounded queue is full.
@@ -264,6 +302,7 @@ impl ServerMessageHub {
             return Err(());
         };
         recipient.connection_generation = next_generation;
+        recipient.loot_queue.clear();
         state
             .recipients
             .insert(destination.game_session_id, recipient);
@@ -411,6 +450,12 @@ impl ServerMessageHub {
             .queue
             .pop_front()
             .map(|notice| notice.as_ref().clone())
+            .or_else(|| {
+                recipient
+                    .loot_queue
+                    .pop_front()
+                    .map(|loot| ServerMessage::PartyLoot(loot).into())
+            })
     }
 
     pub(super) async fn wait(&self, session: GameSessionId, connection_generation: u64) {
@@ -423,7 +468,7 @@ impl ServerMessageHub {
             if self.state.lock().is_ok_and(|state| {
                 state.recipients.get(&session).is_some_and(|recipient| {
                     recipient.connection_generation == connection_generation
-                        && !recipient.queue.is_empty()
+                        && !(recipient.queue.is_empty() && recipient.loot_queue.is_empty())
                 })
             }) {
                 return;

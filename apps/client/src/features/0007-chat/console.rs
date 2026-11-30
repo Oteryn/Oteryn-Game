@@ -423,7 +423,8 @@ impl Mailbox {
                         oteryn_session::ServerMessage::PartyLoot(loot)
                             if self.local_preferences.game_window.loot_messages =>
                         {
-                            (NoticeClass::Loot, loot.text.clone())
+                            self.chat.console.notices.push_party_loot(&loot.text, received);
+                            continue;
                         }
                         oteryn_session::ServerMessage::BossDefeated(_)
                         | oteryn_session::ServerMessage::PartyLoot(_) => continue,

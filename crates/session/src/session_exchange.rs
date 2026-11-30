@@ -366,8 +366,29 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
+    pub(super) fn non_loot_event_count(&self) -> usize {
+        self.events
+            .iter()
+            .filter(|event| !server_messages::is_party_loot(event))
+            .count()
+    }
+
     pub(super) fn queue_event(&mut self, event: SessionEvent) -> Result<(), SessionError> {
-        if self.events.len() >= MAX_QUEUED_EVENTS {
+        const MAX_QUEUED_LOOT_NOTICES: usize = 32;
+        if server_messages::is_party_loot(&event) {
+            let mut loot = self
+                .events
+                .iter()
+                .enumerate()
+                .filter(|(_, event)| server_messages::is_party_loot(event));
+            if let Some((oldest, _)) = loot.next()
+                && loot.nth(MAX_QUEUED_LOOT_NOTICES - 2).is_some()
+            {
+                self.events.remove(oldest);
+            }
+        } else if self.events.len() >= MAX_QUEUED_EVENTS
+            && self.non_loot_event_count() >= MAX_QUEUED_EVENTS
+        {
             return Err(SessionError::EventQueueOverflow {
                 limit: MAX_QUEUED_EVENTS,
             });

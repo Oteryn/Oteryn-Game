@@ -343,3 +343,52 @@ fn raid_notice_wakes_outbound_without_a_timer_and_survives_cancelled_poll() -> T
 }
 
 include!("raid_notices_connection_tests.rs");
+
+#[test]
+fn party_loot_backlog_cannot_block_staff_raid_or_personal_notices() -> TestResult {
+    let hub = ServerMessageHub::default();
+    let (busy, peer) = (session(1)?, session(2)?);
+    assert!(hub.join_selected(busy, 1, true, true, true));
+    assert!(hub.join(peer, 1));
+
+    let loot = PartyLootNotice {
+        text: "Loot of Rat: 1 × gold coin".into(),
+        tracker: None,
+    };
+    for _ in 0..=MAX_ANNOUNCEMENTS {
+        hub.send_party_loot((busy, Some(1)), &[(busy, 1)], &loot);
+    }
+    hub.staff_publish("broadcast", None, "Staff broadcast")
+        .map_err(|()| "staff broadcast refused due to loot backlog")?;
+    hub.staff_publish("notify", Some(busy), "Staff notify")
+        .map_err(|()| "staff notify refused due to loot backlog")?;
+    publish(&hub, 0)?;
+    let personal = ServerMessage::Advance("Personal notice".into());
+    assert!(hub.send_current(busy, personal.clone()));
+    assert!(hub.send_team_finder(busy, 1, "Team Finder feedback"));
+    let soulpit = ServerMessage::Advance("Soulpit complete".into());
+    hub.send_soulpit_completion(busy, 1, id(30), &soulpit);
+
+    assert_eq!(
+        hub.take(busy, 1),
+        Some(ServerMessage::Warning("Staff broadcast".into()))
+    );
+    assert_eq!(
+        hub.take(busy, 1),
+        Some(ServerMessage::StatusText("Staff notify".into()))
+    );
+    assert_eq!(hub.take(busy, 1), Some(warning()));
+    assert_eq!(hub.take(busy, 1), Some(personal));
+    let team_finder = hub
+        .take_notification(busy, 1)
+        .ok_or("Team Finder feedback")?;
+    assert_eq!(team_finder.category, ServerMessageCategory::TeamFinder);
+    assert_eq!(hub.take(busy, 1), Some(soulpit));
+    assert_eq!(
+        hub.take(peer, 1),
+        Some(ServerMessage::Warning("Staff broadcast".into()))
+    );
+    assert_eq!(hub.take(peer, 1), Some(warning()));
+    assert_eq!(hub.take(busy, 1), Some(ServerMessage::PartyLoot(loot)));
+    Ok(())
+}

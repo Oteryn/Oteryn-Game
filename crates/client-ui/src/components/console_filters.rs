@@ -63,6 +63,7 @@ struct Notice {
     class: NoticeClass,
     text: String,
     received: u64,
+    serial: u64,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConsoleNotices {
@@ -71,24 +72,40 @@ pub struct ConsoleNotices {
 }
 impl ConsoleNotices {
     pub fn push(&mut self, class: NoticeClass, text: &str, received: u64) {
-        if self.entries.len() == 100 {
-            self.entries.pop_front();
+        self.push_entry(class, text.chars().take(1024).collect(), received);
+    }
+
+    /// Display the complete text of an already validated party-loot notice.
+    pub fn push_party_loot(&mut self, wire_text: &str, received: u64) {
+        self.push_entry(NoticeClass::Loot, wire_text.to_owned(), received);
+    }
+
+    fn push_entry(&mut self, class: NoticeClass, text: String, received: u64) {
+        const HISTORY_LIMIT: usize = 100;
+        let is_loot = class == NoticeClass::Loot;
+        let mut same_budget = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| (entry.class == NoticeClass::Loot) == is_loot);
+        if let Some((oldest, _)) = same_budget.next()
+            && same_budget.nth(HISTORY_LIMIT - 2).is_some()
+        {
+            self.entries.remove(oldest);
         }
         self.serial = self.serial.saturating_add(1);
         self.entries.push_back(Notice {
             class,
-            text: text.chars().take(1024).collect(),
+            text,
             received,
+            serial: self.serial,
         });
     }
     pub(super) fn serial(&self) -> u64 {
         self.serial
     }
     pub(super) fn retain_after(&mut self, serial: u64) {
-        let remove = self.entries.len().saturating_sub(
-            usize::try_from(self.serial.saturating_sub(serial)).unwrap_or(usize::MAX),
-        );
-        self.entries.drain(..remove);
+        self.entries.retain(|entry| entry.serial > serial);
     }
     pub fn text(&self, filters: ConsoleFilters, display: ConsoleDisplay) -> String {
         self.scoped_text(

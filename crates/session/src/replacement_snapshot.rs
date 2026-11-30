@@ -69,7 +69,7 @@ impl<S: SessionStream> Session<S> {
             Some(&old),
         )?;
         let events = replacement_events(&body, expected, &old, &next)?;
-        if self.events.len().saturating_add(events.len()) > MAX_QUEUED_EVENTS {
+        if self.non_loot_event_count().saturating_add(events.len()) > MAX_QUEUED_EVENTS {
             return Err(SessionError::EventQueueOverflow {
                 limit: MAX_QUEUED_EVENTS,
             });

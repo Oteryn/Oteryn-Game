@@ -209,3 +209,49 @@ fn party_loot_notice_is_negotiated_independently_of_the_analyser() -> Result<(),
     }
     Ok(())
 }
+
+#[test]
+fn party_loot_backlog_cannot_interrupt_a_command_or_lose_announcements() -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_PARTY_LOOT_NOTICE_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, PartyLootNotice,
+        encode_party_loot_notice, encode_server_message,
+    };
+    block_on(async {
+        let (client, mut server) = tokio::io::duplex(64 * 1024);
+        let capabilities = &[92, CAPABILITY_PARTY_LOOT_NOTICE_V1];
+        let peer = tokio::spawn(async move {
+            join_peer_with(&mut server, capabilities, capabilities, &[],
+                (SNAPSHOT_TYPE_WORLD_SPATIAL_V1, spatial(0)), &[(57, 0, 1, vec![8, 1])]).await?;
+            read_frame(&mut server).await?;
+            let payload = encode_party_loot_notice(&PartyLootNotice {
+                text: "Loot of Rat: 1 × gold coin".into(),
+                tracker: None,
+            }).map_err(|error| format!("{error:?}"))?;
+            let warning = encode_server_message(&ServerMessage::Warning("A raid approaches.".into()))
+                .map_err(|error| format!("{error:?}"))?;
+            write_frame(&mut server, &encode_state_delta(1, 41, 57, 0, 1, 1, &warning)?).await?;
+            let count = u64::try_from(MAX_QUEUED_EVENTS)?;
+            for base in 1..=count + 1 {
+                write_frame(&mut server, &encode_state_delta(
+                    1, 41 + base, 57, base, base + 1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, &payload,
+                )?).await?;
+            }
+            let base = count + 2;
+            write_frame(&mut server, &encode_state_delta(1, 41 + base, 57, base, base + 1, 1, &warning)?).await?;
+            write_frame(&mut server, &encode_command_result(1, 42 + base, 7, CommandStatus::Accepted,
+                &encode_step_result(StepDisposition::Blocked))?).await?;
+            Ok::<(), BoxError>(())
+        });
+        let mut session = Session::admit(client, admission_with(capabilities)?).await?;
+        let step = session.step(StepDirection::North).await;
+        peer.await??;
+        assert_eq!(step?.disposition, StepDisposition::Blocked);
+        let events = session.take_events();
+        assert!(matches!(events.first(), Some(SessionEvent::ServerMessage(delta))
+            if matches!(delta.value, ServerMessage::Warning(_)) && delta.new_revision == 1));
+        assert!(matches!(events.last(), Some(SessionEvent::ServerMessage(delta))
+            if matches!(delta.value, ServerMessage::Warning(_)) && delta.new_revision > 1));
+        assert!(events.len() < MAX_QUEUED_EVENTS);
+        Ok(())
+    })?
+}
