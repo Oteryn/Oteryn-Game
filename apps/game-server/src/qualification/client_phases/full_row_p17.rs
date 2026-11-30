@@ -553,7 +553,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
     request_fixture_control(
         uuid_text(preparation_session.as_bytes()),
         "--profile",
-        "c05-exiva".into(),
+        Some("c05-exiva".to_owned()),
     )
     .await?;
     evidence(&format!(
