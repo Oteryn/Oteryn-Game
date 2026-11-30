@@ -35,7 +35,7 @@ def generate(document, catalogue):
             raise ValueError("HIRELING_FURNITURE_SOURCE_PROOF")
     rows = [tuple(map(int, row)) for row in re.findall(
         r"TradeRow \{ category: (\d+), item_id: (\d+), buy: (\d+), sell: (\d+), sub_type: (\d+), source_line: (\d+) \}", catalogue)]
-    if len(rows) != 1675:
+    if len(rows) != 1678:
         raise ValueError("HIRELING_FURNITURE_CATALOGUE_COUNT")
     captured = document["wrapped_trade_items"]
     ids = sorted(row["offered_item_id"] for row in captured)
