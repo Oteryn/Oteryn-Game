@@ -160,6 +160,40 @@ pub fn reward_bag_conversion(
     }
     let bag = playable_bag(reward_bags()?, &used.production_key)?;
     let mut outputs = Vec::new();
+    for (reward, count) in catalogued_rewards(bag, draw)? {
+        // Generated bags deliver through the same Crystal Item::CreateItem factory
+        // as the captured W19 tables (music box 3549 grants base soft boots 6529).
+        let id = event_containers::created_reward_item_id(
+            reward
+                .item
+                .strip_prefix("oteryn:item.tibia.i")?
+                .parse()
+                .ok()?,
+        );
+        let record = native.item_policy_for_source_id(id)?.record();
+        let target = &record.production_binding.target;
+        let definition = output_definition(native, target).or_else(|| {
+            // A newly minted active-time reward has no checkpoint row: TIMED-ITEM-0
+            // interprets revision zero as full values when the item becomes live.
+            // Validate that definition through the existing timed owner first.
+            let reference = ReferenceItemTarget::new(&target.key, &target.revision).ok()?;
+            resolve_timed_definition(&reference, &record.semantics).ok()??;
+            record.admission.materializable.then(|| TypedDefinitionRef {
+                family: record.production_definition.family.clone(),
+                production_key: record.production_definition.production_key.clone(),
+                revision_ref: record.production_definition.revision_ref.clone(),
+            })
+        })?;
+        outputs.push((definition, count));
+    }
+    (!outputs.is_empty()).then(|| CookingConversion {
+        recipe: format!("oteryn:reward-bag.{}", bag.constant.to_ascii_lowercase()),
+        outputs,
+    })
+}
+
+fn catalogued_rewards(bag: &RewardBag, draw: u64) -> Option<Vec<(&Reward, u32)>> {
+    let mut selected = Vec::new();
     let mut available: Vec<_> = bag.rewards.iter().collect();
     let picks = match bag.selection {
         Selection::All => u32::try_from(available.len()).ok()?,
@@ -195,35 +229,19 @@ pub fn reward_bag_conversion(
             )?)
             .ok()?,
         )?;
-        // Generated bags deliver through the same Crystal Item::CreateItem factory
-        // as the captured W19 tables (music box 3549 grants base soft boots 6529).
-        let id = event_containers::created_reward_item_id(
-            reward
-                .item
-                .strip_prefix("oteryn:item.tibia.i")?
-                .parse()
-                .ok()?,
-        );
-        let record = native.item_policy_for_source_id(id)?.record();
-        let target = &record.production_binding.target;
-        let definition = output_definition(native, target).or_else(|| {
-            // A newly minted active-time reward has no checkpoint row: TIMED-ITEM-0
-            // interprets revision zero as full values when the item becomes live.
-            // Validate that definition through the existing timed owner first.
-            let reference = ReferenceItemTarget::new(&target.key, &target.revision).ok()?;
-            resolve_timed_definition(&reference, &record.semantics).ok()??;
-            record.admission.materializable.then(|| TypedDefinitionRef {
-                family: record.production_definition.family.clone(),
-                production_key: record.production_definition.production_key.clone(),
-                revision_ref: record.production_definition.revision_ref.clone(),
-            })
-        })?;
-        outputs.push((definition, count));
+        selected.push((reward, count));
     }
-    (!outputs.is_empty()).then(|| CookingConversion {
-        recipe: format!("oteryn:reward-bag.{}", bag.constant.to_ascii_lowercase()),
-        outputs,
-    })
+
+    // Global describes a low chance without publishing a rate. Use a 1% roll
+    // conditional on the present being absent from the seven normal picks.
+    // https://tibia.fandom.com/wiki/Red_Christmas_Bundle
+    if bag.bag == "oteryn:item.tibia.i6506"
+        && let Some(present) = available.iter().find(|reward| reward.item == "oteryn:item.tibia.i6505")
+        && outcome_draw(draw, picks, 2, 100)? == 0
+    {
+        selected.push((present, 1));
+    }
+    Some(selected)
 }
 
 /// Independent selection/quantity streams, with rejection to avoid modulo bias.
@@ -283,6 +301,35 @@ mod tests {
             name: String::new(),
             weight,
         }
+    }
+
+    #[test]
+    fn red_bundle_bonus_is_an_eighth_reward_and_never_duplicates_a_present() {
+        let bag = playable_bag(reward_bags().expect("catalogue"), "oteryn:item.tibia.i6506")
+            .expect("red bundle");
+        let mut branches = [false; 3];
+        for seed in 0..4096 {
+            let rewards = catalogued_rewards(bag, seed).expect("draw");
+            let present = |reward: &(&Reward, u32)| reward.0.item == "oteryn:item.tibia.i6505";
+            let normal_has_present = rewards[..7].iter().any(present);
+            let bonus_roll = outcome_draw(seed, 7, 2, 100) == Some(0);
+            let bonus = bonus_roll && !normal_has_present;
+            assert_eq!(rewards.len(), if bonus { 8 } else { 7 });
+            assert_eq!(
+                rewards.iter().filter(|reward| present(reward)).count(),
+                usize::from(normal_has_present || bonus),
+            );
+            if bonus {
+                assert!(present(&rewards[7]));
+                assert_eq!(rewards[7].1, 1);
+                branches[0] = true;
+            } else if bonus_roll {
+                branches[1] = true;
+            } else if !normal_has_present {
+                branches[2] = true;
+            }
+        }
+        assert_eq!(branches, [true; 3]);
     }
 
     #[test]

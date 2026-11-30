@@ -332,6 +332,16 @@ impl GlobalRewards {
             && self.matches(before, after)
     }
 
+    fn awards_bonus_present(
+        &self,
+        before: &BTreeMap<u32, u64>,
+        after: &BTreeMap<u32, u64>,
+    ) -> bool {
+        let prior = before.get(&self.present).copied().unwrap_or(0);
+        after.get(&self.present).copied() == prior.checked_add(1)
+            && random_outcome_matches(before, after, &self.quantities, GLOBAL_PICKS + 1)
+    }
+
     pub(super) fn matches(
         &self,
         consumed: &BTreeMap<u32, u64>,
@@ -444,7 +454,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let saved = loop {
         let observed = quantities(&client)?;
-        if rewards.awards_present(&after, &observed) {
+        if rewards.awards_bonus_present(&after, &observed) {
             break observed;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -570,9 +580,10 @@ mod tests {
         observed.remove(&6489);
         observed.insert(RED_PRESENT, 1);
         assert!(oracle.matches(&consumed, &observed));
-        assert!(oracle.awards_present(&consumed, &observed));
+        assert!(oracle.awards_bonus_present(&consumed, &observed));
         observed.remove(&6569);
         assert!(oracle.awards_present(&consumed, &observed));
+        assert!(!oracle.awards_bonus_present(&consumed, &observed));
         observed.insert(RED_PRESENT, 2);
         assert!(!oracle.matches(&consumed, &observed));
     }
