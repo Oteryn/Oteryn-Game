@@ -4,6 +4,446 @@
   "source_repository_revision": "zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8",
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/lion-fugue-entry-32480",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32375,
+          "y": 32480,
+          "floor": -2
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spawned",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spawn_time",
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.fugue",
+              "position": {
+                "x": 32371,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32372,
+                "y": 32477,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32373,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32371,
+                "y": 32477,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32370,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32372,
+                "y": 32478,
+                "floor": -2
+              }
+            }
+          ],
+          "room_min": {
+            "x": 32358,
+            "y": 32465,
+            "floor": -2
+          },
+          "room_max": {
+            "x": 32398,
+            "y": 32485,
+            "floor": -2
+          },
+          "timing": {
+            "spawn_after_ms": 1,
+            "reset_after_ms": 3600000
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_fugue.lua:1-79"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/lion-fugue-entry-32481",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32378,
+          "y": 32481,
+          "floor": -2
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/kesar_mission",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spawned",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/fugue_spawn_time",
+          "effect": {
+            "kind": "set_now"
+          },
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          }
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "requires_world_admission": true,
+      "effects": {
+        "encounter": {
+          "minimum_level": 1,
+          "players": [],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.fugue",
+              "position": {
+                "x": 32371,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32372,
+                "y": 32477,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32373,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32371,
+                "y": 32477,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32370,
+                "y": 32476,
+                "floor": -2
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_warlock",
+              "position": {
+                "x": 32372,
+                "y": 32478,
+                "floor": -2
+              }
+            }
+          ],
+          "room_min": {
+            "x": 32358,
+            "y": 32465,
+            "floor": -2
+          },
+          "room_max": {
+            "x": 32398,
+            "y": 32485,
+            "floor": -2
+          },
+          "timing": {
+            "spawn_after_ms": 1,
+            "reset_after_ms": 3600000
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/moveevent_fugue.lua:1-79"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/lion-drume-entry",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32456,
+          "y": 32508,
+          "floor": -6
+        },
+        "unique": null,
+        "action": 59601,
+        "appearance": 31366,
+        "native": {
+          "position": {
+            "x": 32456,
+            "y": 32508,
+            "floor": -6
+          },
+          "ordinal": 1,
+          "appearance": 31366
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "encounter": {
+          "minimum_level": 0,
+          "players": [
+            {
+              "from": {
+                "x": 32457,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            },
+            {
+              "from": {
+                "x": 32458,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            },
+            {
+              "from": {
+                "x": 32459,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            },
+            {
+              "from": {
+                "x": 32460,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            },
+            {
+              "from": {
+                "x": 32461,
+                "y": 32508,
+                "floor": -6
+              },
+              "to": {
+                "x": 32453,
+                "y": 32510,
+                "floor": -7
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.lion_commander",
+              "position": {
+                "x": 32444,
+                "y": 32512,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.lion_commander",
+              "position": {
+                "x": 32449,
+                "y": 32516,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.lion_commander",
+              "position": {
+                "x": 32444,
+                "y": 32520,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_commander",
+              "position": {
+                "x": 32448,
+                "y": 32512,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_commander",
+              "position": {
+                "x": 32444,
+                "y": 32516,
+                "floor": -7
+              }
+            },
+            {
+              "creature": "oteryn:creature.usurper_commander",
+              "position": {
+                "x": 32450,
+                "y": 32520,
+                "floor": -7
+              }
+            }
+          ],
+          "room_min": {
+            "x": 32417,
+            "y": 32507,
+            "floor": -7
+          },
+          "room_max": {
+            "x": 32461,
+            "y": 32539,
+            "floor": -7
+          },
+          "phase": "opposed_forces",
+          "skirmish": {
+            "defenders": 3,
+            "strike_period_ms": 2000,
+            "strike_max_damage": [
+              275,
+              250
+            ],
+            "deadline_ms": 1200000,
+            "exit": {
+              "x": 32453,
+              "y": 32503,
+              "floor": -7
+            },
+            "boss": {
+              "creature": "oteryn:creature.drume",
+              "position": {
+                "x": 32444,
+                "y": 32516,
+                "floor": -7
+              }
+            },
+            "escort": {
+              "creature": "oteryn:creature.kesar",
+              "position": {
+                "x": 32444,
+                "y": 32515,
+                "floor": -7
+              }
+            }
+          }
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/action_drume.lua:1-130",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_order_of_lion_quest/creaturescripts_commander_kills.lua:1-53"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/lion-bounac-return",
       "quest": "oteryn:quest.the_order_of_the_lion_quest",
       "trigger": "use",

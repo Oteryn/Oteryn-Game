@@ -12,6 +12,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use std::sync::Mutex;
 
+mod opposed_forces;
+use opposed_forces::OpposedForces;
+
 const MAX_ENCOUNTERS: usize = 64;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
@@ -35,6 +38,7 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    OpposedForces(Box<OpposedForces>),
 }
 
 impl Fight {
@@ -43,6 +47,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::OpposedForces(fight) => fight.is_current(runtime),
         }
     }
 
@@ -51,6 +56,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::OpposedForces(fight) => fight.contains(actor),
         }
     }
 
@@ -59,6 +65,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::OpposedForces(fight) => fight.contains_terminal(actor),
         }
     }
 
@@ -71,17 +78,31 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::OpposedForces(fight) => {
+                if !fight.is_current(runtime) {
+                    return Err(CarrierError::ContentPinWorldMismatch);
+                }
+                fight.projected_death(actor);
+                Ok(fight.won())
+            }
         }
     }
 
     fn victors<'a>(
         &'a self,
         runtime: &ChannelRuntimeV1,
+        participants: &'a [(ExactActorRef, GameSessionId)],
     ) -> Result<Option<&'a [(ExactActorRef, GameSessionId)]>, CarrierError> {
         match self {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::OpposedForces(fight) => {
+                if !fight.is_current(runtime) {
+                    return Err(CarrierError::ContentPinWorldMismatch);
+                }
+                Ok(fight.victors(participants))
+            }
         }
     }
 }
@@ -115,7 +136,7 @@ impl Registry {
                     && phase.fight.is_current(runtime)
                     && phase
                         .fight
-                        .victors(runtime)
+                        .victors(runtime, &phase.participants)
                         .is_ok_and(|victors| victors.is_none())
             })
         })
@@ -138,10 +159,13 @@ impl Registry {
             if !phase.fight.is_current(runtime) {
                 return !phase.clear_fire();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_)) {
+            if matches!(
+                phase.fight,
+                Fight::CourtWarlock(_) | Fight::OpposedForces(_)
+            ) {
                 return true;
             }
-            match phase.fight.victors(runtime) {
+            match phase.fight.victors(runtime, &phase.participants) {
                 Ok(Some(_)) => {
                     // Credit was captured in the lethal turn. Release the lever
                     // only after exact terminal decorations retire; tick retries failures.
@@ -166,6 +190,14 @@ impl Registry {
             .try_reserve(1)
             .map_err(|_| CarrierError::AllocationFailed)?;
         Ok(active)
+    }
+
+    pub(super) fn has_passive_actor(&self, actor: ExactActorRef) -> bool {
+        self.active.lock().is_ok_and(|active| {
+            active.iter().any(
+                |phase| matches!(&phase.fight, Fight::OpposedForces(fight) if fight.passive(actor)),
+            )
+        })
     }
 
     pub(super) fn note_projected_death(
@@ -194,7 +226,7 @@ impl Registry {
                 phase.fight.contains_terminal(actor)
                     && phase
                         .fight
-                        .victors(runtime)
+                        .victors(runtime, &phase.participants)
                         .is_ok_and(|victors| victors.is_some())
             })
         })
@@ -219,20 +251,37 @@ impl Registry {
             if matches!(phase.fight, Fight::CourtWarlock(_)) {
                 return;
             }
-            if phase.fight.victors(runtime).ok().flatten().is_none() {
+            if phase
+                .fight
+                .victors(runtime, &phase.participants)
+                .ok()
+                .flatten()
+                .is_none()
+            {
                 return;
             }
             let (_, recipients) = phase.frozen.get_or_insert_with(|| {
                 (
                     entry.target,
-                    grizzly_kills::freeze_encounter_credit(
-                        runtime,
-                        states,
-                        &entry.creature,
-                        &phase.credits,
-                        &entry.damage_shares,
-                        matches!(phase.fight, Fight::Arbaziloth(_)).then_some(entry.facts.death),
-                    ),
+                    if matches!(phase.fight, Fight::OpposedForces(_)) {
+                        grizzly_kills::freeze_opposed_forces_credit(
+                            runtime,
+                            states,
+                            &phase.room,
+                            &phase.credits,
+                            entry,
+                        )
+                    } else {
+                        grizzly_kills::freeze_encounter_credit(
+                            runtime,
+                            states,
+                            &entry.creature,
+                            &phase.credits,
+                            &entry.damage_shares,
+                            matches!(phase.fight, Fight::Arbaziloth(_))
+                                .then_some(entry.facts.death),
+                        )
+                    },
                 )
             });
             grizzly_kills::replace_encounter_native_credit(entry, recipients.clone());
@@ -334,6 +383,21 @@ pub(super) fn bind(
                 local(encounter.room_min),
                 local(encounter.room_max),
                 local(center),
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
+    if let Some(config) = &encounter.skirmish {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::OpposedForces(Box::new(OpposedForces::bind(
+                runtime, actors, config, now_us,
             )?)),
             room: encounter.clone(),
             participants: players.to_vec(),
@@ -693,6 +757,31 @@ fn tick_phases(
         if !periodic {
             return true;
         }
+        if let Fight::OpposedForces(fight) = &mut phase.fight {
+            let players = runtime.positioned_melee_census().map(|census| {
+                census
+                    .into_iter()
+                    .filter(|(_, at, session)| {
+                        session.is_some()
+                            && super::quest_callbacks::room_contains(&phase.room, at.position())
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let result = players.and_then(|players| {
+                if let Some(exit) = fight.exit(now_us) {
+                    eject_players(runtime, &phase.cells, players, exit)?;
+                    fight.retire(runtime)?;
+                    return Ok(false);
+                }
+                if players.is_empty() {
+                    fight.retire(runtime)?;
+                    return Ok(false);
+                }
+                fight.advance(runtime, &phase.cells, now_us)?;
+                Ok(true)
+            });
+            return result.unwrap_or(true);
+        }
         let ActivePhase {
             key, fight, cells, ..
         } = phase;
@@ -704,6 +793,7 @@ fn tick_phases(
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
+            Fight::OpposedForces(_) => return true,
             Fight::Cults(fight) => {
                 fight.advance(runtime, |runtime, at| placement(cells, runtime, at))
             }
@@ -715,7 +805,7 @@ fn tick_phases(
             return true;
         }
         fight
-            .victors(runtime)
+            .victors(runtime, &phase.participants)
             .is_ok_and(|victors| victors.is_none())
     });
 }
@@ -736,18 +826,28 @@ fn tick_court_warlock(
         return Ok(true);
     }
 
+    let exit = oteryn_gameplay_quests::quest::world_callbacks::court_warlock::EXIT;
+    eject_players(runtime, cells, players, opposed_forces::local(exit))?;
+    fight.retire(runtime)?;
+    Ok(false)
+}
+
+fn eject_players(
+    runtime: &mut ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    players: Vec<(
+        ExactActorRef,
+        crate::foundation::MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )>,
+    destination: MovementLocalPosition,
+) -> Result<(), CarrierError> {
     let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
         cells.index()
     else {
         return Err(CarrierError::PlanConflict);
     };
     let closed = crate::map::floor::BundleDoors(&index.map().facts);
-    let exit = oteryn_gameplay_quests::quest::world_callbacks::court_warlock::EXIT;
-    let destination = MovementLocalPosition {
-        x: i32::from(exit.x),
-        y: i32::from(exit.y),
-        floor: -i16::from(exit.floor),
-    };
     let mut proofs = Vec::new();
     for (actor, expected, session) in players {
         let session = session.ok_or(CarrierError::PlanConflict)?;
@@ -765,6 +865,5 @@ fn tick_court_warlock(
         );
     }
     runtime.commit_quest_relocation(proofs, || true)?;
-    fight.retire(runtime)?;
-    Ok(false)
+    Ok(())
 }

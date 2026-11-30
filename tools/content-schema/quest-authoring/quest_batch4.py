@@ -65,7 +65,7 @@ CALLBACK_FIELDS = {
     'teleport', 'storage', 'minimum_level', 'experience', 'monk_reward',
     'offerings', 'item_on_target', 'return_on_failure', 'failure_message',
     'success_message', 'native_rule', 'failure_teleport', 'remote_teleport',
-    'sources', 'facing', 'effects', 'requires_world_admission',
+    'sources', 'facing', 'effects', 'requires_world_admission', 'state_operations',
 }
 CALLBACK_REQUIRED = {
     'key', 'quest', 'trigger', 'selector', 'reversible', 'passages',
@@ -298,10 +298,16 @@ def validate_effects(callback, context):
         fields(magic, {'position', 'effect'}, {'position', 'effect'}, context + ': magic')
         position(magic['position'], context + ': magic')
         require(integer(magic['effect'], 1, 65535), context + ': invalid magic effect')
+    timed_encounter = (effects.get('encounter') or {}).get('timing') is not None
+    personal_trial = (timed_encounter and callback['trigger'] == 'step_in'
+                      and callback.get('requires_world_admission') and callback['storage']
+                      and not callback['reversible'] and callback.get('lever') is None
+                      and not callback['passages'] and not callback['offerings']
+                      and callback.get('teleport') is None)
     operations = sum(effects.get(field) is not None for field in ('portals', 'item_cycle', 'encounter', 'reward_door', 'party_transfer'))
     require(operations <= 1 and (operations == 0 or callback['trigger'] == 'use'
-            and callback.get('lever') is not None and (not callback['storage'] or effects.get('party_transfer') is not None)
-            and not callback['passages'] and callback.get('teleport') is None),
+            and (callback.get('lever') is not None or (effects.get('encounter') or {}).get('phase') == 'opposed_forces') and (not callback['storage'] or effects.get('party_transfer') is not None)
+            and not callback['passages'] and callback.get('teleport') is None or personal_trial),
             context + ': incompatible map effects')
     party = effects.get('party_transfer')
     if party is not None:
@@ -361,8 +367,19 @@ def validate_effects(callback, context):
     encounter = effects.get('encounter')
     if encounter is not None:
         names = {'minimum_level', 'players', 'monsters', 'room_min', 'room_max'}
-        fields(encounter, names, names, context + ': encounter')
-        require(integer(encounter['minimum_level'], 1, 2**32-1) and not callback['reversible'],
+        fields(encounter, names, names | {'phase', 'skirmish', 'timing'}, context + ': encounter')
+        opposed = encounter.get('phase') == 'opposed_forces'
+        require((opposed and isinstance(encounter.get('skirmish'), dict))
+                or ('phase' not in encounter and 'skirmish' not in encounter),
+                context + ': invalid encounter phase')
+        if timed_encounter:
+            timing = encounter['timing']
+            names = {'spawn_after_ms', 'reset_after_ms'}
+            fields(timing, names, names, context + ': timing')
+            require(personal_trial and integer(timing['spawn_after_ms'], 1, 60000)
+                    and integer(timing['reset_after_ms'], timing['spawn_after_ms'] + 1, 3600000),
+                    context + ': invalid timed encounter')
+        require(integer(encounter['minimum_level'], int(not opposed), 2**32-1) and not callback['reversible'],
                 context + ': invalid encounter level/reversal')
         lower = position(encounter['room_min'], context + ': room min')
         upper = position(encounter['room_max'], context + ': room max')
@@ -373,14 +390,15 @@ def validate_effects(callback, context):
             return at[2] == lower[2] and lower[0] <= at[0] <= upper[0] and lower[1] <= at[1] <= upper[1]
 
         for name in ('players', 'monsters'):
-            require(isinstance(encounter[name], list) and 1 <= len(encounter[name]) <= MAX_EFFECTS,
+            require(isinstance(encounter[name], list) and (0 if timed_encounter and name == 'players' else 1) <= len(encounter[name])
+                    <= (0 if timed_encounter and name == 'players' else MAX_EFFECTS),
                     context + ': invalid encounter ' + name)
         origins, destinations, monsters = set(), set(), set()
         for player in encounter['players']:
             fields(player, {'from', 'to'}, {'from', 'to'}, context + ': member')
             origin = position(player['from'], context + ': staging tile')
             destination = position(player['to'], context + ': landing tile')
-            require(origin not in origins and destination not in destinations
+            require(origin not in origins and (opposed or destination not in destinations)
                     and not in_room(origin) and in_room(destination), context + ': invalid encounter member')
             origins.add(origin)
             destinations.add(destination)
@@ -390,6 +408,25 @@ def validate_effects(callback, context):
             require(at not in monsters and at not in destinations and in_room(at)
                     and valid_key(monster['creature']), context + ': invalid encounter spawn')
             monsters.add(at)
+        if opposed:
+            skirmish = encounter['skirmish']
+            names = {'defenders', 'strike_period_ms', 'strike_max_damage', 'deadline_ms', 'exit', 'boss', 'escort'}
+            fields(skirmish, names, names, context + ': skirmish')
+            require(integer(skirmish['defenders'], 1, len(monsters) - 1)
+                    and integer(skirmish['strike_period_ms'], 500, 10000)
+                    and integer(skirmish['deadline_ms'], skirmish['strike_period_ms'], 3600000)
+                    and isinstance(skirmish['strike_max_damage'], list) and len(skirmish['strike_max_damage']) == 2
+                    and all(integer(damage, 1, 65535) for damage in skirmish['strike_max_damage'])
+                    and not in_room(position(skirmish['exit'], context + ': exit')),
+                    context + ': invalid skirmish limits')
+            final_positions = set()
+            for name in ('boss', 'escort'):
+                monster = skirmish[name]
+                fields(monster, {'position', 'creature'}, {'position', 'creature'}, context + ': ' + name)
+                at = position(monster['position'], context + ': ' + name)
+                require(in_room(at) and at not in final_positions and valid_key(monster['creature']),
+                        context + ': invalid skirmish spawn')
+                final_positions.add(at)
 
 
 def validate_callback(callback, directory):
@@ -547,6 +584,15 @@ def validate_callback(callback, directory):
     text_message(callback.get('failure_message'), key + ': failure_message')
     text_message(callback.get('success_message'), key + ': success_message')
     provenance(callback['sources'], key, outfit=isinstance(callback.get('effects'), dict) and callback['effects'].get('outfit_reward') is not None)
+    clocks = callback.get('state_operations', [])
+    require(isinstance(clocks, list) and len(clocks) <= MAX_EFFECTS, key + ': invalid clocks')
+    for clock in clocks:
+        fields(clock, {'track', 'from', 'effect'}, {'track', 'from', 'effect'}, key + ': clock')
+        fields(clock['from'], {'kind', 'seconds'}, {'kind', 'seconds'}, key + ': clock condition')
+        require(valid_key(clock['track']) and clock['from']['kind'] == 'elapsed_at_least'
+                and integer(clock['from']['seconds'], 1, 31622400)
+                and clock['effect'] == {'kind': 'set_now'},
+                key + ': invalid elapsed clock')
     validate_native(callback, key)
     validate_effects(callback, key)
 

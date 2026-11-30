@@ -511,6 +511,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        if encounter.skirmish.is_some()
+            && encounter.players.first().is_none_or(|first| {
+                !players.iter().any(|(who, s, at)| {
+                    *who == actor && *s == session && at.position() == local(first.from)
+                })
+            })
+        {
+            return UseDisposition::Rejected;
+        }
         let mut monsters = Vec::new();
         for monster in &encounter.monsters {
             let at = local(monster.position);

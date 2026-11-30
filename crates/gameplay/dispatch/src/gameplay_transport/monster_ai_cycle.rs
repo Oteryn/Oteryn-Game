@@ -435,6 +435,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .filter(|(actor, position, session)| {
                     session.is_none()
+                        && !states.encounter_phases.has_passive_actor(*actor)
                         && states.monster_melee.creature_ai.state(*actor).is_none()
                         && players.iter().any(|player| {
                             crate::ai_think::targeting::sees_native(position.position(), *player)

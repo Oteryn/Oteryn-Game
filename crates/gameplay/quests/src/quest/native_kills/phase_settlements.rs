@@ -3,18 +3,35 @@ use super::{Counter, QuestComparison, QuestEffect, QuestEffectKind};
 
 // Crystal 201189f, creaturescripts_bosses_mission_cults.lua:4,48-52:
 // https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/cults_of_tibia/creaturescripts_bosses_mission_cults.lua
-pub(super) const COUNTERS: &[Counter] = &[Counter {
-    authored_stage: false,
-    transition: "oteryn:quest-transition/native-kills/cults-essence",
-    creature: "oteryn:creature.essence_of_malice",
-    quest: "oteryn:quest.cults_of_tibia_quest",
-    track: "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
-    gate: "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
-    maximum: 2,
-    world_change: None,
-}];
+const DRUME: &str = "oteryn:quest-transition/native-kills/drume";
+
+pub(super) const COUNTERS: &[Counter] = &[
+    Counter {
+        authored_stage: false,
+        transition: "oteryn:quest-transition/native-kills/cults-essence",
+        creature: "oteryn:creature.essence_of_malice",
+        quest: "oteryn:quest.cults_of_tibia_quest",
+        track: "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
+        gate: "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
+        maximum: 2,
+        world_change: None,
+    },
+    Counter {
+        authored_stage: false,
+        transition: DRUME,
+        creature: "oteryn:creature.drume",
+        quest: super::super::hero_of_bounac::QUEST,
+        track: super::super::hero_of_bounac::MISSION,
+        gate: super::super::hero_of_bounac::MISSION,
+        maximum: 5,
+        world_change: None,
+    },
+];
 
 pub(super) fn gate_bounds(counter: &Counter) -> Option<(i64, i64)> {
+    if counter.transition == DRUME {
+        return Some((4, 4));
+    }
     COUNTERS
         .iter()
         .any(|entry| entry.transition == counter.transition)
@@ -25,13 +42,36 @@ pub(super) fn effects(counter: &Counter) -> Option<Vec<QuestEffect>> {
     let (minimum, maximum) = gate_bounds(counter)?;
     Some(vec![QuestEffect {
         track: counter.track.into(),
-        from: QuestComparison::Between(minimum, maximum),
+        from: if minimum == maximum {
+            QuestComparison::Eq(minimum)
+        } else {
+            QuestComparison::Between(minimum, maximum)
+        },
         effect: QuestEffectKind::Set(counter.maximum),
     }])
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn drume_credit_requires_stage_four_and_the_terminal_encounter() -> Result<(), String> {
+        let counter = super::super::counter(super::DRUME).ok_or("Drume terminal counter")?;
+        assert_eq!(counter.gate_bounds(), (4, 4));
+        assert_eq!(
+            counter.transition().effects[0].effect,
+            super::QuestEffectKind::Set(5)
+        );
+        for stage in 0..=5 {
+            let tracks = [(counter.track.to_owned(), stage)].into_iter().collect();
+            assert!(!super::super::active(&tracks).contains(&counter.transition));
+            assert_eq!(
+                super::super::active_encounter(&tracks).contains(&counter.transition),
+                stage == 4
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn cults_terminal_death_sets_humans_mission_to_two() {
         let counter = super::super::counter("oteryn:quest-transition/native-kills/cults-essence");

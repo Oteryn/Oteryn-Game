@@ -914,6 +914,74 @@ pub(super) fn freeze_encounter_credit(
     recipients
 }
 
+/// The source credits the most-damage player's observed party within this attempt.
+pub(super) fn freeze_opposed_forces_credit(
+    runtime: &ChannelRuntimeV1,
+    states: &super::actor_spell::ChannelSpellStates,
+    room: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
+    admitted: &[EncounterCredit],
+    entry: &PendingKillSettlement,
+) -> Vec<super::quest_kills::Recipient> {
+    use crate::durability::quest_state::native_kills::{NativeDeathSource, NativeQuestDeath};
+    let principal = entry.facts.principal;
+    let Some(source) = entry
+        .grizzly
+        .as_ref()
+        .and_then(|frozen| frozen.source.as_ref())
+    else {
+        return Vec::new();
+    };
+    let Some(members) = participants(source, *principal.character.as_bytes()) else {
+        return Vec::new();
+    };
+    if !admitted.iter().any(|a| {
+        a.actor == principal.actor
+            && a.session == principal.session
+            && a.lease_generation == principal.lease_generation
+    }) || !runtime
+        .read_actor_position(principal.actor)
+        .is_ok_and(|at| super::quest_callbacks::room_contains(room, at.position()))
+    {
+        return Vec::new();
+    }
+    let source = Arc::new(source.clone());
+    admitted
+        .iter()
+        .filter(|participant| {
+            members.contains(&participant.character)
+                && !states.is_dead(participant.actor)
+                && runtime
+                    .bound_attacker_lease(participant.actor, participant.session)
+                    .is_ok_and(|lease| {
+                        lease.generation() == participant.lease_generation
+                            && lease.character_id().as_bytes() == &participant.character
+                    })
+                && runtime
+                    .read_actor_position(participant.actor)
+                    .is_ok_and(|at| super::quest_callbacks::room_contains(room, at.position()))
+        })
+        .flat_map(|participant| {
+            let source = &source;
+            participant.counters.iter().filter_map(move |key| {
+                let counter = oteryn_gameplay_quests::quest::native_kills::counter(key)?;
+                (counter.creature == entry.creature).then(|| super::quest_kills::Recipient {
+                    actor: participant.actor,
+                    session: participant.session,
+                    character: participant.character,
+                    lease_generation: participant.lease_generation,
+                    death: NativeQuestDeath {
+                        transition: (*key).into(),
+                        definition_hash: None,
+                        creature: entry.creature.clone(),
+                        observed_revision: participant.observed_revision,
+                        source: NativeDeathSource::Party(Arc::clone(source)),
+                    },
+                })
+            })
+        })
+        .collect()
+}
+
 pub(super) fn replace_encounter_native_credit(
     entry: &mut PendingKillSettlement,
     recipients: Vec<super::quest_kills::Recipient>,

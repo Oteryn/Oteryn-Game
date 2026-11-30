@@ -680,7 +680,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
     Ok(())
 }
 
-async fn use_lever(
+pub(super) async fn use_lever(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &crate::gameplay_transport::connection::AdmittedSession,
     placement: &[u8],
@@ -706,7 +706,7 @@ async fn use_lever(
         .await
         .disposition
 }
-async fn tick(owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>, now: u64) {
+pub(super) async fn tick(owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>, now: u64) {
     let mut runtime = owner.runtime.lock().await;
     let states = owner.states.spell_states.lock().await;
     crate::gameplay_transport::encounter_phases::tick(&mut runtime, &states, now);
@@ -835,7 +835,7 @@ async fn value(h: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-async fn kill(
+pub(super) async fn kill(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &crate::gameplay_transport::connection::AdmittedSession,
     target: ExactActorRef,
