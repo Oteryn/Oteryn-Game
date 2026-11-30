@@ -180,16 +180,26 @@ pub(super) async fn trade(
     };
     let command_ref = CommandRef::new(session, command_id);
     let occurrence = occurrence(session, command.command_id, intent.npc_actor);
-    match admission
-        .root
-        .read_npc_trade(
-            admission.character,
-            fence.character_id,
-            command_ref,
-            occurrence,
-        )
+    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    let receipt = retry
+        .retry_command_guard(async || {
+            match admission
+                .root
+                .read_npc_trade(
+                    admission.character,
+                    fence.character_id,
+                    command_ref,
+                    occurrence,
+                )
+                .await
+            {
+                Err(NpcTradeError::Unavailable(error)) => Err(error),
+                reply => Ok(reply),
+            }
+        })
         .await
-    {
+        .map_err(|_| Box::new(NpcTradeStep::Unknown))?;
+    match receipt {
         Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
             if receipt.npc_key == crate::durability::quest_state::carlos_trade::NPC {
                 drop(permit);
@@ -201,7 +211,6 @@ pub(super) async fn trade(
             });
         }
         Ok(None) => {}
-        Err(NpcTradeError::Unavailable(_)) => return Err(Box::new(NpcTradeStep::Unknown)),
         Ok(Some(_)) | Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
     }
 
@@ -220,10 +229,7 @@ pub(super) async fn trade(
         return Err(Box::new(NpcTradeStep::rejected()));
     }
     let wall_now = unix_ms_now();
-    let schedule_now = crate::world_clock::now_utc_ms()
-        .and_then(|now| i64::try_from(now).ok())
-        .unwrap_or(0);
-    let (offer, coins, yasir_position) = {
+    let (offer, coins) = {
         let runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation);
         let offer = match admission.states.npc_conversations.trade_in_extended(
@@ -236,48 +242,6 @@ pub(super) async fn trade(
         ) {
             Ok(offer) => offer,
             Err(refusal) => return Err(Box::new(NpcTradeStep::Refused(*refusal))),
-        };
-        let available = hireling.is_some()
-            || runtime
-                .visible_entities()
-                .npcs
-                .iter()
-                .find(|npc| {
-                    npc.actor.placement_identity() == intent.npc_actor.identity
-                        && npc.generation == intent.npc_actor.generation
-                })
-                .is_some_and(|npc| {
-                    oteryn_gameplay_entities::rashid_schedule::trade_available(
-                        &offer.npc_key,
-                        npc.position,
-                        schedule_now,
-                    )
-                });
-        if !available {
-            return Err(Box::new(NpcTradeStep::rejected()));
-        }
-        let yasir_position = if offer.npc_key == "oteryn:npc.yasir" {
-            let source = runtime
-                .visible_entities()
-                .npcs
-                .iter()
-                .find(|npc| {
-                    npc.actor.placement_identity() == intent.npc_actor.identity
-                        && npc.generation == intent.npc_actor.generation
-                })
-                .and_then(|npc| {
-                    Some((
-                        u16::try_from(npc.position.x).ok()?,
-                        u16::try_from(npc.position.y).ok()?,
-                        i8::try_from(npc.position.floor).ok()?,
-                    ))
-                });
-            let Some(source) = source else {
-                return Err(Box::new(NpcTradeStep::rejected()));
-            };
-            Some(source)
-        } else {
-            None
         };
         let coin = |coin: Coin| {
             let production_key = coin.production_key();
@@ -301,7 +265,6 @@ pub(super) async fn trade(
                 platinum,
                 crystal,
             },
-            yasir_position,
         )
     };
     // Crystal npc.cpp590-595: source23721 invokes the actual LootPouch sweep.
@@ -391,17 +354,25 @@ pub(super) async fn trade(
             return Err(Box::new(NpcTradeStep::rejected()));
         }
     }
-    let backpack = match admission
-        .root
-        .read_character_backpack(admission.character, fence.character_id)
+    let backpack = retry
+        .retry_command_guard(async || {
+            match admission
+                .root
+                .read_character_backpack(admission.character, fence.character_id)
+                .await
+            {
+                Err(ItemTransferError::Unavailable(error)) => Err(error),
+                reply => Ok(reply),
+            }
+        })
         .await
-    {
+        .map_err(|_| Box::new(NpcTradeStep::Unknown))?;
+    let backpack = match backpack {
         Ok(Some(current)) => match generation_item_facts(native, &current.backpack.definition) {
             Ok(facts) => facts,
             Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
         },
         Ok(None) => return Err(Box::new(NpcTradeStep::rejected())),
-        Err(ItemTransferError::Unavailable(_)) => return Err(Box::new(NpcTradeStep::Unknown)),
         Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
     };
     let id = |tag: &[u8]| derived(tag, session, command.command_id);
@@ -434,7 +405,7 @@ pub(super) async fn trade(
         },
         full_charges,
         cause: NpcTradeCause {
-            npc_key: offer.npc_key,
+            npc_key: offer.npc_key.clone(),
             catalogue_revision: offer.catalogue_revision,
             offer_index: offer.offer_index,
             side: side_of(offer.side),
@@ -456,27 +427,66 @@ pub(super) async fn trade(
         coins,
         backpack,
     };
-    let hireling_runtime = if hireling.is_some() {
-        Some(admission.runtime.lock().await)
+    let weights = if hireling.is_none() && request.cause.side == npc_trade::NpcTradeSide::Buy {
+        Some(
+            super::item_ref_admission::NativeItemWeights(native)
+                .for_capacity(admission, &[session])
+                .await,
+        )
     } else {
         None
     };
-    if let Some(runtime) = hireling_runtime.as_ref()
-        && admission
-            .states
-            .npc_conversations
-            .trade_in_extended(
-                &admission.states.chat,
-                runtime,
-                actor,
-                session,
-                &intent,
-                pinned_index(runtime, admission.active_generation),
-            )
-            .is_err()
-    {
-        return Err(Box::new(NpcTradeStep::rejected()));
-    }
+    let yasir_position = {
+        // An offer selected before the backpack read can already be stale.
+        let runtime = admission.runtime.lock().await;
+        let current = admission.states.npc_conversations.trade_in_extended(
+            &admission.states.chat,
+            &runtime,
+            actor,
+            session,
+            &intent,
+            pinned_index(&runtime, admission.active_generation),
+        );
+        let current = match current {
+            Ok(offer) => offer,
+            Err(refusal) => return Err(Box::new(NpcTradeStep::Refused(*refusal))),
+        };
+        if current != offer || !admission.states.player_trades.physical_service(session) {
+            return Err(Box::new(NpcTradeStep::rejected()));
+        }
+        let mut source = None;
+        if hireling.is_none() {
+            let entities = runtime.visible_entities();
+            let npc = entities.npcs.iter().find(|npc| {
+                npc.actor.placement_identity() == intent.npc_actor.identity
+                    && npc.generation == intent.npc_actor.generation
+            });
+            let schedule_now = crate::world_clock::now_utc_ms()
+                .and_then(|now| i64::try_from(now).ok())
+                .unwrap_or(0);
+            let Some(npc) = npc.filter(|npc| {
+                oteryn_gameplay_entities::rashid_schedule::trade_available(
+                    &current.npc_key,
+                    npc.position,
+                    schedule_now,
+                )
+            }) else {
+                return Err(Box::new(NpcTradeStep::rejected()));
+            };
+            if current.npc_key == "oteryn:npc.yasir" {
+                let position = npc.position;
+                let (Ok(x), Ok(y), Ok(floor)) = (
+                    u16::try_from(position.x),
+                    u16::try_from(position.y),
+                    i8::try_from(position.floor),
+                ) else {
+                    return Err(Box::new(NpcTradeStep::rejected()));
+                };
+                source = Some((x, y, floor));
+            }
+        }
+        source
+    };
     let carlos_sale = crate::durability::quest_state::carlos_trade::is_food_sale(&request);
     let result = if let Some(selection) = hireling {
         admission
@@ -490,9 +500,7 @@ pub(super) async fn trade(
                 sell_all,
             )
             .await
-    } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
-        let weights = super::item_ref_admission::NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator);
+    } else if let Some(weights) = weights {
         admission
             .root
             .commit_npc_shop_buy(

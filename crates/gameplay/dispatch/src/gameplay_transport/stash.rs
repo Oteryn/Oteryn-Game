@@ -29,8 +29,10 @@ pub(super) async fn execute(
     let Some(fence) = command.item_fence else {
         return Some(reply);
     };
-    let current = super::FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(command.game_session_id)
+    let retry = super::AdmissionRetryBudget::for_command(admission.root);
+    let store = super::FreshAdmissionStore::from_root(admission.root.clone());
+    let current = retry
+        .retry_command_guard(async || store.current_session_at(command.game_session_id).await)
         .await
         .ok()?
         .0;
@@ -40,13 +42,9 @@ pub(super) async fn execute(
         return Some(reply);
     }
     let permit = admission.spell_lane_permit().await?;
-    let (native, reachable, hireling) = access(admission, actor, command).await;
-    let reachable = reachable || hireling.is_some();
-    let live_allowed = native.is_some();
     // Historical receipt identity is independent of current gameplay eligibility.
     // Never use it to reopen a view or reacquire current mutation authority.
-    let replay_content = admission.active_generation?.native_gameplay()?;
-    let native = native.unwrap_or(replay_content);
+    let native = admission.active_generation?.native_gameplay()?;
     let request = StashRequest {
         command: CommandRef::new(
             command.game_session_id,
@@ -58,27 +56,39 @@ pub(super) async fn execute(
             _ => None,
         },
         row_open,
-        access_refusal: (!reachable).then_some(StashOutcome::NoLocker),
+        access_refusal: None,
     };
+    let reachable;
     if intent.action != StashAction::Browse {
-        let previous = admission
-            .root
-            .stash_conversion(
-                &permit,
-                admission.character,
-                admission.holder,
-                fence,
-                request.clone(),
-                native,
-                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-                true,
-            )
+        let weights = NativeItemWeights(native)
+            .for_capacity(admission, &[command.game_session_id])
+            .await;
+        let previous = retry
+            .retry_command_guard(async || {
+                admission
+                    .root
+                    .stash_conversion(
+                        &permit,
+                        admission.character,
+                        admission.holder,
+                        fence,
+                        request.clone(),
+                        native,
+                        &weights,
+                        true,
+                    )
+                    .await
+            })
             .await
             .ok()?;
+        let (live, locker, hireling) = access(admission, actor, command).await;
+        reachable = live.is_some() && (locker || hireling.is_some());
         let receipt = match previous {
             Some(previous) => previous,
-            None if !live_allowed => return Some(reply),
             None => {
+                if live.is_none() {
+                    return Some(reply);
+                }
                 if !reachable {
                     reply.outcome = StashOutcome::NoLocker;
                     return Some(reply);
@@ -101,7 +111,7 @@ pub(super) async fn execute(
                             fence,
                             request,
                             native,
-                            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                            &weights,
                             false,
                             admission.channel_id,
                             id,
@@ -118,7 +128,7 @@ pub(super) async fn execute(
                             fence,
                             request,
                             native,
-                            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                            &weights,
                             false,
                         )
                         .await
@@ -138,16 +148,18 @@ pub(super) async fn execute(
                 .forget_weapon(actor, command.game_session_id);
         }
     } else {
-        if !live_allowed {
+        let (live, locker, hireling) = access(admission, actor, command).await;
+        if live.is_none() {
             return Some(reply);
         }
+        reachable = locker || hireling.is_some();
         reply.outcome = if reachable {
             StashOutcome::Opened
         } else {
             StashOutcome::NoLocker
         };
     }
-    if reachable && live_allowed {
+    if reachable {
         (reply.rows, reply.has_more) = if let Some(filter) = filter {
             let catalogue = browse::catalogue(native, admission.states.chat.npc_talk(), &filter);
             admission
@@ -182,9 +194,23 @@ async fn access<'g>(
     bool,
     Option<[u8; 16]>,
 ) {
+    let hireling =
+        super::npc_command::hireling_services::stash_access(admission, actor, command).await;
     let (native, reachable) = {
         let mut runtime = admission.runtime.lock().await;
         let states = admission.states.spell_states.lock().await;
+        let controls_actor = if hireling.is_some() {
+            runtime
+                .house_actor_state(actor, command.game_session_id)
+                .is_ok()
+        } else {
+            runtime
+                .player_control_facts(actor, command.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+        };
+        if !controls_actor {
+            return (None, false, None);
+        }
         (
             native_for_move(
                 &runtime,
@@ -198,8 +224,6 @@ async fn access<'g>(
                 .is_some(),
         )
     };
-    let hireling =
-        super::npc_command::hireling_services::stash_access(admission, actor, command).await;
     (native, reachable, hireling)
 }
 

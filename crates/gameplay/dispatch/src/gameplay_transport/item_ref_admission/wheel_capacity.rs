@@ -1,6 +1,5 @@
 //! Add the existing live Premium view to item capacity decisions.
 use super::NativeItemWeights;
-use crate::durability::imbuement::ImbuementCheckpoint;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{ItemDefinitionFacts, ItemWeightLookup, ItemWeightRefused};
@@ -26,36 +25,48 @@ impl<'a> NativeItemWeights<'a> {
             suspended_imbuements: Vec::new(),
         }
     }
-}
 
-impl WheelItemWeights<'_> {
-    pub(in crate::gameplay_transport) fn with_pending_imbuements(
-        mut self,
-        pending: Option<&ImbuementCheckpoint>,
-    ) -> Self {
-        self.suspended_imbuements = pending
-            .into_iter()
-            .flat_map(|checkpoint| &checkpoint.changes)
-            .map(|change| change.occurrence.clone())
-            .collect();
-        self
-    }
-}
-
-impl<'a> NativeItemWeights<'a> {
-    /// The move's spell lane keeps this checkpoint snapshot current through commit.
     pub(in crate::gameplay_transport) async fn for_pickup(
         self,
         owner: &ComposedFreshAdmission<'a, '_, '_>,
         session: GameSessionId,
     ) -> WheelItemWeights<'a> {
-        let clocks = owner.states.timed_items.imbuements.lock().await;
-        self.with_wheel(owner.premium_coordinator)
-            .with_pending_imbuements(
-                clocks
-                    .get(&session)
-                    .and_then(|clock| clock.pending.as_ref()),
-            )
+        self.for_capacity(owner, &[session]).await
+    }
+
+    /// Use the pending lifetime occurrences of every recipient at the capacity gate.
+    /// Item mutations use the same spell lane as the elapsed-time checkpoint.
+    pub(in crate::gameplay_transport) async fn for_capacity(
+        self,
+        owner: &ComposedFreshAdmission<'a, '_, '_>,
+        sessions: &[GameSessionId],
+    ) -> WheelItemWeights<'a> {
+        WheelItemWeights {
+            content: self,
+            premium: owner.premium_coordinator,
+            suspended_imbuements: owner.suspended_capacity_imbuements(sessions).await,
+        }
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn suspended_capacity_imbuements(
+        &self,
+        sessions: &[GameSessionId],
+    ) -> Vec<String> {
+        let clocks = self.states.timed_items.imbuements.lock().await;
+        sessions
+            .iter()
+            .filter_map(|session| clocks.get(session)?.pending.as_ref())
+            .flat_map(|checkpoint| &checkpoint.changes)
+            .map(|change| change.occurrence.clone())
+            .collect()
+    }
+}
+
+impl WheelItemWeights<'_> {
+    pub(in crate::gameplay_transport) fn suspended_imbuements(&self) -> &[String] {
+        &self.suspended_imbuements
     }
 }
 

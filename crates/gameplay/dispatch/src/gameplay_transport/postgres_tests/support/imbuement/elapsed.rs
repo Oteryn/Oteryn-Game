@@ -292,6 +292,53 @@ pub(super) async fn exercise(
             None
         );
     }
+    // The observer has read the live clock when the SELECT reaches this lock.
+    // Change that session's pending checkpoint while PostgreSQL is still waiting.
+    let mut blocked = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_item_imbuements IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocked)
+        .await?;
+    let pending = owner
+        .states
+        .timed_items
+        .imbuements
+        .lock()
+        .await
+        .get_mut(&admitted.game_session_id)
+        .and_then(|clock| clock.pending.take())
+        .ok_or("pending checkpoint before sample")?;
+    let observe = owner.observe_inventory_capacity(admitted);
+    let interleave = async {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks
+                     WHERE relation = 'game_item_imbuements'::regclass AND NOT granted)",
+                )
+                .fetch_one(&h.pool)
+                .await?;
+                if waiting {
+                    break Ok::<(), sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+        let changed = if let Ok(mut clocks) = owner.states.timed_items.imbuements.try_lock() {
+            let clock = clocks
+                .get_mut(&admitted.game_session_id)
+                .ok_or("clock during sample")?;
+            clock.pending = Some(pending.clone());
+            true
+        } else {
+            false
+        };
+        blocked.rollback().await?;
+        Ok::<_, Box<dyn std::error::Error>>(changed)
+    };
+    let (sample, changed) = tokio::join!(observe, interleave);
+    assert!(changed?, "the waiting read holds the channel clock map");
+    assert_eq!(sample, None, "a changed suspension invalidates the sample");
     let suspended = capacity_frame(owner, admitted).await?;
     let pickup = move_ingot(owner, 111, LoopTarget::MainBackpack).await;
     assert_eq!(

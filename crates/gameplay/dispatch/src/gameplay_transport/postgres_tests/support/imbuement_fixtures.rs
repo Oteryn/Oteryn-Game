@@ -41,6 +41,54 @@ mod catalogue;
 #[path = "imbuement/elapsed.rs"]
 pub(super) mod elapsed;
 
+/// Leave a positive durable Featherweight lifetime with a failed live checkpoint.
+pub(super) async fn suspend_featherweight(
+    pool: &sqlx::PgPool,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,
+         imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id)
+         SELECT item_instance_id,0,8,'oteryn:imbuement.featherweight','r1',2,72000000,
+         game_character_uuid_v7(),game_character_uuid_v7() FROM game_item_container_slots
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(admitted.item_fence.ok_or("item fence")?.character_id.as_bytes().as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|_| "current gameplay fence")?
+        .ok_or("session fence")?;
+    let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    assert!(owner.checkpoint_imbuement_equipment(actor, admitted.game_session_id, fence).await);
+    sqlx::raw_sql(
+        "CREATE FUNCTION fixture_fail_featherweight_checkpoint() RETURNS trigger LANGUAGE plpgsql
+         AS $$ BEGIN RAISE EXCEPTION 'fixture Featherweight checkpoint failure'; END $$;
+         CREATE CONSTRAINT TRIGGER fixture_fail_featherweight_checkpoint
+         AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED
+         FOR EACH ROW EXECUTE FUNCTION fixture_fail_featherweight_checkpoint();",
+    )
+    .execute(pool)
+    .await?;
+    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    assert!(!owner.checkpoint_imbuement_equipment(actor, admitted.game_session_id, fence).await);
+    assert!(
+        owner.states.timed_items.imbuements.lock().await
+            .get(&admitted.game_session_id)
+            .is_some_and(|clock| clock.pending.is_some())
+    );
+    Ok(())
+}
+
 /// The test map holds the sword's bag at x 6, where the actor stands, and at x 7 either a
 /// loose gold coin or an imbuing shrine.
 pub(super) fn details_scenario() -> TestResult {

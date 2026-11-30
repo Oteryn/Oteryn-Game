@@ -64,14 +64,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fences.try_into().map_err(|_| ResultCode::Rejected.into())
     }
 
-    pub(super) async fn trade_pair(
+    pub(super) fn trade_pair_live(
         &self,
-        permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
+        states: &crate::gameplay_transport::actor_spell::ChannelSpellStates,
         lives: &[Live; 2],
-        command: CommandRef,
-    ) -> Result<(), CheckError> {
-        let states = self.states.spell_states.lock().await;
+    ) -> Result<[crate::foundation::MovementLocalPosition; 2], CheckError> {
         for live in lives {
             let facts = runtime
                 .player_control_facts(live.actor, live.admitted.game_session_id)
@@ -83,7 +81,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(ResultCode::Stale.into());
             }
         }
-        drop(states);
         let binding = runtime.binding();
         if !binding.matches_committed_assignment(
             binding.world_id(),
@@ -166,6 +163,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(ResultCode::Rejected.into());
             }
         }
+        Ok([a, b])
+    }
+
+    pub(super) async fn trade_pair(
+        &self,
+        permit: &SpellLanePermit,
+        runtime: &ChannelRuntimeV1,
+        lives: &[Live; 2],
+        command: CommandRef,
+    ) -> Result<([crate::foundation::MovementLocalPosition; 2], u64), CheckError> {
+        let [a, b] = {
+            let states = self.states.spell_states.lock().await;
+            self.trade_pair_live(runtime, &states, lives)?
+        };
         let fences = self.trade_fences(lives).await?;
         for fence in fences {
             if fence.runtime_scope != runtime.binding().runtime_scope()
@@ -181,6 +192,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .gate_attack_target()
             .ok_or(ResultCode::Rejected)?;
         let objects = self.door.lock().await;
+        let door_revision = objects.revision();
         let mut context = (self, permit, runtime, &*objects, room);
         let sight = self
             .root
@@ -247,7 +259,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !sight {
             return Err(ResultCode::TooFar.into());
         }
-        Ok(())
+        Ok(([a, b], door_revision))
     }
 
     pub(super) fn trade_lives(&self, record: &Record) -> Option<[Live; 2]> {

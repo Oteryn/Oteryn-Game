@@ -38,6 +38,21 @@ pub(super) fn run_scenario_with_read_priority(
     contents: bool,
     check_capacity: bool,
 ) -> TestResult {
+    run_trade_scenario(inspection, offer_contention, read_priority, contents, check_capacity, false)
+}
+
+pub(super) fn run_scenario_with_suspended_capacity() -> TestResult {
+    run_trade_scenario(false, false, false, false, true, true)
+}
+
+fn run_trade_scenario(
+    inspection: bool,
+    offer_contention: bool,
+    read_priority: bool,
+    contents: bool,
+    check_capacity: bool,
+    suspended_capacity: bool,
+) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
@@ -55,6 +70,7 @@ pub(super) fn run_scenario_with_read_priority(
                     read_priority,
                     contents,
                     check_capacity,
+                    suspended_capacity,
                 )
                 .await
                 .map_err(|e| e.to_string());
@@ -102,6 +118,7 @@ async fn scenario(
     read_priority: bool,
     contents: bool,
     check_capacity: bool,
+    suspended_capacity: bool,
 ) -> TestResult {
     eprintln!("TRADE-WIRE-1: PostgreSQL harness started; two native Fresh admissions");
     let now: i64 =
@@ -376,6 +393,42 @@ async fn scenario(
         return read_priority_case(h, &owner, &admitted, &targets).await;
     }
 
+    if suspended_capacity {
+        // Keep B under the base capacity with the light offer. The heavier
+        // incoming offer puts B just over base and fits with Featherweight.
+        use crate::durability::item_transfer::ItemWeightLookup;
+        let native = active.native_gameplay().ok_or("native content")?;
+        let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
+        let a = admitted[0].item_fence.ok_or("A item fence")?;
+        let b = admitted[1].item_fence.ok_or("B item fence")?;
+        let (_, heavy) = owner.root
+            .read_inventory_capacity(owner.character, owner.holder, a, None, &weights)
+            .await?.ok_or("A capacity")?;
+        let (base, light) = owner.root
+            .read_inventory_capacity(owner.character, owner.holder, b, None, &weights)
+            .await?.ok_or("B capacity")?;
+        let coin = "oteryn:item.tibia.i3031";
+        let unit = u64::from(weights.weight_of(&crate::durability::item_mint::TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: coin.into(),
+            revision_ref: "definition-r1".into(),
+        }).map_err(debug)?);
+        let quantity = (base - heavy) / unit + 1;
+        assert!(light + quantity * unit <= base);
+        assert!(heavy + quantity * unit <= base + base * 8 / 100);
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+            VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',$4,1,encode($5,'hex')::uuid)")
+            .bind(id(94).as_slice()).bind(id(WORLD).as_slice()).bind(coin).bind(i64::try_from(quantity)?)
+            .bind(id(120).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,item_instance_id,placement_ordinal,placed_transaction_id)
+            VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($5,'hex')::uuid)")
+            .bind(b.character_id.as_bytes().as_slice()).bind(id(WORLD).as_slice()).bind(id(92).as_slice())
+            .bind(id(94).as_slice()).bind(id(114).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
+
     let (mut server_a, client_a) = tokio::io::duplex(1 << 20);
     let (mut server_b, client_b) = tokio::io::duplex(1 << 20);
     let (start_b, ready_b) = tokio::sync::oneshot::channel();
@@ -423,7 +476,8 @@ async fn scenario(
         };
         let offer_b = Intent::Offer {
             partner: targets[0],
-            item: 2,
+            // The capacity fixture's ballast occupies the first carried handle.
+            item: if suspended_capacity { 3 } else { 2 },
         };
         let offered = if offer_contention {
             use crate::gameplay_transport::player_trade::{CheckError, preflight::read_retry};
@@ -473,6 +527,27 @@ async fn scenario(
         assert!(state.message.is_empty());
         assert!(state.own.is_some() && state.counter.is_some());
         let trade_id = state.trade_id.ok_or("trade id")?;
+        if suspended_capacity {
+            // A failed checkpoint appears after the offer snapshots were captured.
+            super::imbuement_fixtures::suspend_featherweight(
+                &h.pool,
+                &owner,
+                admitted[1],
+                admitted[1].runtime_actor.ok_or("B runtime actor")?,
+            ).await?;
+            assert_eq!(
+                a.trade(Intent::Accept { trade_id }).await?,
+                ResultCode::NoRoom.payload()
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
+                    .fetch_one(&h.pool).await?,
+                0,
+            );
+            a.close().await?;
+            b.close().await?;
+            return Ok::<_, Box<dyn std::error::Error>>(());
+        }
         if let Some((a_cap, b_cap, deadline)) = capacity {
             assert!(b_cap.free > a_cap.free, "B starts with the lighter offer");
             let accepted_b = b.trade(Intent::Accept { trade_id }).await?;

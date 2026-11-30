@@ -743,19 +743,112 @@ pub(super) async fn exercise(
     assert!(free.rows.is_empty());
     let conserved:(i64,i64)=sqlx::query_as("SELECT COALESCE(sum(i.quantity),0)::bigint,(SELECT quantity FROM game_character_stash_balances) FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(pool).await?;
     assert_eq!(conserved, (300, 0));
-    {
+    // Stow a real stack, then fill to within one unit of the unmodified Cap.
+    let (source, quantity): (Vec<u8>, i64) = sqlx::query_as(
+        "SELECT uuid_send(i.item_instance_id), i.quantity FROM game_item_instances i
+         JOIN game_item_container_entries e USING(item_instance_id)
+         WHERE e.character_id=encode($1,'hex')::uuid
+         AND i.definition_production_key='oteryn:item.tibia.i3028'
+         ORDER BY i.quantity DESC LIMIT 1",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(pool)
+    .await?;
+    let source = source.try_into().map_err(|_| "stash source")?;
+    let stocked = owner
+        .stash(
+            actor,
+            command(36),
+            stow,
+            Some(crate::gameplay_transport::item_view::ItemKey::Instance(source)),
+            true,
+        )
+        .await
+        .ok_or("stow for capacity boundary")?;
+    assert_eq!(stocked.outcome, StashOutcome::Committed);
+    assert_eq!(i64::from(stocked.rows[0].quantity), quantity);
+    let move_to = async |destination: i32| -> TestResult {
         let mut runtime = owner.runtime.lock().await;
         let mut movement = runtime.borrow_movement_position();
-        for x in (2..7).rev() {
-            let snapshot = movement.read(actor).map_err(debug)?;
-            movement
-                .commit_cardinal(
-                    snapshot,
-                    crate::foundation::MovementLocalPosition { x, y: 0, floor: 7 },
-                )
-                .map_err(debug)?;
+        let mut at = movement.read(actor).map_err(debug)?;
+        while at.position().x != destination {
+            let mut next = at.position();
+            next.x += (destination - next.x).signum();
+            at = movement.commit_cardinal(at, next).map_err(debug)?;
         }
-    }
+        Ok(())
+    };
+    let take_one = StashIntent {
+        page: 0,
+        action: StashAction::Withdraw { row: stocked.rows[0].handle, amount: 1 },
+    };
+    let mut blocked = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:stash:' || encode($1,'hex') || ':37',0))")
+        .bind(admitted.game_session_id.as_bytes().as_slice())
+        .execute(&mut *blocked)
+        .await?;
+    let withdraw = owner.stash(actor, command(37), take_one, None, true);
+    let move_while_waiting = async {
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks waiting JOIN pg_locks held
+                     USING(locktype,database,classid,objid,objsubid)
+                     WHERE held.pid=pg_backend_pid() AND held.locktype='advisory'
+                     AND held.granted AND NOT waiting.granted)",
+                )
+                .fetch_one(&mut *blocked)
+                .await?;
+                if waiting {
+                    break Ok::<(), sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await??;
+        move_to(2).await?;
+        blocked.rollback().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (refused, moved) = tokio::join!(withdraw, move_while_waiting);
+    moved?;
+    assert_eq!(refused.ok_or("locker re-proof")?.outcome, StashOutcome::NoLocker);
+    move_to(7).await?;
+
+    use crate::durability::item_transfer::ItemWeightLookup;
+    let native = owner.active_generation.and_then(|g| g.native_gameplay()).ok_or("native")?;
+    let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
+    let unit = u64::from(weights.weight_of(&crate::durability::item_mint::TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: stocked.rows[0].definition_key.clone(),
+        revision_ref: "definition-r1".into(),
+    }).map_err(debug)?);
+    let (base, carried) = owner.root
+        .read_inventory_capacity(owner.character, owner.holder, fence, None, &weights)
+        .await?.ok_or("capacity boundary")?;
+    let extra = (base - carried) / unit;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE game_item_instances SET quantity=quantity+$2 WHERE item_instance_id=(
+         SELECT i.item_instance_id FROM game_item_instances i
+         JOIN game_item_container_entries e USING(item_instance_id)
+         WHERE e.character_id=encode($1,'hex')::uuid
+         AND i.definition_production_key='oteryn:item.tibia.i3028'
+         ORDER BY i.item_instance_id LIMIT 1)",
+    )
+    .bind(id(41).as_slice())
+    .bind(i64::try_from(extra)?)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    super::super::imbuement_fixtures::suspend_featherweight(pool, owner, admitted, actor).await?;
+    let withdrawal = owner
+        .stash(actor, command(38), take_one, None, true)
+        .await
+        .ok_or("suspended withdrawal")?;
+    assert_eq!(withdrawal.outcome, StashOutcome::Overweight);
+    assert_eq!(withdrawal.rows, stocked.rows);
+    move_to(2).await?;
     let far = owner
         .stash(actor, command(35), stow, selected, true)
         .await

@@ -1,5 +1,5 @@
 //! TRADE-WIRE-1: two independently admitted sessions, real ingress and atomic native writer.
-use super::player_trade_fixtures::{run_scenario, run_scenario_with_offer_contention, run_scenario_with_read_priority};
+use super::player_trade_fixtures::{run_scenario, run_scenario_with_offer_contention, run_scenario_with_read_priority, run_scenario_with_suspended_capacity};
 
 use super::TestResult;
 
@@ -10,6 +10,10 @@ fn player_trade_postgres_two_real_sessions_atomic_replay_and_cancellation() -> T
 #[test]
 fn player_trade_postgres_recipient_capacity_refreshes_after_partner_accepts() -> TestResult {
     run_scenario_with_read_priority(false, false, false, false, true)
+}
+#[test]
+fn player_trade_postgres_suspended_recipient_capacity_blocks_acceptance() -> TestResult {
+    run_scenario_with_suspended_capacity()
 }
 #[test]
 fn player_trade_postgres_offer_waits_for_busy_holder() -> TestResult {
