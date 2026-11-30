@@ -20,7 +20,7 @@ INCLUDE = re.compile(r'^include!\("([^"]+)"\);$')
 PRIMARY = "#[cfg(oteryn_pg_shard_primary)]"
 TEST = re.compile(r"#\[(?:\w+::)?test(?:\([^\]]*\))?\]\s*(?:#\[[^\]]*\]\s*)*"
                   r"(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)")
-SINGLE_CASE = re.compile(r"^\s*(?:quest_case|native_case)!\(\s*(\w+)\s*,", re.M)
+SINGLE_CASE = re.compile(r"^\s*(?:interleaving_case|quest_case|native_case)!\(\s*(\w+)\s*,", re.M)
 DAMAGE_CASES = re.compile(r"^\s*damage_cases!\((.*?)^\s*\);", re.M | re.S)
 DAMAGE_PAIR = re.compile(r'\(\s*(\w+)\s*,\s*(\w+)\s*,\s*"(?:[^"\\]|\\.)*"\s*,?\s*\)')
 TEST_PREFIX = ("gameplay_transport", "monk_save", "postgres_tests")

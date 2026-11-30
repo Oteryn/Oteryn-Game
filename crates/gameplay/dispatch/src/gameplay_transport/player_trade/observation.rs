@@ -5,6 +5,12 @@ use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, native_world_read::PreparedProjectileTileRead};
 use crate::foundation::MovementLocalPosition;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static TRADE_READ_PAUSE:
+        std::cell::RefCell<Option<std::sync::Arc<[tokio::sync::Notify; 2]>>>;
+}
+
 #[derive(PartialEq, Eq)]
 pub(super) struct TradeGeometry {
     pub binding: ChannelRuntimeAssignmentBinding,
@@ -16,6 +22,7 @@ pub(super) struct TradeGeometry {
 
 pub(super) struct TradeRead {
     pub geometry: TradeGeometry,
+    pub lane_sequence: u64,
 }
 
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
@@ -232,7 +239,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(ResultCode::Stale.into());
         }
-        Ok(TradeRead { geometry: self.trade_geometry(runtime, lives)? })
+        if lives.iter().any(|live| live.admitted.item_fence.is_none()) {
+            return Err(CheckError::Changed);
+        }
+        Ok(TradeRead {
+            lane_sequence: self.spell_lane.idle_sequence().ok_or(CheckError::Changed)?,
+            geometry: self.trade_geometry(runtime, lives)?,
+        })
     }
 
     pub(super) async fn read_trade_sight(
@@ -257,24 +270,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         read: &TradeRead,
         lives: &[Live; 2],
     ) -> Result<(SpellLanePermit, tokio::sync::MutexGuard<'_, ChannelRuntimeV1>), CheckError> {
-        let permit = self.spell_lane_permit().await.ok_or(CheckError::Unavailable)?;
+        #[cfg(test)]
+        if let Some(pause) = TRADE_READ_PAUSE.try_with(|pause| pause.borrow_mut().take()).ok().flatten() {
+            pause[0].notify_one();
+            pause[1].notified().await;
+        }
         let runtime = self.runtime.lock().await;
-        self.validate_trade_read(&runtime, read, lives)?;
+        let permit = self.prove_trade_read(&runtime, read, lives)?;
         Ok((permit, runtime))
     }
 
-    // Only the participants and their qualified path can invalidate the local snapshot.
-    // The callers also compare the trade record and admitted sessions under the book lock.
-    pub(super) fn validate_trade_read(
+    // The lane covers custody and projectile writers, including an intervening wall cast
+    // by a third party. Hold it only through this proof and synchronous publication.
+    // Callers also compare the trade record and admitted sessions under the book lock.
+    pub(super) fn prove_trade_read(
         &self,
         runtime: &ChannelRuntimeV1,
         read: &TradeRead,
         lives: &[Live; 2],
-    ) -> Result<(), CheckError> {
+    ) -> Result<SpellLanePermit, CheckError> {
+        let permit = self.spell_lane.try_observe(read.lane_sequence).ok_or(CheckError::Changed)?;
         if !self.trade_geometry(runtime, lives).is_ok_and(|current| current == read.geometry) {
             return Err(CheckError::Changed);
         }
-        Ok(())
+        Ok(permit)
     }
 
     pub(super) fn trade_lives(&self, record: &Record) -> Option<[Live; 2]> {

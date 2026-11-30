@@ -1,4 +1,4 @@
-//! Channel-owned PLAYER-TRADE0 book. Command publication runs under lane -> runtime;
+//! Channel-owned PLAYER-TRADE0 book. Publication proves the idle writer epoch and runtime;
 //! the leaf book lock is never held over an await. Frozen swaps survive cancellation.
 use super::{ComposedFreshAdmission, connection::AdmittedSession, item_view::ItemKey};
 use crate::durability::item_transfer::{CharacterBackpack, CurrentCharacterItemFence};
@@ -21,6 +21,8 @@ mod command;
 mod interruption;
 #[path = "player_trade/observation.rs"]
 mod observation;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use observation::TRADE_READ_PAUSE;
 #[path = "player_trade/ports.rs"]
 mod ports;
 #[path = "player_trade/preflight.rs"]
@@ -164,6 +166,21 @@ impl Rate {
 fn has_capacity(open: usize, existing: bool) -> bool {
     existing || open < MAX_TRADES
 }
+#[derive(Clone, PartialEq, Eq)]
+enum FrozenVerdict {
+    Retry(Trade<CommandRef>),
+    Finish(ResultCode),
+}
+
+impl FrozenVerdict {
+    fn code(&self) -> ResultCode {
+        match self {
+            Self::Retry(_) => ResultCode::PartnerBusy,
+            Self::Finish(code) => *code,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Record {
     sessions: [GameSessionId; 2],
@@ -182,7 +199,7 @@ struct Record {
     accept_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
     staged: Option<(usize, TradeParticipant)>,
     request: Option<PlayerTradeRequest>,
-    frozen_sight: Option<std::sync::Arc<observation::TradeGeometry>>,
+    verdict: Option<FrozenVerdict>,
 }
 #[derive(Default)]
 pub struct TradeBook(Mutex<Book>, tokio::sync::Notify);
@@ -279,6 +296,7 @@ impl Book {
                 && current.accepts == record.accepts
                 && current.staged == record.staged
                 && current.request == record.request
+                && current.verdict == record.verdict
         })
     }
 
@@ -415,7 +433,7 @@ impl TradeBook {
             accept_lock: Default::default(),
             staged: None,
             request: None,
-            frozen_sight: None,
+            verdict: None,
         };
         let mut book = self.0.lock().ok()?;
         book.index.insert(session, session);
@@ -472,6 +490,36 @@ impl TradeBook {
             book.record(session).is_some_and(|r| r.request.is_some())
         })
     }
+    /// Invalidate the predecessor's local item authority with the runtime restore.
+    /// The resumed connection supplies its durable successor fence in trade_open.
+    pub(super) fn restore_generation(&self, session: GameSessionId, generation: u64) {
+        let Ok(mut book) = self.0.lock() else {
+            return;
+        };
+        if book.live.get(&session).is_none_or(|live| {
+            live.admitted.continuity.connection_generation >= generation
+        }) {
+            return;
+        }
+        if let Some(record) = book.record(session)
+            && record.request.is_none()
+        {
+            let _ = book.close(&record, ResultCode::Cancelled);
+        }
+        if let Some(live) = book.live.get_mut(&session) {
+            live.admitted.continuity.connection_generation = generation;
+            live.admitted.item_fence = None;
+        }
+    }
+
+    pub(super) fn pending_accept(&self, session: GameSessionId) -> bool {
+        self.0.lock().map_or(true, |book| {
+            book.record_ref(session)
+                .and_then(|record| record.request.as_ref())
+                .is_some_and(|request| request.participants[1].command.game_session_id() == session)
+        })
+    }
+
     /// Called after a fresh move commits, while the caller still owns the writer lane.
     pub(super) fn moved(
         &self,
@@ -516,13 +564,32 @@ impl TradeBook {
     pub(super) fn terminalized(&self, session: GameSessionId, id: u64) {
         if let Ok(mut book) = self.0.lock()
             && let Some(mut record) = book.record(session)
-            && let Some((side, participant)) = record.staged.clone()
-            && participant.command.game_session_id() == session
-            && participant.command.command_id().get() == id
         {
-            record.accepts[side] = Some(participant);
-            record.staged = None;
-            let _ = book.publish(&record);
+            if let Some((side, participant)) = record.staged.clone()
+                && participant.command.game_session_id() == session
+                && participant.command.command_id().get() == id
+            {
+                record.accepts[side] = Some(participant);
+                record.staged = None;
+                let _ = book.publish(&record);
+            } else if let Some(verdict) = record.verdict.take()
+                && let Some(request) = &record.request
+                && request.participants[1].command.game_session_id() == session
+                && request.participants[1].command.command_id().get() == id
+            {
+                match verdict {
+                    FrozenVerdict::Retry(ready) => {
+                        let side = usize::from(record.sessions[1] == session);
+                        record.lifecycle = ready;
+                        record.accepts[side] = None;
+                        record.request = None;
+                        let _ = book.publish(&record);
+                    }
+                    FrozenVerdict::Finish(code) => {
+                        let _ = book.close(&record, code);
+                    }
+                }
+            }
         }
         self.1.notify_waiters();
     }

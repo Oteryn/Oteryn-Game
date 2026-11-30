@@ -55,15 +55,19 @@ pub(super) enum TradeReadCase {
     OpenChanged,
     CancelChanged,
     OfferChanged,
+    OfferCustodyChanged,
     CounterChanged,
     LookChanged,
     AcceptChanged,
     InspectionChanged,
     ObservationChanged,
     SettlementChanged,
+    SettlementInRange,
     SettlementBusy,
     RecoveryChanged,
+    ResumeReceipt,
     InventoryChanged,
+    OpenBackpackRefresh,
 }
 
 pub(super) fn run_trade_read_case(case: TradeReadCase) -> TestResult {
@@ -1318,13 +1322,13 @@ async fn read_priority_case(
             ).await?,
             ResultCode::Offered,
         );
-        let mut blocker = lock_trade_table(h, "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE").await?;
+        let mut blocker = lock_trade_table(&h.pool, "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE").await?;
         let offer = reserved_trade_command(
             owner, admitted[0], &mut streams[0], 1,
             Intent::Offer { partner: targets[1], item: 2 }, Some(id(91)),
         );
         let mut offer = std::pin::pin!(offer);
-        wait_for_trade_read(h, &mut blocker, offer.as_mut()).await?;
+        wait_for_trade_read(&h.pool, &mut blocker, offer.as_mut()).await?;
         assert_eq!(
             reserved_trade_command(owner, admitted[2], &mut stream, 2, Intent::Cancel, None).await?,
             ResultCode::Cancelled,
@@ -1335,6 +1339,35 @@ async fn read_priority_case(
         ).await;
         blocker.rollback().await?;
         assert_eq!(offer.await?, ResultCode::Offered);
+        return Ok(());
+    }
+    if matches!(case, TradeReadCase::OfferCustodyChanged) {
+        use crate::gameplay_transport::player_trade::TRADE_READ_PAUSE;
+        let pause: std::sync::Arc<[tokio::sync::Notify; 2]> = Default::default();
+        let offer = TRADE_READ_PAUSE.scope(std::cell::RefCell::new(Some(pause.clone())),
+            reserved_trade_command(owner, admitted[0], &mut streams[0], 1,
+                Intent::Offer { item: 2, partner: targets[1] }, Some(id(91))));
+        let change = async {
+            pause[0].notified().await;
+            let _lane = owner.spell_lane_permit().await.ok_or("recipient writer lane")?;
+            // Change the recipient's backpack contents after the real Offer
+            // owner read both backpacks and before it publishes a record.
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+            let moved = sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(id(93).as_slice()).execute(&mut *tx).await?;
+            assert_eq!(moved.rows_affected(), 1);
+            tx.commit().await?;
+            drop(_lane);
+            pause[1].notify_one();
+            Ok::<(), Box<dyn std::error::Error>>(())
+        };
+        let (offer, change) = tokio::time::timeout(std::time::Duration::from_secs(3), join_two(offer, change)).await?;
+        change?;
+        assert_eq!(offer?, ResultCode::Offered);
+        let (_, state, _) = owner.trade_observation(admitted[0].game_session_id)
+            .await.ok_or("first Offer projection")?;
+        assert_eq!(state.phase, 1, "the freshly published Offer must retain current custody");
         return Ok(());
     }
     if matches!(case, TradeReadCase::OfferChanged) {
@@ -1511,12 +1544,12 @@ async fn read_priority_case(
         .await?,
         ResultCode::Accepted,
     );
-    if matches!(case, TradeReadCase::SettlementChanged | TradeReadCase::SettlementBusy) {
-        let mut blocker = lock_trade_table(h, "LOCK TABLE game_player_trades IN ACCESS EXCLUSIVE MODE").await?;
+    if matches!(case, TradeReadCase::SettlementChanged | TradeReadCase::SettlementBusy | TradeReadCase::SettlementInRange) {
+        let mut blocker = lock_trade_table(&h.pool, "LOCK TABLE game_player_trades IN ACCESS EXCLUSIVE MODE").await?;
         let accept = reserved_trade_command(owner, admitted[1], &mut streams[1], 2,
             Intent::Accept { trade_id }, None);
         let mut accept = std::pin::pin!(accept);
-        let pid = wait_for_trade_read(h, &mut blocker, accept.as_mut()).await?;
+        let pid = wait_for_trade_read(&h.pool, &mut blocker, accept.as_mut()).await?;
         assert!(owner.spell_lane.idle_sequence().is_some());
         if matches!(case, TradeReadCase::SettlementBusy) {
             assert!(sqlx::query_scalar::<_, bool>("SELECT pg_cancel_backend($1)")
@@ -1525,6 +1558,21 @@ async fn read_priority_case(
             blocker.rollback().await?;
             assert!(!owner.states.player_trades.transitioning(admitted[0].game_session_id));
             assert!(owner.states.player_trades.open(admitted[0].game_session_id));
+        } else if matches!(case, TradeReadCase::SettlementInRange) {
+            let actor = admitted[0].runtime_actor.ok_or("first accepter")?;
+            let mut runtime = owner.runtime.lock().await;
+            let from = runtime.read_actor_position(actor).map_err(debug)?;
+            let to = crate::foundation::MovementLocalPosition {
+                x: from.position().x + 1,
+                ..from.position()
+            };
+            runtime.borrow_movement_position().commit_cardinal(from, to).map_err(debug)?;
+            drop(runtime);
+            blocker.rollback().await?;
+            assert_eq!(accept.await?, ResultCode::Completed);
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
+                .fetch_one(&h.pool).await?, 1);
+            return Ok(());
         } else {
             move_peer_out_of_range(owner, admitted[0], admitted[1]).await?;
             blocker.rollback().await?;
@@ -1534,10 +1582,41 @@ async fn read_priority_case(
             .fetch_one(&h.pool).await?, 0);
         return Ok(());
     }
+    if matches!(case, TradeReadCase::ResumeReceipt) {
+        use crate::gameplay_transport::{connection::ResumeAttempt, session_ingress::CommandAction};
+        assert!(matches!(streams[1].begin(2, 1, 1, false), Ok(CommandAction::Execute)));
+        assert_eq!(
+            owner.trade_command(admitted[1], 2, Intent::Accept { trade_id }, None).await,
+            Some(ResultCode::Completed)
+        );
+        drop(streams);
+        let mut lost = admitted[1];
+        lost.continuity.next_command_id = 2;
+        lost.continuity.server_sequence = 1;
+        owner.states.insert_lost(lost).map_err(|_| "publish lost session")?;
+        let retry = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+            &lost.game_session_id, &h.root,
+        );
+        let transport = crate::foundation::AuthenticatedTransportRefV1::decode(&id(109)).map_err(debug)?;
+        let mut wrote = false;
+        // The malformed credential ends the attempt after ingress recovery.
+        let _ = owner.resume_lost(&retry, ResumeAttempt {
+            game_session_id: lost.game_session_id,
+            recovery_material: b"",
+            transport,
+            last_applied_server_sequence: 1,
+            supported_capabilities: &[],
+        }, &mut wrote).await;
+        assert!(owner.states.command_ingress.recover_trade_continuity(&mut lost).is_some());
+        assert!(owner.states.command_ingress.resumable(&lost));
+        assert_eq!((lost.continuity.next_command_id, lost.continuity.server_sequence), (3, 2));
+        assert!(!wrote);
+        return Ok(());
+    }
     if matches!(case, TradeReadCase::FrozenReceipt | TradeReadCase::RecoveryChanged) {
         use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
 
-        let mut blocker = lock_trade_table(h, "LOCK TABLE game_player_trades IN ACCESS EXCLUSIVE MODE").await?;
+        let mut blocker = lock_trade_table(&h.pool, "LOCK TABLE game_player_trades IN ACCESS EXCLUSIVE MODE").await?;
         {
             let accept = reserved_trade_command(
                 owner,
@@ -1548,7 +1627,7 @@ async fn read_priority_case(
                 None,
             );
             let mut accept = std::pin::pin!(accept);
-            let pid = wait_for_trade_read(h, &mut blocker, accept.as_mut()).await?;
+            let pid = wait_for_trade_read(&h.pool, &mut blocker, accept.as_mut()).await?;
             assert!(sqlx::query_scalar::<_, bool>("SELECT pg_cancel_backend($1)")
                 .bind(pid).fetch_one(&h.pool).await?);
         }
@@ -1564,7 +1643,7 @@ async fn read_priority_case(
         if matches!(case, TradeReadCase::RecoveryChanged) {
             let refresh = owner.trade_observation(admitted[0].game_session_id);
             let mut refresh = std::pin::pin!(refresh);
-            wait_for_trade_read(h, &mut blocker, refresh.as_mut()).await?;
+            wait_for_trade_read(&h.pool, &mut blocker, refresh.as_mut()).await?;
             move_peer_out_of_range(owner, admitted[0], admitted[1]).await?;
             blocker.rollback().await?;
             let (_, state, inventory_changed) = refresh.await.ok_or("reconciled refusal")?;
@@ -1583,7 +1662,7 @@ async fn read_priority_case(
         };
         let refresh = owner.trade_observation(admitted[0].game_session_id);
         let mut refresh = std::pin::pin!(refresh);
-        wait_for_trade_read(h, &mut blocker, refresh.as_mut()).await?;
+        wait_for_trade_read(&h.pool, &mut blocker, refresh.as_mut()).await?;
         let push = tokio::time::timeout(
             std::time::Duration::from_millis(300),
             owner.push_creature_now(actor, admitted[2].game_session_id, CreaturePushIntent {
@@ -1612,6 +1691,36 @@ async fn read_priority_case(
             .await?,
             ResultCode::Completed,
         );
+    }
+    if matches!(case, TradeReadCase::OpenBackpackRefresh) {
+        use crate::gameplay_transport::{
+            container_view::{ContainerObservation, ContainerViewState, PendingOpen},
+            item_view::{ItemKey, SessionItemView},
+        };
+        let actor = admitted[0].runtime_actor.ok_or("first accepter")?;
+        let mut view = SessionItemView::resume(admitted[0].continuity.item_view);
+        let mut containers = ContainerViewState::default();
+        let key = ItemKey::Instance(id(90));
+        let (_, opened) = containers.apply(&mut view, PendingOpen::new_view(key),
+            Some(ContainerObservation::Container { parent: None, capacity: 8, entries: Vec::new() }),
+        ).map_err(debug)?;
+        assert!(opened.is_some());
+        let mut blocker = lock_trade_table(&h.pool, "LOCK TABLE game_item_nested_entries IN ACCESS EXCLUSIVE MODE").await?;
+        let read = crate::gameplay_transport::loop_move::observe_container(
+            owner, actor, admitted[0].item_fence, key,
+        );
+        let mut read = std::pin::pin!(read);
+        wait_for_trade_read(&h.pool, &mut blocker, read.as_mut()).await?;
+        let lane = tokio::time::timeout(std::time::Duration::from_millis(300), owner.spell_lane.acquire())
+            .await.map_err(|_| "post-trade open backpack read held the Channel lane")?
+            .map_err(|_| "unresolved writer")?;
+        // Changing the writer sequence while the read is suspended invalidates this refresh.
+        drop(lane);
+        blocker.rollback().await?;
+        assert!(read.await.is_none());
+        assert!(owner.trade_inventory_deltas(admitted[0], &mut view, Some(&mut containers)).await.is_some());
+        assert_eq!(containers.containers(), vec![key]);
+        assert!(owner.runtime.lock().await.player_control_facts(actor, admitted[0].game_session_id).is_ok());
     }
     if matches!(case, TradeReadCase::InventoryChanged) {
         let mut view = crate::gameplay_transport::item_view::SessionItemView::resume(
@@ -1669,11 +1778,11 @@ async fn trade_read_with_interleaving<T>(
     read: impl std::future::Future<Output = T>,
     change: impl std::future::Future<Output = TestResult>,
 ) -> TestResult<T> {
-    let mut blocker = lock_trade_table(h,
+    let mut blocker = lock_trade_table(&h.pool,
         "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE",
     ).await?;
     let mut read = std::pin::pin!(read);
-    wait_for_trade_read(h, &mut blocker, read.as_mut()).await?;
+    wait_for_trade_read(&h.pool, &mut blocker, read.as_mut()).await?;
     change.await?;
     blocker.rollback().await?;
     Ok(read.await)
@@ -1685,9 +1794,9 @@ async fn trade_read_without_channel_locks<T>(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     read: impl std::future::Future<Output = T>,
 ) -> TestResult<T> {
-    let mut blocker = lock_trade_table(h, "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE").await?;
+    let mut blocker = lock_trade_table(&h.pool, "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE").await?;
     let mut read = std::pin::pin!(read);
-    wait_for_trade_read(h, &mut blocker, read.as_mut()).await?;
+    wait_for_trade_read(&h.pool, &mut blocker, read.as_mut()).await?;
     assert!(owner.runtime.try_lock().is_ok(), "trade read held the channel runtime");
     assert!(
         owner.spell_lane.idle_sequence().is_some(),
@@ -1697,18 +1806,18 @@ async fn trade_read_without_channel_locks<T>(
     Ok(read.await)
 }
 
-async fn lock_trade_table<'a>(
-    h: &'a Harness,
+pub(super) async fn lock_trade_table<'a>(
+    pool: &'a sqlx::PgPool,
     lock: &'static str,
 ) -> TestResult<sqlx::Transaction<'a, sqlx::Postgres>> {
-    let mut blocker = h.pool.begin().await?;
+    let mut blocker = pool.begin().await?;
     sqlx::query(lock)
         .execute(&mut *blocker).await?;
     Ok(blocker)
 }
 
-async fn wait_for_trade_read<T>(
-    h: &Harness,
+pub(super) async fn wait_for_trade_read<T>(
+    pool: &sqlx::PgPool,
     blocker: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     read: std::pin::Pin<&mut impl std::future::Future<Output = T>>,
 ) -> TestResult<i32> {
@@ -1718,7 +1827,7 @@ async fn wait_for_trade_read<T>(
         loop {
             let waiting: Option<i32> = sqlx::query_scalar(
                 "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) LIMIT 1",
-            ).bind(blocker_pid).fetch_optional(&h.pool).await?;
+            ).bind(blocker_pid).fetch_optional(pool).await?;
             if let Some(pid) = waiting {
                 return Ok::<i32, sqlx::Error>(pid);
             }

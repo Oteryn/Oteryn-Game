@@ -89,6 +89,19 @@ pub(super) async fn apply<C: PlayerTradeContent>(
     }
     let commands = request.participants.each_ref().map(|p| p.command);
     if !snapshot::fence_pair(tx, record, node, current, &commands, request.content_digest).await? {
+        // Resume can publish a successor after dispatch sampled the first accept's
+        // fence. The original first Accept is valid at that generation as well.
+        let advanced: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions \
+              WHERE game_session_id=encode($1,'hex')::uuid AND current_generation > $2::text::numeric)",
+        )
+        .bind(current[0].game_session_id.as_bytes().as_slice())
+        .bind(current[0].connection_generation.get().to_string())
+        .fetch_one(&mut ***tx)
+        .await?;
+        if advanced {
+            return Err(DurabilityError::RootUnavailable);
+        }
         return Ok(Err(Refusal::Rejected));
     }
     if let Some((room, tiles)) = sight {

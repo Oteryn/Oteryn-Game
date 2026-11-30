@@ -157,6 +157,41 @@ pub(super) fn scenario(case: Case) -> TestResult {
                     Some(ContainerObservation::Gone)
                 ));
             }
+            let map_bag = ItemKey::MapBase {
+                bundle_digest: base.digest(),
+                placement_key: crate::map::view::placement_key(TilePos { x: 6, y: 0, floor: -7 }, 1)
+                    .ok_or("map bag placement")?,
+                reset_epoch: owner.reset_epoch,
+            };
+            for target in [field, map_bag] {
+                use super::super::player_trade_fixtures::{lock_trade_table, wait_for_trade_read};
+                owner.states.loop_ground.invalidate();
+                let mut blocker = lock_trade_table(
+                    &harness.pool, "LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE",
+                ).await?;
+                let mut observation = std::pin::pin!(owner.observe_container(deps.actor, Some(fence), target));
+                wait_for_trade_read(&harness.pool, &mut blocker, observation.as_mut()).await?;
+                assert!(owner.spell_lane.idle_sequence().is_some(), "{target:?} held the Channel lane");
+                assert!(owner.runtime.try_lock().is_ok(), "{target:?} held the runtime");
+                for x in 7..=9 {
+                    let mut runtime = owner.runtime.lock().await;
+                    let from = runtime.read_actor_position(deps.actor).map_err(debug)?;
+                    runtime.borrow_movement_position().commit_cardinal(from, MovementLocalPosition {
+                        x,
+                        ..from.position()
+                    }).map_err(debug)?;
+                }
+                blocker.rollback().await?;
+                assert!(matches!(observation.await, Some(ContainerObservation::TooFar)), "{target:?}");
+                for x in (6..=8).rev() {
+                    let mut runtime = owner.runtime.lock().await;
+                    let from = runtime.read_actor_position(deps.actor).map_err(debug)?;
+                    runtime.borrow_movement_position().commit_cardinal(from, MovementLocalPosition {
+                        x,
+                        ..from.position()
+                    }).map_err(debug)?;
+                }
+            }
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_loop_move_receipts")
                     .fetch_one(&harness.pool).await?,

@@ -10,6 +10,16 @@ from check_dispatch_pg_shards import DISPATCH, check, inventory, verify_partitio
 
 
 class CheckDispatchPgShardsTests(unittest.TestCase):
+    def test_resolver_cli_finds_trade_interleavings(self):
+        exact = ("gameplay_transport::monk_save::postgres_tests::player_trade::"
+                 "player_trade_postgres_settlement_rechecks_moved_peer")
+        result = subprocess.run(
+            [sys.executable, str(Path(checker.__file__)), "3", "--test", exact],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, r"^[1-3]/3\n$")
+
     def test_static_mount_is_primary_only(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

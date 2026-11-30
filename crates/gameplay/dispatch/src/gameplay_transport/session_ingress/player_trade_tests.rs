@@ -63,6 +63,7 @@ fn player_trade_first_accept_waits_for_terminal_preflight_and_unknown_swap_recov
         .complete_trade(
             crate::foundation::CommandRef::new(admitted.game_session_id, CommandId::new(2)?),
             oteryn_protocol_oteryn::player_trade::ResultCode::Completed,
+            || {},
         )
         .ok_or("complete original")?;
     commands
@@ -96,6 +97,7 @@ fn player_trade_first_accept_waits_for_terminal_preflight_and_unknown_swap_recov
         .complete_trade(
             crate::foundation::CommandRef::new(admitted.game_session_id, CommandId::new(3)?),
             oteryn_protocol_oteryn::player_trade::ResultCode::Rejected,
+            || {},
         )
         .ok_or("resolve refusal")?;
     {

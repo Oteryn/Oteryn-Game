@@ -188,6 +188,7 @@ CHECKS = (
         "--check",
     ],
     ["python3", "tools/content-migration/refresh_equipment_profile_pin.py", "--check"],
+    ["python3", "tools/content-migration/refresh_npc_data_pin.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/arena_completion.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/grizzly_rooms.py", "--check"],
     ["python3", "tools/content-schema/world-object-authoring/alawar_static.py", "--check"],
@@ -1262,6 +1263,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/grizzly_rooms.py"])
     for census in ("equipment", "audit_sites", "room_sites"):
         run(["python3", "tools/contracts/refresh_quest_custody_" + census + ".py"])
+    run(["python3", "tools/content-migration/refresh_npc_data_pin.py"])
     run(["python3", "tools/content-migration/refresh_equipment_profile_pin.py"])
     run(["python3", "tools/content-migration/refresh_season_creature_inventory.py"])
     # Variant evidence pins the final Claim, Item and Achievement inventories.
@@ -1299,6 +1301,7 @@ def main() -> int:
             *(path for path, _ in NOMADS_WINDOW_REPORTS),
             "apps/game-server/tests/content_npc_catalogue.rs",
             "apps/game-server/tests/content_npc_service_model.rs",
+            "deploy/synology-game/npc-data.pin.json",
         }
         changed = [
             path

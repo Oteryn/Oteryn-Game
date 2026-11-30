@@ -456,7 +456,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = super::db::begin_type2_transaction(holder, deadline).await?;
                     super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
-                    super::db::lock_admission_relations(&mut tx).await?;
+                    super::db::try_lock_admission_relations(&mut tx).await?;
                     storage::lock_occurrence(&mut tx, request.occurrence_id).await?;
                     let intent = request.binding()?;
                     if intent.len() > 32768 {
@@ -470,11 +470,11 @@ impl DurabilityRoot {
                         &mut tx, &record, &node, &current, context.0, &request, &intent, context.1,
                     )
                     .await?;
+                    let reprove = context.2.take().ok_or(DurabilityError::Unavailable)?;
+                    if let Err(refusal) = reprove()? {
+                        return Ok(Err(refusal));
+                    }
                     if result.is_ok() {
-                        let reprove = context.2.take().ok_or(DurabilityError::Unavailable)?;
-                        if let Err(refusal) = reprove()? {
-                            return Ok(Err(refusal));
-                        }
                         context.3 = true;
                         tx.commit(deadline).await?;
                     }

@@ -164,13 +164,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         wrote: &mut bool,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         use AdmissionRefusal::{Rejected, Unavailable};
-        if self
-            .states
-            .player_trades
-            .transitioning(attempt.game_session_id)
-        {
-            self.spell_lane_permit().await.ok_or(Unavailable)?;
-        }
         let mut loss_deadline = tokio::time::Instant::now()
             + std::time::Duration::from_secs(
                 u64::try_from(SAME_SESSION_GRACE_SECONDS).map_err(|_| Unavailable)?,
@@ -251,6 +244,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(Unavailable);
         }
+        retry
+            .retry_unavailable(async || {
+                if self
+                    .states
+                    .player_trades
+                    .pending_accept(lost.game_session_id)
+                {
+                    self.resolve_player_trade(lost.game_session_id)
+                        .await
+                        .map_err(resume_read_refusal)?;
+                    if self
+                        .states
+                        .player_trades
+                        .pending_accept(lost.game_session_id)
+                    {
+                        return Err(Unavailable);
+                    }
+                }
+                Ok(())
+            })
+            .await?;
         self.states
             .command_ingress
             .recover_trade_continuity(&mut lost)
@@ -819,6 +833,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.owner_now().get(),
                 );
             }
+            self.states
+                .player_trades
+                .restore_generation(session_id, successor);
             // SPELL-D8 §8.2: the Serene initialization evaluation runs in this owner step,
             // before the resumed actor's first command. An actor without spell state has none.
             let mut states = self.states.spell_states.lock().await;

@@ -22,17 +22,12 @@ pub(super) async fn observe(
     if !(-15..=0).contains(&pos.floor) || !admission.ensure_source_map_initialized().await {
         return Some(ContainerObservation::Gone);
     }
-    // The lane serializes the actor's movement and Ground projection. It is not a
-    // durable browse lock: each item move independently proves custody and its fence.
-    let _permit = admission.spell_lane_permit().await?;
+    let sequence = admission.spell_lane.idle_sequence()?;
     if !current(admission, fence).await? { return Some(ContainerObservation::Gone); }
-    if admission.states.spell_states.lock().await.is_dead(actor) {
-        return Some(ContainerObservation::Gone);
-    }
     let map = admission.bundle_map()?;
     let index = {
         let mut runtime = admission.runtime.lock().await;
-        if runtime.player_control_facts(actor, fence.game_session_id).is_err() {
+        if !super::loop_move::container_actor_current(admission, &runtime, actor, fence)? {
             return Some(ContainerObservation::Gone);
         }
         let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
@@ -52,9 +47,22 @@ pub(super) async fn observe(
     let entries = browse_projection::project(ground.overlay(), &ground.facts(&facts), native, index, pos, admission.reset_epoch)?;
     if entries.len() > usize::from(u16::MAX) { return Some(ContainerObservation::Gone); }
     // Durable custody reads may wait while reconnect advances the generation.
-    if !current(admission, fence).await?
-        || admission.runtime.lock().await.player_control_facts(actor, fence.game_session_id).is_err()
-    { return Some(ContainerObservation::Gone); }
+    let current = current(admission, fence).await?;
+    let mut runtime = admission.runtime.lock().await;
+    let _snapshot = admission.spell_lane.try_observe(sequence)?;
+    if !current || !super::loop_move::container_actor_current(admission, &runtime, actor, fence)? {
+        return Some(ContainerObservation::Gone);
+    }
+    let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
+    if at.map.overlay.base().digest() != map.overlay.base().digest()
+        || pinned_index(&runtime, admission.active_generation).is_none()
+    {
+        return Some(ContainerObservation::Gone);
+    }
+    let here = WorldTilePosition { x: at.at.x, y: at.at.y, floor: -at.at.floor };
+    if browse_rules::reach(here, position) != browse_rules::Reach::Adjacent {
+        return Some(ContainerObservation::TooFar);
+    }
     let (entries, lease) = admission.states.browse_fields.observe(
         map.overlay.base().digest(), admission.reset_epoch, pos, entries,
     )?;

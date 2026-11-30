@@ -30,9 +30,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let (_permit, _runtime) = preflight::read_retry(self.root, async || {
             let read = self.trade_read(&lives, Some(&record)).await?;
-            let fences = self.read_trade_sight(&read, &lives).await?;
-            self.trade_unchanged(&record, fences).await?;
-            self.finish_trade_read(&read, &lives).await
+            let checked = async {
+                let fences = self.read_trade_sight(&read, &lives).await?;
+                self.trade_unchanged(&record, fences).await
+            }.await;
+            let guards = self.finish_trade_read(&read, &lives).await?;
+            checked?;
+            Ok(guards)
         })
         .await
         .ok()?;
@@ -132,6 +136,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             live.revision
         };
+        let fence = admitted.item_fence?;
+        let position = {
+            let runtime = self.runtime.lock().await;
+            runtime.read_actor_position(actor).ok()?.position()
+        };
+        let sequence = self.spell_lane.idle_sequence()?;
         let inventory =
             super::super::item_move::observe_inventory(self, actor, admitted.game_session_id, view)
                 .await?;
@@ -143,10 +153,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
 
+        let current = super::super::FreshAdmissionStore::from_root(self.root.clone())
+            .current_session_at(admitted.game_session_id).await.ok()?.0;
+        if current.session_state() != super::super::GameSessionState::Active
+            || super::super::item_fence_of(current) != Some(fence)
+        {
+            return None;
+        }
         let runtime = self.runtime.lock().await;
-        runtime.owner_fence().ok()?;
-        let facts = runtime.player_control_facts(actor, admitted.game_session_id).ok()?;
-        if facts.control_loss.is_some() {
+        let _snapshot = self.spell_lane.try_observe(sequence)?;
+        if !super::super::loop_move::container_actor_current(self, &runtime, actor, fence)?
+            || runtime.read_actor_position(actor).ok()?.position() != position
+        {
             return None;
         }
         {
@@ -202,7 +220,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     async fn check_trade_observation(&self, record: &Record) -> Option<()> {
         let lives = self.trade_lives(record)?;
-        let (check, runtime) = {
+        let (check, runtime, _permit) = {
             let Ok(runtime) = self.runtime.try_lock() else {
                 return Some(());
             };
@@ -213,18 +231,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let Ok(runtime) = self.runtime.try_lock() else {
                         return Some(());
                     };
-                    if self.validate_trade_read(&runtime, &read, &lives).is_err() {
+                    let Ok(permit) = self.prove_trade_read(&runtime, &read, &lives) else {
                         return Some(());
-                    }
+                    };
                     let check = check.and_then(|()| {
                         for leaf in record.offers.iter().flatten() {
                             self.trade_projection(&runtime, leaf)?;
                         }
                         Ok(())
                     });
-                    (check, runtime)
+                    (check, runtime, Some(permit))
                 }
-                Err(reason) => (Err(reason), runtime),
+                Err(reason) => (Err(reason), runtime, None),
             }
         };
         let mut book = self.states.player_trades.0.lock().ok()?;

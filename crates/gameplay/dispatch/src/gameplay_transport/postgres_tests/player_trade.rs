@@ -49,12 +49,15 @@ macro_rules! interleaving_case {
 }
 
 interleaving_case!(player_trade_postgres_offer_rechecks_moved_peer, OfferChanged);
+interleaving_case!(player_trade_postgres_offer_rechecks_recipient_backpack, OfferCustodyChanged);
 interleaving_case!(player_trade_postgres_counter_rechecks_cancelled_offer, CounterChanged);
 interleaving_case!(player_trade_postgres_look_rechecks_cancelled_pair, LookChanged);
 interleaving_case!(player_trade_postgres_accept_rechecks_cancelled_pair, AcceptChanged);
 interleaving_case!(player_trade_postgres_inspection_rechecks_cancelled_pair, InspectionChanged);
 interleaving_case!(player_trade_postgres_observation_rechecks_cancelled_pair, ObservationChanged);
 interleaving_case!(player_trade_postgres_settlement_rechecks_moved_peer, SettlementChanged);
+interleaving_case!(player_trade_postgres_settlement_rechecks_current_in_range_path, SettlementInRange);
+interleaving_case!(player_trade_postgres_refresh_yields_lane_with_open_backpack, OpenBackpackRefresh);
 interleaving_case!(player_trade_postgres_recovery_rechecks_moved_peer, RecoveryChanged);
 interleaving_case!(player_trade_postgres_inventory_rechecks_delivered_revision, InventoryChanged);
 
@@ -62,3 +65,5 @@ interleaving_case!(player_trade_postgres_open_rechecks_removed_actor, OpenChange
 interleaving_case!(player_trade_postgres_cancel_rechecks_removed_actor, CancelChanged);
 
 interleaving_case!(player_trade_postgres_cancelled_statement_retries_exchange, SettlementBusy);
+
+interleaving_case!(player_trade_postgres_resume_recovers_unacknowledged_exchange, ResumeReceipt);

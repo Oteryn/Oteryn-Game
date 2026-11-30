@@ -8,7 +8,7 @@ pub(super) async fn observe(
     target: ItemKey,
 ) -> Option<ContainerObservation> {
     let fence = fence?;
-    let _permit = admission.spell_lane_permit().await?;
+    let sequence = admission.spell_lane.idle_sequence()?;
     let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
     let current = sessions
         .current_session_at(fence.game_session_id)
@@ -35,10 +35,7 @@ pub(super) async fn observe(
     };
     let (at, index) = {
         let mut runtime = admission.runtime.lock().await;
-        if runtime
-            .player_control_facts(actor, fence.game_session_id)
-            .is_err()
-        {
+        if !container_actor_current(admission, &runtime, actor, fence)? {
             return Some(ContainerObservation::Gone);
         }
         let index = pinned_index(&runtime, admission.active_generation)?;
@@ -122,16 +119,25 @@ pub(super) async fn observe(
         .await
         .ok()?
         .0;
+    let mut runtime = admission.runtime.lock().await;
+    let _snapshot = admission.spell_lane.try_observe(sequence)?;
     if current.session_state() != super::super::GameSessionState::Active
         || super::super::item_fence_of(current) != Some(fence)
-        || admission
-            .runtime
-            .lock()
-            .await
-            .player_control_facts(actor, fence.game_session_id)
-            .is_err()
+        || !container_actor_current(admission, &runtime, actor, fence)?
     {
         return Some(ContainerObservation::Gone);
+    }
+    let at = super::super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
+    if at.map.overlay.base().digest() != bundle_digest
+        || pinned_index(&runtime, admission.active_generation).is_none()
+    {
+        return Some(ContainerObservation::Gone);
+    }
+    if !in_reach(
+        (at.at.x, at.at.y, at.at.floor),
+        (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)),
+    ) {
+        return Some(ContainerObservation::TooFar);
     }
     Some(ContainerObservation::Container {
         parent,

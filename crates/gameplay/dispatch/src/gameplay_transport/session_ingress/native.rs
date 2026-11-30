@@ -36,6 +36,16 @@ impl SessionIngress {
         rejected: bool,
         payload: &[u8],
     ) -> Option<()> {
+        self.complete_reconciled_with(command, rejected, payload, || {})
+    }
+
+    pub(super) fn complete_reconciled_with(
+        &mut self,
+        command: CommandId,
+        rejected: bool,
+        payload: &[u8],
+        effect: impl FnOnce(),
+    ) -> Option<()> {
         let pending = self.pending_delivery?;
         if pending.command != command.get() {
             return None;
@@ -55,7 +65,7 @@ impl SessionIngress {
         let digest = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(&frame));
         let outcome =
             TerminalSemanticOutcome::new("command-result", &digest, pending.sequence).ok()?;
-        self.ingress.terminalize(command, outcome, || {}).ok()?;
+        self.ingress.terminalize(command, outcome, effect).ok()?;
         self.retained = Some(frame);
         self.result_sequence_floor = pending.sequence;
         self.pending_delivery = None;

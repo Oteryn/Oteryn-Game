@@ -257,12 +257,24 @@ impl SessionCommands {
         &self,
         command: crate::foundation::CommandRef,
         code: oteryn_protocol_oteryn::player_trade::ResultCode,
+        effect: impl FnOnce(),
     ) -> Option<()> {
-        self.complete_reconciled(
-            command,
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        state.complete_reconciled_with(
+            command.command_id(),
             code == oteryn_protocol_oteryn::player_trade::ResultCode::Rejected,
             &code.payload(),
+            effect,
         )
+    }
+
+    pub(super) fn active(&self, session: GameSessionId) -> bool {
+        self.0.lock().map_or(true, |commands| {
+            commands
+                .get(&session)
+                .is_some_and(|state| state.lock().map_or(true, |state| state.active))
+        })
     }
 
     /// The callback owner has reconciled this exact original USE against its durable receipt.

@@ -12,7 +12,7 @@
 //!   `map_revision` is not the bundle's, or whose definition the pinned index does not name, is
 //!   not shown. A failed durable read fails the map view closed.
 //! - **Containers (capability 14).** [`observe_container`] reads carried containers and proven
-//!   Ground container trees within one tile on the actor's floor, under the Channel lane.
+//!   Ground container trees within one tile on the actor's floor, with detached storage reads.
 
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
@@ -38,7 +38,7 @@ use crate::durability::item_loop_move::{
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemDefinitionFacts};
-use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use crate::map::WorldBase;
 use crate::map::overlay::{AddedItem, ChannelOverlay, EntryId, TilePos, map_revision};
 use crate::map::view::{self, EntryFacts, MapFacts};
@@ -1760,6 +1760,27 @@ pub(super) async fn observe_container_with_house_capacity(
         .await
 }
 
+pub(super) fn container_actor_current(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+) -> Option<bool> {
+    let spells = admission.states.spell_states.try_lock().ok()?;
+    if spells.has_pending_spell_commit(actor, fence.game_session_id) {
+        return None;
+    }
+    let binding = runtime.binding();
+    Some(
+        binding.runtime_scope() == fence.runtime_scope
+            && binding.scope_generation() == fence.scope_ownership_generation
+            && !spells.is_dead(actor)
+            && runtime
+                .player_control_facts(actor, fence.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_none()),
+    )
+}
+
 async fn observe_container_with_house_capacity_inner(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -1795,22 +1816,14 @@ async fn observe_container_with_house_capacity_inner(
         return None;
     };
     let fence = fence?;
-    // Retain the Channel lane across current position and durable custody reads.
-    // The resulting view is historical data, never permission for a later write.
-    let _permit = admission.spell_lane_permit().await?;
-    if admission
-        .runtime
-        .lock()
-        .await
-        .player_control_facts(actor, fence.game_session_id)
-        .is_err()
-    {
-        return Some(ContainerObservation::Gone);
-    }
-    let index = pinned_index(
-        &*admission.runtime.lock().await,
-        admission.active_generation,
-    )?;
+    let sequence = admission.spell_lane.idle_sequence()?;
+    let index = {
+        let runtime = admission.runtime.lock().await;
+        if !container_actor_current(admission, &runtime, actor, fence)? {
+            return Some(ContainerObservation::Gone);
+        }
+        pinned_index(&runtime, admission.active_generation)?
+    };
     let native = admission.active_generation?.native_gameplay()?;
     let carried = admission
         .root
@@ -1819,8 +1832,8 @@ async fn observe_container_with_house_capacity_inner(
         .ok()?;
     let is_carried = carried.is_some();
     let mut browse_parent = None;
-    let (read, reachable) = if let Some(read) = carried {
-        (read, true)
+    let (read, ground_cell) = if let Some(read) = carried {
+        (read, None)
     } else {
         // Carried views use the Character owner's custody read, including for
         // sessions admitted without a fresh-admission receipt. Only the new
@@ -1835,7 +1848,7 @@ async fn observe_container_with_house_capacity_inner(
         {
             return Some(ContainerObservation::Gone);
         }
-        let (base, at, content_revision, placement_context) = {
+        let (base, content_revision, placement_context) = {
             let mut runtime = admission.runtime.lock().await;
             let pin = runtime.content_pin();
             let content_revision = sha256_revision(pin.server_artifact_digest());
@@ -1843,7 +1856,6 @@ async fn observe_container_with_house_capacity_inner(
             let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
             (
                 at.map.overlay.base().clone(),
-                (at.at.x, at.at.y, at.at.floor),
                 content_revision,
                 placement_context,
             )
@@ -1865,10 +1877,6 @@ async fn observe_container_with_house_capacity_inner(
             y: i32::from(cell.y),
             floor: -i16::from(cell.floor),
         });
-        let reachable = in_reach(
-            at,
-            (i32::from(cell.x), i32::from(cell.y), i16::from(cell.floor)),
-        );
         let Some(read) = admission
             .root
             .read_item_loop_ground_container(
@@ -1892,7 +1900,7 @@ async fn observe_container_with_house_capacity_inner(
         else {
             return Some(ContainerObservation::Gone);
         };
-        (read, reachable)
+        (read, Some((base.digest(), cell)))
     };
     // Ground custody reads can wait on physical item/location locks while
     // reconnect advances the durable session. Recheck before publishing.
@@ -1908,14 +1916,24 @@ async fn observe_container_with_house_capacity_inner(
             return Some(ContainerObservation::Gone);
         }
     }
-    if admission
-        .runtime
-        .lock()
-        .await
-        .player_control_facts(actor, fence.game_session_id)
-        .is_err()
+    let mut runtime = admission.runtime.lock().await;
+    let _snapshot = admission.spell_lane.try_observe(sequence)?;
+    if !container_actor_current(admission, &runtime, actor, fence)?
+        || pinned_index(&runtime, admission.active_generation).is_none()
     {
         return Some(ContainerObservation::Gone);
+    }
+    if let Some((digest, cell)) = ground_cell {
+        let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
+        if at.map.overlay.base().digest() != digest {
+            return Some(ContainerObservation::Gone);
+        }
+        if !in_reach(
+            (at.at.x, at.at.y, at.at.floor),
+            (i32::from(cell.x), i32::from(cell.y), i16::from(cell.floor)),
+        ) {
+            return Some(ContainerObservation::TooFar);
+        }
     }
     let capacity = generation_item_facts(native, &read.container.definition)
         .ok()
@@ -1930,9 +1948,6 @@ async fn observe_container_with_house_capacity_inner(
             ContainerObservation::Gone
         });
     };
-    if !reachable {
-        return Some(ContainerObservation::TooFar);
-    }
     let entries = read
         .entries
         .iter()

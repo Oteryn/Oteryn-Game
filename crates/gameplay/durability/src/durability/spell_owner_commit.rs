@@ -110,6 +110,13 @@ impl SpellLane {
         Some(guard.sequence)
     }
 
+    /// Stabilize an idle snapshot for synchronous publication without opening a writer epoch.
+    pub fn try_observe(&self, sequence: u64) -> Option<SpellLanePermit> {
+        let guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        let permit = SpellLanePermit { scope: self.scope, guard };
+        (permit.sequence() == sequence && !permit.has_unresolved()).then_some(permit)
+    }
+
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {
