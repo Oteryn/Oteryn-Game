@@ -12,6 +12,7 @@ pub(super) fn for_template(
         .room()
         .source_world()
         .map_or(1, |world| world.cell_count().max(1));
+    let creatures = creatures.max(template.library_creature_slots());
     template
         .maximum_players()
         .checked_add(creatures)

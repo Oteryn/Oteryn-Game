@@ -360,3 +360,59 @@ mod range_cost {
         assert!(lookup < scan / 4, "viewport {lookup:?}, full scan {scan:?}");
     }
 }
+
+pub(in crate::bevy_shell::game_ui) fn assert_local_marker_shapes(app: &mut App) {
+    for (label, expected_rows, palette) in [
+        ("Skull", [15, 9, 15, 6], 214),
+        ("Red north", [6, 15, 6, 6], 180),
+        ("Red south", [6, 6, 15, 6], 180),
+    ] {
+        let mut query = app.world_mut().query::<(&Text, &ChildOf)>();
+        let world = app.world();
+        let children = query
+            .iter(world)
+            .find(|(text, _)| text.0.ends_with(label))
+            .and_then(|(_, parent)| world.get::<Children>(parent.parent()))
+            .into_iter()
+            .flatten()
+            .find_map(|child| world.get::<Children>(*child));
+        let mut rows = [0; 4];
+        for child in children.into_iter().flatten() {
+            if let (Some(node), Some(color)) = (
+                world.get::<Node>(*child),
+                world.get::<BackgroundColor>(*child),
+            ) && let (Val::Px(x), Val::Px(y)) = (node.left, node.top)
+            {
+                assert_eq!(color.0, super::super::minimap::palette_color(palette));
+                rows[(y / 2.) as usize] |= 8 >> (x / 2.) as usize;
+            }
+        }
+        assert_eq!(rows, expected_rows, "{label}");
+    }
+}
+
+#[test]
+fn satellite_map_renders_shared_local_marker_shapes_and_palettes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut owner = host()?;
+    let view = &mut owner.play.as_mut().ok_or("play")?.view;
+    for (x, label, id) in [
+        (100, "Skull", 12),
+        (120, "Red north", 14),
+        (140, "Red south", 15),
+    ] {
+        view.edit_minimap_marker((x, 100, 7), label.into(), id)?;
+    }
+    owner.route_input(&[chord()?], false);
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    assert_local_marker_shapes(&mut app);
+    Ok(())
+}
