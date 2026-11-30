@@ -477,9 +477,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// database await holds these guards; a task must be visible before a later death can
     /// capture it. The durable owner also rejects a task run restarted after this revision.
     pub(super) async fn refresh_grizzly_kill_snapshot(&self, session: GameSessionId) {
+        // Clone the shared queue before taking the runtime for the snapshot.
+        let kills = self.states.attack.lock().await.kills().clone();
         let runtime = self.runtime.lock().await;
-        self.refresh_grizzly_kill_snapshot_in_runtime(&runtime, session)
-            .await;
+        self.install_grizzly_kill_snapshot(&runtime, session, &kills);
     }
 
     /// Publish capture eligibility while the callback already holds the runtime owner.
@@ -488,9 +489,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         runtime: &ChannelRuntimeV1,
         session: GameSessionId,
     ) {
-        let (snapshot, hit_snapshot) = self.grizzly_kill_snapshots_in_turn(runtime, session);
         let attack = self.states.attack.lock().await;
-        let Ok(mut cache) = attack.kills().1.lock() else {
+        self.install_grizzly_kill_snapshot(runtime, session, attack.kills());
+    }
+
+    fn install_grizzly_kill_snapshot(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        session: GameSessionId,
+        kills: &super::kill_reward::KillSettlementQueue,
+    ) {
+        let (snapshot, hit_snapshot) = self.grizzly_kill_snapshots_in_turn(runtime, session);
+        let Ok(mut cache) = kills.1.lock() else {
             return;
         };
         if !cache.hits.install(runtime, session, hit_snapshot) {

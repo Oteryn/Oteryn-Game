@@ -32,6 +32,7 @@ mod phase;
 mod rafzane_elevator;
 mod reward_door;
 mod rewards;
+mod rookie;
 mod rotten_flame;
 mod scene;
 mod scene_actors;
@@ -132,6 +133,8 @@ pub(super) struct PendingCallbacks {
     pub(super) reward_claims_fixture: OnceLock<Vec<String>>,
     #[cfg(test)]
     pub(super) interrupt_after_commit: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    pub(super) rookie_revision_wait: tokio::sync::Notify,
     #[cfg(test)]
     pub(super) shared_switch_occurred_test: std::sync::Mutex<Option<i64>>,
 }
@@ -770,10 +773,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // replays when the current account gate is closed.
             let _ = self.session_premium_gate(session).await;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
-            return false;
-        };
         for pending in pending {
+            let rookie = world_callbacks::is_rookie_mission02_use(&pending.callback);
+            let permit = if rookie {
+                None
+            } else {
+                let Some(permit) = self.spell_lane_permit().await else {
+                    return false;
+                };
+                Some(permit)
+            };
             let QuestCause::Use(command) = pending.cause else {
                 return false;
             };
@@ -819,6 +828,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
             let flame = pending.flame.clone();
             let outcome = if let Some(input) = pending.flame {
+                let Some(permit) = permit.as_ref() else {
+                    return false;
+                };
                 slot.commit_rotten_flame_use(
                     self.root,
                     self.character,
@@ -826,7 +838,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     input,
                     std::sync::Arc::clone(catalogue),
-                    &permit,
+                    permit,
                 )
                 .await
             } else {
@@ -840,7 +852,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         cause: pending.cause,
                     },
                     std::sync::Arc::clone(catalogue),
-                    &permit,
+                    permit.as_ref(),
                     context,
                     self.active_generation
                         .and_then(|generation| generation.native_gameplay()),
@@ -849,7 +861,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             };
-            let disposition = match outcome {
+            let disposition = match &outcome {
 
                 Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => UseDisposition::Committed,
                 Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_)) => return false,
@@ -865,15 +877,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return false;
             }
-            let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
-                return false;
-            };
-            if disposition == UseDisposition::Committed {
-                if let Some(record) = records.get_mut(&pending.session) {
-                    record.ingress_settled = true;
+            {
+                let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
+                    return false;
+                };
+                if disposition == UseDisposition::Committed && !rookie {
+                    if let Some(record) = records.get_mut(&pending.session) {
+                        record.ingress_settled = true;
+                    }
+                } else {
+                    records.remove(&pending.session);
                 }
-            } else {
-                records.remove(&pending.session);
+            }
+            if rookie {
+                let fresh = matches!(&outcome, Ok(QuestTransitionOutcome::Committed(_)));
+                if let Ok(
+                    QuestTransitionOutcome::Committed(committed)
+                    | QuestTransitionOutcome::AlreadyCommitted(committed),
+                ) = outcome
+                {
+                    self.states.loop_ground.invalidate();
+                    let current_session = {
+                        let runtime = self.runtime.lock().await;
+                        if rookie::session_is_current(&runtime, pending.actor, fence) {
+                            self.apply_committed_quest_copy(pending.session, fresh, &committed);
+                            self.schedule_quest_refresh(pending.session);
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    drop(slot);
+                    if current_session {
+                        self.refresh_grizzly_kill_snapshot(pending.session).await;
+                        self.refresh_native_objective_snapshot(pending.session)
+                            .await;
+                    }
+                }
             }
         }
         true
@@ -1208,6 +1248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         optional_pvp,
                         None,
                         pending.selected_tool.as_ref(),
+                        None,
                         None,
                     ))
                     .await
@@ -1546,30 +1587,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let deadline = selection_deadline
             .unwrap_or_else(|| tokio::time::Instant::now() + std::time::Duration::from_secs(10));
         let publication = std::sync::atomic::AtomicBool::new(false);
+        let rookie = world_callbacks::is_rookie_mission02_use(&callback.key);
         let result = finish_quest_use(deadline, &publication, async {
-            let permit = match selection_permit {
-                Some(permit) => permit,
-                None => match self.spell_lane_permit().await {
-                    Some(permit) => permit,
-                    None => return UseDisposition::Rejected,
-                },
+            let rookie_fence = if rookie {
+                let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id).await else {
+                    return UseDisposition::Rejected;
+                };
+                Some(fence)
+            } else {
+                None
             };
-            let fence = if character_fence_required(callback) {
-                self.current_quest_fence(command.game_session_id).await.ok().flatten()
-            } else { None };
-            if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
-                return UseDisposition::Rejected;
-            }
-            let mut slot = match fence {
-                Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
-                None => None,
+            let (permit, fence, mut slot) = loop {
+                let permit = match selection_permit.take() {
+                    Some(permit) => permit,
+                    None => match self.spell_lane_permit().await {
+                        Some(permit) => permit,
+                        None => return UseDisposition::Rejected,
+                    },
+                };
+                let fence = if !rookie && character_fence_required(callback) {
+                    self.current_quest_fence(command.game_session_id).await.ok().flatten()
+                } else {
+                    rookie_fence
+                };
+                if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
+                    return UseDisposition::Rejected;
+                }
+                let slot = match fence {
+                    Some(f) if rookie => {
+                        let Some(slot) = self.revision_sequencer.try_acquire(f.character_id) else {
+                            // Keep lane-before-slot ordering without holding the lane
+                            // while a Character checkpoint or other writer owns the slot.
+                            drop(permit);
+                            #[cfg(test)]
+                            self.states.quest_callbacks.rookie_revision_wait.notify_one();
+                            drop(self.revision_sequencer.acquire(f.character_id).await);
+                            continue;
+                        };
+                        Some(slot)
+                    }
+                    Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
+                    None => None,
+                };
+                break (permit, fence, slot);
             };
             let observation=match self.observe_stateless_world_callback(
                 &permit,fence,actor,command.game_session_id,map,callback,resolved.placement_key,target.expected_revision,None,
             ).await {Ok(observation)=>observation,Err(disposition)=>return disposition};
-            let optional_pvp = self
-                .special_movement_policy(&permit, actor, command.game_session_id)
-                .await;
+            let optional_pvp = if rookie {
+                // These placements never move an actor or consult the field policy.
+                None
+            } else {
+                self.special_movement_policy(&permit, actor, command.game_session_id).await
+            };
             let read_only_gate = if callback.is_read_only() {
                 let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) else {
                     return UseDisposition::Rejected;
@@ -1659,6 +1729,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let mut scene_publication = None;
+            let mut rookie_publication = None;
             let original_use = CommandRef::new(command.game_session_id, id);
             let result = Box::pin(self.execute_quest_callback(
                 &permit,
@@ -1678,10 +1749,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 read_only_gate.as_ref(),
                 selected_tool.as_ref(),
                 scene_items.as_ref().map(|_| &mut scene_publication),
+                Some(&mut rookie_publication),
             ))
             .await;
             drop(states);
             drop(runtime);
+            if let Some(staged) = rookie_publication {
+                let (Some(fence), Some(slot)) = (fence, slot) else {
+                    return UseDisposition::Rejected;
+                };
+                publication.store(true, std::sync::atomic::Ordering::Relaxed);
+                drop(permit);
+                return Box::pin(self.commit_rookie_use(map, callback, fence, slot, staged)).await;
+            }
             drop(slot);
             if let (Some(items), Some(scene)) = (scene_items, scene_publication) {
                 return self.commit_scene_items(
@@ -1973,6 +2053,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         observation.as_ref(),
                         optional_pvp,
                         read_only_gate.as_ref(),
+                        None,
                         None,
                         None,
                     ))

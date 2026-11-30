@@ -1,6 +1,8 @@
 //! Clock-only callbacks still require the personal fenced writer.
 use super::Callback;
 
+pub(super) mod m09_rookie;
+
 impl Callback {
     /// The native amphora ring is a fenced physical STEP reward, never a command grant.
     pub fn has_fenced_step_reward(&self) -> bool {

@@ -26,7 +26,7 @@ impl DurabilityRoot {
             fence,
             request,
             catalogue,
-            Some((permit, context.into(), native)),
+            Some((Some(permit), context.into(), native)),
             None,
             None,
             None,

@@ -113,6 +113,8 @@ IDS |= CORPSE_IDS
 IDS |= {3537, 3543, 3587, 3589, 3590, 3593, 11544}
 # M36: exact Rock Steady collection hand-ins from the pinned NPC source.
 IDS |= {14021, 14022, 14023}
+# Rookie Guard mission 02 stone piles grant a carried heavy stone.
+IDS |= {12724}
 # Vascalir's source-authored mission 11 grants this ordinary flask with 3054.
 IDS |= {12785}
 # QN4 Cursed Crystal actions_MedusaOil.lua:2-4 uses these plain carried ingredients.

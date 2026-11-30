@@ -146,7 +146,10 @@ impl RevisionSlot {
 
     /// Preserve an exact selected source through cursor retries.
     #[allow(clippy::too_many_arguments)]
-    pub async fn commit_world_callback_with_items_selected<G: super::quest_state::grizzly::GrizzlyPremiumGate>(
+    pub async fn commit_world_callback_with_items_selected<
+        'permit,
+        G: super::quest_state::grizzly::GrizzlyPremiumGate,
+    >(
         &mut self,
         root: &DurabilityRoot,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -154,12 +157,13 @@ impl RevisionSlot {
         fence: CurrentCharacterGameplayFence,
         request: QuestTransitionRequest,
         catalogue: std::sync::Arc<QuestStateCatalogue>,
-        permit: &super::spell_owner_commit::SpellLanePermit,
+        permit: impl Into<Option<&'permit super::spell_owner_commit::SpellLanePermit>>,
         context: super::quest_world_callback::QuestWorldToolContext,
         native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
         admission: Option<super::reward_claim_mint::QuestRewardAdmission<'_>>,
         gate: &G,
     ) -> Result<QuestTransitionOutcome, CharacterProgressionError> {
+        let permit = permit.into();
         self.sequenced(
             root_revision(root, authority),
             fence,

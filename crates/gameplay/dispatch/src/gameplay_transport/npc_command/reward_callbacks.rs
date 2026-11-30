@@ -44,6 +44,8 @@ pub(super) struct Offer {
     reply: Vec<String>,
     #[serde(default)]
     minimum_level: Option<u32>,
+    #[serde(default)]
+    maximum_level: Option<u32>,
     #[serde(default, alias = "premium")]
     requires_premium: Option<bool>,
     #[serde(default)]
@@ -206,8 +208,9 @@ pub(super) fn prepare(
                         .iter()
                         .any(|gate| gate.track == EROTH_LEGACY_TRACK)
             });
-            let meets_level = |minimum: Option<u32>| {
-                minimum.is_none_or(|minimum| inventory.is_some_and(|facts| facts.level >= minimum))
+            let meets_level = |minimum: Option<u32>, maximum: Option<u32>| {
+                minimum.is_none_or(|min| inventory.is_some_and(|facts| facts.level >= min))
+                    && maximum.is_none_or(|max| inventory.is_some_and(|facts| facts.level <= max))
             };
             let mut refusal = |lines: &[String]| {
                 refused = !lines.is_empty();
@@ -281,7 +284,7 @@ pub(super) fn prepare(
                     if selected.next().is_some() {
                         return None;
                     }
-                    if !meets_level(callback.minimum_level)
+                    if !meets_level(callback.minimum_level, callback.maximum_level)
                         && let Some(choice) = refusal(&callback.failure_reply)
                     {
                         return Some(choice);
@@ -349,7 +352,7 @@ pub(super) fn prepare(
                     && carried_matches(c)
                     && account_matches(c)
             }) {
-                if !meets_level(offer.minimum_level) {
+                if !meets_level(offer.minimum_level, offer.maximum_level) {
                     return refusal(&offer.failure_reply);
                 }
                 return Some(Choice {
@@ -421,7 +424,7 @@ pub(super) fn prepare(
                 }
                 return None;
             }
-            if (!meets_level(callback.minimum_level)
+            if (!meets_level(callback.minimum_level, callback.maximum_level)
                 || !callback
                     .inventory
                     .iter()
@@ -439,6 +442,67 @@ pub(super) fn prepare(
         },
     );
     step.map(|step| step.with_failure_reply(failure_reply).with_refusal(refused))
+}
+
+#[cfg(test)]
+#[test]
+fn rookgaard_mission_two_cooldown_and_threshold() -> Result<(), String> {
+    use oteryn_gameplay_quests::quest::{QuestRefusal, QuestTransition, admission_binding, loader};
+    use std::collections::BTreeMap;
+
+    let loaded = loader::load_embedded_quest_state("rookgaard-mission-two")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let transition = |key, world| {
+        let transition = catalogue
+            .transition(key)
+            .ok_or_else(|| format!("missing {key}"))?;
+        admission_binding::validate_for_catalogue(catalogue, transition, world)?;
+        Ok::<_, String>(transition)
+    };
+    let pile = transition("oteryn:quest-callback/m09-rookie-stone-pile", true)?;
+    let other_pile = transition("oteryn:quest-callback/m09-rookie-stone-pile-east", true)?;
+    let start = transition("oteryn:quest-reward/m09-rookie-mission02-start", false)?;
+    let bar = transition("oteryn:quest-callback/m09-rookie-load-bar-5597", true)?;
+    let bar_other_part = transition("oteryn:quest-callback/m09-rookie-load-bar-5598", true)?;
+    let shop = transition("oteryn:quest-callback/m09-rookie-load-shop-5597", true)?;
+    let report = transition("oteryn:quest-reward/m09-rookie-mission02-report", false)?;
+
+    // https://tibia.fandom.com/wiki/Heavy_Stone
+    const COOLDOWN_SECONDS: i64 = 60;
+    let now = COOLDOWN_SECONDS;
+    let mut stored = BTreeMap::new();
+    let apply = |stored: &mut BTreeMap<_, _>, transition: &QuestTransition, now| {
+        let changes = catalogue
+            .evaluate(transition, stored, now)
+            .map_err(|error| format!("{}: {error:?}", transition.key))?;
+        stored.extend(
+            changes
+                .into_iter()
+                .map(|change| (change.track, change.after)),
+        );
+        Ok::<_, String>(())
+    };
+
+    apply(&mut stored, start, now)?;
+    apply(&mut stored, pile, now)?;
+    assert_eq!(
+        catalogue.evaluate(other_pile, &stored, now + COOLDOWN_SECONDS - 1),
+        Err(QuestRefusal::StageMismatch)
+    );
+    apply(&mut stored, bar, now)?;
+    assert_eq!(
+        catalogue.evaluate(report, &stored, now),
+        Err(QuestRefusal::StageMismatch)
+    );
+    apply(&mut stored, other_pile, now + COOLDOWN_SECONDS)?;
+    assert_eq!(
+        catalogue.evaluate(bar_other_part, &stored, now + COOLDOWN_SECONDS),
+        Err(QuestRefusal::StageMismatch)
+    );
+    apply(&mut stored, shop, now + COOLDOWN_SECONDS)?;
+    apply(&mut stored, report, now + COOLDOWN_SECONDS)?;
+    Ok(())
 }
 
 #[cfg(test)]

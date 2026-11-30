@@ -1,4 +1,4 @@
-"""Source-bounded Rookie Guard multi-output grant; no journey completion claim.
+"""Source-bounded Rookie Guard missions and treasure grants.
 
 Vascalir's mission 11 acceptance, Crystal 9f5a72c, grants both Items after the
 second yes. The separate map mark remains outside this item participant.
@@ -11,6 +11,46 @@ ROOT = Path(__file__).resolve().parents[3]
 TRACK = 'oteryn:quest-progress/quest/u9_1/the_rookie_guard/'
 SOURCE = ('https://raw.githubusercontent.com/zimbadev/crystalserver/'
           '9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d/data-global/npc/vascalir.lua')
+
+
+def mission02():
+    npc = 'oteryn:npc.vascalir'
+    quest = 'oteryn:quest.the_rookie_guard_quest'
+    key = 'oteryn:quest-reward/m09-rookie-mission02-'
+    wiki = 'https://www.tibiawiki.com.br/index.php?title=The_Rookie_Guard_Quest&oldid=433575'
+    crystal = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:'
+    unstarted = {'track': TRACK+'mission02', 'minimum': -1, 'maximum': -1, 'set': 1}
+    report = {
+        'key': key+'report', 'quest': quest, 'npc': npc, 'topic': 0, 'next_topic': 0,
+        'keywords': ['yes'],
+        'storage': [{'track': TRACK+'mission02', 'minimum': 4, 'maximum': 4, 'set': 5}],
+        'take': [], 'give': {'item': 'oteryn:item.tibia.i3426', 'count': 1, 'contents': []},
+        'outfit': None, 'achievement': None,
+        'reply': ["Thank you for reinforcing Rookgaard's defences. Take this studded shield."],
+        'sources': [wiki, crystal+'254-267'],
+        'failure_reply': ['Load two different catapults before you report back.'],
+    }
+    starts, offers = [], []
+    # Vascalir checks level only when the questline itself is unstarted.
+    for suffix, minimum, maximum, level_gate in [
+            ('start', -1, -1, {'maximum_level': 5}), ('resume', 0, 1, {})]:
+        questline = {'track': TRACK+'questline', 'minimum': minimum, 'maximum': maximum, 'set': 1}
+        storage = [unstarted, questline]
+        starts.append({
+            'key': key+suffix, 'quest': quest, 'npc': npc, 'topic': 2, 'next_topic': 0,
+            'keywords': ['yes'], 'storage': storage, **level_gate, 'take': [], 'give': None,
+            'outfit': None, 'achievement': None,
+            'reply': ['Take heavy stones from the barn cellar and load two different catapults on the rooftops.'],
+            'sources': [wiki, crystal+'64-66', crystal+'212-235'],
+        })
+        offers.append({
+            'npc': npc, 'keywords': ['yes', 'mission'], 'topic': 0, 'next_topic': 2,
+            'storage': [dict(guard, preserve=True) for guard in storage],
+            **level_gate,
+            **({'failure_reply': ['You are already too experienced to start this quest.']} if level_gate else {}),
+            'reply': ["Will you help reinforce Rookgaard's defences?"],
+        })
+    return [report, *starts], offers
 
 
 def outputs():
@@ -65,10 +105,12 @@ def outputs():
         'effects': {},
     }
     chests.append(recovery)
+    rookie_callbacks, rookie_offers = mission02()
     return {
         'content/quests/npc-callbacks/m09-rookie.json':
-            {'schema': 1, 'callbacks': [callback]},
-        'content/quests/npc-offers/m09-rookie.json': {'schema': 1, 'offers': [offer]},
+            {'schema': 1, 'callbacks': [*rookie_callbacks, callback]},
+        # Vascalir's first eligible 'yes' offer must preserve Mission 11's topic.
+        'content/quests/npc-offers/m09-rookie.json': {'schema': 1, 'offers': [offer, *rookie_offers]},
         'content/quests/world-callbacks/m09-treasure.json':
             {'schema': 1, 'callbacks': chests},
         'content/dialogues/quests/m09-rookie-greetings.json': {'schema': 1, 'npcs': [{

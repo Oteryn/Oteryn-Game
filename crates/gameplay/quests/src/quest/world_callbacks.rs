@@ -49,6 +49,13 @@ pub use character_requirements::CharacterRequirements;
 mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
+
+/// Mission 02 USE owns personal carried custody and no shared World items.
+pub fn is_rookie_mission02_use(key: &str) -> bool {
+    key.strip_prefix("oteryn:quest-callback/m09-rookie-")
+        .is_some_and(|key| key.starts_with("stone-pile") || key.starts_with("load-"))
+}
+
 mod completed_quests;
 mod counter_initials;
 #[cfg(test)]
@@ -792,6 +799,7 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/engenc2-cults.json"
     ))?);
+    callbacks.extend(clock::m09_rookie::callbacks()?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/m09-treasure.json"
     ))?);

@@ -47,24 +47,41 @@ class M09Rewards(unittest.TestCase):
         tracks = {t['key']: t for q in json.loads(
             (m.ROOT/'content/quests/missions/quest-state.json').read_bytes())['quests']
                   for t in q['tracks']}
-        for guard in document['callbacks'][0]['storage']:
-            track = tracks[guard['track']]
-            self.assertLessEqual(track['min'], guard['minimum'])
-            self.assertGreaterEqual(track['max'], max(guard['maximum'], guard['set']))
+        for callback in document['callbacks']:
+            for guard in callback['storage']:
+                track = tracks[guard['track']]
+                self.assertLessEqual(track['min'], guard['minimum'])
+                self.assertGreaterEqual(track['max'], max(guard['maximum'], guard['set']))
         self.assertEqual(tracks[m.TRACK+'mission11']['initial'], -1)
+
+    def test_rookie_authoring_validates_level_range(self):
+        document = m.outputs()['content/quests/npc-callbacks/m09-rookie.json']
+        start = next(c for c in document['callbacks'] if c['key'].endswith('mission02-start'))
+        cap = start['maximum_level']
+        start['minimum_level'] = cap
+        qengine_rewards.validate_callbacks(document)
+        start['minimum_level'] = cap + 1
+        with self.assertRaisesRegex(ValueError, 'invalid level range'):
+            qengine_rewards.validate_callbacks(document)
 
     def test_every_reward_has_an_admitted_native_item_profile(self):
         profiles = json.loads((m.ROOT/
             'content/items/definitions/spell-native-profiles.json').read_bytes())
         keys = {r['production_definition']['production_key'] for r in profiles['records']}
+        self.assertIn('oteryn:item.tibia.i12724', keys)
         for document in m.outputs().values():
             if 'callbacks' not in document:
                 continue
             for callback in document['callbacks']:
                 gift = callback.get('give') or callback.get('effects', {}).get('item_reward')
                 if gift is None:
-                    self.assertEqual(callback['key'], 'oteryn:quest-callback/m09-treasure-telescope-legacy')
-                    self.assertTrue(callback['completes'])
+                    if callback['key'] == 'oteryn:quest-callback/m09-treasure-telescope-legacy':
+                        self.assertTrue(callback['completes'])
+                    else:
+                        self.assertIn(callback['key'], {
+                            'oteryn:quest-reward/m09-rookie-mission02-start',
+                            'oteryn:quest-reward/m09-rookie-mission02-resume',
+                        })
                     continue
                 for item in [gift, *gift.get('additional', [])]:
                     self.assertTrue(item['item'] in keys,

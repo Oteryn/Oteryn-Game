@@ -4151,6 +4151,14 @@ def validate_callbacks(document):
         declared.add(track["key"])
     keys = set()
     for callback in document["callbacks"]:
+        minimum_level = callback.get("minimum_level")
+        maximum_level = callback.get("maximum_level")
+        if (
+            minimum_level is not None
+            and maximum_level is not None
+            and minimum_level > maximum_level
+        ):
+            raise ValueError("invalid level range " + callback["key"])
         inventory = callback.get("inventory", [])
         if len({rule["item"] for rule in inventory}) != len(inventory) or any(
             rule["minimum"] > rule["maximum"] for rule in inventory

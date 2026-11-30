@@ -56,6 +56,7 @@ fn scenario_case(
 ) -> TestResult {
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
+    let rookie = name == "m09-rookie-stone-pile";
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
         Some(case) => ("questpc7-grave", Some(case)),
         None => (name, None),
@@ -810,7 +811,10 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if ghost_cliff {
+    let world = if rookie {
+        let selector = callback.selector.native.as_ref().ok_or("Rookie pile selector")?;
+        world_ordinal(&callback, trigger, selector.appearance, selector.ordinal)?
+    } else if ghost_cliff {
         let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
         world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
     } else if hunter_hymn {
@@ -1625,6 +1629,7 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            "m09-rookie-stone-pile" => Some(5),
             super::super::koshei_the_deathless_journey_fixtures::NAME => Some(150),
             // The settlement journey includes combat with a classed starter loadout.
             new_frontier_journey_fixtures::NAME | new_frontier_journey_fixtures::POLISHER_RETRY => Some(8),
@@ -1872,7 +1877,8 @@ fn scenario_case(
                 18
             } else if tower_defence {
                 4
-            } else if too_hot_research {
+            } else if too_hot_research || (rookie && matches!(variant, "contention" | "slot-contention")) {
+                // Rookie contention uses two player slots and Vascalir's slot.
                 3
             } else if name == "classic-quests-npc" {
                 6
@@ -2216,7 +2222,12 @@ fn scenario_case(
         }
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
-        if let Some(initial_level) = initial_level {
+        if rookie {
+            // Vascalir reads durable progression. The shared spell fixture starts at level 8.
+            let progression = h.root.read_character_progression(&authority, fence.character_id)
+                .await.map_err(debug)?.ok_or("Rookie progression")?;
+            assert_eq!(Some(progression.level), initial_level);
+        } else if let Some(initial_level) = initial_level {
             // Initialization uses common cast fixtures; project the actually seeded
             // durable level before evaluating source NPC eligibility.
             owner.states.level_refresh.mark([fence.character_id]);
@@ -2259,7 +2270,11 @@ fn scenario_case(
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
         }
         owner.admit_quest_session(&admitted).await;
-        if koshei {
+        if rookie {
+            Box::pin(super::super::m09_rookie_fixtures::exercise(
+                &mut owner, &admitted, &h, &callback, variant,
+            )).await?;
+        } else if koshei {
             Box::pin(super::super::koshei_the_deathless_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if explorer {
             Box::pin(super::super::explorer_society_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;

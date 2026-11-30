@@ -185,9 +185,10 @@ fn capture_grave_objectives(
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn refresh_native_objective_snapshot(&self, session: GameSessionId) {
+        // Clone the shared queue before taking the runtime for the snapshot.
+        let kills = self.states.attack.lock().await.kills().clone();
         let runtime = self.runtime.lock().await;
-        self.refresh_native_objective_snapshot_in_runtime(&runtime, session)
-            .await;
+        self.install_native_objective_snapshot(&runtime, session, &kills);
     }
 
     /// Publish capture eligibility while the callback already holds the runtime owner.
@@ -195,6 +196,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         runtime: &ChannelRuntimeV1,
         session: GameSessionId,
+    ) {
+        let attack = self.states.attack.lock().await;
+        self.install_native_objective_snapshot(runtime, session, attack.kills());
+    }
+
+    fn install_native_objective_snapshot(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        session: GameSessionId,
+        kills: &super::kill_reward::KillSettlementQueue,
     ) {
         let snapshot = self.states.quest_sessions.lock().ok().and_then(|sessions| {
             let copy = sessions.get(&session)?.copy.as_ref()?;
@@ -234,8 +245,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .collect(),
             })
         });
-        let attack = self.states.attack.lock().await;
-        let Ok(mut cache) = attack.kills().3.lock() else {
+        let Ok(mut cache) = kills.3.lock() else {
             return;
         };
         if snapshot.as_ref().is_some_and(|new| {

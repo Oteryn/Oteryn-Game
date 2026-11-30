@@ -317,6 +317,8 @@ pub struct RewardCallback {
     pub addon_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_level: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires_completed_quests: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -373,6 +375,11 @@ pub struct RewardCallback {
 }
 
 impl RewardCallback {
+    pub fn admits_level(&self, level: i64) -> bool {
+        self.minimum_level.is_none_or(|min| level >= i64::from(min))
+            && self.maximum_level.is_none_or(|max| level <= i64::from(max))
+    }
+
     /// Select the entire bundle using a zero-based percentile. The ordinary
     /// bundle comes first, followed by the alternatives in authored order.
     pub fn reward_for_percentile(&self, percentile: u8) -> Option<&ItemReward> {
@@ -1325,6 +1332,10 @@ fn validate_document_with_capacity(
             || c.magic_effects.iter().any(|cue| cue.effect_id().is_none())
             || c.storage.len() > super::QUESTSTATE0_RL_02
             || c.minimum_level == Some(0)
+            || c.maximum_level == Some(0)
+            || c.minimum_level
+                .zip(c.maximum_level)
+                .is_some_and(|(min, max)| min > max)
             || tracks.len() != c.storage.len()
             || c.requires_actor_conditions.len() > 8
             || c.requires_actor_conditions
@@ -1534,6 +1545,7 @@ fn validate_document_with_capacity(
 /// Optional binding of newly gated admission/value terms; absent legacy gates keep old hashes.
 pub fn gated_binding(callback: &RewardCallback) -> Result<Option<[u8; 32]>, String> {
     if callback.minimum_level.is_none()
+        && callback.maximum_level.is_none()
         && callback.inventory.is_empty()
         && callback.world_claim.is_none()
         && callback.peer_requires.is_none()

@@ -675,7 +675,22 @@ mod main_native_contract {
         // Knightwatch adds the shared tower permit and the diamond lever claim.
         // Main contributes its 44 native tracks, including the two Vampire Hunter tracks.
         // Hairycles' missing-moss reply owns one recovery counter.
-        assert_eq!(before.tracks.len(), 2_237 + 44 + 1);
+        // Rookie Guard Mission 02 declares one personal load flag per Crystal catapult.
+        let rookie_catapults = ["academy-north", "academy-south", "bar", "shop"];
+        assert_eq!(before.tracks.len(), 2_237 + 44 + 1 + rookie_catapults.len());
+        for catapult in rookie_catapults {
+            let key = format!("oteryn:quest-progress/rookgaard/loaded-{catapult}");
+            assert_eq!(
+                before.tracks.get(&key),
+                Some(&QuestTrack {
+                    key: key.clone(),
+                    quest: "oteryn:quest.the_rookie_guard_quest".into(),
+                    initial: 0,
+                    min: 0,
+                    max: 1,
+                })
+            );
+        }
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
