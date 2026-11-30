@@ -40,6 +40,7 @@ struct ForgeAuthority {
     tiles: [ComposedTile; 3],
     holder_busy: bool,
     calls: Cell<usize>,
+    training_calls: Cell<usize>,
 }
 
 impl FreshAdmissionAuthority for ForgeAuthority {
@@ -86,6 +87,11 @@ impl FreshAdmissionAuthority for ForgeAuthority {
             Ok(pos) => inspect_tile(self.tiles.iter().find(|tile| tile.pos == pos), request),
             Err(status) => status,
         })
+    }
+
+    async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
+        self.training_calls.set(self.training_calls.get() + 1);
+        true
     }
 }
 
@@ -168,6 +174,7 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                     (FULL, &wrong_floor[..], false, Some(2), 1),
                     (FULL, &valid[..], true, Some(3), 0),
                     (&FULL[..5], &valid[..], false, Some(4), 0),
+                    (&FULL[..5], &valid[..7], false, Some(4), 0),
                     (
                         &[4, 6, 12, 14, CAPABILITY_FORGE_WORLD_OPEN_V1],
                         &valid[..],
@@ -186,6 +193,7 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                         tiles: [tile(FORGE_POS)?, tile(other_floor)?, tile(farther)?],
                         holder_busy: busy,
                         calls: Cell::new(0),
+                        training_calls: Cell::new(0),
                     };
                     let mut admitted = positioned()?;
                     admitted.continuity.selected_capabilities =
@@ -226,6 +234,8 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                     }
                     assert!(results.next().is_none());
                     assert_eq!(authority.calls.get(), calls);
+                    // Exercise training must only see a valid Forge command that reaches dispatch.
+                    assert_eq!(authority.training_calls.get(), calls, "payload {payload:?}");
                 }
                 Ok(())
             })

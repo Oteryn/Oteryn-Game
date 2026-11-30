@@ -13,14 +13,20 @@ use oteryn_session::{
     StepOutcome,
     forge_world_open::{CAPABILITY_FORGE_WORLD_OPEN_V1, COMMAND_TYPE_FORGE_WORLD_OPEN, Status},
     item_forge::CAPABILITY_ITEM_FORGE_V1,
-    world_map::{MapDefinition, MapOrigin, WorldMapViewSnapshot},
+    world_map::{
+        MapDefinition, MapOrigin, WorldMapViewSnapshot, decode_world_map_snapshot,
+        encode_world_map_snapshot,
+    },
 };
 use std::{num::NonZeroU32, time::Duration};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 const BOTH: &[u32] = &[CAPABILITY_ITEM_FORGE_V1, CAPABILITY_FORGE_WORLD_OPEN_V1];
 const FORGE_APPEARANCE: u16 = 37122;
-const ORDINARY_APPEARANCE: u16 = 37123;
+const ORDINARY_APPEARANCE: u16 = 25061;
+const FORGE_TILE: TileCoord = TileCoord::new(32209, 32274);
+const ORDINARY_TILE: TileCoord = TileCoord::new(31959, 31896);
+const GROUND_FLOOR: i16 = 7;
 
 struct Peer {
     caps: &'static [u32],
@@ -88,12 +94,12 @@ impl Stepper for Peer {
     }
 }
 
-fn map_item(floor: i16, appearance_id: u16) -> WorldMapViewSnapshot {
-    let mut map = super::super::feature_local_world_view::live_snapshot(101);
+fn map_item(at: TileCoord, floor: i16, appearance_id: u16) -> WorldMapViewSnapshot {
+    let mut map = super::super::feature_local_world_view::live_snapshot(at.x);
+    map.header.origin.y = at.y;
     map.header.origin.floor = floor;
-    map.header.first_visible_floor = floor;
     let tile = &mut map.tiles[0];
-    tile.position.floor = floor;
+    tile.position = map.header.origin;
     let mut object = tile.items[0];
     object.origin = MapOrigin::BaseOrdinal {
         ordinal: 7,
@@ -108,13 +114,17 @@ fn map_item(floor: i16, appearance_id: u16) -> WorldMapViewSnapshot {
 async fn use_map_item(
     caps: &'static [u32],
     reply: Status,
-    floor: i16,
+    at: TileCoord,
     appearance_id: u16,
 ) -> TestResult<(PlayLink, Peer)> {
     let (link, mut rx, outbox) = play_channel();
     outbox.world_context_initialize(true, false);
     outbox.item_forge_initialize(caps.contains(&CAPABILITY_ITEM_FORGE_V1));
-    let map = map_item(floor, appearance_id);
+    let snapshot = map_item(at, GROUND_FLOOR, appearance_id);
+    let payload = encode_world_map_snapshot(&snapshot)
+        .map_err(|error| format!("encode map snapshot: {error:?}"))?;
+    let map = decode_world_map_snapshot(&payload)
+        .map_err(|error| format!("decode map snapshot: {error:?}"))?;
     let mut view = super::super::view()?;
     view.set_live_map(&map)?;
     {
@@ -123,13 +133,12 @@ async fn use_map_item(
         mailbox.item_forge.preview.selected = caps.contains(&CAPABILITY_ITEM_FORGE_V1);
     }
 
-    let menu = view
-        .world_context(TileCoord::new(101, 200), &link)
-        .ok_or("map item menu")?;
+    let menu = view.world_context(at, &link).ok_or("map item menu")?;
     assert!(view.world_context_choose(&link, &menu, Action::Use));
     let PlayCommand::WorldContext(command) = rx.try_recv()? else {
         return Err("Use did not reach the world-context dispatcher".into());
     };
+    assert!(matches!(command.target, Target::Object(_)));
     let mut peer = Peer {
         caps,
         reply,
@@ -145,7 +154,8 @@ async fn use_map_item(
 
 #[tokio::test]
 async fn forge_world_open_leaves_other_map_item_uses_on_the_ordinary_route() -> TestResult {
-    let (link, peer) = use_map_item(BOTH, Status::NotAForge, -7, ORDINARY_APPEARANCE).await?;
+    let (link, peer) =
+        use_map_item(BOTH, Status::NotAForge, ORDINARY_TILE, ORDINARY_APPEARANCE).await?;
     assert!(peer.commands.is_empty());
     assert_eq!(peer.ordinary_uses, 1);
     assert_eq!(
@@ -154,7 +164,7 @@ async fn forge_world_open_leaves_other_map_item_uses_on_the_ordinary_route() -> 
     );
     assert!(!link.item_forge_panel().open);
 
-    let (link, peer) = use_map_item(BOTH, Status::Opened, -7, FORGE_APPEARANCE).await?;
+    let (link, peer) = use_map_item(BOTH, Status::Opened, FORGE_TILE, FORGE_APPEARANCE).await?;
     assert_eq!(peer.commands.len(), 1);
     assert_eq!(peer.commands[0].command_type, COMMAND_TYPE_FORGE_WORLD_OPEN);
     assert_eq!(peer.ordinary_uses, 0);
@@ -163,31 +173,56 @@ async fn forge_world_open_leaves_other_map_item_uses_on_the_ordinary_route() -> 
 }
 
 #[test]
-fn forge_world_open_world_interaction_rejects_positive_static_object_floors() -> TestResult {
+fn forge_world_open_world_interaction_rejects_negative_static_object_floors() -> TestResult {
     let mut view = super::super::view()?;
     let (link, _, _) = play_channel();
-    let tile = TileCoord::new(101, 200);
-    view.set_live_map(&map_item(-3, FORGE_APPEARANCE))?;
-    let menu = view.world_context(tile, &link).ok_or("bundle floor menu")?;
+    let tile = FORGE_TILE;
+    let map = map_item(tile, GROUND_FLOOR, FORGE_APPEARANCE);
+    view.set_live_map(&map)?;
+    let menu = view
+        .world_context(tile, &link)
+        .ok_or("surface floor menu")?;
     let Target::Object(object) = menu.target else {
-        return Err("bundle floor did not resolve to a static object".into());
+        return Err("surface floor did not resolve to a static object".into());
     };
-    assert!(object.placement.ends_with(&[3, 7]));
+    assert!(object.placement.ends_with(&[7, 7]));
 
-    view.set_live_map(&map_item(3, FORGE_APPEARANCE))?;
+    view.set_live_map(&map_item(tile, -GROUND_FLOOR, FORGE_APPEARANCE))?;
     assert!(view.world_context(tile, &link).is_none());
+    Ok(())
+}
+
+#[test]
+fn world_interaction_ordinary_static_use_keeps_the_published_object_target() -> TestResult {
+    let mut view = super::super::view()?;
+    let (link, mut commands, _) = play_channel();
+    let snapshot = map_item(ORDINARY_TILE, GROUND_FLOOR, ORDINARY_APPEARANCE);
+    view.set_live_map(&snapshot)?;
+    let menu = view
+        .world_context(ORDINARY_TILE, &link)
+        .ok_or("ordinary use menu")?;
+    let Target::Object(object) = &menu.target else {
+        return Err("ordinary use did not resolve to a static object".into());
+    };
+    assert!(object.placement.ends_with(&[7, 7]));
+    assert!(view.world_context_choose(&link, &menu, Action::Use));
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::WorldContext(Command { target: Target::Object(target), action: Action::Use, .. })
+            if target == *object
+    ));
     Ok(())
 }
 
 #[tokio::test]
 async fn forge_world_open_use_sends_published_stack_index_with_both_capabilities() -> TestResult {
-    let (_, peer) = use_map_item(BOTH, Status::Opened, 0, FORGE_APPEARANCE).await?;
+    let (_, peer) = use_map_item(BOTH, Status::Opened, FORGE_TILE, FORGE_APPEARANCE).await?;
     assert_eq!(
         peer.commands,
         [ServerMechanicCommand {
             capability: CAPABILITY_FORGE_WORLD_OPEN_V1,
             command_type: COMMAND_TYPE_FORGE_WORLD_OPEN,
-            payload: vec![101, 0, 200, 0, 0, 1, 2, 145],
+            payload: vec![209, 125, 18, 126, 7, 1, 2, 145],
         }]
     );
     assert_eq!(peer.ordinary_uses, 0);
@@ -196,7 +231,7 @@ async fn forge_world_open_use_sends_published_stack_index_with_both_capabilities
         &[CAPABILITY_FORGE_WORLD_OPEN_V1][..],
         &[],
     ] {
-        let (link, peer) = use_map_item(caps, Status::Opened, 0, FORGE_APPEARANCE).await?;
+        let (link, peer) = use_map_item(caps, Status::Opened, FORGE_TILE, FORGE_APPEARANCE).await?;
         assert!(peer.commands.is_empty());
         assert_eq!(peer.ordinary_uses, 1);
         assert_eq!(
@@ -209,13 +244,13 @@ async fn forge_world_open_use_sends_published_stack_index_with_both_capabilities
 
 #[tokio::test]
 async fn forge_world_open_world_interaction_resolves_static_object_on_bundle_floor() -> TestResult {
-    let (link, peer) = use_map_item(BOTH, Status::Opened, -7, FORGE_APPEARANCE).await?;
+    let (link, peer) = use_map_item(BOTH, Status::Opened, FORGE_TILE, FORGE_APPEARANCE).await?;
     assert_eq!(
         peer.commands,
         [ServerMechanicCommand {
             capability: CAPABILITY_FORGE_WORLD_OPEN_V1,
             command_type: COMMAND_TYPE_FORGE_WORLD_OPEN,
-            payload: vec![101, 0, 200, 0, 7, 1, 2, 145],
+            payload: vec![209, 125, 18, 126, 7, 1, 2, 145],
         }]
     );
     assert!(link.item_forge_panel().open);
@@ -224,7 +259,7 @@ async fn forge_world_open_world_interaction_resolves_static_object_on_bundle_flo
 
 #[tokio::test]
 async fn forge_world_open_opens_existing_panel_and_refreshes_preview() -> TestResult {
-    let (link, peer) = use_map_item(BOTH, Status::Opened, 0, FORGE_APPEARANCE).await?;
+    let (link, peer) = use_map_item(BOTH, Status::Opened, FORGE_TILE, FORGE_APPEARANCE).await?;
     assert!(link.item_forge_panel().open);
     assert!(link.world_context_feedback().is_none());
     assert_eq!(peer.previews.len(), 1);
@@ -253,7 +288,7 @@ async fn forge_world_open_refusals_show_localized_feedback_without_retrying() ->
             "The Forge is unavailable in this session.",
         ),
     ] {
-        let (link, peer) = use_map_item(BOTH, status, 0, FORGE_APPEARANCE).await?;
+        let (link, peer) = use_map_item(BOTH, status, FORGE_TILE, FORGE_APPEARANCE).await?;
         assert_eq!(peer.commands.len(), 1, "{status:?}");
         assert!(peer.previews.is_empty(), "{status:?}");
         assert!(!link.item_forge_panel().open, "{status:?}");

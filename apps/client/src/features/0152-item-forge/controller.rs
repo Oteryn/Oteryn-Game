@@ -1,7 +1,10 @@
 //! Borrowed native callbacks. No temporary owning PlayLink is constructed.
+#[cfg(any(bevy_shell, test))]
 use crate::combat_input::PlayCommand;
+#[cfg(any(bevy_shell, test))]
 use crate::play::mailbox::Mailbox;
 use oteryn_client_runtime::{cui3::item_forge::Operation, forge_preview as wire};
+#[cfg(any(bevy_shell, test))]
 use tokio::sync::mpsc::UnboundedSender;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(
@@ -25,7 +28,8 @@ pub(in crate::play) enum Action {
     Retry,
     OpenBag(u64),
 }
-pub(in crate::play) fn occurrence() -> Option<[u8; 16]> {
+#[cfg(any(bevy_shell, test))]
+fn occurrence() -> Option<[u8; 16]> {
     let mut id = [0; 16];
     oteryn_platform_client::native_login::secure_random(&mut id).ok()?;
     let now = u64::try_from(
@@ -43,6 +47,7 @@ pub(in crate::play) fn occurrence() -> Option<[u8; 16]> {
     id[8] = 0x80 | (id[8] & 63);
     Some(id)
 }
+#[cfg(any(bevy_shell, test))]
 pub(in crate::play) fn activate(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,

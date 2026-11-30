@@ -115,8 +115,7 @@ fn request(mailbox: &Mailbox, command: &Command) -> Option<Request> {
     let position = selection.position;
     let x = u16::try_from(position.x).ok()?;
     let y = u16::try_from(position.y).ok()?;
-    // The bundle map uses negative floors. Command 6391 takes the unsigned map z.
-    let z = u8::try_from(-i32::from(position.floor)).ok()?;
+    let z = u8::try_from(position.floor).ok()?;
     let tile = map.tiles.iter().find(|tile| tile.position == position)?;
     let (index, item) = tile.items.iter().enumerate().find(|(_, item)| {
         matches!(item.definition, MapDefinition::Item(_))
