@@ -14,6 +14,8 @@ use oteryn_protocol_oteryn::damage_element::DamageElement;
 #[path = "analyser/production.rs"]
 mod production;
 #[cfg(test)]
+pub(super) use production::publish_party_loot;
+#[cfg(test)]
 #[path = "analyser/tests.rs"]
 mod tests;
 

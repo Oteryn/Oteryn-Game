@@ -1,6 +1,7 @@
 //! Bounded typed envelope used by native panels whose wire codecs live in `protocol-oteryn`.
 
 pub use oteryn_session::actor_motion;
+pub use oteryn_session::live_status;
 pub use oteryn_session::property_services::house_rotation;
 pub use oteryn_session::property_services::house_wrap;
 pub use oteryn_session::property_services::{loop_training, staff, staff_tools, training_result};

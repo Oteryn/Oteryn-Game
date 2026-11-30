@@ -2,7 +2,10 @@
 use super::*;
 use crate::combat::CapturedRewardPrincipal;
 use crate::durability::admission_journal::party_target_binding::observe_current_visible_actor_for_source_read;
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::gameplay_transport::{
+    ComposedFreshAdmission, connection::AdmittedSession, raid_notices::ServerMessageHub,
+};
+use oteryn_gameplay_entities::PartySnapshot;
 use oteryn_protocol_oteryn::analyser::MAX_ANALYSER_LOOT_ITEMS;
 use oteryn_protocol_oteryn::zones_nologout::{
     MAX_PARTY_LOOT_TEXT_BYTES, PartyLootNotice, PartyLootTracker,
@@ -90,22 +93,153 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let receipts = self.analyser_receipts(entry.target).await;
         let runtime = self.runtime.lock().await;
-        let principal = &entry.facts.principal;
-        if !owns_kill_loot(&runtime, principal) {
-            return Vec::new();
-        }
         let Some(index) = crate::gameplay_transport::item_ref_admission::pinned_index(
             &runtime,
             self.active_generation,
         ) else {
             return Vec::new();
         };
+        self.states.analyser.publish_kill_loot(
+            &runtime,
+            &receipts,
+            index,
+            (&entry.facts.principal, &entry.creature),
+            self.active_generation
+                .and_then(|generation| generation.native_gameplay()),
+            committed,
+        )
+    }
+
+    pub(in crate::gameplay_transport) async fn party_loot_notice(
+        &self,
+        entry: &crate::gameplay_transport::kill_reward::PendingKillSettlement,
+        items: &[(AnalyserItemCount, String)],
+    ) {
+        if items.is_empty() {
+            return;
+        }
+        let principal = &entry.facts.principal;
+        let (world, observed) = {
+            let runtime = self.runtime.lock().await;
+            let Some(observed) = observe_current_visible_actor_for_source_read(
+                &runtime,
+                principal.actor,
+                principal.session,
+            ) else {
+                return;
+            };
+            (runtime.binding().world_id(), observed)
+        };
+        let Ok(party) = self
+            .root
+            .read_party_loot_roster(world, principal.character)
+            .await
+        else {
+            return;
+        };
+        if party.party_id.is_none() || !party.is_well_formed() {
+            return;
+        }
+        let runtime = self.runtime.lock().await;
+        if !observed.matches(&runtime) || !owns_kill_loot(&runtime, principal) {
+            return;
+        }
+        let creature = runtime.companion_snapshot_including_dead(entry.target).ok();
+        let name = creature.as_ref().map_or(entry.creature.as_str(), |view| {
+            view.state.policy.display_name.as_str()
+        });
+        publish_party_loot(
+            &self.states.server_messages,
+            &runtime,
+            principal,
+            &party,
+            (name, &entry.creature),
+            items,
+        );
+    }
+}
+
+pub(in crate::gameplay_transport) fn publish_party_loot(
+    messages: &ServerMessageHub,
+    runtime: &ChannelRuntimeV1,
+    principal: &CapturedRewardPrincipal,
+    party: &PartySnapshot,
+    creature: (&str, &str),
+    items: &[(AnalyserItemCount, String)],
+) {
+    if items.is_empty() || party.character != *principal.character.as_bytes() {
+        return;
+    }
+    let (name, creature) = creature;
+    let Ok(census) = runtime.positioned_actor_census() else {
+        return;
+    };
+    let peers: Vec<_> = census
+        .into_iter()
+        .filter_map(|(actor, _, session)| {
+            let session = session?;
+            let lease = runtime.bound_attacker_lease(actor, session).ok()?;
+            party
+                .members
+                .iter()
+                .any(|member| &member.character == lease.character_id().as_bytes())
+                .then_some(session)
+        })
+        .collect();
+    for chunk in items.chunks(MAX_ANALYSER_LOOT_ITEMS) {
+        let mut text = format!("Loot of {name}: ");
+        for (ordinal, (_, label)) in chunk.iter().enumerate() {
+            if ordinal != 0 {
+                text.push_str(", ");
+            }
+            text.push_str(label);
+        }
+        if text.len() > MAX_PARTY_LOOT_TEXT_BYTES {
+            text.truncate(text.floor_char_boundary(MAX_PARTY_LOOT_TEXT_BYTES - 3));
+            text.push_str("...");
+        }
+        let mut notice = PartyLootNotice {
+            text,
+            tracker: None,
+        };
+        if peers.contains(&principal.session) {
+            messages.send_party_loot(principal.session, &notice);
+        }
+        if party.shared_xp_enabled {
+            notice.tracker = Some(PartyLootTracker {
+                race: race(creature),
+                items: chunk.iter().map(|(item, _)| *item).collect(),
+            });
+        }
+        for &peer in &peers {
+            if peer != principal.session {
+                messages.send_party_loot(peer, &notice);
+            }
+        }
+    }
+}
+
+impl AnalyserStreams {
+    pub(in crate::gameplay_transport) fn publish_kill_loot(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        receipts: &Mutex<DeathReceipts>,
+        index: &crate::content::item_ref::ItemDefinitionIndex,
+        kill: (&CapturedRewardPrincipal, &str),
+        native: Option<&crate::content::native_gameplay::NativeGameplayState>,
+        committed: &[(
+            crate::durability::item_mint::CommittedItemMint,
+            crate::combat::LootDefinitionRef,
+            u32,
+        )],
+    ) -> Vec<(AnalyserItemCount, String)> {
+        let (principal, creature) = kill;
+        if !owns_kill_loot(runtime, principal) {
+            return Vec::new();
+        }
         let Ok(mut receipts) = receipts.lock() else {
             return Vec::new();
         };
-        let native = self
-            .active_generation
-            .and_then(|generation| generation.native_gameplay());
         let mut items = Vec::new();
         let mut gold = 0u64;
         for (mint, definition, quantity) in committed {
@@ -149,105 +283,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             receipts.loot.insert(mint.item_instance_id);
         }
         for (ordinal, chunk) in items.chunks(MAX_ANALYSER_LOOT_ITEMS).enumerate() {
-            self.states.analyser.push(
+            self.push(
                 principal.actor,
                 principal.session,
                 AnalyserFact::KillLoot {
-                    race: race(&entry.creature),
+                    race: race(creature),
                     corpse_items: chunk.iter().map(|(item, _)| *item).collect(),
                     gold: if ordinal == 0 { gold } else { 0 },
                 },
             );
         }
         items
-    }
-
-    pub(in crate::gameplay_transport) async fn party_loot_notice(
-        &self,
-        entry: &crate::gameplay_transport::kill_reward::PendingKillSettlement,
-        items: &[(AnalyserItemCount, String)],
-    ) {
-        if items.is_empty() {
-            return;
-        }
-        let principal = &entry.facts.principal;
-        let (world, observed) = {
-            let runtime = self.runtime.lock().await;
-            let Some(observed) = observe_current_visible_actor_for_source_read(
-                &runtime,
-                principal.actor,
-                principal.session,
-            ) else {
-                return;
-            };
-            (runtime.binding().world_id(), observed)
-        };
-        let Ok(party) = self
-            .root
-            .read_party_loot_roster(world, principal.character)
-            .await
-        else {
-            return;
-        };
-        if party.party_id.is_none() || !party.is_well_formed() {
-            return;
-        }
-        let runtime = self.runtime.lock().await;
-        if !observed.matches(&runtime) || !owns_kill_loot(&runtime, principal) {
-            return;
-        }
-        let Ok(census) = runtime.positioned_actor_census() else {
-            return;
-        };
-        let creature = runtime.companion_snapshot_including_dead(entry.target).ok();
-        let name = creature.as_ref().map_or(entry.creature.as_str(), |view| {
-            view.state.policy.display_name.as_str()
-        });
-        let peers: Vec<_> = census
-            .into_iter()
-            .filter_map(|(actor, _, session)| {
-                let session = session?;
-                let lease = runtime.bound_attacker_lease(actor, session).ok()?;
-                party
-                    .members
-                    .iter()
-                    .any(|member| &member.character == lease.character_id().as_bytes())
-                    .then_some(session)
-            })
-            .collect();
-        for chunk in items.chunks(MAX_ANALYSER_LOOT_ITEMS) {
-            let mut text = format!("Loot of {name}: ");
-            for (ordinal, (_, label)) in chunk.iter().enumerate() {
-                if ordinal != 0 {
-                    text.push_str(", ");
-                }
-                text.push_str(label);
-            }
-            if text.len() > MAX_PARTY_LOOT_TEXT_BYTES {
-                text.truncate(text.floor_char_boundary(MAX_PARTY_LOOT_TEXT_BYTES - 3));
-                text.push_str("...");
-            }
-            let mut notice = PartyLootNotice {
-                text,
-                tracker: None,
-            };
-            if peers.contains(&principal.session) {
-                self.states
-                    .server_messages
-                    .send_party_loot(principal.session, &notice);
-            }
-            if party.shared_xp_enabled {
-                notice.tracker = Some(PartyLootTracker {
-                    race: race(&entry.creature),
-                    items: chunk.iter().map(|(item, _)| *item).collect(),
-                });
-            }
-            for &peer in &peers {
-                if peer != principal.session {
-                    self.states.server_messages.send_party_loot(peer, &notice);
-                }
-            }
-        }
     }
 }
 

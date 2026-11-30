@@ -14,32 +14,8 @@ impl PlayerSpellState {
         }
         let health_gain = facts.max_health.checked_sub(self.base_max_health)?;
         let mana_gain = facts.max_mana.checked_sub(self.base_max_mana)?;
-        let facts = CharacterCastFacts {
-            magic_level: self.facts.magic_level,
-            max_soul: self.facts.max_soul,
-            ..facts
-        };
-        // Use the same constructor to validate maxima and the level's base speed.
-        let validated = Self::new(facts, 0, 0)?;
-        // The current Wheel contribution stays projected over the new base until the Wheel
-        // owner reconciles it, so a level-up never clamps pools that the bonus covers.
-        let wheel_health = self.facts.max_health.saturating_sub(self.base_max_health);
-        let wheel_mana = self.facts.max_mana.saturating_sub(self.base_max_mana);
         let mut next = self.clone();
-        next.base_max_health = facts.max_health;
-        next.base_max_mana = facts.max_mana;
-        next.facts = CharacterCastFacts {
-            max_health: facts
-                .max_health
-                .saturating_add(wheel_health)
-                .min(super::MAX_VITAL_POOL),
-            max_mana: facts
-                .max_mana
-                .saturating_add(wheel_mana)
-                .min(super::MAX_VITAL_POOL),
-            ..facts
-        };
-        next.base_speed = validated.base_speed;
+        next.rebase_level_vitals(facts.level, facts.max_health, facts.max_mana)?;
         next.health = next
             .health
             .saturating_add(health_gain)
@@ -47,6 +23,40 @@ impl PlayerSpellState {
         next.mana = next.mana.saturating_add(mana_gain).min(next.facts.max_mana);
         next.revision = next.revision.checked_add(1)?;
         Some(next)
+    }
+
+    /// Install the Character-owned level and its base stats before the owner publishes
+    /// a new vitals revision. Preserve live training, soul and the current Wheel contribution.
+    pub fn rebase_level_vitals(
+        &mut self,
+        level: u32,
+        max_health: u32,
+        max_mana: u32,
+    ) -> Option<()> {
+        if max_health > super::MAX_VITAL_POOL
+            || max_mana > super::MAX_VITAL_POOL
+            || self.facts.max_soul > super::MAX_SOUL
+        {
+            return None;
+        }
+        let base_speed = crate::movement::speed::player_base_speed(level)?;
+        // The current Wheel contribution stays projected over the new base until the Wheel
+        // owner reconciles it.
+        let wheel_health = self.facts.max_health.saturating_sub(self.base_max_health);
+        let wheel_mana = self.facts.max_mana.saturating_sub(self.base_max_mana);
+        self.base_max_health = max_health;
+        self.base_max_mana = max_mana;
+        self.facts.level = level;
+        self.facts.max_health = max_health
+            .saturating_add(wheel_health)
+            .min(super::MAX_VITAL_POOL);
+        self.facts.max_mana = max_mana
+            .saturating_add(wheel_mana)
+            .min(super::MAX_VITAL_POOL);
+        self.base_speed = base_speed;
+        self.health = self.health.min(self.facts.max_health);
+        self.mana = self.mana.min(self.facts.max_mana);
+        Some(())
     }
 }
 

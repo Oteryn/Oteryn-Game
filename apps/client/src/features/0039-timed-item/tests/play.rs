@@ -21,7 +21,7 @@ struct Peer {
 }
 impl Stepper for Peer {
     fn feature_selected(&self, capability: u32) -> bool {
-        capability == 39
+        matches!(capability, 3 | 39)
     }
     async fn feature(
         &mut self,
@@ -148,7 +148,7 @@ fn pc06_timed_item_scenario() -> Result<(), Error> {
                     };
                     assert!(link.timed_item_input(&[event]));
                     assert!(link.timed_item_panel().open);
-                    let fields: [&str; 4] = ["7", "0", "", ""];
+                    let fields = ["7", "0"];
                     for (i, value) in fields.iter().enumerate() {
                         link.timed_item_edit(i, (*value).into());
                     }
@@ -182,9 +182,14 @@ fn pc06_timed_item_scenario() -> Result<(), Error> {
                     .checked()?;
                     assert!(!link.timed_item_panel().summary.is_empty());
 
+                    outbox.entities(vec![repair_wire::aldo()?]);
+                    outbox.push(vec![SessionEvent::NpcConversation(oteryn_session::AppliedDelta {
+                        server_sequence: 1,
+                        base_revision: 0,
+                        new_revision: 1,
+                        value: repair_wire::conversation(),
+                    })]);
                     for action in [Intent::Use, Intent::Repair] {
-                        link.timed_item_edit(2, "11111111-1111-1111-1111-111111111111".into());
-                        link.timed_item_edit(3, "3".into());
                         let request = wire::TimedItemIntent {
                             action: if action == Intent::Use {
                                 wire::TimedAction::Use
@@ -193,10 +198,7 @@ fn pc06_timed_item_scenario() -> Result<(), Error> {
                             },
                             target: oteryn_session::ItemHandle::new(7).ok_or("handle")?,
                             expected_revision: 2,
-                            npc: (action == Intent::Repair).then_some(oteryn_session::EntityRef {
-                                identity: [0x11; 16],
-                                generation: 3,
-                            }),
+                            npc: (action == Intent::Repair).then_some(repair_wire::ALDO),
                         };
                         let bytes = wire::encode_timed_item_intent(request).checked()?;
                         send(
@@ -351,4 +353,156 @@ impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
     fn checked(self) -> Result<T, Error> {
         self.map_err(|error| format!("{error:?}").into())
     }
+}
+
+#[path = "repair_wire.rs"]
+mod repair_wire;
+
+#[test]
+fn repair_from_aldo_conversation_uses_live_npc_identity() -> Result<(), Error> {
+    repair_from_aldo(0, false)
+}
+
+#[test]
+fn timed_item_menu_retries_expired_boots_once_with_the_server_revision() -> Result<(), Error> {
+    repair_from_aldo(4, false)
+}
+
+#[test]
+fn timed_item_menu_offers_the_newest_worn_pair_for_repair() -> Result<(), Error> {
+    repair_from_aldo(0, true)
+}
+
+fn repair_from_aldo(expired_revision: u64, two_pairs: bool) -> Result<(), Error> {
+    use crate::play::FeatureForm;
+    use oteryn_session::{Admission, CharacterId, Session};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let runtime = oteryn_client_runtime::ClientRuntime::new().checked()?;
+            runtime
+                .block_on(async {
+                    let (client, server) = tokio::io::duplex(64 * 1024);
+                    let peer =
+                        tokio::spawn(repair_wire::peer(server, expired_revision, two_pairs));
+                    let session = Session::admit(
+                        client,
+                        Admission {
+                            appearance_items: None,
+                            schema_revision: 1,
+                            character_id: CharacterId::decode(&repair_wire::id(5))?,
+                            admission_material: b"aldo-repair",
+                            client_build_id: "repair-play-test",
+                            supported_capabilities: if expired_revision != 0 {
+                                oteryn_session::CLIENT_SUPPORTED_CAPABILITIES
+                            } else {
+                                repair_wire::CAPS
+                            },
+                            deadline: Duration::from_secs(3),
+                        },
+                    )
+                    .await?;
+                    let view = crate::play::PlayView::from_join(session.join_snapshot())?
+                        .with_join_scene(&session)?;
+                    let aldo = repair_wire::aldo()?.position;
+                    let target = view
+                        .npc_at(oteryn_renderer::TileCoord::new(aldo.x, aldo.y))
+                        .ok_or("Aldo missing from the joined scene")?;
+                    let (link, receiver, outbox) = play_channel();
+                    let task = tokio::spawn(run_session(session, receiver, outbox));
+                    ready(&link).await?;
+                    tokio::time::timeout(Duration::from_secs(3), async {
+                        while !link.npc_dialogue_panel().selected {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await
+                    .map_err(|_| "NPC service negotiation not projected")?;
+
+                    assert!(link.npc_dialogue_submit(target, "hi"));
+                    tokio::time::timeout(Duration::from_secs(3), async {
+                        while link.npc_dialogue_panel().lines.is_empty() {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await
+                    .map_err(|_| format!("Aldo did not answer: {:?}", link.npc_dialogue_panel()))?;
+                    assert!(link.inventory_select(repair_wire::boots()?));
+                    let boots = link
+                        .inventory_panel()
+                        .selected_item()
+                        .ok_or("selected worn boots")?;
+                    let inspect_from_menu = |target| -> Result<(), Error> {
+                        #[cfg(bevy_shell)]
+                        PlayLink {
+                            owns_session: false,
+                            commands: link.commands.clone(),
+                            mailbox: Arc::clone(&link.mailbox),
+                        }
+                        .click_bevy_timed_item(target)
+                        .checked()?;
+                        #[cfg(not(bevy_shell))]
+                        link.timed_item_inspect(target);
+                        Ok(())
+                    };
+                    inspect_from_menu(boots.handle)?;
+                    ready(&link).await?;
+
+                    let form = FeatureForm::all()
+                        .iter()
+                        .copied()
+                        .find(|form| form.title(&link) == "Timed items")
+                        .ok_or("timed item form")?;
+                    let shown = link.feature_form_view(form);
+                    assert!(shown.open);
+                    assert_eq!(shown.fields[0], boots.handle.to_string());
+                    assert_eq!(shown.fields[1], repair_wire::WORN_REVISION.to_string());
+                    if two_pairs {
+                        link.feature_form_submit(form, 2, shown.fields);
+                        assert!(!link.timed_item_panel().pending);
+                        assert!(!shown.buttons.contains(&"Repair"));
+                        assert!(shown.text.contains("first matching pair"), "{}", shown.text);
+                        inspect_from_menu(repair_wire::newest_boots()?)?;
+                        ready(&link).await?;
+                    }
+                    #[cfg(bevy_shell)]
+                    {
+                        link.feature_form_close(form);
+                        PlayLink {
+                            owns_session: false,
+                            commands: link.commands.clone(),
+                            mailbox: Arc::clone(&link.mailbox),
+                        }
+                        .click_bevy_aldo_repair()
+                        .checked()?;
+                    }
+                    #[cfg(not(bevy_shell))]
+                    {
+                        let shown = link.feature_form_view(form);
+                        let button = shown
+                            .buttons
+                            .iter()
+                            .position(|label| *label == "Repair")
+                            .ok_or("native Repair button")?;
+                        link.feature_form_submit(form, button, shown.fields);
+                    }
+                    ready(&link).await?;
+                    let result = link.timed_item_panel();
+                    assert_eq!(
+                        result.fields[1],
+                        (expired_revision + 1).to_string(),
+                        "Repair must use the live Aldo conversation: {}",
+                        result.feedback,
+                    );
+                    assert!(result.summary.contains("10000 gold"));
+                    drop(link);
+                    task.await?;
+                    peer.await??;
+                    Ok::<(), Error>(())
+                })
+                .checked()?
+        })?
+        .join()
+        .map_err(|_| "repair scenario thread failed")?
 }

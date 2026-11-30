@@ -168,6 +168,7 @@ pub(super) async fn admit_inner(
             source.character_id.as_bytes(),
         )
         .map_err(debug)?,
+        source_activation_sequence: None,
         activity_key: SOULPIT_ACTIVITY_KEY.into(),
         template_revision: "soulpit-template-1".into(),
         content_revision: "content-1".into(),
@@ -230,11 +231,6 @@ pub(super) async fn admit_inner(
                 h,
                 authority: &authority,
                 source,
-                group: &group,
-                entry: &entry,
-                owner: &owner,
-                permit: &permit,
-                native,
             }
             .verify()
             .await?,
