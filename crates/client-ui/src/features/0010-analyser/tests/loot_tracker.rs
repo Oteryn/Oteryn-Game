@@ -204,9 +204,10 @@ fn late_auto_track_reply_preserves_the_drop_and_its_original_deadline()
     Ok(())
 }
 
-#[test]
-fn auto_track_threshold_changes_match_cached_and_delayed_catalogue()
--> Result<(), Box<dyn std::error::Error>> {
+fn assert_auto_track_catalogue_parity(
+    receipts: &[(u64, u64, u32)],
+    tracked_races: &[u32],
+) -> Result<Panel, Box<dyn std::error::Error>> {
     use oteryn_client_runtime::{
         CommandStatus,
         analyser::{AnalyserItemCount, ItemInfo, encode_reply},
@@ -229,7 +230,7 @@ fn auto_track_threshold_changes_match_cached_and_delayed_catalogue()
     let mut delayed = cached.clone();
     cached.item_info.insert(item.get(), info.clone());
 
-    for (threshold, seconds, race) in [(200, 1, 1), (0, 5, 2), (50, 10, 3)] {
+    for &(threshold, seconds, race) in receipts {
         let fact = AnalyserFact::KillLoot {
             race: NonZeroU32::new(race),
             corpse_items: vec![AnalyserItemCount {
@@ -257,25 +258,50 @@ fn auto_track_threshold_changes_match_cached_and_delayed_catalogue()
         },
     ));
 
+    let expected_alerts: Vec<_> = tracked_races
+        .iter()
+        .map(|&race| (item.get(), NonZeroU32::new(race)))
+        .collect();
     for panel in [&cached, &delayed] {
         let alerts: Vec<_> = panel
             .pending_drop_alerts
             .iter()
             .map(|alert| (alert.item, alert.race))
             .collect();
-        assert_eq!(alerts, [(item.get(), NonZeroU32::new(3))]);
-        assert_eq!(panel.tracked_loot_receipts, 1);
+        assert_eq!(alerts, expected_alerts);
+        assert_eq!(panel.tracked_loot_receipts, tracked_races.len() as u64);
     }
+    assert_eq!(delayed.loot_drops, cached.loot_drops);
+    assert_eq!(
+        delayed.reports[Tool::LootTracker.key()].loot_drops,
+        cached.reports[Tool::LootTracker.key()].loot_drops,
+    );
+    Ok(cached)
+}
+
+#[test]
+fn auto_track_threshold_changes_match_cached_and_delayed_catalogue()
+-> Result<(), Box<dyn std::error::Error>> {
+    let cached = assert_auto_track_catalogue_parity(&[(200, 1, 1), (0, 5, 2), (50, 10, 3)], &[3])?;
     let before = super::tracking::text(&cached, Duration::from_millis(69_999));
     let expired = super::tracking::text(&cached, Duration::from_secs(70));
     assert!(before.contains("+10s · #1 × 1"));
     assert!(!expired.contains("+10s · #1 × 1"));
     assert!(expired.contains("+1s · #1 × 1"));
     assert!(expired.contains("+5s · #1 × 1"));
-    assert_eq!(delayed.loot_drops, cached.loot_drops);
-    assert_eq!(
-        delayed.reports[Tool::LootTracker.key()].loot_drops,
-        cached.reports[Tool::LootTracker.key()].loot_drops,
-    );
+    Ok(())
+}
+
+#[test]
+fn auto_track_catalogue_parity_when_threshold_is_disabled() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_auto_track_catalogue_parity(&[(50, 1, 1), (0, 5, 2)], &[1, 2])?;
+    Ok(())
+}
+
+#[test]
+fn auto_track_catalogue_parity_when_threshold_is_raised() -> Result<(), Box<dyn std::error::Error>>
+{
+    assert_auto_track_catalogue_parity(&[(50, 1, 1), (200, 5, 2)], &[1, 2])?;
     Ok(())
 }
