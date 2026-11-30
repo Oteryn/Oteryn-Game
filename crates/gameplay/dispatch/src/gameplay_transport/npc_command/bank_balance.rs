@@ -1,6 +1,8 @@
+use std::fmt::Write as _;
+
 use super::{NpcConversations, NpcTalkIntent, NpcTalkOutcome};
 
-pub(super) fn reply(intent: &NpcTalkIntent, balance: u64) -> NpcTalkOutcome {
+pub(super) fn reply(intent: &NpcTalkIntent, balance: u64, reserved: u64) -> NpcTalkOutcome {
     // Inclusive cutoffs from Crystal 201189f8, data/npclib/npc_system/bank_system.lua:48-94.
     let prefix = match balance {
         100_000_000.. => "Few customers have saved as much as you. ",
@@ -9,10 +11,14 @@ pub(super) fn reply(intent: &NpcTalkIntent, balance: u64) -> NpcTalkOutcome {
         100_000.. => "That is a tidy sum. ",
         _ => "",
     };
-    NpcConversations::bank_reply(
-        intent,
-        format!("{prefix}Your account balance is {balance} gold."),
-    )
+    let mut line = format!("{prefix}Your account balance is {balance} gold.");
+    if reserved > 0 {
+        let _ = write!(
+            line,
+            " {reserved} gold is reserved for your house bid and first rent."
+        );
+    }
+    NpcConversations::bank_reply(intent, line)
 }
 
 #[cfg(test)]
@@ -63,7 +69,7 @@ mod tests {
                 "Few customers have saved as much as you. Your account balance is 100000000 gold.",
             ),
         ] {
-            let outcome = reply(&intent, balance);
+            let outcome = reply(&intent, balance, 0);
             assert_eq!(outcome.disposition, NpcIntentDisposition::Ok);
             assert!(!outcome.unknown);
             assert!(!outcome.inventory_changed);
