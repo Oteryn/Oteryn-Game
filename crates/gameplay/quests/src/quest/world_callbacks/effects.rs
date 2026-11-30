@@ -10,6 +10,73 @@ pub enum Facing {
     West,
 }
 
+/// A creature owned by a single committed native Use, with Channel-local expiry.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TransientSpawn {
+    pub creature: String,
+    pub direction: Facing,
+    pub lifetime_ms: u32,
+}
+
+impl TransientSpawn {
+    pub fn position(&self, source: Position) -> Option<Position> {
+        let (x, y) = match self.direction {
+            Facing::North => (source.x, source.y.checked_sub(1)?),
+            Facing::East => (source.x.checked_add(1)?, source.y),
+            Facing::South => (source.x, source.y.checked_add(1)?),
+            Facing::West => (source.x.checked_sub(1)?, source.y),
+        };
+        Some(Position { x, y, ..source })
+    }
+
+    fn valid(&self, callback: &Callback) -> bool {
+        let effects = &callback.effects;
+        callback.actor_kind == ActorKind::Player
+            && callback.trigger == Trigger::Use
+            && callback.requires_world_admission
+            && !callback.reversible
+            && !callback.opening_only
+            && callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|source| self.position(source.position).is_some())
+            && callback.selector.position_aliases.is_empty()
+            && callback.selector.position.is_none()
+            && callback.selector.ordinal.is_none()
+            && callback.selector.unique.is_none()
+            && callback.selector.action.is_none()
+            && callback.selector.appearance.is_none()
+            && callback.storage.iter().any(|state| {
+                !state.preserve
+                    && !state.read_only
+                    && !state.increment
+                    && !state.at_least
+                    && state.add.is_none()
+                    && state.set_if.is_none()
+                    && !(state.minimum..=state.maximum).contains(&state.set)
+            })
+            && callback.passages.is_empty()
+            && callback.lever.is_none()
+            && callback.teleport.is_none()
+            && callback.remote_teleport.is_none()
+            && effects.encounter.is_none()
+            && effects.scene.is_none()
+            && effects.portals.is_none()
+            && effects.party_transfer.is_none()
+            && effects.transform.is_none()
+            && effects.place_item.is_none()
+            && effects.item_presence.is_none()
+            && effects.item_cycle.is_none()
+            && effects.target_transform.is_none()
+            && effects.reset_after_ms.is_none()
+            && self.creature.starts_with("oteryn:creature.")
+            && super::super::valid_quest_key(&self.creature)
+            && (1..=60_000).contains(&self.lifetime_ms)
+    }
+}
+
 /// A once-only earned mount through the existing account appearance owner.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -260,6 +327,11 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_presence: Option<ItemPresence>,
     pub encounter: Option<Encounter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transient_spawn: Option<TransientSpawn>,
+    /// A single portable Item minted into Ground custody on the native Use tile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor_reward: Option<String>,
     /// Independent creature spawn at an offset from the player who committed the Use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor_relative_spawn: Option<ActorRelativeSpawn>,
@@ -746,6 +818,27 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if effects
+        .transient_spawn
+        .as_ref()
+        .is_some_and(|spawn| !spawn.valid(callback))
+    {
+        return false;
+    }
+    if effects.floor_reward.as_ref().is_some_and(|item| {
+        effects.transient_spawn.is_none()
+            || !super::super::valid_quest_key(item)
+            || !item
+                .strip_prefix("oteryn:item.tibia.i")
+                .is_some_and(|id| id.parse::<u16>().is_ok_and(|id| id != 0))
+            || effects.item_reward.is_some()
+            || callback.item_reward.is_some()
+            || callback.item_on_target.is_some()
+            || !effects.carried_inputs.is_empty()
+            || !callback.offerings.is_empty()
+    }) {
+        return false;
+    }
     if effects.paired_transform.is_some_and(|pair| {
         callback.trigger != Trigger::Use
             || callback.lever.is_none()
@@ -855,7 +948,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || callback.is_read_only()
             || (!callback.offerings.is_empty() && !paid_craft)
             || callback.item_on_target.as_ref().is_some_and(|input| {
-                input.reusable || input.replacement.is_some() || input.target_replacement.is_some()
+                (input.reusable && (!input.selected_instance || callback.selector.native.is_none()))
+                    || input.replacement.is_some()
+                    || input.target_replacement.is_some()
             })
             || !callback.has_state()
             || (!callback.has_repeating_clock()
@@ -1827,6 +1922,68 @@ mod phase_tests {
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn foolish_transient_spawn_requires_once_only_native_use() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut data = serde_json::json!({
+        "key":"oteryn:quest-callback/transient-test",
+        "quest":"oteryn:quest.transient_test",
+        "trigger":"use",
+        "selector":{"native":{"position":{"x":100,"y":100,"floor":-7},"ordinal":1,"appearance":122}},
+        "requires_world_admission":true,
+        "reversible":false,"passages":[],
+        "storage":[{"track":"oteryn:quest-progress/transient-test/stage","minimum":0,"maximum":0,"set":1}],
+        "offerings":[], "return_on_failure":false,"sources":["test"],
+        "effects":{
+            "floor_reward":"oteryn:item.tibia.i123",
+            "transient_spawn":{"creature":"oteryn:creature.cat","direction":"south","lifetime_ms":10000}
+        }
+    });
+    assert!(valid(&serde_json::from_value(data.clone())?));
+    data["effects"]["floor_reward"] = "oteryn:item.tibia.i0".into();
+    assert!(!valid(&serde_json::from_value(data.clone())?));
+    data["effects"]["floor_reward"] = "oteryn:item.tibia.i123".into();
+    data["storage"][0]["set"] = 0.into();
+    assert!(!valid(&serde_json::from_value(data.clone())?));
+    data["storage"][0]["set"] = 1.into();
+    data["effects"]["transient_spawn"]["lifetime_ms"] = 0.into();
+    assert!(!valid(&serde_json::from_value(data)?));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn foolish_basket_and_bozo_programme_load() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("foolish-quest")
+        .map_err(|error| format!("{error:?}"))?;
+    let basket = super::load()?
+        .into_iter()
+        .find(|callback| callback.key == "oteryn:quest-callback/foolish-cat-basket")
+        .ok_or("basket callback")?;
+    assert!(loaded.catalogue().transition(&basket.key).is_some());
+    assert!(basket.effects.floor_reward.is_some());
+    for name in [
+        "cut_flower",
+        "watch_era",
+        "shave_emperor",
+        "crate_swapped",
+        "collect_sulphur",
+    ] {
+        let track = format!("oteryn:quest-progress/quest/u8_1/what_afoolish_quest/{name}");
+        assert_eq!(
+            loaded.catalogue().track(&track).map(|track| track.initial),
+            Some(0)
+        );
+    }
+    let final_stage = loaded
+        .catalogue()
+        .transition("oteryn:quest-reward/foolish-stage-35")
+        .ok_or("Bozo finale")?;
+    assert!(final_stage.completes);
+    Ok(())
 }
 
 #[cfg(test)]

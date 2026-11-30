@@ -1395,6 +1395,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let transient = if callback.effects.transient_spawn.is_some() {
+            let source = Position {
+                x: pos.x,
+                y: pos.y,
+                floor: pos.floor,
+            };
+            match self.prepare_transient_spawn(runtime, map, callback, source) {
+                Ok(prepared) => Some(prepared),
+                Err(refusal) => return refusal,
+            }
+        } else {
+            None
+        };
         if durable {
             let (Some(fence), Some(slot), Some(catalogue)) =
                 (fence, slot, self.quest_catalogue.as_ref())
@@ -1624,6 +1637,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     | QuestTransitionOutcome::AlreadyCommitted(ref committed),
                 ) => {
                     fresh_effects = fresh;
+                    if fresh && let Some(prepared) = transient {
+                        self.publish_transient_spawn(runtime, states, map, callback, prepared);
+                    }
                     if fresh {
                         success_message = callback.committed_message(&committed.changes).map(str::to_owned);
                         // Crystal action_mead.lua:8-11 says both lines on the winning sip.
@@ -1906,6 +1922,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Personal gifts and legacy telescope completion leave the shared object intact.
             // Scene changes and shared-world progress still publish their revision.
             let personal_claim_preserves_object = (callback.item_reward().is_some()
+                || callback.effects.transient_spawn.is_some()
                 || callback.key == "oteryn:quest-callback/m09-treasure-telescope-legacy")
                 && callback.effects.item_reward_cycle.is_none()
                 && !callback.effects.item_reward_per_use
@@ -2106,7 +2123,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.effects.loot_merchant {
             map.facts.emit_movement_effect(pos, 46);
         }
-        if let Some(magic) = &callback.effects.magic {
+        if let Some(magic) = &callback.effects.magic
+            && (callback.effects.transient_spawn.is_none() || fresh_effects)
+        {
             map.facts
                 .emit_movement_effect(tile(magic.position), magic.effect);
         }

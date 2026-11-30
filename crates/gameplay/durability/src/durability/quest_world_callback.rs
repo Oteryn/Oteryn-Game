@@ -4,6 +4,7 @@ pub(super) mod carrot;
 pub(crate) mod character_requirements;
 mod completed_quests;
 pub(super) mod completion;
+pub(super) mod floor_reward;
 mod ground_read;
 pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
@@ -370,7 +371,7 @@ pub(super) async fn consume_reward_inputs(
     keys.extend(callback.inventory.iter().map(|rule| rule.item.as_str()));
     keys.sort_unstable();
     keys.dedup();
-    let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[])
+    let rows=sqlx::query("SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind,i.quantity,i.definition_production_key,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id) AS fluid_subtype FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[])
         AND (i.definition_production_key<>'oteryn:item.tibia.i4837'
              OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p
                 WHERE p.item_instance_id=i.item_instance_id
@@ -417,7 +418,11 @@ pub(super) async fn consume_reward_inputs(
         for input in &callback.take {
             let mut total = 0_i64;
             for row in &rows {
-                if row.try_get::<&str, _>("definition_production_key")? == input.item {
+                if row.try_get::<&str, _>("definition_production_key")? == input.item
+                    && (input.fluid_subtype.is_none()
+                        || row.try_get::<Option<i16>, _>("fluid_subtype")?
+                            == input.fluid_subtype.map(i16::from))
+                {
                     total = total
                         .checked_add(row.try_get::<i64, _>("quantity")?)
                         .ok_or(DurabilityError::InvalidStoredState)?;
@@ -445,7 +450,12 @@ pub(super) async fn consume_reward_inputs(
     let mut remaining: std::collections::BTreeMap<_, _> = callback
         .take
         .iter()
-        .map(|i| (i.item.as_str(), i64::from(i.count)))
+        .map(|i| {
+            (
+                i.item.as_str(),
+                (i64::from(i.count), i.fluid_subtype.map(i16::from)),
+            )
+        })
         .collect();
     let mut inputs = Vec::new();
     for row in rows {
@@ -467,9 +477,12 @@ pub(super) async fn consume_reward_inputs(
                 }
             }
         }
-        let Some(required) = remaining.get_mut(key.as_str()) else {
+        let Some((required, subtype)) = remaining.get_mut(key.as_str()) else {
             continue;
         };
+        if subtype.is_some() && row.try_get::<Option<i16>, _>("fluid_subtype")? != *subtype {
+            continue;
+        }
         let quantity: i64 = row.try_get("quantity")?;
         let count = (*required).min(quantity);
         if count == 0 {
@@ -487,7 +500,7 @@ pub(super) async fn consume_reward_inputs(
         *required -= count;
         inputs.push(input);
     }
-    if remaining.values().any(|n| *n != 0) {
+    if remaining.values().any(|(n, _)| *n != 0) {
         return Ok(false);
     }
     reward_inputs::apply(tx, fence, request, callback, carried_use, &inputs).await
