@@ -778,31 +778,43 @@ pub(super) fn retain_warrior_reward_predecessor(
     Ok(())
 }
 
+const DREAM_WARDEN_TRACK_PREFIX: &str = "oteryn:quest-progress/roshamuul/dream-warden/";
+const DREAM_WARDEN_REWARD_PREFIX: &str = "oteryn:quest-reward/q115-";
+const DREAM_WARDEN_ADDON_PREFIX: &str = "oteryn:quest-reward/l8-dream-warden-";
+
+fn before_dream_warden(document: &mut Document) {
+    document
+        .tracks
+        .retain(|track| !track.key.starts_with(DREAM_WARDEN_TRACK_PREFIX));
+    document
+        .callbacks
+        .retain(|callback| !callback.key.starts_with(DREAM_WARDEN_REWARD_PREFIX));
+    for callback in &mut document.callbacks {
+        if callback.key.starts_with(DREAM_WARDEN_ADDON_PREFIX) {
+            callback.addon_only = false;
+        }
+    }
+}
+
 /// The commission adds tracks and changes the two addon authority markers.
 pub(super) fn retain_dream_warden_predecessors(
     catalogue: &mut QuestStateCatalogue,
 ) -> Result<(), String> {
-    const TRACK: &str = "oteryn:quest-progress/roshamuul/dream-warden/";
     let mut previous = catalogue.transitions.clone();
     previous.retain(|_, transition| {
         !transition
             .effects
             .iter()
-            .any(|effect| effect.track.starts_with(TRACK))
+            .any(|effect| effect.track.starts_with(DREAM_WARDEN_TRACK_PREFIX))
     });
     for callback in embedded_document()?.callbacks.iter().filter(|callback| {
-        callback.key.starts_with("oteryn:quest-reward/q115-")
-            || callback
-                .key
-                .starts_with("oteryn:quest-reward/l8-dream-warden-")
+        callback.key.starts_with(DREAM_WARDEN_REWARD_PREFIX)
+            || callback.key.starts_with(DREAM_WARDEN_ADDON_PREFIX)
     }) {
         let Some(mut marker) = previous.remove(&reward_rule_key(callback)?) else {
             continue;
         };
-        if callback
-            .key
-            .starts_with("oteryn:quest-reward/l8-dream-warden-")
-        {
+        if callback.key.starts_with(DREAM_WARDEN_ADDON_PREFIX) {
             let mut prior = callback.clone();
             prior.addon_only = false;
             marker.key = reward_rule_key(&prior)?;
@@ -810,7 +822,7 @@ pub(super) fn retain_dream_warden_predecessors(
         }
     }
     let mut tracks = catalogue.tracks.clone();
-    tracks.retain(|key, _| !key.starts_with(TRACK));
+    tracks.retain(|key, _| !key.starts_with(DREAM_WARDEN_TRACK_PREFIX));
     for quest in [
         "oteryn:quest.outfit_and_addon_quests",
         "oteryn:quest.roshamuul_quest",
@@ -2486,7 +2498,7 @@ pub(super) fn retain_qc_reward_predecessors(active: &mut QuestStateCatalogue) {
 /// Recover the complete reward definition captured before Citizen NPC activation.
 /// The current loader still installs NPC prerequisites before active rewards.
 pub(super) fn retain_outfit_reward_predecessor(
-    before_npc: QuestStateCatalogue,
+    mut before_npc: QuestStateCatalogue,
     active: &mut QuestStateCatalogue,
 ) -> Result<(), String> {
     const QUEST: &str = "oteryn:quest.outfit_and_addon_quests";
@@ -2512,7 +2524,17 @@ pub(super) fn retain_outfit_reward_predecessor(
     }
     // Foreign rewards can write Outfit tracks through exact participant effects.
     // Use the same validated source and constructor as the active reward owner.
-    let document = embedded_document()?;
+    let mut document = embedded_document()?;
+    before_dream_warden(&mut document);
+    before_npc
+        .tracks
+        .retain(|key, _| !key.starts_with(DREAM_WARDEN_TRACK_PREFIX));
+    before_npc.transitions.retain(|_, transition| {
+        !transition
+            .effects
+            .iter()
+            .any(|effect| effect.track.starts_with(DREAM_WARDEN_TRACK_PREFIX))
+    });
     let callbacks = document
         .callbacks
         .into_iter()
@@ -2543,6 +2565,7 @@ pub(super) fn retain_outfit_reward_predecessor(
         || before
             .1
             .iter()
+            .filter(|(key, _)| !key.starts_with(DREAM_WARDEN_TRACK_PREFIX))
             .any(|(key, value)| complete.1.get(key) != Some(value))
     {
         return Err("outfit reward predecessor changed existing defaults".into());
@@ -2576,7 +2599,10 @@ pub(super) fn retain_outfit_reward_predecessor(
         let historical_defaults = |defaults: &BTreeMap<String, i64>| {
             defaults
                 .iter()
-                .filter(|(key, _)| !OUTFIT_SOURCE_ACTION_TRACKS.contains(&key.as_str()))
+                .filter(|(key, _)| {
+                    !key.starts_with(DREAM_WARDEN_TRACK_PREFIX)
+                        && !OUTFIT_SOURCE_ACTION_TRACKS.contains(&key.as_str())
+                })
                 .map(|(key, &value)| (key.clone(), value))
                 .collect()
         };
@@ -4609,7 +4635,9 @@ mod outfit_reward_predecessor_tests {
                     .map(|source| (key.clone(), source.to_owned()))
             })
             .collect();
-        let before = declare_tracks(lowered.catalogue().clone())?;
+        let mut document = embedded_document()?;
+        before_dream_warden(&mut document);
+        let before = extend_callbacks(lowered.catalogue().clone(), Vec::new(), document.tracks)?;
         let active = super::super::npc_rules::extend(before.clone(), &bindings)?;
         Ok((before, active))
     }
@@ -4646,6 +4674,7 @@ mod outfit_reward_predecessor_tests {
 
     fn complete_rewards(before: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
         let mut document = embedded_document()?;
+        before_dream_warden(&mut document);
         assert_eq!(
             document
                 .callbacks

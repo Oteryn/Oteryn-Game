@@ -538,7 +538,7 @@ mod tests {
             ("captain_greyhound", "ab_dendriel", "ab'dendriel", false),
             ("captain_seahorse", "ab_dendriel", "ab'dendriel", false),
             ("junkar_mines", "robsons_isle", "robson's isle", true),
-            ("junkar_thais", "robsons_isle", "robson's isle", true),
+            ("junkar_thais", "robsons_isle", "robson's isle", false),
         ] {
             let key = format!("oteryn:npc.{npc}");
             let entry = model
@@ -630,7 +630,7 @@ mod tests {
             .filter(|row| !row.native_addition || row.key == nargor)
             .collect::<Vec<_>>();
         assert_eq!(corrected.len(), 195);
-        assert_eq!(corrections.len() - corrected.len(), 62);
+        assert_eq!(corrections.len() - corrected.len(), 64);
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
         for ((row, source), evidence) in corrected.into_iter().zip(sources).zip(evidence) {
@@ -686,6 +686,12 @@ mod tests {
                 };
                 assert_eq!(gate.track, "oteryn:quest-progress/storage/2500");
                 assert_eq!((gate.minimum, gate.maximum), (20, None));
+            } else if row.key == "oteryn:service.travel.junkar_thais/kazordoon" {
+                assert!(!row.held);
+                assert_eq!(row.world_changes, ["steamship"]);
+            } else if row.key == "oteryn:service.travel.junkar_thais/robsons_isle" {
+                assert!(!row.held);
+                assert_eq!(row.world_changes, ["awash", "steamship"]);
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
                 || row.key == "oteryn:service.travel.kendra_thais/nostalgia"

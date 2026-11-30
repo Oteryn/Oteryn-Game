@@ -113,7 +113,7 @@ fn scenario_case(
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
     let qm47 = name == "barbarian-test-mead-native";
-    use super::super::q115_druid_griffinclaw;
+    use super::super::q115_druid_griffinclaw_fixtures as q115_druid_griffinclaw;
     let griffinclaw = name == q115_druid_griffinclaw::NAME;
     let m44_flower = name.starts_with("m44-lions-flower-0/");
     let m44_amphora = name == "m44-lions-amphora-1";

@@ -17,7 +17,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
 // The merged source cohorts and native callbacks share a separate boot bound.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1280;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1408;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS;
@@ -3166,7 +3166,28 @@ mod tests {
                 || c.key.ends_with("travelling-trader-delivery")
         }) {
             for storage in &callback.storage {
-                if callback.key.starts_with("oteryn:quest-callback/authored-") {
+                if let Some(face) = callback
+                    .key
+                    .strip_prefix("oteryn:quest-callback/authored-q115-face-")
+                {
+                    assert_eq!(
+                        storage.track,
+                        format!("oteryn:quest-progress/roshamuul/dream-warden/face-{face}")
+                    );
+                    assert!(callback.sources.iter().any(|source| {
+                        source == "oteryn-authored:q115-dream-warden/roshamuul-milestones"
+                    }));
+                    assert!(lowered.source_track(&storage.track).is_none());
+                } else if callback.key.starts_with("oteryn:quest-callback/roshamuul-") {
+                    assert!(
+                        storage
+                            .track
+                            .starts_with("oteryn:quest-progress/roshamuul/")
+                    );
+                    assert!(callback.sources.iter().any(|source| {
+                        source.starts_with("crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/roshamuul_quest/")
+                    }));
+                } else if callback.key.starts_with("oteryn:quest-callback/authored-") {
                     assert!(storage.track.starts_with("oteryn:quest-progress/chosen/"));
                     assert!(
                         callback
