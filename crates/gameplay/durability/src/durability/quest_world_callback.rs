@@ -506,6 +506,7 @@ pub(super) async fn consume(
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
         &super::runtime_scope_assignment::NodeIncarnationProof,
     ),
+    reward_roll: Option<i32>,
 ) -> Result<bool, DurabilityError> {
     let (super::quest_state::QuestCause::Use(command)
     | super::quest_state::QuestCause::Step(command)) = request.cause
@@ -729,6 +730,7 @@ pub(super) async fn consume(
         command,
         world_id,
         channel_id,
+        reward_roll,
         native,
         scope_guard,
     )
@@ -814,6 +816,7 @@ async fn consume_inputs(
     command: crate::foundation::CommandRef,
     world_id: crate::foundation::WorldId,
     channel_id: crate::foundation::ChannelId,
+    reward_roll: Option<i32>,
     native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
     scope_guard: (
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
@@ -1111,6 +1114,9 @@ async fn consume_inputs(
         });
         if let Some(output) = &output {
             proof["portable_output"] = output.proof();
+        }
+        if let Some(ticket) = reward_roll {
+            proof["reward_roll"] = ticket.into();
         }
         let proof = serde_json::to_vec(&proof).map_err(|_| DurabilityError::InvalidStoredState)?;
         sqlx::query(

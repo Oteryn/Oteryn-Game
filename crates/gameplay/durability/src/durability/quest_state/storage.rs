@@ -514,7 +514,12 @@ pub(super) async fn load_receipt(
                 r.pinned_content_revision, r.definition_hash, r.completes, r.track_keys, \
                 r.values_before, r.values_after, r.original_character_revision::text, \
                 r.committed_character_revision::text, \
-                x.reward_occurrence_id::text AS xp_occurrence, x.amount AS xp_amount \
+                x.reward_occurrence_id::text AS xp_occurrence, x.amount AS xp_amount, \
+                (SELECT (convert_from(c.proof,'UTF8')::jsonb->>'reward_roll')::integer \
+                   FROM game_quest_callback_consumptions c \
+                  WHERE c.character_id=r.character_id AND c.cause_id=r.cause_id \
+                    AND c.cause_ordinal=r.cause_ordinal AND c.transition_key=r.transition_key \
+                    AND convert_from(c.proof,'UTF8')::jsonb ? 'reward_roll' LIMIT 1) AS reward_roll \
            FROM game_character_quest_receipts r \
            LEFT JOIN game_character_quest_xp_obligations x \
              ON x.character_id = r.character_id AND x.cause_id = r.cause_id \
@@ -561,6 +566,7 @@ pub(super) fn decode_receipt(
         _ => return Err(DurabilityError::InvalidStoredState),
     };
     Ok(CommittedQuestTransition {
+        reward_roll: row.try_get("reward_roll")?,
         character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
             .map_err(invalid)?,
         cause: QuestCause::stored(

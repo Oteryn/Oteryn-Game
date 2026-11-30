@@ -276,6 +276,53 @@ pub(super) fn extend(
         .map_err(|error| format!("{error:?}"))
 }
 
+pub(super) fn retain_predecessor(next: &mut super::QuestStateCatalogue) -> Result<(), String> {
+    let quest = "oteryn:quest.liquid_black_quest";
+    let callbacks = super::world_callbacks::load()?;
+    let mut additions = BTreeSet::new();
+    for callback in callbacks.iter().filter(|callback| {
+        matches!(
+            callback.key.as_str(),
+            "oteryn:quest-callback/liquid-black-coordinates"
+                | "oteryn:quest-callback/liquid-black-seashell"
+                | "oteryn:quest-callback/liquid-black-shortcut-east"
+        )
+    }) {
+        if callback.has_item_reward() {
+            additions.insert(super::world_callbacks::published_markers::key(callback)?);
+        }
+        additions.insert(callback.key.clone());
+    }
+    let original_tracks: Vec<_> = next
+        .tracks
+        .values()
+        .filter(|track| track.quest == quest)
+        .cloned()
+        .collect();
+    let defaults = original_tracks
+        .iter()
+        .map(|track| (track.key.clone(), track.initial))
+        .collect();
+    let original = super::QuestStateCatalogue::new(
+        &next.content_revision,
+        original_tracks,
+        next.transitions
+            .values()
+            .filter(|transition| transition.quest == quest && !additions.contains(&transition.key))
+            .cloned()
+            .collect(),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let hash = original
+        .definition_hash(quest)
+        .ok_or("Liquid Black pre-seashell definition")?;
+    next.predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor { hash, defaults });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

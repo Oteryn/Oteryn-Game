@@ -662,6 +662,21 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
         // UID/AID bindings keep their existing source owner, including chests.
         return false;
     }
+    if callback.effects.reward_draw.is_some() && selector.position.is_none() {
+        return selector.appearance.is_some_and(|appearance| {
+            map.overlay
+                .base()
+                .tile(pos.x, pos.y, pos.floor)
+                .and_then(|base| {
+                    base.ids()
+                        .iter()
+                        .zip(base.depths())
+                        .filter(|(_, depth)| **depth == 0)
+                        .nth(usize::from(ordinal))
+                })
+                .is_some_and(|(id, _)| map.facts.quest_callback_native_object(key, *id, appearance))
+        });
+    }
     // A position-registered USE acts on the resolved object the player clicked;
     // its native placement may be above ground. STEP still selects the floor.
     selector.matches_position(Position {
@@ -829,7 +844,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .callback_content()
                 .iter()
                 .find(|c| c.key == pending.callback)
-                .filter(|c| c.item_reward().is_some())
+                .filter(|c| c.has_item_reward())
                 .and_then(|_| native.zip(weights.as_ref()))
                 .map(|(native, weights)| {
                     crate::durability::reward_claim_mint::QuestRewardAdmission {
@@ -1372,6 +1387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter(|c| {
                 c.actor_kind == world_callbacks::ActorKind::Player
                     && c.trigger == Trigger::Use
+                    && (c.effects.reward_draw.is_none() || selected_tool.is_some())
                     && (c.effects.pour_fluid.is_none() || selected_tool.is_some())
                     && !superseded_chest(c, callbacks)
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)

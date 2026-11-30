@@ -116,6 +116,8 @@ pub struct CallbackEffects {
     pub mount_reward: Option<MountReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward: Option<super::super::reward_callbacks::ItemReward>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_draw: Option<super::RewardDraw>,
     /// An existing, preserved local quest epoch; commands never create reward cycles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward_cycle: Option<String>,
@@ -602,6 +604,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
     if effects.requires_no_pz_lock
         && (callback.teleport.is_none() || callback.actor_kind != ActorKind::Player)
     {
+        return false;
+    }
+    if !super::reward_draw::valid(callback) {
         return false;
     }
     if (effects.item_reward_per_use && !super::per_use_reward::admitted(callback))

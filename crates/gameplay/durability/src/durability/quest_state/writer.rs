@@ -162,7 +162,7 @@ impl DurabilityRoot {
     ) -> Result<QuestTransitionOutcome> {
         // Rewardless admission fixtures still exercise the same world writer;
         // only an actual item reward supplies the MINT participant.
-        let reward_admission = callback.item_reward().as_ref().map(|_| admission);
+        let reward_admission = callback.has_item_reward().then_some(admission);
         self.commit_quest_inner_resolved::<_, 0>(
             authority,
             node,
@@ -1053,20 +1053,20 @@ impl DurabilityRoot {
             .transpose()
             .map_err(|_| CharacterProgressionError::InvalidInput)?
             .flatten();
-        let world_reward = callback.as_ref().and_then(|c| c.item_reward().as_ref());
+        let world_reward = callback.as_ref().is_some_and(|c| c.has_item_reward());
         let world_disguise = callback
             .as_ref()
             .and_then(|c| c.effects.requires_item_disguise.as_ref());
         let step_world_reward = callback
             .as_ref()
             .is_some_and(|c| c.has_fenced_step_reward());
-        if (reward_callback.is_some() || world_reward.is_some() || world_disguise.is_some())
+        if (reward_callback.is_some() || world_reward || world_disguise.is_some())
             != reward_admission.is_some()
             || (world_disguise.is_some() && !matches!(request.cause, QuestCause::Step(_)))
             || (reward_callback.is_some()
                 && !matches!(request.cause, QuestCause::Command(_))
                 && !native_claim)
-            || (world_reward.is_some()
+            || (world_reward
                 && !((matches!(request.cause, QuestCause::Use(_)) && !step_world_reward)
                     || (matches!(request.cause, QuestCause::Step(_)) && step_world_reward)))
         {
@@ -1326,7 +1326,7 @@ impl DurabilityRoot {
                         && let QuestCause::Command(command) | QuestCause::Use(command)=request.cause {
                         super::super::reward_claim_mint::lock_cause(&mut tx,command).await?;
                     }
-                    if callback.as_ref().is_some_and(|c|c.item_reward().is_some())
+                    if callback.as_ref().is_some_and(|c|c.has_item_reward())
                         && let QuestCause::Use(command) | QuestCause::Step(command)=request.cause {
                         super::super::reward_claim_mint::lock_cause(&mut tx,command).await?;
                     }
@@ -2018,12 +2018,30 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
+                    // The receipt lock above precedes the draw. The selected-item
+                    // consumption proof records its ticket even when no item is won.
+                    let reward_draw = callback.as_ref().and_then(|world| world.effects.reward_draw.as_ref());
+                    let reward_roll = if let Some(draw) = reward_draw {
+                        let Some(admission) = *reward_admission else { return Err(DurabilityError::InvalidStoredState); };
+                        let revision = format!("sha256:{}", admission.native.source_digest().iter()
+                            .map(|byte| format!("{byte:02x}")).collect::<String>());
+                        if context.as_ref().is_none_or(|(_, world, _)| world.content_revision != revision)
+                            || admission.weights.generation_digest() != admission.native.source_digest()
+                        {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                        let ticket: i32 = sqlx::query_scalar("SELECT floor(random() * $1::integer)::integer")
+                            .bind(i32::try_from(draw.total_weight()).map_err(|_| DurabilityError::InvalidStoredState)?)
+                            .fetch_one(&mut *tx).await?;
+                        Some(ticket)
+                    } else { None };
+                    let drawn = match (reward_draw, reward_roll) {
+                        (Some(draw), Some(ticket)) => Some(draw.outcome(ticket).ok_or(DurabilityError::InvalidStoredState)?),
+                        _ => None,
+                    };
                     if let (Some(callback), Some((permit, context, native))) = (&callback, &context)
-                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, *native, (&recovery, &node)).await?
-                    {
-                        tx.rollback().await?;
-                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
-                    }
+                        && !super::super::quest_world_callback::consume(&mut tx, permit, fence, &request, callback, &changes, context, *native, (&recovery, &node), reward_roll).await?
+                    { tx.rollback().await?; return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
                     if native_claim {
                         let Some((permit, world, _)) = &context else { return Err(DurabilityError::InvalidStoredState); };
                         if !super::super::quest_world_callback::context_is_current(&mut tx, permit, fence, world).await? {
@@ -2039,7 +2057,7 @@ impl DurabilityRoot {
                         && (world.state_operations.is_empty() || world.effects.item_reward_cooldown.is_some())
                         && !world.storage.iter().any(|storage| storage.add.is_some())
                         && world.world_reward_due(&changes)
-                        && let Some(reward) = &world.effects.item_reward
+                        && let Some(reward) = world.effects.item_reward.as_ref().or_else(|| drawn.and_then(|entry| entry.reward.as_ref()))
                     {
                         let (Some(admission), Some(tuple)) = (*reward_admission, reward_tuple) else { return Err(DurabilityError::InvalidStoredState); };
                         let (QuestCause::Use(command) | QuestCause::Step(command)) = request.cause else { return Err(DurabilityError::InvalidStoredState); };
@@ -2057,7 +2075,7 @@ impl DurabilityRoot {
                                         .ok_or(DurabilityError::InvalidStoredState)?.after
                                 } else { stored.get(track).copied().unwrap_or(initial) },
                             }
-                        } else if world.effects.item_reward_per_use {
+                        } else if world.effects.item_reward_per_use || drawn.is_some() {
                             super::super::reward_claim_mint::quest::QuestMintClaim::WorldUse
                         } else { super::super::reward_claim_mint::quest::QuestMintClaim::Once };
                         if context.as_ref().is_none_or(|(_, world, _)| world.content_revision != revision)
@@ -2440,6 +2458,7 @@ impl DurabilityRoot {
                         map_marks::record(&mut tx, fence, callback, committed_revision).await?;
                     }
                     let committed = CommittedQuestTransition {
+                        reward_roll,
                         character_id: character,
                         cause: request.cause,
                         transition_key: request.transition_key,

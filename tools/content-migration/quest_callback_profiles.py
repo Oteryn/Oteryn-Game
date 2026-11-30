@@ -76,10 +76,14 @@ def callback_items(callback):
         or callback.get("item_reward")
         or effects.get("item_reward")
     )
-    if give:
-        yield give["item"]
+    rewards = [give] + [
+        entry.get("reward")
+        for entry in (effects.get("reward_draw") or {}).get("outcomes", [])
+    ]
+    for reward in filter(None, rewards):
+        yield reward["item"]
         for field in ("contents", "backpack_outputs", "additional"):
-            yield from (child["item"] for child in give.get(field, []))
+            yield from (child["item"] for child in reward.get(field, []))
     for field in ("take", "present", "offerings"):
         yield from (item["item"] for item in callback.get(field, []))
     yield from (item["item"] for item in effects.get("carried_inputs", []))
@@ -546,6 +550,12 @@ def _requested_inputs(root, extra_keys=()):
     }
     keys.update(extra_keys)
     for callback in callbacks["callbacks"]:
+        if callback.get("effects", {}).get("reward_draw"):
+            draw_items = set(callback_items(callback))
+            keys.update(draw_items)
+            authored_keys.update(draw_items)
+        elif callback["key"] == "oteryn:quest-callback/liquid-black-coordinates":
+            keys.update(callback_items(callback))
         item = callback.get("item_on_target")
         if item:
             keys.add(item["item"])

@@ -236,6 +236,8 @@ impl QuestXpObligation {
 /// One committed transition: its receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommittedQuestTransition {
+    /// The ticket recorded by the selected-item consumption proof, including empty draws.
+    pub reward_roll: Option<i32>,
     pub character_id: CharacterId,
     pub cause: QuestCause,
     pub transition_key: String,
