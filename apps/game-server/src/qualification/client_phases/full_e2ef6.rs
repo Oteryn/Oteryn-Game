@@ -28,7 +28,7 @@ async fn travel_to_bundle_spawn(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
-) -> TestResult {
+) -> TestResult<Option<oteryn_dev_client::EntityRef>> {
     let from = tile(client.world_spatial().actor_position)?;
     let points: Vec<_> = spawns
         .sources
@@ -57,9 +57,30 @@ async fn travel_to_bundle_spawn(
         )
     })?;
     walk(client, world, &path).await?;
+    if STRICT_P16_STEPS.try_with(|_| ()).is_ok() {
+        let name = match creature {
+            "oteryn:creature.rat" => "Rat",
+            "oteryn:creature.poison_spider" => "Poison Spider",
+            _ => return Err(format!("P16 has no encounter identity for {creature}").into()),
+        };
+        let here = tile(client.world_spatial().actor_position)?;
+        let target = client.world_entities().and_then(|entities| {
+            let mut matches = entities.iter().filter(|actor| {
+                actor.kind == oteryn_dev_client::EntityKind::Creature
+                    && actor.display_name.is_some_and(|label| label.as_str().is_ok_and(|shown| shown.eq_ignore_ascii_case(name)))
+                    && tile(actor.position).is_ok_and(|at| {
+                        at.floor == here.floor && at.x.abs_diff(here.x).max(at.y.abs_diff(here.y)) <= 1
+                    })
+            });
+            let target = matches.next()?;
+            matches.next().is_none().then_some(target.entity)
+        }).ok_or_else(|| format!("P16 expected exactly one adjacent {name} at the authored encounter"))?;
+        return Ok(Some(target));
+    }
     // At the spawn approach, the shared helper's static route is empty. Reuse its
     // live creature visibility and STEP checks for the final approach.
-    super::travel_to_spawn(client, world, spawns, creature).await
+    super::travel_to_spawn(client, world, spawns, creature).await?;
+    Ok(None)
 }
 
 const STARTER: &[&str] = &[
@@ -171,7 +192,7 @@ pub(super) async fn run(
             blessing_death(&mut consumption, clients, world, spawns, npcs),
         )
         .await;
-    finish_blessing_row(consumption, result);
+    consumption.finish(result);
 
     let mut resting = Row::new("P10", RESTING_BONUSES).needs(&[character_release_need(clients, 1)]);
     let watch = resting.0.watch();
@@ -199,10 +220,10 @@ pub(super) async fn run_blessing_services(
         .bound(
             Duration::from_secs(1800),
             "blessing services journey deadline; remaining actions unproven",
-            blessing_services(&mut services, clients, world, spawns, npcs),
+            STRICT_P16_STEPS.scope((), blessing_services(&mut services, clients, world, spawns, npcs)),
         )
         .await;
-    finish_blessing_row(services, result);
+    services.finish(result);
 }
 
 async fn first_vocation_rows(
@@ -1589,36 +1610,19 @@ async fn earn_death_prerequisites(
     level: u32,
     gold: u64,
 ) -> TestResult {
-    let index = provisioning::item_index()?;
-    let coins = [
-        (provisioning::item_reference(&index, 3031)?, 1),
-        (provisioning::item_reference(&index, 3035)?, 100),
-        (provisioning::item_reference(&index, 3043)?, 10_000),
-    ];
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     loop {
         let build = progress(client).await?;
-        let money: u64 = client
-            .inventory()
-            .ok_or("prerequisite inventory missing")?
-            .entries
-            .iter()
-            .map(|entry| {
-                coins
-                    .iter()
-                    .find(|(key, _)| *key == entry.item_definition_ref)
-                    .map_or(0, |(_, value)| u64::from(entry.count.get()) * value)
-            })
-            .sum();
+        let money = blessing_purse(client)?;
         if build.1 >= level && money >= gold {
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!("player prerequisite blocked: rat hunting/loot budget exhausted; required level={level} carried_gold={gold}; observed XP={} level={} carried_gold={money}", build.0, build.1).into());
         }
-        travel_to_bundle_spawn(client, world, spawns, "oteryn:creature.rat").await
+        let target = travel_to_bundle_spawn(client, world, spawns, "oteryn:creature.rat").await
             .map_err(|error| format!("player prerequisite blocked: required level={level} carried_gold={gold}, observed XP={} level={} carried_gold={money}; rat route: {error}", build.0, build.1))?;
-        client_hunt::hunt(client).await.map_err(|error| format!("player prerequisite blocked: real rat kill/loot: {error}; required level={level} carried_gold={gold}; before XP={} level={} carried_gold={money}", build.0, build.1))?;
+        client_hunt::hunt_target(client, target).await.map_err(|error| format!("player prerequisite blocked: real rat kill/loot: {error}; required level={level} carried_gold={gold}; before XP={} level={} carried_gold={money}", build.0, build.1))?;
     }
 }
 
@@ -2166,6 +2170,7 @@ const BLESSING_SERVICES: &[&str] = &[
     "henricus-duplicate-refused",
     "henricus-partial-refused",
     "henricus-relog",
+    "henricus-partial-relog",
 ];
 const WISDOM: (&str, &str, &str) = (
     "oteryn:npc.eremo",
@@ -2235,27 +2240,18 @@ fn held_with(held: &[String], keys: &[&str]) -> Vec<String> {
         .collect()
 }
 
-#[derive(Debug)]
-struct MissingBlessingRoute {
-    detail: String,
-}
-impl std::fmt::Display for MissingBlessingRoute {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.detail)
-    }
-}
-impl std::error::Error for MissingBlessingRoute {}
-
-fn finish_blessing_row(row: Row, result: TestResult) {
-    if let Err(error) = &result
-        && error.downcast_ref::<MissingBlessingRoute>().is_some()
-    {
-        let source = "crates/gameplay/content/src/content/npc_catalogue/premium_services.rs:95";
-        evidence(&format!("E2EF6_GAP {} {error} source:{source}", row.0.id));
-        row.0.finish_missing_server(source);
-    } else {
-        row.finish(result);
-    }
+fn blessing_purse(client: &DevClientSession) -> TestResult<u64> {
+    let index = provisioning::item_index()?;
+    let coins = [
+        (provisioning::item_reference(&index, 3031)?, 1),
+        (provisioning::item_reference(&index, 3035)?, 100),
+        (provisioning::item_reference(&index, 3043)?, 10_000),
+    ];
+    let inventory = client.inventory().ok_or("blessing purse inventory absent")?;
+    Ok(inventory.entries.iter().map(|entry| {
+        coins.iter().find(|(key, _)| *key == entry.item_definition_ref)
+            .map_or(0, |(_, value)| u64::from(entry.count.get()) * value)
+    }).sum())
 }
 
 async fn buy_blessing(
@@ -2297,18 +2293,10 @@ async fn buy_blessing(
     );
     let lines = service_talk(client, npc, service.1).await?;
     if lines != [quote] {
-        // Runtime NPC response, plus the traced resolver, establish this gap.
-        // Placement, funding and transport errors above remain ordinary FAILs.
-        if ![WISDOM.2, PILGRIMAGE[5].2, PILGRIMAGE[6].2].contains(&service.2) {
-            return Err(Box::new(MissingBlessingRoute {
-                detail: format!(
-                    "{} has no enabled player purchase service; observed quote reply={lines:?}",
-                    service.2
-                ),
-            }));
-        }
         return Err(format!("blessing quote unavailable for {}: {lines:?}", service.2).into());
     }
+    let purse = blessing_purse(client)?;
+    let price = blessing_price(progress(client).await?.1, service.2);
     let lines = service_talk(client, npc, "yes").await?;
     if lines != ["You have received the blessing."] {
         return Err(format!(
@@ -2326,6 +2314,7 @@ async fn buy_blessing(
         )
         .into());
     }
+    check_blessing_debit(purse, blessing_purse(client)?, price)?;
     Ok(())
 }
 
@@ -2630,7 +2619,7 @@ async fn adventurer_journey(
     let result: TestResult = async {
         // Character 0 is still ordinary here: this mount precedes fixture provisioning.
         earn_death_prerequisites(&mut victim, world, spawns, 8, 0).await?;
-        if !blessings(&mut victim).await?.iter().any(|key| key == WISDOM.2) {
+        if tag == 0xb0 || !blessings(&mut victim).await?.iter().any(|key| key == WISDOM.2) {
             buy_blessing(&mut victim, world, spawns, npcs, WISDOM).await?;
         }
         let build = progress(&mut victim).await?;
@@ -2787,13 +2776,16 @@ async fn blessing_services(
         let npc = approach_service(&mut client, world, npcs, "oteryn:npc.henricus").await?;
         // No quest flag is fabricated. The actual server refusal names the exact
         // player prerequisite if this ordinary character has not earned completion.
+        let purse = blessing_purse(&client)?;
+        let price = blessing_price(progress(&mut client).await?.1, WISDOM.2) * 5 * 11 / 10;
         purchase_service(&mut client, npc, "blessings",
             "Do you want all five regular blessings at your current level price plus 10%? You must have completed The Inquisition Quest and hold none of these blessings.",
             "You have received the blessings of the Inquisition.").await
             .map_err(|error| format!("Henricus player prerequisite/purchase blocked: requires real Inquisition questline=25; {error}"))?;
         let five = held_with(&before, &PILGRIMAGE[..5].iter().map(|service| service.2).collect::<Vec<_>>());
         if blessings(&mut client).await? != five { return Err("Henricus did not grant exactly five regular blessings".into()); }
-        row.pass("henricus-complete-set", &five);
+        check_blessing_debit(purse, blessing_purse(&client)?, price)?;
+        row.pass("henricus-complete-set", (&five, price));
         let owned = custody(client.inventory().ok_or("Henricus inventory missing")?);
         service_talk(&mut client, npc, "blessings").await?;
         let lines = service_talk(&mut client, npc, "yes").await?;
@@ -2802,6 +2794,9 @@ async fn blessing_services(
         row.pass("henricus-duplicate-refused", lines);
         let build = progress(&mut client).await?;
         saved_blessings(&mut client, clients, 1, 0xb5, &five, build).await?;
+        if custody(client.inventory().ok_or("duplicate relog inventory missing")?) != owned {
+            return Err("Henricus duplicate refusal changed pre-command custody after relog".into());
+        }
         row.pass("henricus-relog", (&five, build));
         observed_death(&mut client, world, spawns).await?;
         buy_blessing(&mut client, world, spawns, npcs, WISDOM).await?;
@@ -2816,6 +2811,10 @@ async fn blessing_services(
         row.pass("henricus-partial-refused", lines);
         let build = progress(&mut client).await?;
         saved_blessings(&mut client, clients, 1, 0xb6, &partial, build).await?;
+        if custody(client.inventory().ok_or("partial relog inventory missing")?) != owned {
+            return Err("Henricus partial refusal changed pre-command custody after relog".into());
+        }
+        row.pass("henricus-partial-relog", (&partial, &owned));
         Ok(())
     }.await;
     let cleanup = return_and_release(&mut client, world).await;

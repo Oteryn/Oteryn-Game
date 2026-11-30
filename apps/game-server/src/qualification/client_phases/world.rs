@@ -831,6 +831,24 @@ async fn walk_with_landings(
     walk_with_landing_budget(client, path, landing, None).await
 }
 
+fn check_blessing_debit(before: u64, after: u64, price: u64) -> TestResult {
+    if before.checked_sub(price) != Some(after) {
+        return Err(format!("blessing purse mismatch: before={before} after={after} price={price}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn p16_debit_rejects_unchanged_undercharged_and_overcharged_purses() {
+    assert!(check_blessing_debit(3_000, 1_000, 2_000).is_ok());
+    for after in [0, 999, 1_001, 3_000] {
+        assert!(check_blessing_debit(3_000, after, 2_000).is_err());
+    }
+    assert!(check_blessing_debit(1_999, 0, 2_000).is_err());
+}
+
+tokio::task_local! { static STRICT_P16_STEPS: (); }
+
 async fn walk_with_landing_budget(
     client: &mut oteryn_dev_client::DevClientSession,
     path: &[StepDirection],
@@ -842,6 +860,17 @@ async fn walk_with_landing_budget(
     while let Some(direction) = path.pop_front() {
         let before = client.world_spatial().actor_position;
         let movement = async {
+            if STRICT_P16_STEPS.try_with(|_| ()).is_ok() {
+                let outcome = client.step(direction).await?;
+                if outcome.disposition != StepDisposition::Moved
+                    || outcome.status != CommandStatus::Accepted
+                {
+                    let refusal = format!("P16 first STEP refused direction={direction:?} from={before:?}: {outcome:?}");
+                    evidence(&refusal);
+                    return Err(refusal.into());
+                }
+                return TestResult::Ok(outcome);
+            }
             let mut outcome = client.step_retrying(direction).await?;
             for attempt in 1..=6 {
                 if outcome.disposition != StepDisposition::Rejected
