@@ -248,6 +248,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_marked_titles(actor, game_session_id).await;
         self.load_wheel_gift(actor, game_session_id).await;
         self.refresh_wheel_vitals(actor, game_session_id).await;
+        // Spell-capable sessions can omit the combat-state domain and its faster cadence.
+        let _ = self.actor_combat_state(actor, game_session_id, true).await;
         if self
             .active_generation
             .and_then(|active| active.native_gameplay())

@@ -4,7 +4,6 @@
 //! vitals and cooldowns and the owner work item of one cast.
 
 mod activity_transfer;
-mod helmet_momentum;
 #[path = "novelty_item_owner.rs"]
 mod novelty_item_owner;
 #[path = "actor_spell/rotten_blood.rs"]
@@ -137,7 +136,6 @@ pub struct ChannelSpellStates {
     pub(super) prey: Vec<super::prey::LivePrey>,
     pub(in crate::gameplay_transport) elite_bounties: Vec<(ExactActorRef, GameSessionId, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
-    helmet_momentum: helmet_momentum::Rolls,
     pub(in crate::gameplay_transport) owner_wake: std::sync::Arc<tokio::sync::Notify>,
     pub(super) cooldown_generations: std::collections::BTreeMap<
         [u8; 16], (ExactActorRef, GameSessionId, u64),
@@ -349,7 +347,6 @@ impl Default for ChannelSpellStates {
             prey: Vec::new(),
             elite_bounties: Vec::new(),
             hunting_stamina: Vec::new(),
-            helmet_momentum: Default::default(),
             analyser: Default::default(),
             owner_wake: Default::default(),
             actors: Vec::new(),
@@ -866,7 +863,6 @@ impl ChannelSpellStates {
             return None;
         }
         let in_pz = qualified_protection_zone(runtime, cells, actor);
-        let _ = self.tick_helmet_momentum(runtime, actor, session, now, in_pz, false);
         let state = self.get_mut(runtime, actor, session)?;
         let has_dot = crate::spell::actor_conditions::has_periodic_damage(state);
         let facts = in_pz.map(|in_protection_zone| TickFacts {
@@ -1270,6 +1266,27 @@ pub(super) fn qualified_protection_zone(
     cells: &crate::content::NativeEntryMovementCells,
     actor: ExactActorRef,
 ) -> Option<bool> {
+    let position = runtime.borrow_movement_position().read(actor).ok()?;
+    if position.context() != runtime.pinned_movement_context() {
+        return None;
+    }
+    let position = position.position();
+    qualified_protection_zone_at(
+        runtime,
+        cells,
+        crate::content::LogicalCell {
+            x: position.x,
+            y: position.y,
+            z: i32::from(position.floor),
+        },
+    )
+}
+
+fn qualified_protection_zone_at(
+    runtime: &ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    cell: crate::content::LogicalCell,
+) -> Option<bool> {
     let scope = cells.scope();
     if scope.world_id != runtime.binding().world_id()
         || scope.world_id != runtime.content_pin().world_id()
@@ -1277,16 +1294,6 @@ pub(super) fn qualified_protection_zone(
     {
         return None;
     }
-    let position = runtime.borrow_movement_position().read(actor).ok()?;
-    if position.context() != runtime.pinned_movement_context() {
-        return None;
-    }
-    let position = position.position();
-    let cell = crate::content::LogicalCell {
-        x: position.x,
-        y: position.y,
-        z: i32::from(position.floor),
-    };
     if let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
         cells.index()
     {
@@ -1783,6 +1790,17 @@ pub fn condition_gated_cast(
 ) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
     let (spell, _) = book.source_indexed(intent.spell)?;
     let state = states.get(runtime, actor, game_session_id)?;
+    cast_condition_gate(runtime, actor, game_session_id, state, spell, now)
+}
+
+pub(super) fn cast_condition_gate(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    game_session_id: GameSessionId,
+    state: &PlayerSpellState,
+    spell: &crate::spell::SpellDefinition,
+    now: SemanticTimeMicros,
+) -> Option<oteryn_gameplay_domain::domain::condition::ConditionGate> {
     let slot = runtime
         .actor_conditions(actor, Some(game_session_id))
         .ok()
@@ -3273,6 +3291,7 @@ impl ChannelSpellStates {
         equipment_delta: Option<i32>,
         proof: Option<crate::movement::source_floor_change::SourceStepProof<'_>>,
         contact: Option<NonPlayerFieldContact>,
+        commit_now: &dyn Fn() -> u64,
     ) -> actor_movement::StepInChannel {
         if self.has_pending_spell_commit(actor, session) || self.is_dead(actor) {
             return Err(crate::movement::MovementError::NotQualified);
@@ -3289,6 +3308,7 @@ impl ChannelSpellStates {
                 blocking,
                 equipment_delta,
                 proof,
+                commit_now,
             );
         };
         if contact.content != runtime.content_pin().server_artifact_digest()
@@ -3372,7 +3392,7 @@ impl ChannelSpellStates {
             None
         };
         // Existing movement computes speed/ground/duration/current proof before
-        // committing its one physical position. It does not mutate Player state.
+        // committing its one physical position and any movement exhaust.
         let result = actor_movement::step_in_channel_with_source_step(
             runtime,
             self,
@@ -3384,9 +3404,10 @@ impl ChannelSpellStates {
             blocking,
             equipment_delta,
             proof,
+            commit_now,
         )?;
         if changed {
-            // The committed step may have started stair-hop exhaustion in the same cooldown
+            // The committed step may have started movement exhaust in the same cooldown
             // owner. Preserve it when publishing the staged field contact.
             if death.is_none() {
                 let key = oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;

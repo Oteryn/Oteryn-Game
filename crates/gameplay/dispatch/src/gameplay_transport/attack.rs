@@ -29,6 +29,7 @@ mod drain;
 mod equipped_offence;
 #[path = "attack/house_transfer.rs"]
 mod house_transfer;
+pub(super) mod momentum;
 mod monk_shrines;
 mod perfect_shot;
 pub(super) mod player_block;
@@ -233,6 +234,7 @@ struct ActorAttack {
     shared_experience_activity: Option<SharedExperienceActivity>,
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
+    momentum_tick_us: Option<u64>,
 }
 
 impl ActorAttack {
@@ -619,6 +621,7 @@ impl ChannelAttackStates {
                     weapon_epoch: 0,
                     shared_experience_activity: None,
                     defence_blocks: None,
+                    momentum_tick_us: None,
                 });
                 self.entries.len() - 1
             }
@@ -1474,7 +1477,7 @@ mod tests;
 
 #[cfg(test)]
 #[path = "attack_gate_tests.rs"]
-mod gate_tests;
+pub(super) mod gate_tests;
 
 /// SPELL-TARGET-1: a held target inside the spell range but outside the reference window is
 /// out of sight (`TargetIllegal` in ordinary combat).
