@@ -1,6 +1,6 @@
 // Generated only by tools/content-schema/world-object-authoring/activity_static.py.
 pub(super) const REGISTRY_SHA256: &str =
-    "7b1abba1275069818e9e721816962e0d87ed842e12a3a242b6da16ba03adb2e4";
+    "9a44523dd2f4dcc2da185ccfe54cbd113c10f84d3291418b5a8359851821bb50";
 #[cfg(test)]
 pub(super) const M25_SOURCE_IDS: [u16; 76] = [
     34628, 40242, 40251, 40252, 40282, 40309, 40310, 40311, 40312, 40313, 40314, 40315, 40316,

@@ -39,6 +39,9 @@ mod bundle_fixture;
 #[path = "pvp_live/expert_cases.rs"]
 mod expert_cases;
 
+#[path = "pvp_live/melee_presentation.rs"]
+mod melee_presentation;
+
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
 const SPLASH_SECOND_MEMBER: u8 = 2;
@@ -82,12 +85,23 @@ async fn command(
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
+    command_observing(client, id, kind, payload, |_| Ok(())).await
+}
+
+async fn command_observing(
+    client: &mut DuplexStream,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+    mut observe: impl FnMut(&oteryn_protocol_oteryn::WireEnvelopeView<'_>) -> TestResult,
+) -> TestResult<Vec<u8>> {
     let frame = test_command(id, kind, payload);
     client.write_u32(u32::try_from(frame.len())?).await?;
     client.write_all(&frame).await?;
     loop {
         let frame = super::item_look_fixtures::read_frame(client).await?;
         let env = decode_wire_envelope(&frame).map_err(debug)?;
+        observe(&env)?;
         if env.message_type() == MessageType::LivenessProbe {
             ack(client, env.payload()).await?;
         }
@@ -513,7 +527,18 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
     ).bind(id(180).as_slice()).bind(id(183).as_slice()).fetch_all(&h.pool).await?)
 }
 
+pub(super) const EXPERT_CONTEXT_RETRY: i16 = 22;
+pub(super) const HOLDERWAIT_CONTEXT_AND_ATTACK: i16 = 23;
+
 pub(super) fn scenario(mode: i16) -> TestResult {
+    scenario_with_presentation(mode, None)
+}
+
+pub(super) fn melee_presentation(selected: bool) -> TestResult {
+    scenario_with_presentation(6, Some(selected))
+}
+
+fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResult {
     // One mechanic uses one database bootstrap at a time on the owner's shared cluster.
     static CASES: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _case = CASES
@@ -775,7 +800,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 19) || splash.is_some() {
+        if matches!(mode, 15 | 19 | HOLDERWAIT_CONTEXT_AND_ATTACK) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -814,8 +839,18 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             seed_protective_charges(&h, native).await?;
         }
         let original_health = health(&owner, target).await?;
+        let gate = std::sync::Arc::new(super::command_holder_wire::CheckoutGate::default());
+        let serving_gate = gate.clone();
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
-        let serving = async { serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await };
+        let serving = async {
+            let serving = Box::pin(serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS));
+            if mode == HOLDERWAIT_CONTEXT_AND_ATTACK {
+                crate::gameplay_transport::connection::COMMAND_CHECKOUT_GATE
+                    .scope(serving_gate, serving).await
+            } else {
+                serving.await
+            }
+        };
         let driving = async {
             let mut snapshot_body = Vec::new();
             loop {
@@ -830,6 +865,30 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 if env.message_type() == MessageType::SnapshotCommit {
                     break;
                 }
+            }
+            if mode == EXPERT_CONTEXT_RETRY {
+                expert_cases::context_retry(&mut client, &owner, &h.pool, actor, session).await?;
+                client.shutdown().await?;
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            if mode == HOLDERWAIT_CONTEXT_AND_ATTACK {
+                use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode, COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT, encode_expert_fight_modes};
+                let modes = ExpertFightModes {
+                    modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
+                    expert: ExpertMode::RedFist,
+                };
+                let result = super::command_holder_wire::round_trip(
+                    owner.root, &mut client, 1, COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+                    &encode_expert_fight_modes(&modes), false, &gate,
+                ).await?;
+                assert_eq!(attack::decode_attack_intent_result(&result).map_err(debug)?, attack::AttackIntentDisposition::Ok);
+                let result = super::command_holder_wire::round_trip(
+                    owner.root, &mut client, 3, attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                    &attack::encode_attack_target_intent(Some(&entity)).map_err(debug)?, false, &gate,
+                ).await?;
+                assert_eq!(attack::decode_attack_intent_result(&result).map_err(debug)?, attack::AttackIntentDisposition::Ok);
+                client.shutdown().await?;
+                return Ok::<(), Box<dyn std::error::Error>>(());
             }
             if (7..17).contains(&mode) {
                 let domains =
@@ -934,6 +993,13 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::AttackIntentDisposition::Ok
             );
             wait_live(&mut client, Duration::from_secs(10)).await?;
+            if let Some(selected) = presentation {
+                melee_presentation::drive(
+                    &mut client, &owner, admitted, target_admitted, &payload, selected,
+                ).await?;
+                client.shutdown().await?;
+                return Ok(());
+            }
             use crate::gameplay_transport::pvp_live::faults::Point;
             melee_fault(&mut client, &owner, 3, &payload, Point::BeforeCommit).await?;
             assert_eq!(health(&owner, target).await?, original_health);
@@ -1170,12 +1236,18 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         let (_, result) =
             tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
         result?;
+        if mode == HOLDERWAIT_CONTEXT_AND_ATTACK {
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;
         if mode == 17 {
             assert!(receipt_count >= 2);
-        } else if matches!(mode, 7 | 11 | 13..=15) {
+        } else if presentation.is_some() || matches!(mode, 7 | 11 | 13..=15) {
             assert!(receipt_count > 0);
             assert!(health(&owner, target).await? < original_health);
         } else if mode != 2 && mode != 6 {
@@ -1204,7 +1276,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        if mode == 2 || mode == 6 {
+        if presentation.is_none() && (mode == 2 || mode == 6) {
             h.restart_appearance_root().await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let a = h

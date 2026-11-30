@@ -336,12 +336,13 @@ pub(super) async fn walk_bot_to_logout(
 ) -> TestResult {
     let (before, remaining) = bots.split_at_mut(index);
     let (bot, after) = remaining.split_first_mut().ok_or("logout walker missing")?;
+    let world = world.clone();
     let result = while_servicing_liveness(
         async {
             walk_with_landing_budget(
                 bot.client()?,
                 path,
-                |at, direction| destination(world, at, direction),
+                move |at, direction| destination(&world, at, direction),
                 Some(STEP_BUDGET),
                 None,
             )
@@ -779,10 +780,11 @@ async fn logout(bot: &mut Bot<'_, '_>) -> TestResult {
     };
     tokio::time::timeout_at(deadline, async {
         loop {
-            let (result, reply, attempts, busy_timed_out) = logout_retrying_busy_observed(bot.client()?, Some(&mut observe)).await?;
+            let (result, reply, attempts, busy_timed_out) = fixture_logout_retrying_busy_observed(bot.client()?, Some(&mut observe)).await?;
             match result {
                 Some(LogoutResult::Accepted) => { bot.session = None; return Ok(()); }
                 Some(LogoutResult::InFight { .. }) => {
+                    evidence("FIXTURE_RETRY step=mp-combat-logout reason=in-fight");
                     bot.client()?.service_liveness(Duration::from_millis(50)).await?;
                     bot.client()?.take_events();
                     if tokio::time::Instant::now() >= activity_due {

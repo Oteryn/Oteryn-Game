@@ -4,16 +4,18 @@ use super::player_block::PlayerBiteVitals;
 use super::shared_experience::aggressive_monster;
 use super::skill_training::{TrainingDue, swing_block, swing_family, train_hit};
 use super::*;
-use super::{charm_combat, equipped_offence};
+use super::{
+    charm_combat::{self, AutoAttackTarget},
+    equipped_offence,
+};
 use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::ability::exact_actor_resolution::{ExactActorProposal, resolve_exact_actor};
 use crate::combat_attack::{SwingPoll, player_fist_formula, player_melee_formula};
 use crate::durability::spell_owner_commit::SpellLanePermit;
-use crate::durability::{DurabilityError, character_progression::CharacterProgressionError};
+use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::CharacterId;
 use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use crate::gameplay_transport::connection::AdmissionRefusal;
 use crate::gameplay_transport::kill_reward::KillSettlementQueue;
 use crate::gameplay_transport::task_board::bounty_talisman;
 use crate::spell::cast::{CharacterCastFacts, SwingSkills};
@@ -29,7 +31,7 @@ use oteryn_gameplay_combat_rules::resolution::{
 };
 use oteryn_gameplay_items::equipment_effects::apply_protection;
 use oteryn_gameplay_progression::charm_effects::{
-    CharmAttackerFacts, CharmEffectOutcome, CharmHitSource, CharmHookEvent,
+    CharmAttackerFacts, CharmEffectOutcome, CharmHookEvent,
 };
 use oteryn_gameplay_progression::hit_training::HitBlock;
 use sha2::Digest;
@@ -192,26 +194,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter(|entry| entry.state.target().is_some())
             .map(|entry| entry.session)
             .collect::<std::collections::BTreeSet<_>>();
-        let retry = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        // A busy optional bounty read must not delay the base swing. Read outside
+        // the runtime lock and keep the exact actor and equipment fences below.
         let mut talismans = std::collections::BTreeMap::new();
         for session in sessions {
-            if let Ok(snapshot) = retry
-                .retry_unavailable(async || {
-                    self.bounty_talisman_for_session(session)
-                        .await
-                        .map_err(|error| match error {
-                            CharacterProgressionError::Unavailable(
-                                DurabilityError::RootUnavailable,
-                            ) => AdmissionRefusal::Unavailable,
-                            _ => AdmissionRefusal::Rejected,
-                        })
-                })
+            if let Ok(snapshot) = self
+                .root
+                .with_periodic_lock_budget(self.bounty_talisman_for_session(session))
                 .await
             {
                 talismans.insert(session, snapshot);
             }
         }
-        drop(retry);
+        let no_talisman = BountyTalismanSnapshot::default();
         let now = now.unwrap_or_else(|| self.owner_now());
         let needs_health_names = {
             let runtime = self.runtime.lock().await;
@@ -639,6 +634,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             for (index, target) in targets.into_iter().enumerate() {
                 let extension = target != primary;
+                let charm_target = AutoAttackTarget::classify(extension, has_area);
                 let train = !has_area || index == 0;
                 selected.target = target;
                 // Independent tagged draws for each cleave target; the primary draw is unchanged.
@@ -672,12 +668,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let base_critical = (offence.critical_chance, offence.critical_damage);
                 let mut offence = offence.clone();
                 if let Ok(snapshot) = runtime.companion_snapshot(target) {
-                    let source = if extension {
-                        CharmHitSource::CharacterAutoAttackOffTarget
-                    } else {
-                        CharmHitSource::CharacterAttack
-                    };
-                    let outcomes = charm_combat::evaluate(
+                    let outcomes = charm_target.outcomes(
                         &states,
                         &runtime,
                         self.imported_charms,
@@ -691,7 +682,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             ordinal,
                             b"damage-calculation",
                         ),
-                        CharmHookEvent::AttackDamageCalculation { source },
+                        |source| CharmHookEvent::AttackDamageCalculation { source },
                     );
                     charm_combat::bonuses(&mut offence, &outcomes);
                 }
@@ -779,7 +770,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let extend_component = |value| {
                     if extension {
-                        // Cleave may use assigned critical charms, but cannot roll fatal.
+                        // Only area secondaries can receive assigned critical charms here.
                         if charm_critical && value > 0 {
                             u32::try_from(value)
                                 .ok()
@@ -876,9 +867,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 let race_key = snapshot.state.policy.definition_key.clone();
-                let Some(talisman) = talismans.get(&entry.session) else {
-                    continue;
-                };
+                let talisman = talismans.get(&entry.session).unwrap_or(&no_talisman);
                 let Some([talisman_damage, talisman_life]) = bounty_talisman::hit_bonuses(
                     talisman,
                     &race_key,
@@ -1094,23 +1083,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     1,
                     now.get(),
                 );
-                let perfect =
-                    if !extension
-                        && selected.weapon.ranged.as_ref().is_some_and(|r| {
-                            matches!(r.damage, ranged::RangedDamage::Distance { .. })
-                        })
-                    {
-                        runtime
-                            .read_actor_position(entry.actor)
-                            .ok()
-                            .zip(runtime.read_actor_position(target).ok())
-                            .map_or(0, |(from, to)| {
-                                let (from, to) = (from.position(), to.position());
-                                offence.perfect_damage(from.x.abs_diff(to.x), from.y.abs_diff(to.y))
-                            })
-                    } else {
-                        0
-                    };
+                let perfect = perfect_shot::damage(
+                    &runtime,
+                    (entry.actor, target),
+                    selected.weapon.ranged.as_deref(),
+                    extension,
+                    |dx, dy| offence.perfect_damage(dx, dy),
+                )
+                .unwrap_or_default();
                 let magic = selected
                     .weapon
                     .ranged
@@ -1159,10 +1139,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             }
                         },
                     )?;
+                    parts[0] = parts[0].saturating_add(perfect).max(0);
                     if magic {
                         parts.swap(0, 1);
                     }
-                    parts[0] = parts[0].saturating_add(perfect).max(0);
                     Some(elite_attack_components(parts, talisman.elite(&race_key)))
                 };
                 let Some(final_parts) = finish(prey) else {
@@ -1267,6 +1247,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     continue;
                 };
+                states
+                    .sounds
+                    .record_damage(&runtime, entry.actor, target, result);
                 if result.applied
                     && result.health_after > 0
                     && selected
@@ -1338,21 +1321,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &mut trained,
                     );
                 }
-                let outcomes = {
-                    let source = if extension {
-                        CharmHitSource::CharacterAutoAttackOffTarget
-                    } else {
-                        CharmHitSource::CharacterAttack
-                    };
-                    charm_combat::evaluate(
-                        &states,
-                        &runtime,
-                        self.imported_charms,
-                        entry.actor,
-                        entry.session,
-                        &race_key,
-                        &root,
-                        swing_occurrence(entry.actor, swing.lineage, ordinal, b"committed-hit"),
+                let outcomes = charm_target.outcomes(
+                    &states,
+                    &runtime,
+                    self.imported_charms,
+                    entry.actor,
+                    entry.session,
+                    &race_key,
+                    &root,
+                    swing_occurrence(entry.actor, swing.lineage, ordinal, b"committed-hit"),
+                    |source| {
                         CharmHookEvent::committed_hit(
                             &result,
                             source,
@@ -1362,9 +1340,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 max_mana: u64::from(character_facts.max_mana),
                             },
                             creature_max_health,
-                        ),
-                    )
-                };
+                        )
+                    },
+                );
                 charm_combat::committed_hit_bonuses(&mut offence, &outcomes, extension);
                 if !extension {
                     // Canary on_combat_taskboard.lua:24-27 adds the proc to the ordinary
@@ -1970,26 +1948,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) else {
             return true;
         };
-        let perfect_damage = if !hit.extension
-            && hit
-                .weapon
-                .ranged
-                .as_ref()
-                .is_some_and(|r| matches!(r.damage, ranged::RangedDamage::Distance { .. }))
-        {
-            let offence =
-                equipped_offence::attacker_offence(states, runtime, hit.actor, hit.session);
-            let Some((from, to)) = runtime
-                .read_actor_position(hit.actor)
-                .ok()
-                .zip(runtime.read_actor_position(hit.target).ok())
-            else {
-                return true;
-            };
-            let (from, to) = (from.position(), to.position());
-            offence.perfect_damage(from.x.abs_diff(to.x), from.y.abs_diff(to.y))
-        } else {
-            0
+        let Some(perfect_damage) = perfect_shot::damage(
+            runtime,
+            (hit.actor, hit.target),
+            hit.weapon.ranged.as_deref(),
+            hit.extension,
+            |dx, dy| {
+                equipped_offence::attacker_offence(states, runtime, hit.actor, hit.session)
+                    .perfect_damage(dx, dy)
+            },
+        ) else {
+            return true;
         };
         let parts = if hit.weapon.ranged.is_some() {
             let Some(read) = &ranged_damage else {
@@ -2042,6 +2011,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let health_before = target.vitals().health;
         let mut after_equipment = |magnitude: u32, kind: crate::player_lethal::PlayerHitKind| {
             use crate::content::ReferenceResistanceKind as Kind;
             use crate::player_lethal::PlayerHitKind;
@@ -2166,6 +2136,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(true) => {
+                if hit.weapon.ranged.is_none()
+                    && let Some(health_after) = states
+                        .get(runtime, hit.target, target_session)
+                        .map(|target| target.vitals().health)
+                {
+                    states.sounds.record_damage(
+                        runtime,
+                        hit.actor,
+                        hit.target,
+                        crate::foundation::OwnerDamageResult {
+                            applied: true,
+                            health_before: i64::from(health_before),
+                            health_after: i64::from(health_after),
+                        },
+                    );
+                }
                 finish_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
                 true
             }
@@ -2814,7 +2800,49 @@ fn reported_primary(primary: i64, committed: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use super::charm_combat::tests::assigned_auto_attack_outcomes;
+    use super::{AutoAttackTarget, EquippedOffence, charm_combat};
     use super::{melee_swing_formula, swing_lands};
+
+    #[test]
+    fn cleave_extension_hit_triggers_no_charms() {
+        let target = AutoAttackTarget::classify(true, false);
+        let triggered: Vec<_> = ["low_blow", "savage_blow", "wound"]
+            .into_iter()
+            .filter(|name| {
+                let (damage, hit) = assigned_auto_attack_outcomes(target, name);
+                !damage.is_empty() || !hit.is_empty()
+            })
+            .collect();
+        assert!(triggered.is_empty(), "Cleave triggered {triggered:?}");
+    }
+
+    #[test]
+    fn cleave_primary_hit_keeps_charms_and_leech() {
+        let primary = AutoAttackTarget::classify(false, false);
+        for name in ["low_blow", "savage_blow"] {
+            let (outcomes, _) = assigned_auto_attack_outcomes(primary, name);
+            let mut offence = EquippedOffence::default();
+            charm_combat::bonuses(&mut offence, &outcomes);
+            assert!(
+                offence.critical_chance > 0 || offence.critical_damage > 0,
+                "{name}"
+            );
+        }
+        let equipment = EquippedOffence::from_sums(0, 0, 1600, 800);
+        for (name, life) in [("vampiric_embrace", true), ("voids_call", false)] {
+            let (_, outcomes) = assigned_auto_attack_outcomes(primary, name);
+            let mut offence = equipment.clone();
+            charm_combat::committed_hit_bonuses(&mut offence, &outcomes, false);
+            if life {
+                assert!(offence.life_leech > equipment.life_leech);
+                assert_eq!(offence.mana_leech, equipment.mana_leech);
+            } else {
+                assert_eq!(offence.life_leech, equipment.life_leech);
+                assert!(offence.mana_leech > equipment.mana_leech);
+            }
+        }
+    }
 
     #[test]
     fn global_parity_wiki_200_damage_with_zaoan_helmet_protection_amulet_and_armor_9()

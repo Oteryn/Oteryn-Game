@@ -35,6 +35,16 @@ impl Outbox {
 }
 
 impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn main_backpack_handle(&self) -> Option<oteryn_session::ItemHandle> {
+        lock(&self.mailbox)
+            .inventory
+            .inventory
+            .as_ref()?
+            .main_backpack
+            .map(|item| item.handle)
+    }
+
     #[must_use]
     pub fn inventory_panel(&self) -> oteryn_client_ui::inventory::InventoryPanel {
         lock(&self.mailbox).inventory.clone()
@@ -125,3 +135,7 @@ impl crate::play::mailbox::Mailbox {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/e2e_c20b.rs"]
+mod e2e_c20b;

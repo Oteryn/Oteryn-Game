@@ -12,6 +12,8 @@ import time
 import unittest
 from pathlib import Path
 
+from boot_stages import EXPECTED_STAGES
+
 # The workflows run this file only; it carries the node boot tool tests with it.
 from test_node_boot_tools import (  # noqa: F401
     FailureSummaryTests,
@@ -38,6 +40,39 @@ def function(name):
     )
     found = re.search(rf"(?ms)^{name}\(\).*?{ending}", TEXT)
     return found.group(0) if found else ""
+
+
+class ChatRelayLaunchTests(unittest.TestCase):
+    def test_only_world_nodes_receive_the_stack_relay_key(self):
+        script = "\n".join((
+            "set -Eeuo pipefail",
+            "BASE=$1; NODE_BOOT_WORLD=$2; NODE_BOOT_UNPRIVILEGED=0",
+            "as_service=(); NODE_GAMEPLAY_ENV=(); NODE_NPC_ARGS=()",
+            function("launch_node"),
+            'launch_node node_pid "$3" "$BASE/node.log"',
+            'wait "$node_pid"',
+            'cat "$BASE/node.log"',
+        ))
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "bin").mkdir()
+            node = root / "bin/oteryn-game-server"
+            node.write_text('#!/bin/sh\nprintf "%s\\n" "${OTERYN_CHAT_RELAY_KEYS_FILE-unset}" >&2\n')
+            node.chmod(0o700)
+            environment = dict(os.environ)
+            environment.pop("OTERYN_CHAT_RELAY_KEYS_FILE", None)
+            for world, node_dir in (("0", "node"), ("1", "node"), ("1", "pvp/node")):
+                with self.subTest(world=world, node_dir=node_dir):
+                    config = root / node_dir / "node.toml"
+                    result = subprocess.run(
+                        ["bash", "-c", script, "relay-launch", work, world, config],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        env=environment,
+                    )
+                    expected = config.parent / "secrets/chat-relay.keys" if world == "1" else "unset"
+                    self.assertEqual(result.stdout.strip(), str(expected))
 
 
 class RuntimeEvidenceTests(unittest.TestCase):
@@ -486,6 +521,7 @@ class RuntimeEvidenceTests(unittest.TestCase):
                     "pg_observability_dump",
                     "interrupted",
                     "cleanup",
+                    "row_capture_directory",
                     "stage",
                 ]
             )
@@ -701,7 +737,16 @@ class KnownFailRowsTests(unittest.TestCase):
         known = SOURCE.with_name("known_fail_rows.txt").read_text()
         self.assertEqual(self.rows(log, "FAIL", known), ("W19a.client,W19a.full", ""))
 
-    def test_w19a_shards_require_the_expected_live_verdict(self):
+    def test_client_live_pass_does_not_satisfy_stage_pass(self):
+        raw = "SEAM_EVIDENCE e2e_all scenario=W19a.client status=PASS seconds=1"
+        replay = (
+            "SEAM_EVIDENCE e2e_all scenario=W19a.client status=PASS "
+            "seconds=0.000 evidence=replay:e2e_w19a"
+        )
+        self.assertEqual(self.rows(raw, "PASS", ""), ("", ""))
+        self.assertEqual(self.rows(replay, "PASS", ""), ("W19a.client", ""))
+
+    def test_selected_live_rows_require_the_expected_verdict(self):
         helpers = "\n".join(
             re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
             for name in ("stage_rows", "known_rows")
@@ -709,37 +754,30 @@ class KnownFailRowsTests(unittest.TestCase):
         script = "\n".join(
             (
                 "set -Eeuo pipefail",
-                "WORK=$1; VARS=/dev/null; GAME_SOURCE=$2",
-                "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=rows",
-                "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
-                "declare -A STATUS=(); ORDER=()",
-                "evidence() { :; }; start_runtime_diagnostics() { :; }",
-                "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                "WORK=$1; OTERYN_E2E_ROW_BATCH=$2; NODE_BOOT_E2E_ONLY=rows",
+                "NODE_BOOT_WORLD=1",
+                "declare -A STATUS=([seam_stages]=PASS)",
                 helpers,
-                function("node_boot_row_selection"),
-                function("w19a_rows"),
-                function("stage"),
-                "stage seam_stages -- printf '%s\\n' \"$4\"",
+                function("node_boot_required_rows"),
+                function("require_s04c_rows"),
+                "printf '%s\\n' \"$3\" >\"$WORK/stage.log\"",
+                'require_s04c_rows seam_stages "$WORK/stage.log"',
                 'echo "verdict=${STATUS[seam_stages]}"',
             )
         )
-        full = "e2e_all scenario=W19a.full status=PASS"
-        client = "e2e_all scenario=W19a.client status=CAPTURED"
+        world_chat = "e2e_all scenario=S04c.full status=PASS"
         cases = (
-            ("12:1", full, "PASS"),
-            ("12:1", client, "FAIL(rows)"),
-            ("216:1", client, "PASS"),
-            ("216:1", full, "FAIL(rows)"),
-            ("+12:1", "", "FAIL(rows)"),
-            ("+12:+1", full, "PASS"),
-            ("0:18446744073709551615", "", "FAIL(rows)"),
-            ("0:18446744073709551615", full, "FAIL(rows)"),
-            ("0:18446744073709551615", full + "\n" + client, "PASS"),
-            ("18446744073709551628:1", "", "PASS"),
-            ("0:18446744073709551616", "", "PASS"),
-            ("all", full + "\n" + client, "PASS"),
-            ("all", full, "FAIL(rows)"),
-            ("13:1", "", "PASS"),
+            ("42:1", "", "FAIL(rows)"),
+            ("42:1", "e2e_all scenario=S04c.full status=FAIL", "FAIL(rows)"),
+            ("42:1", world_chat, "PASS"),
+            ("+42:+1", world_chat, "PASS"),
+            ("all", "", "FAIL(rows)"),
+            ("all", world_chat, "FAIL(rows)"),
+            ("203:1", "", "FAIL(rows)"),
+            ("203:1", "e2e_all scenario=S04c.client status=PASS", "FAIL(rows)"),
+            ("203:1", "e2e_all scenario=S04c.client status=PASS seconds=0.000 "
+             "evidence=replay:e2e_s04c_public_channels_and_mute_replay", "PASS"),
+            ("41:1", "", "PASS"),
         )
         with tempfile.TemporaryDirectory() as work:
             for batch, log, verdict in cases:
@@ -749,9 +787,8 @@ class KnownFailRowsTests(unittest.TestCase):
                             "bash",
                             "-c",
                             script,
-                            "w19a",
+                            "required-row-verdicts",
                             work,
-                            Path(__file__).resolve().parents[3],
                             batch,
                             log,
                         ],
@@ -778,16 +815,26 @@ class ChristmasFixtureTests(unittest.TestCase):
     def test_world_seam_passes_normalized_row_batch_to_journeys(self):
         script = r"""
 set -Eeuo pipefail
-GAME_SOURCE=$PWD; NODE_BOOT_LIBTEST=$1
+GAME_SOURCE=$PWD; WORK=$PWD; NODE_BOOT_LIBTEST=$1
 export OTERYN_E2E_ROW_BATCH=$2
 NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_LIFECYCLE=native_reference
 BASE=/x; MAP_REVISION=m; WP5_PKI=/x; ADMIN_URL=u; WORLD_ID=w; CHANNEL_ID=c; WP5_PORT=1
 ACCOUNT_ID=a; SECOND_ACCOUNT_ID=b; FRESH_KEY_ID=f; FRESH_SEED_HEX=s
 RECOVERY_KEY_ID=r; RECOVERY_SEED_HEX=t
 PACKET_ACCOUNT_ID=p; SECOND_PACKET_ACCOUNT_ID=q; LIGHT_ACCOUNT_ID=l
-W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01
+W10_ACCOUNT_ID=w10; C16C_ACCOUNT_ID=c16c; G17_ACCOUNT=g17; G01_ACCOUNT=g01; w11_rows=""
+WORK=$PWD; node_log=$WORK/node.log; C20C_PVP_ACCOUNT=c20c; C20C_FULL_ATTACKER=c21c
+EXIVA_ACCOUNT_ID=exiva; F5_C17A_ACCOUNT=c17a; F5_C17C_ACCOUNT=c17c; F5_C13_ACCOUNT=c13
+F5_C18A_ACCOUNT=c18a; F5_C17D_ACCOUNT=c17d; C11_UNASSIGNED_ACCOUNT=c11u; C11_KNIGHT_ACCOUNT=c11k
+C12_MONK_ACCOUNT=c12; S13_ACCOUNT=s13; S13_PEER_ACCOUNT=s13peer; W19A_ACCOUNT=w19a
+C05_TARGET_ACCOUNT=c05; C06_CASTER_ACCOUNT=c06; C06_PEER_ACCOUNT=c06peer; W18_ACCOUNT=w18
+C01_ACCOUNT=c01; C20D_ACCOUNT=c20d; C19B_ACCOUNT=c19b; C10_FULL_ACCOUNT=c10f; C10_CLIENT_ACCOUNT=c10c
+c20c_replay() { test -f "$1/seam.log"; }
+G35_ACCOUNT=g35
 EXTRA_WORLD_ACCOUNTS=(e); NODE_GAMEPLAY_ENV=(); NODE_CLOCK_FEATURES=(); NODE_SPAWN_FEATURES=()
 declare -A STATUS=()
+# run.sh sets w11_rows before seam_stages; this fixture selects no W11 row.
+w11_rows=""
 sleep() { :; }
 """
         script += function("node_boot_row_selection") + "\n" + function("seam_stages")
@@ -812,8 +859,9 @@ sleep() { :; }
                         cwd=work,
                         capture_output=True,
                         text=True,
-                        check=True,
+                        check=False,
                     )
+                    self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(
                         result.stdout.splitlines()[-1], f"batch={expected}"
                     )
@@ -846,8 +894,10 @@ seq() { echo 1; }
 sleep() { :; }
 """
         # Captured from oteryn_error_codes::Line::render with and without a boot trace.
-        calendar = (
-            "oteryn-game-server ts=0 level=info module=node event=seasonal_calendar "
+        prefix = "oteryn-game-server ts=0 level=info module=node event="
+        calendar = prefix + "seasonal_calendar "
+        boot_events = "".join(
+            f"{prefix}boot_stage stage={stage} ms=0\n" for stage in EXPECTED_STAGES
         )
         christmas = r'detail="reset_epoch=1 active=[\"christmas\"]"'
         script += "\n".join(
@@ -870,8 +920,10 @@ sleep() { :; }
             ):
                 with self.subTest(detail=detail):
                     log.write_text(
-                        "event=content_activated detail=activation_sequence=1 \n"
-                        "event=readiness detail=ready=true\n" + calendar + detail + "\n"
+                        f'{prefix}content_activated detail="activation_sequence=1 server_digest=abc"\n'
+                        + boot_events
+                        + f'{prefix}readiness detail="ready=true ownership_generation=1"\n'
+                        + calendar + detail + "\n"
                     )
                     result = subprocess.run(
                         [

@@ -76,9 +76,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if refused.status != CommandStatus::Rejected {
         return Err(format!("unearned Select was not rejected: {refused:?}").into());
     }
-    if !refused.payload.is_empty() {
-        capture("p12a-refused.bin", &refused.payload);
+    if info::decode_ineligible_title(&refused.payload) != Some(unearned) {
+        return Err(
+            format!("unearned Select did not name the ineligible title: {refused:?}").into(),
+        );
     }
+    capture("p12a-refused.bin", &refused.payload);
     let after = send(&mut client, info::CharacterInfoOperation::QuerySelf(page)).await?;
     if after.status != CommandStatus::Accepted || after.payload != query.payload {
         return Err("unearned Select changed the earned or selected title".into());

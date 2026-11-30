@@ -221,7 +221,7 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         super::boss_activity_fixtures::exchange(&owner, &mut admitted, final_key, false).await?;
     assert_eq!(
         refused,
-        wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected)
+        wire::BossActivityReply::Refused(wire::BossActivityRefusal::BossChain)
     );
     assert!(barrier.is_none());
 
@@ -339,7 +339,7 @@ async fn activate_quest(
     let (npc_key, dialogue): (_, &[&str]) = if soul_war {
         ("oteryn:npc.flickering_soul", &["hi", "task", "yes"])
     } else {
-        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
             .execute(&h.pool)
             .await?;
         (

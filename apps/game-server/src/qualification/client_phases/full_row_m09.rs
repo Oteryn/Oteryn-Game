@@ -217,7 +217,7 @@ pub(super) async fn walk(
     for direction in path {
         let before = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, before, *direction).ok_or("M09 route has no landing")?;
-        harness_support::route_step(client, *direction, expected).await?;
+        harness_support::route_step_expected(client, *direction, expected).await?;
     }
     Ok(())
 }
@@ -628,6 +628,16 @@ pub(super) async fn logout_and_relog_with_gold(
     let durable = inventory_signature(&client)?;
     let before_release = durable_custody(clients).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    if client.take_events().iter().any(|event| {
+        matches!(
+            event,
+            oteryn_dev_client::SessionEvent::Inventory(_)
+                | oteryn_dev_client::SessionEvent::OpenContainer(_)
+                | oteryn_dev_client::SessionEvent::ContainerViews(_)
+        )
+    }) {
+        return Err("unexpected custody publication through asserted M09 logout".into());
+    }
     drop(client);
     let mut fresh = connect_world(clients, 0xba).await?;
     if let Some(expected) = gold
