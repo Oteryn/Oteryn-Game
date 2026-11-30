@@ -459,6 +459,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             b"bee52340c68d21b8b93951a9a6944572162e714538ca745766eb88414f5d630e",
         )],
     ),
+    // Travelling Trader adds weekdays and item rules without changing saved stages.
+    (
+        "oteryn:quest.the_travelling_trader_quest",
+        hash(b"b28f4899812529bf25b91ea2a4328732e5a831b4845686dbbf476a128e525250"),
+        &[hash(
+            b"27c1d5b7715b16e2a66dbd54e2a926f324e2b31e5198ef446bfc5f483eb58e1b",
+        )],
+    ),
     // Predecessors measured on main 3e0991642 with quest_definition_hashes.
     (
         "oteryn:quest.authored.venore_daily_tasks_quest",
