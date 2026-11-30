@@ -1,7 +1,9 @@
 use super::*;
-use crate::durability::DurabilityError;
+use crate::durability::{DurabilityError, spell_owner_commit::SpellLane};
 use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
-use crate::gameplay_transport::forge_world_open::{inspect_tile, reachable_tile};
+use crate::gameplay_transport::forge_world_open::{
+    inspect_tile, projected_ground_permit, reachable_tile,
+};
 use crate::gameplay_transport::item_view::ViewItem;
 use crate::gameplay_transport::session_ingress::SessionCommands;
 use crate::map::{
@@ -366,4 +368,71 @@ fn resumed_malformed_forge(
             .map_err(|_| "resumed forge dispatch thread")?
             .map_err(Into::into)
     })
+}
+
+/// Pause the Ground cache miss at the holder boundary and use the production
+/// read/lane ordering through command 6391.
+#[test]
+fn forge_world_open_does_not_exclude_item_moves_during_ground_read()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    struct PausedGroundRead {
+        lane: SpellLane,
+        reading: tokio::sync::Notify,
+        resume: tokio::sync::Notify,
+    }
+
+    impl FreshAdmissionAuthority for PausedGroundRead {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Unavailable)
+        }
+
+        async fn forge_world_open(&self, _: AdmittedSession, _: Request) -> Option<Status> {
+            let read = async {
+                self.reading.notify_one();
+                self.resume.notified().await;
+                Some(())
+            };
+            let acquire = async { self.lane.acquire().await.ok() };
+            let _permit = projected_ground_permit(read, acquire).await?;
+            Some(Status::NotAForge)
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let admitted = positioned()?;
+                let holder = PausedGroundRead {
+                    lane: SpellLane::new(admitted.world_id, admitted.channel_id),
+                    reading: Default::default(),
+                    resume: Default::default(),
+                };
+                let request = payload(FORGE_POS, 1, FORGE)?;
+                let route = super::super::routing::forge_world_open::route(&holder, admitted, &request);
+                tokio::pin!(route);
+                tokio::select! {
+                    () = holder.reading.notified() => {}
+                    _ = &mut route => return Err("Forge finished before the Ground read".into()),
+                }
+                assert!(
+                    holder.lane.try_acquire_unparked().is_some(),
+                    "a Ground projection must leave the Channel spell lane available for an item move",
+                );
+                holder.resume.notify_one();
+                let Dispatch::Reply(status, reply) = route.await else {
+                    return Err("Forge did not reply after the Ground read".into());
+                };
+                assert_eq!(status, CommandStatus::Accepted);
+                assert_eq!(reply, Status::NotAForge.encode());
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "forge Ground read thread")??;
+    Ok(())
 }

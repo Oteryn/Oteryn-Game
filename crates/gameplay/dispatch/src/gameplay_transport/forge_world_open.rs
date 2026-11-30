@@ -4,8 +4,10 @@ use super::{
     ComposedFreshAdmission, bundle_map_position, capabilities::SelectedCapabilities,
     connection::AdmittedSession, item_ref_admission::pinned_index, loop_move::loop_ground,
 };
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::map::{overlay::TilePos, view};
+use std::future::Future;
 use oteryn_protocol_oteryn::{
     forge_world_open::{CAPABILITY_FORGE_WORLD_OPEN_V1, Request, Status},
     item_forge::CAPABILITY_ITEM_FORGE_V1,
@@ -128,6 +130,16 @@ fn current_actor(
         .then_some(actor))
 }
 
+// A cache miss can wait on the shared database holder. Leave the Channel lane
+// available for item moves until the projection read finishes.
+pub(super) async fn projected_ground_permit<T>(
+    read_ground: impl Future<Output = Option<T>>,
+    acquire_lane: impl Future<Output = Option<SpellLanePermit>>,
+) -> Option<SpellLanePermit> {
+    read_ground.await?;
+    acquire_lane.await
+}
+
 pub(super) async fn observe(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -153,12 +165,11 @@ pub(super) async fn observe(
         )
     };
     // The published stack includes durable Ground entries and suppressed base items.
-    let Some(_permit) = owner.spell_lane_permit().await else {
+    let Some(_permit) =
+        projected_ground_permit(loop_ground(owner, &base, index), owner.spell_lane_permit()).await
+    else {
         return Some(Status::Busy);
     };
-    if loop_ground(owner, &base, index).await.is_none() {
-        return Some(Status::Busy);
-    }
     let Ok(mut runtime) = owner.runtime.try_lock() else {
         return Some(Status::Busy);
     };
@@ -167,6 +178,7 @@ pub(super) async fn observe(
         Err(status) => return Some(status),
     };
     let at = bundle_map_position(&mut runtime, owner.movement_cells(), actor)?;
+    // A writer may have invalidated the projection while the lane was free.
     let Some(ground) = owner
         .states
         .loop_ground
