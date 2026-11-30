@@ -128,6 +128,9 @@ pub struct ChannelSessionStates {
     pub(super) test_step_commit_time: std::sync::atomic::AtomicU64,
     #[cfg(test)]
     pub(super) test_daily_boost_parked_trade: std::sync::atomic::AtomicBool,
+    /// Signals the vitals test just before its other spell writer work.
+    #[cfg(test)]
+    pub(super) test_vitals_momentum_checked: tokio::sync::Notify,
     pub(super) tibiadrome: super::tibiadrome::Drome,
     pub(super) timed_items: super::timed_item::TimedRuntime,
     /// PAR-P12a: Characters whose level, tracked kill or boss kill may have changed a title

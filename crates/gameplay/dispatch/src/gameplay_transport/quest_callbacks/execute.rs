@@ -1320,7 +1320,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|g| g.native_gameplay())
                 .map(|native| {
                     crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-                        .with_wheel(self.premium_coordinator)
+                        .for_admission(self)
                 });
             let condition_proof = if callback.effects.requires_item_disguise.is_some() {
                 let Some(native) = self.active_generation.and_then(|g| g.native_gameplay()) else {

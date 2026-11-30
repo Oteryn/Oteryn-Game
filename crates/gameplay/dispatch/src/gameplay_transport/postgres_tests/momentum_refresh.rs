@@ -17,6 +17,8 @@ enum Case {
     ProtectionZone,
     HelmetAndBoots,
     GemWithoutHelmet,
+    NoHelmetCombatOverlap,
+    NoHelmetVitalsOverlap,
 }
 
 #[test]
@@ -42,6 +44,16 @@ fn momentum_refresh_uses_helmet_and_boots_without_gem() -> TestResult {
 #[test]
 fn momentum_refresh_refuses_gem_without_tiered_helmet() -> TestResult {
     scenario(Case::GemWithoutHelmet, "momentum_no_helmet")
+}
+
+#[test]
+fn momentum_combat_refresh_with_no_helmet_finishes_while_spell_lane_is_held() -> TestResult {
+    scenario(Case::NoHelmetCombatOverlap, "momentum_combat_overlap")
+}
+
+#[test]
+fn momentum_vitals_refresh_with_no_helmet_finishes_while_spell_lane_is_held() -> TestResult {
+    scenario(Case::NoHelmetVitalsOverlap, "momentum_vitals_overlap")
 }
 
 fn scenario(case: Case, name: &'static str) -> TestResult {
@@ -109,8 +121,10 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
     let deadline = SemanticTimeMicros::from_micros(due + 3 * INTERVAL);
     let time = &owner.states.test_owner_time;
     time.store(start + 1, Ordering::Relaxed);
-    let offence =
-        equipment_effects_owner::tests::momentum_equipment(case != Case::GemWithoutHelmet)?;
+    let overlap = matches!(case, Case::NoHelmetCombatOverlap | Case::NoHelmetVitalsOverlap);
+    let offence = equipment_effects_owner::tests::momentum_equipment(
+        case != Case::GemWithoutHelmet && !overlap,
+    )?;
     {
         let mut runtime = deps.runtime.lock().await;
         runtime
@@ -165,6 +179,27 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
         .await
         .ok_or("start combat cadence")?;
     assert!(combat.in_fight);
+    if overlap {
+        for tick in 0..3 {
+            let at = due + 1 + 250_000 * tick;
+            if case == Case::NoHelmetCombatOverlap {
+                let permit = owner.spell_lane_permit().await.ok_or("held writer lane")?;
+                time.store(at, Ordering::Relaxed);
+                tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                    assert!(owner.tick_actor_combat(actor, session).await.is_some());
+                })
+                .await
+                .map_err(|_| "refresh with no tiered helmet waited for the spell lane")?;
+                drop(permit);
+            } else {
+                overlap_vitals(&owner, actor, session, at).await?;
+            }
+        }
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     if case == Case::ParkedLane {
         let mut permit = owner
             .spell_lane_permit()
@@ -213,5 +248,30 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
             .group_ready_at("focus"),
         Some(expected)
     );
+    Ok(())
+}
+
+async fn overlap_vitals(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    at: u64,
+) -> TestResult {
+    use std::time::Duration;
+
+    let permit = owner.spell_lane_permit().await.ok_or("held writer lane")?;
+    owner.states.test_owner_time.store(at, Ordering::Relaxed);
+    let mut refresh = std::pin::pin!(owner.tick_actor_vitals(actor, session));
+    // The production refresh still has other spell work after Momentum.
+    tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::select! {
+            _ = owner.states.test_vitals_momentum_checked.notified() => Ok(()),
+            _ = &mut refresh => Err("vitals returned before its Momentum check"),
+        }
+    })
+    .await
+    .map_err(|_| "refresh with no tiered helmet waited for the spell lane")??;
+    drop(permit);
+    let _ = tokio::time::timeout(Duration::from_secs(3), refresh).await?;
     Ok(())
 }

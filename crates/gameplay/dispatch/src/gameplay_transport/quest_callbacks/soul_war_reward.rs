@@ -257,7 +257,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.holder,
                     fence,
                     request,
-                    &NativeItemWeights(native),
+                    &NativeItemWeights(native).with_suspended_imbuements(self, None),
                 )
                 .await;
             slot.observe_endgame_progression();

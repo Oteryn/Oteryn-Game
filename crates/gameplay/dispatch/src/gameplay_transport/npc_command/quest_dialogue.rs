@@ -476,8 +476,8 @@ pub(super) async fn apply(
             finish(admission, command.game_session_id, Completion::Refused);
             return rejected();
         };
-        let weights = super::super::item_ref_admission::NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator);
+        let weights =
+            super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
         slot.commit_quest_reward(
             admission.root,
             admission.character,

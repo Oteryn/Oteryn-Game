@@ -310,9 +310,7 @@ pub(super) async fn exercise(
     let retained = owner
         .states
         .timed_items
-        .imbuements
-        .lock()
-        .await
+        .imbuement_clocks()
         .get(&admitted.game_session_id)
         .and_then(|clock| clock.pending.clone())
         .ok_or("retained checkpoint")?;
@@ -458,7 +456,7 @@ pub(super) async fn exercise(
     owner.clock_origin -= Duration::from_secs(3600);
     // Reconstruct the volatile clock as after logout/restart. The first sample is a baseline,
     // never elapsed offline wall time; the durable remainder is the only source of truth.
-    owner.states.timed_items.imbuements.lock().await.clear();
+    owner.states.timed_items.imbuement_clocks().clear();
     assert!(
         owner
             .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
