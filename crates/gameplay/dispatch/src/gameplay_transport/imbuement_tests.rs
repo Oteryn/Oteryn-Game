@@ -277,6 +277,27 @@ fn imbuement_shrine_keys_are_sorted_for_binary_search() {
 }
 
 #[test]
+fn imbuement_scroll_use_applies_imbuement() {
+    let target = two_slots();
+    // Crystal 201189f8 data/XML/imbuements.xml maps 53769 to Basic Strike.
+    let recipe = imbuement_recipe(1, 1).expect("Basic Strike");
+    assert!(matches!(
+        imbuement_item_write(53_769, Some(&target), &[row(0, 10)]),
+        Ok(Some(ImbuementItemWrite::ApplyScroll {
+            slot: 1,
+            category: 0,
+            tier: 1,
+            imbuement_key,
+            imbuement_revision,
+        })) if imbuement_key == recipe.key && imbuement_revision == IMBUEMENT_CATALOGUE_REVISION
+    ));
+    assert!(matches!(
+        imbuement_item_write(53_769, Some(&target), &[row(0, 0)]),
+        Err(UseDisposition::NothingToUse)
+    ));
+}
+
+#[test]
 fn filled_scroll_bypasses_access_but_keeps_target_slot_and_category_rules() {
     let allowance = allowance(&content(
         ReferenceItemField::Known(2),

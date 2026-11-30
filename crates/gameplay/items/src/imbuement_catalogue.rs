@@ -3,7 +3,7 @@
 // against imports/crystalserver/facts/imbuement-materials.json. Do not edit; rerun the generator.
 // Application fees: https://www.tibia.com/news/?subtopic=newsarchive&id=8396.
 
-use super::ImbuementRecipe;
+use super::{ImbuementRecipe, ImbuementScroll};
 
 /// SHA-256 of the pinned source; the durable `imbuement_revision`.
 pub const IMBUEMENT_CATALOGUE_REVISION: &str =
@@ -674,6 +674,130 @@ pub const IMBUEMENT_RECIPES: [ImbuementRecipe; 72] = [
             (MATERIAL_23507, 15),
             (MATERIAL_28567, 5),
         ],
+    },
+];
+
+// Basic USE-with ids from Crystal 201189f871d23597b82caf88fd611454a2ddefb8, data/XML/imbuements.xml.
+pub(super) const BASIC_IMBUEMENT_SCROLLS: [ImbuementScroll; 24] = [
+    ImbuementScroll {
+        item_id: 53751,
+        family: 15,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53752,
+        family: 19,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53753,
+        family: 14,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53754,
+        family: 5,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53755,
+        family: 7,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53756,
+        family: 6,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53757,
+        family: 24,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53758,
+        family: 18,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53759,
+        family: 9,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53760,
+        family: 23,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53761,
+        family: 3,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53762,
+        family: 16,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53763,
+        family: 17,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53764,
+        family: 8,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53765,
+        family: 25,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53766,
+        family: 21,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53767,
+        family: 20,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53768,
+        family: 4,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53769,
+        family: 1,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53770,
+        family: 10,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53771,
+        family: 11,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53772,
+        family: 22,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53773,
+        family: 26,
+        tier: 1,
+    },
+    ImbuementScroll {
+        item_id: 53774,
+        family: 12,
+        tier: 1,
     },
 ];
 

@@ -124,6 +124,7 @@ fn creature(period: &str, boss: bool, encounter_bound: bool) -> CreatureFacts {
 
 fn point(creature: &str, x: u16) -> SpawnPoint {
     SpawnPoint {
+        weight: None,
         creature: format!("oteryn:creature.{creature}"),
         cell: (x, 1, 7),
         direction: Direction::South,
@@ -313,6 +314,7 @@ fn table(sources: usize, points: usize) -> spawn::Table {
                 y: 10,
                 points: (0..points)
                     .map(|j| spawn::Point {
+                        weight: None,
                         creature: 0,
                         x: 10 + (j % 8) as u16,
                         y: 10,
