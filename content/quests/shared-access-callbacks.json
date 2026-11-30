@@ -187,6 +187,64 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/assassin-erayo-house",
+      "quest": "oteryn:quest.assassin_outfit",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32517,
+            "y": 32909,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 485
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32517,
+        "y": 32910,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Erayo spotted you at the entrance.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 3
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/assassin_outfit/movements_erayo_house.lua:1-18"
+      ],
+      "character_requirements": {
+        "step_any": {
+          "carried_items": [
+            "oteryn:item.tibia.i3049",
+            "oteryn:item.tibia.i3086"
+          ],
+          "active_condition": "invisible"
+        }
+      },
+      "failure_teleport": {
+        "x": 32519,
+        "y": 32914,
+        "floor": -7
+      }
+    },
+    {
       "key": "oteryn:quest-callback/desert-dungeon-party-rite",
       "quest": "oteryn:quest.desert_dungeon_quest",
       "trigger": "use",

@@ -313,6 +313,36 @@ def document():
         for row in qmech_m03_entry_bindings.callbacks(ROOT)
         if row["quest"] != "oteryn:quest.25_years_of_tibia_quest"
     )
+    erayo = callback(
+        "assassin-erayo-house",
+        "assassin_outfit",
+        "step_in",
+        "data-global/scripts/quests/assassin_outfit/movements_erayo_house.lua:1-18",
+        # B3 z07-x127-y128 ordinal 0 is down stair 485. The z08
+        # counterpart at the same x/y has north stair 1947, so descent
+        # lands one tile south through the native floor-change rule.
+        teleport=position(32517, 32910, 8),
+        teleport_effect=3,
+    )
+    erayo["selector"]["native"] = {
+        "position": position(32517, 32909, 7),
+        "ordinal": 0,
+        "appearance": 485,
+    }
+    erayo.update(
+        character_requirements={
+            "step_any": {
+                # The donor checks the active ring id. Oteryn's carryable ring
+                # transforms between 3049 and that equipped form (3086).
+                "carried_items": ["oteryn:item.tibia.i3049", "oteryn:item.tibia.i3086"],
+                "active_condition": "invisible",
+            },
+        },
+        return_on_failure=True,
+        failure_teleport=position(32519, 32914, 7),
+        failure_message="Erayo spotted you at the entrance.",
+    )
+    rows.append(erayo)
     return {"schema": 1, "callbacks": sorted(rows, key=lambda row: row["key"])}
 
 

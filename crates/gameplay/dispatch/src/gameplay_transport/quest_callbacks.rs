@@ -1874,7 +1874,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = self.session_premium_gate(session).await;
         }
         let operation = async {
-            let fence = if character_fence_required(callback) {
+            let fence = if character_fence_required(callback) || callback.step_any().is_some() {
                 self.current_quest_fence(session).await.ok().flatten()
             } else {
                 None
@@ -1882,6 +1882,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut slot = match fence {
                 Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
                 None => None,
+            };
+            let step_gate = callback.step_any();
+            let carries_item = if let (Some(gate), Some(fence)) = (step_gate, fence) {
+                self.root
+                    .read_item_use_inventory(self.character, self.holder, fence.item_fence())
+                    .await
+                    .is_ok_and(|inventory| {
+                        inventory
+                            .equipment
+                            .iter()
+                            .chain(inventory.backpack.iter().map(|bag| &bag.backpack))
+                            .chain(
+                                inventory
+                                    .backpack
+                                    .iter()
+                                    .flat_map(|bag| &bag.entries)
+                                    .map(|entry| &entry.item),
+                            )
+                            .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+                            .any(|item| {
+                                item.definition.family == "Item"
+                                    && gate.carried_items.contains(&item.definition.production_key)
+                            })
+                    })
+            } else {
+                false
             };
             let read_only_gate = if callback.is_read_only() {
                 if let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) {
@@ -1955,7 +1981,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if runtime.read_actor_position(actor) != Ok(entered) {
                 return entered;
             }
+            let gate_passed = if let Some(gate) = step_gate {
+                if runtime.player_control_facts(actor, session).is_err() {
+                    return entered;
+                }
+                let now = self.owner_now().get();
+                let condition_active = match gate.active_condition {
+                    world_callbacks::ActiveCondition::Invisible => {
+                        states
+                            .get(&runtime, actor, session)
+                            .is_some_and(|state| state.owned_conditions().invisible_at(now))
+                            || runtime
+                                .actor_conditions_at(actor, Some(session), now)
+                                .is_ok_and(|conditions| conditions.invisible_at(now))
+                    }
+                };
+                fence.is_some() && gate.allows(carries_item, condition_active)
+            } else {
+                true
+            };
             let result = match observation {
+                Ok(_) if !gate_passed => UseDisposition::Rejected,
                 Ok(observation) => {
                     Box::pin(self.execute_quest_callback(
                         permit,
@@ -2010,9 +2056,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         match tokio::time::timeout(std::time::Duration::from_secs(10), operation).await {
             Ok(snapshot) => snapshot,
-            Err(_) if callback.is_read_only() => {
-                // This path cannot have a durable commit to reconcile. A cancelled
-                // read returns to the step origin rather than reserving a write.
+            Err(_) if callback.is_read_only() || callback.step_any().is_some() => {
+                // A cancelled read uses the callback's refusal route.
+                // There is no durable commit to reconcile here.
                 let optional_pvp = self.special_movement_policy(permit, actor, session).await;
                 let mut runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
@@ -2159,7 +2205,7 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
                 && c.actor_kind == world_callbacks::ActorKind::Player
                 && c.teleport.is_some()
                 && c.return_on_failure
-                && (c.has_state() || !c.world_requirements.is_empty())
+                && (c.has_state() || !c.world_requirements.is_empty() || c.step_any().is_some())
                 && c.selector
                     .native
                     .as_ref()

@@ -16,10 +16,69 @@ pub struct CharacterRequirements {
     pub promoted: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blessings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_any: Option<StepAny>,
+}
+
+/// A read-only StepIn gate. Either current fact is sufficient for passage.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StepAny {
+    pub carried_items: Vec<String>,
+    pub active_condition: ActiveCondition,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ActiveCondition {
+    Invisible,
+}
+
+impl StepAny {
+    pub fn allows(&self, carries_item: bool, condition_active: bool) -> bool {
+        carries_item || condition_active
+    }
+}
+
+impl super::Callback {
+    pub fn step_any(&self) -> Option<&StepAny> {
+        self.character_requirements.as_ref()?.step_any.as_ref()
+    }
+}
+
+pub(super) fn step_any_admitted(callback: &super::Callback) -> bool {
+    use super::{ActorKind, CallbackEffects, Trigger};
+    callback.trigger == Trigger::StepIn
+        && callback.actor_kind == ActorKind::Player
+        && callback.return_on_failure
+        && !callback.requires_world_admission
+        && !callback.requires_durable_commit()
+        && !callback.requires_live_premium()
+        && callback.remote_teleport.is_none()
+        && (callback.teleport.is_none() || callback.selector.native.is_some())
+        && callback.lever.is_none()
+        && callback.passages.is_empty()
+        && callback.world_requirements.is_empty()
+        && *callback.effects
+            == CallbackEffects {
+                teleport_effect: callback.effects.teleport_effect,
+                ..Default::default()
+            }
 }
 
 impl CharacterRequirements {
     pub(super) fn valid(&self) -> bool {
+        if let Some(gate) = &self.step_any {
+            return !self.premium
+                && !self.promoted
+                && self.blessings.is_empty()
+                && (1..=4).contains(&gate.carried_items.len())
+                && gate.carried_items.iter().collect::<BTreeSet<_>>().len()
+                    == gate.carried_items.len()
+                && gate.carried_items.iter().all(|key| {
+                    key.starts_with("oteryn:item.") && crate::quest::valid_quest_key(key)
+                });
+        }
         (self.premium || self.promoted || !self.blessings.is_empty())
             && self.blessings.len() <= 8
             && self.blessings.iter().all(|key| {
@@ -159,4 +218,44 @@ pub(super) fn entry_admitted(callback: &super::Callback) -> bool {
 /// Chosen first-entry counters start at zero; legacy donor storage keeps -1.
 pub(super) fn entry_initial(callback: &super::Callback, storage: &super::Storage) -> Option<i64> {
     (entry_admitted(callback) && callback.storage.first() == Some(storage)).then_some(0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn step_any_erayo_entry_is_registered() -> Result<(), String> {
+        let callbacks = super::super::embedded_callbacks()?;
+        let gate = callbacks
+            .iter()
+            .find(|callback| callback.key == "oteryn:quest-callback/assassin-erayo-house")
+            .ok_or("Erayo entrance missing")?;
+        assert_eq!(gate.trigger, super::super::Trigger::StepIn);
+        assert!(gate.failure_teleport.is_some());
+        let rule = gate
+            .step_any()
+            .ok_or("Erayo entrance requirements missing")?;
+        for (item, condition, expected) in [
+            (false, false, false),
+            (true, false, true),
+            (false, true, true),
+            (true, true, true),
+        ] {
+            assert_eq!(rule.allows(item, condition), expected);
+        }
+        for (field, value) in [
+            ("trigger", serde_json::json!("use")),
+            ("return_on_failure", serde_json::json!(false)),
+            ("requires_world_admission", serde_json::json!(true)),
+        ] {
+            let mut invalid = serde_json::to_value(gate).map_err(|err| err.to_string())?;
+            invalid[field] = value;
+            assert!(
+                super::super::parse(
+                    &serde_json::json!({"schema": 1, "callbacks": [invalid]}).to_string()
+                )
+                .is_err()
+            );
+        }
+        Ok(())
+    }
 }
