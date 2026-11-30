@@ -496,6 +496,33 @@ fn unread_message_in_hidden_right_chat_marks_only_next_arrow() -> TestResult {
 }
 
 #[test]
+fn unread_message_in_partially_clipped_right_chat_marks_only_next_arrow() -> TestResult {
+    let (mut app, outbox) = unread_chat(false)?;
+    let strip = single::<With<Tabs>>(&mut app)?;
+    let tab = *app
+        .world()
+        .get::<Children>(strip)
+        .and_then(|tabs| tabs.last())
+        .ok_or("Cipfried tab")?;
+    let right = rect(&app, strip)?.max.x;
+    let scroll = rect(&app, tab)?.min.x - right + 1.;
+    app.world_mut()
+        .get_mut::<ScrollPosition>(strip)
+        .ok_or("tab scroll position")?
+        .x = scroll;
+    receive_from_cipfried(&outbox);
+    app.update();
+
+    let bounds = rect(&app, tab)?;
+    assert!(bounds.min.x < right && right < bounds.max.x);
+    assert_eq!(
+        arrow_colors(&mut app)?,
+        [source::TEXT_COLOR, Color::srgb_u8(255, 70, 70)]
+    );
+    Ok(())
+}
+
+#[test]
 fn unread_chat_selection_clears_overflow_arrow() -> TestResult {
     let (mut app, outbox) = unread_chat(false)?;
     receive_from_cipfried(&outbox);
@@ -524,21 +551,10 @@ fn message_in_selected_hidden_chat_marks_no_overflow_arrow() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn unread_message_in_hidden_left_chat_marks_only_previous_arrow() -> TestResult {
+fn receive_local_message(outbox: &crate::play::Outbox) {
     use oteryn_session::{
         ActorPosition, AppliedDelta, ChatLine, ChatSpeaker, ChatSpeechMode, SessionEvent,
     };
-
-    let (mut app, outbox) = unread_chat(true)?;
-    let strip = single::<With<Tabs>>(&mut app)?;
-    app.world_mut()
-        .get_mut::<ScrollPosition>(strip)
-        .ok_or("tab scroll position")?
-        .x = 1_000.;
-    app.update();
-    let local = app.world().get::<Children>(strip).ok_or("tabs")?[0];
-    assert!(rect(&app, local)?.max.x <= rect(&app, strip)?.min.x);
 
     outbox.push(vec![SessionEvent::ChatLine(AppliedDelta {
         server_sequence: 1,
@@ -559,7 +575,45 @@ fn unread_message_in_hidden_left_chat_marks_only_previous_arrow() -> TestResult 
             text: "Welcome!".into(),
         },
     })]);
+}
+
+#[test]
+fn unread_message_in_hidden_left_chat_marks_only_previous_arrow() -> TestResult {
+    let (mut app, outbox) = unread_chat(true)?;
+    let strip = single::<With<Tabs>>(&mut app)?;
+    app.world_mut()
+        .get_mut::<ScrollPosition>(strip)
+        .ok_or("tab scroll position")?
+        .x = 1_000.;
     app.update();
+    let local = app.world().get::<Children>(strip).ok_or("tabs")?[0];
+    assert!(rect(&app, local)?.max.x <= rect(&app, strip)?.min.x);
+
+    receive_local_message(&outbox);
+    app.update();
+    assert_eq!(
+        arrow_colors(&mut app)?,
+        [Color::srgb_u8(255, 70, 70), source::TEXT_COLOR]
+    );
+    Ok(())
+}
+
+#[test]
+fn unread_message_in_partially_clipped_left_chat_marks_only_previous_arrow() -> TestResult {
+    let (mut app, outbox) = unread_chat(true)?;
+    let strip = single::<With<Tabs>>(&mut app)?;
+    let tab = app.world().get::<Children>(strip).ok_or("tabs")?[0];
+    let left = rect(&app, strip)?.min.x;
+    let scroll = rect(&app, tab)?.max.x - left - 1.;
+    app.world_mut()
+        .get_mut::<ScrollPosition>(strip)
+        .ok_or("tab scroll position")?
+        .x = scroll;
+    receive_local_message(&outbox);
+    app.update();
+
+    let bounds = rect(&app, tab)?;
+    assert!(bounds.min.x < left && left < bounds.max.x);
     assert_eq!(
         arrow_colors(&mut app)?,
         [Color::srgb_u8(255, 70, 70), source::TEXT_COLOR]

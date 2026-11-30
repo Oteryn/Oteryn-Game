@@ -307,7 +307,7 @@ fn pc03_raid_schedule_scenario() -> Result<(), Error> {
                     )
                     .await
                     .checked()?;
-                    assert_eq!(link.raid_schedule_panel().summary, "No raid scheduled");
+                    assert_eq!(link.raid_schedule_panel().summary, "No recorded raid firing");
                     send(
                         &link,
                         &exchanges,

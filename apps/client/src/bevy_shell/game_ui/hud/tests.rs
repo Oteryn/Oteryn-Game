@@ -733,6 +733,43 @@ fn battle_header_hides_guild_members_using_editor_preference() -> TestResult {
 }
 
 #[test]
+fn battle_header_hide_guild_keeps_players_with_unknown_membership() -> TestResult {
+    let player = WorldSpatialEntity {
+        kind: EntityKind::Player,
+        ..row(7)
+    };
+    let (mut app, mut commands, outbox) = app()?;
+    outbox.bevy_hud_fixture(&[player], None);
+    app.update();
+    assert!(attack_control(&mut app, player.entity).is_some());
+
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Name, &HudAction)>()
+        .iter(app.world())
+        .find_map(|(id, name, action)| {
+            (name.as_str() == "battle-filter-guild"
+                && matches!(action.command, Command::BattleFilter(_)))
+            .then_some(id)
+        })
+        .ok_or("guild filter")?;
+    app.world_mut().trigger(Activate { entity: button });
+    {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        let host = &mut *host;
+        host.settings
+            .sync_battle_lists(&host.play.as_ref().ok_or("play")?.link);
+    }
+    app.update();
+    assert!(
+        attack_control(&mut app, player.entity).is_some(),
+        "the quick filter must keep players whose guild membership is unavailable"
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn battle_header_hides_summons_using_editor_preference() -> TestResult {
     battle_header_filter("battle-filter-summons", 4, |list| list.hide_summons = true)
 }
@@ -760,14 +797,14 @@ fn battle_header_filter(
         actor(5, EntityKind::Creature),
         actor(6, EntityKind::Player),
     ];
-    let [_, non_skull, party, guild, summon, _] = rows.map(|row| row.entity);
+    let [_, non_skull, party, guild, summon, unknown_guild] = rows.map(|row| row.entity);
     let baseline = BattleListPreferences::default();
     let mut expected = baseline.clone();
     configure(&mut expected);
 
     let (mut app, _, outbox) = app()?;
     outbox.bevy_hud_fixture(&rows, None);
-    outbox.bevy_battle_filter_facts(&rows, non_skull, party, guild, summon);
+    outbox.bevy_battle_filter_facts(&rows, non_skull, party, guild, summon, unknown_guild);
     app.update();
 
     for enabled in [true, false] {

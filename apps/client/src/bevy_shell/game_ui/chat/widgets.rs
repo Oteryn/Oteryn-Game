@@ -295,8 +295,8 @@ pub(super) fn overflow_colors(
             if let Ok((size, transform)) = unread_tabs.get(*tab) {
                 let center = transform.translation.x;
                 let half_width = size.size().x / 2.;
-                previous |= center + half_width <= left;
-                next |= center - half_width >= right;
+                previous |= center - half_width < left;
+                next |= center + half_width > right;
             }
         }
     }

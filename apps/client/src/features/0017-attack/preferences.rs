@@ -29,6 +29,7 @@ pub enum GuildFilter {
     #[default]
     Any,
     SameGuild,
+    /// Hide confirmed guildmates while keeping players with unknown membership visible.
     OutsideGuild,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,19 +217,15 @@ impl BattleListPreferences {
                 if row.kind != EntityKind::Player || !self.needs_metadata() {
                     return true;
                 }
-                let Some(facts) = metadata.get(&row.entity) else {
-                    return self.vocation.is_none() && self.guild == GuildFilter::Any;
-                };
-                !facts
-                    .vocation
-                    .is_some_and(|v| self.hidden_vocations.contains(&v))
-                    && self
-                        .vocation
-                        .is_none_or(|vocation| facts.vocation == Some(vocation))
+                let facts = metadata.get(&row.entity);
+                let vocation = facts.and_then(|facts| facts.vocation);
+                let same_guild = facts.and_then(|facts| facts.same_guild);
+                !vocation.is_some_and(|v| self.hidden_vocations.contains(&v))
+                    && self.vocation.is_none_or(|wanted| vocation == Some(wanted))
                     && match self.guild {
                         GuildFilter::Any => true,
-                        GuildFilter::SameGuild => facts.same_guild == Some(true),
-                        GuildFilter::OutsideGuild => facts.same_guild == Some(false),
+                        GuildFilter::SameGuild => same_guild == Some(true),
+                        GuildFilter::OutsideGuild => same_guild != Some(true),
                     }
             })
             .collect()
