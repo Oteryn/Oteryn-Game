@@ -131,6 +131,8 @@ enum ConfigKind {
     Goal,
     Loot,
     Supply,
+    PartyValuation(oteryn_session::analyser_party::ValuationSource),
+    NpcPrices,
 }
 #[derive(Component)]
 struct ConfigControl {
@@ -269,6 +271,8 @@ fn finish_configuration(
             ConfigKind::Goal => {
                 play.link.analyser_xp_goal(&values[0]);
             }
+            ConfigKind::PartyValuation(source) => play.link.analyser_party_valuation(source),
+            ConfigKind::NpcPrices => play.link.analyser_npc_prices(),
             ConfigKind::Loot | ConfigKind::Supply => {
                 let selected = if matches!(kind, ConfigKind::Supply) {
                     Tool::Supply
@@ -278,7 +282,7 @@ fn finish_configuration(
                 let saved = play
                     .link
                     .analyser_item_price_for(selected, &values[1], &values[2]);
-                if saved && tool == Tool::Party {
+                if saved && tool == Tool::Party && !panel.capabilities.party_interval {
                     play.link.analyser_party_refresh();
                 }
             }
@@ -443,6 +447,7 @@ fn project(
                 &skins,
                 owner.generation(),
                 *tool,
+                panel.capabilities,
             ));
         }
         let Some(window) = windows

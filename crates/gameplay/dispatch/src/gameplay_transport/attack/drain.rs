@@ -4,7 +4,10 @@ use super::player_block::PlayerBiteVitals;
 use super::shared_experience::aggressive_monster;
 use super::skill_training::{TrainingDue, swing_block, swing_family, train_hit};
 use super::*;
-use super::{charm_combat, equipped_offence};
+use super::{
+    charm_combat::{self, AutoAttackTarget},
+    equipped_offence,
+};
 use crate::ability::creature_bite::CreatureBiteVitals;
 use crate::ability::exact_actor_resolution::{ExactActorProposal, resolve_exact_actor};
 use crate::combat_attack::{SwingPoll, player_fist_formula, player_melee_formula};
@@ -30,7 +33,7 @@ use oteryn_gameplay_combat_rules::resolution::{
 };
 use oteryn_gameplay_items::equipment_effects::apply_protection;
 use oteryn_gameplay_progression::charm_effects::{
-    CharmAttackerFacts, CharmEffectOutcome, CharmHitSource, CharmHookEvent,
+    CharmAttackerFacts, CharmEffectOutcome, CharmHookEvent,
 };
 use oteryn_gameplay_progression::hit_training::HitBlock;
 use sha2::Digest;
@@ -151,7 +154,7 @@ impl SwingReservation {
 
 /// A PvP swing the attacker's pass drew for a player target; its defence is met after
 /// the pass (PVP-DEFENCE-1).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct PvpSwing {
     pub(super) actor: ExactActorRef,
     pub(super) session: GameSessionId,
@@ -164,10 +167,10 @@ pub(super) struct PvpSwing {
     pub(super) target: ExactActorRef,
     pub(super) lineage: CommandRef,
     pub(super) ordinal: u16,
-    // PvP halving and outgoing conditions have already shaped both components.
     pub(super) components: (i64, i64, crate::content::ProjectV2RangedElement),
-    pub(super) black: bool,
     pub(super) leech: Option<LeechTarget>,
+    pub(super) outgoing_percent: i32,
+    pub(super) committed_magnitude: Option<i64>,
     pub(super) revision: &'static str,
     pub(super) weapon: WeaponFacts,
     pub(super) attacker: CharacterId,
@@ -363,6 +366,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         attack.prune(&runtime);
         let root = GameplayDecisionRoot::from_bytes(digest);
         let mut trained = TrainingDue::new();
+        let mut stalled_pvp = Vec::new();
         if !attack.pending_pvp.is_empty() {
             drop(attack);
             drop(objects);
@@ -374,11 +378,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 content,
                 (&root, &digest, constants, now),
                 &mut trained,
+                &mut stalled_pvp,
             )
             .await;
-            drop(pvp_permit);
-            self.save_trained_levels(trained).await;
-            return;
+            if pvp_permit.has_unresolved() {
+                drop(pvp_permit);
+                self.save_trained_levels(trained).await;
+                return;
+            }
+            runtime = self.runtime.lock().await;
+            states = self.states.spell_states.lock().await;
+            attack = self.states.attack.lock().await;
+        } else {
+            drop(objects);
         }
         // Only lineages already held by the real attack owner are read. The
         // snapshot grants neither a swing nor payment; those are selected below.
@@ -480,7 +492,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         drop(attack);
-        drop(objects);
         drop(states);
         drop(runtime);
         for (actor, session) in attackers {
@@ -491,6 +502,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(index) = attack.index(actor, session) else {
                 continue;
             };
+            if attack.pending_pvp.iter().any(|hit| hit.actor == actor) {
+                continue;
+            }
             let entry = &mut attack.entries[index];
             if runtime
                 .actor_staff_visibility(entry.actor)
@@ -915,6 +929,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             for (index, target) in targets.into_iter().enumerate() {
                 let extension = target != primary;
+                let charm_target = AutoAttackTarget::classify(extension, has_area);
                 let train = !has_area || index == 0;
                 selected.target = target;
                 // Independent tagged draws for each cleave target; the primary draw is unchanged.
@@ -948,12 +963,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let base_critical = (offence.critical_chance, offence.critical_damage);
                 let mut offence = offence.clone();
                 if let Ok(snapshot) = runtime.companion_snapshot(target) {
-                    let source = if extension {
-                        CharmHitSource::CharacterAutoAttackOffTarget
-                    } else {
-                        CharmHitSource::CharacterAttack
-                    };
-                    let outcomes = charm_combat::evaluate(
+                    let outcomes = charm_target.outcomes(
                         &states,
                         &runtime,
                         self.imported_charms,
@@ -967,7 +977,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             ordinal,
                             b"damage-calculation",
                         ),
-                        CharmHookEvent::AttackDamageCalculation { source },
+                        |source| CharmHookEvent::AttackDamageCalculation { source },
                     );
                     charm_combat::bonuses(&mut offence, &outcomes);
                 }
@@ -1055,7 +1065,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let extend_component = |value| {
                     if extension {
-                        // Cleave may use assigned critical charms, but cannot roll fatal.
+                        // Only area secondaries can receive assigned critical charms here.
                         if charm_critical && value > 0 {
                             u32::try_from(value)
                                 .ok()
@@ -1115,15 +1125,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 if !runtime.contains_live_creature(target) {
-                    let black = player_skulls[index];
-                    let Some(black) = black else {
+                    if player_skulls[index].is_none() {
                         continue;
-                    };
-                    let Some(components) =
-                        pvp_swing_components((raw[0], raw[1], element), black, retained)
-                    else {
-                        continue;
-                    };
+                    }
                     // `Combat::CombatHealthFunc` halves a PvP hit before the target's block meets it;
                     // PVP-DEFENCE-1 resolves the defence after this pass, where the target's block
                     // budget is reachable.
@@ -1150,8 +1154,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         target,
                         lineage: swing.lineage,
                         ordinal,
-                        components,
-                        black,
+                        components: (raw[0], raw[1], element),
+                        outgoing_percent: retained,
+                        committed_magnitude: None,
                         leech: (has_area && (offence.life_leech != 0 || offence.mana_leech != 0))
                             .then_some(LeechTarget {
                                 target,
@@ -1402,23 +1407,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     1,
                     now.get(),
                 );
-                let perfect =
-                    if !extension
-                        && selected.weapon.ranged.as_ref().is_some_and(|r| {
-                            matches!(r.damage, ranged::RangedDamage::Distance { .. })
-                        })
-                    {
-                        runtime
-                            .read_actor_position(entry.actor)
-                            .ok()
-                            .zip(runtime.read_actor_position(target).ok())
-                            .map_or(0, |(from, to)| {
-                                let (from, to) = (from.position(), to.position());
-                                offence.perfect_damage(from.x.abs_diff(to.x), from.y.abs_diff(to.y))
-                            })
-                    } else {
-                        0
-                    };
+                let perfect = perfect_shot::damage(
+                    &runtime,
+                    (entry.actor, target),
+                    selected.weapon.ranged.as_deref(),
+                    extension,
+                    |dx, dy| offence.perfect_damage(dx, dy),
+                )
+                .unwrap_or_default();
                 let magic = selected
                     .weapon
                     .ranged
@@ -1467,10 +1463,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             }
                         },
                     )?;
+                    parts[0] = parts[0].saturating_add(perfect).max(0);
                     if magic {
                         parts.swap(0, 1);
                     }
-                    parts[0] = parts[0].saturating_add(perfect).max(0);
                     Some(elite_attack_components(parts, talisman.elite(&race_key)))
                 };
                 let Some(final_parts) = finish(prey) else {
@@ -1646,21 +1642,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &mut trained,
                     );
                 }
-                let outcomes = {
-                    let source = if extension {
-                        CharmHitSource::CharacterAutoAttackOffTarget
-                    } else {
-                        CharmHitSource::CharacterAttack
-                    };
-                    charm_combat::evaluate(
-                        &states,
-                        &runtime,
-                        self.imported_charms,
-                        entry.actor,
-                        entry.session,
-                        &race_key,
-                        &root,
-                        swing_occurrence(entry.actor, swing.lineage, ordinal, b"committed-hit"),
+                let outcomes = charm_target.outcomes(
+                    &states,
+                    &runtime,
+                    self.imported_charms,
+                    entry.actor,
+                    entry.session,
+                    &race_key,
+                    &root,
+                    swing_occurrence(entry.actor, swing.lineage, ordinal, b"committed-hit"),
+                    |source| {
                         CharmHookEvent::committed_hit(
                             &result,
                             source,
@@ -1670,9 +1661,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 max_mana: u64::from(character_facts.max_mana),
                             },
                             creature_max_health,
-                        ),
-                    )
-                };
+                        )
+                    },
+                );
                 charm_combat::committed_hit_bonuses(
                     &mut offence,
                     &outcomes,
@@ -2007,6 +1998,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             content,
             (&root, &digest, constants, now),
             &mut trained,
+            &mut stalled_pvp,
         )
         .await;
         // No later Item command can overtake the normal hit's source callback.
@@ -2063,6 +2055,28 @@ fn battle_instinct_for_actor(
     oteryn_gameplay_progression::wheel_effects::battle_instinct_bonuses(data.wheel(), adjacent)
 }
 
+impl ChannelAttackStates {
+    pub(in crate::gameplay_transport) fn reconcile_pvp_impact(
+        &mut self,
+        command: CommandRef,
+        ordinal: u16,
+        target: ExactActorRef,
+        committed_magnitude: Option<i64>,
+    ) {
+        let Some(hit) = self.pending_pvp.front_mut() else {
+            return;
+        };
+        if (hit.lineage, hit.ordinal, hit.target) != (command, ordinal, target) {
+            return;
+        }
+        if committed_magnitude.is_some() {
+            hit.committed_magnitude = committed_magnitude;
+        } else if hit.weapon.ranged.is_none() {
+            self.pending_pvp.pop_front();
+        }
+    }
+}
+
 /// SKILL-TRAIN-1: the swing at a creature trains the swing's skill by how its block met it.
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn drain_pvp_impacts(
@@ -2077,21 +2091,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             SemanticTimeMicros,
         ),
         trained: &mut TrainingDue,
+        stalled: &mut Vec<ExactActorRef>,
     ) {
         while !permit.has_unresolved() {
-            let hit = self.states.attack.lock().await.pending_pvp.pop_front();
-            let Some(hit) = hit else { break };
-            if let Some(retry) = self
-                .land_pvp_swing(permit, room, content, facts, hit, trained)
-                .await
-            {
-                self.states
-                    .attack
-                    .lock()
-                    .await
+            let hit = {
+                let mut attack = self.states.attack.lock().await;
+                let Some(index) = attack
                     .pending_pvp
-                    .push_front(retry);
-                break;
+                    .iter()
+                    .position(|hit| !stalled.contains(&hit.actor))
+                else {
+                    break;
+                };
+                let Some(hit) = attack.pending_pvp.remove(index) else {
+                    break;
+                };
+                // Reconciliation owns the same pending impact if COMMIT is interrupted.
+                attack.pending_pvp.push_front(hit.clone());
+                hit
+            };
+            let retry = self
+                .land_pvp_swing(permit, room, content, facts, hit, trained)
+                .await;
+            let mut attack = self.states.attack.lock().await;
+            if let Some(retry) = retry {
+                stalled.push(retry.actor);
+                attack.pending_pvp[0] = retry;
+            } else {
+                attack.pending_pvp.pop_front();
             }
         }
         let states = self.states.spell_states.lock().await;
@@ -2121,9 +2148,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if hit.weapon.content_digest != *digest {
             return None;
         }
-        let mut runtime_guard = self.runtime.lock().await;
+        let runtime_guard = self.runtime.lock().await;
         let mut states_guard = self.states.spell_states.lock().await;
-        let mut objects_guard = self.door.lock().await;
+        let objects_guard = self.door.lock().await;
         let mut attack_guard = self.states.attack.lock().await;
         let target_session = hit.target_session;
         if states_guard
@@ -2133,35 +2160,77 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             clear_held_pvp_target(&mut attack_guard, &hit);
             return None;
         };
-        let ranged_damage = if let Some(ranged) = &hit.weapon.ranged {
-            let armor = states_guard.target_armor(&runtime_guard, hit.target, target_session);
-            drop(attack_guard);
-            drop(objects_guard);
-            drop(states_guard);
-            drop(runtime_guard);
-            let damage = self
-                .ranged_player_damage(
-                    content,
-                    target_session,
-                    ranged,
-                    &hit,
-                    constants,
-                    root,
-                    armor,
-                )
-                .await;
-            runtime_guard = self.runtime.lock().await;
-            states_guard = self.states.spell_states.lock().await;
-            objects_guard = self.door.lock().await;
-            attack_guard = self.states.attack.lock().await;
-            if states_guard.target_armor(&runtime_guard, hit.target, target_session) != armor {
-                return None;
-            }
-            damage
-        } else {
-            None
+        if let Some(magnitude) = hit.committed_magnitude {
+            finish_pvp_swing(
+                &mut states_guard,
+                &runtime_guard,
+                content,
+                &hit,
+                magnitude,
+                now,
+                trained,
+            );
+            return None;
+        }
+        let Some(prepared) = PreparedSwingTarget::new(
+            &runtime_guard,
+            &states_guard,
+            room,
+            &objects_guard,
+            hit.actor,
+            hit.session,
+            hit.target,
+        ) else {
+            clear_held_pvp_target(&mut attack_guard, &hit);
+            return None;
         };
+        drop(attack_guard);
+        drop(objects_guard);
+        drop(states_guard);
+        drop(runtime_guard);
+        #[cfg(test)]
+        if super::super::pvp_live::faults::take(
+            super::super::pvp_live::faults::Point::ImpactHolderBusy,
+        ) {
+            return Some(hit);
+        }
+        let legality = self
+            .swing_pvp_legality(permit, room, hit.lineage, &prepared)
+            .await;
+        let mut legality = match legality {
+            Ok(legality) => legality,
+            Err(_) => return Some(hit),
+        };
+        let mut runtime_guard = self.runtime.lock().await;
+        let mut states_guard = self.states.spell_states.lock().await;
+        let objects_guard = self.door.lock().await;
+        let mut attack_guard = self.states.attack.lock().await;
+        let Some(black) = legality.as_mut().and_then(|read| {
+            read.black(
+                &runtime_guard,
+                attack_guard.expert_modes(hit.actor, hit.session),
+            )
+        }) else {
+            clear_held_pvp_target(&mut attack_guard, &hit);
+            return None;
+        };
+        let target_protection = super::super::pvp_live::PvpSwingTarget {
+            black,
+            equipment: legality.as_ref().and_then(|read| read.equipment()),
+        };
+        let components = pvp_swing_components(hit.components, black, hit.outgoing_percent)?;
+        let ranged_damage = hit.weapon.ranged.as_ref().and_then(|ranged| {
+            ranged_player_damage(
+                ranged,
+                &hit,
+                components,
+                constants,
+                root,
+                states_guard.target_armor(&runtime_guard, hit.target, target_session),
+            )
+        });
         if !attack_guard.holds_swing(hit.actor, hit.session, hit.primary, hit.lineage)
+            || !prepared.current_for(&runtime_guard, &states_guard, room, &objects_guard)
             || runtime_guard.owner_fence().is_err()
             || runtime_guard
                 .bound_attacker_lease(hit.actor, hit.session)
@@ -2192,7 +2261,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             formula: content.training_formula(),
             trained: &mut *trained,
         };
-        let (physical_raw, secondary_raw, converted_element) = hit.components;
+        let (physical_raw, secondary_raw, converted_element) = components;
         // The physical primary spends an available block even on a pure elemental swing.
         let defence = if hit.weapon.ranged.is_some() {
             None
@@ -2211,12 +2280,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mitigated = if hit.weapon.ranged.is_some() {
             ranged_damage
                 .as_ref()
-                .and_then(|read| {
-                    read.components
-                        .primary
-                        .0
-                        .checked_add(read.components.secondary.0)
-                })
+                .and_then(|read| read.primary.0.checked_add(read.secondary.0))
                 .map(i64::from)
         } else {
             let reduce = |damage, defence, armor| {
@@ -2240,22 +2304,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             })
         }?;
-        let perfect_damage = if !hit.extension
-            && hit
-                .weapon
-                .ranged
-                .as_ref()
-                .is_some_and(|r| matches!(r.damage, ranged::RangedDamage::Distance { .. }))
-        {
-            let offence =
-                equipped_offence::attacker_offence(states, runtime, hit.actor, hit.session);
-            let (from, to) = (hit.positions.0.0, hit.positions.1.0);
-            offence.perfect_damage(from.x.abs_diff(to.x), from.y.abs_diff(to.y))
-        } else {
-            0
-        };
+        let offence = equipped_offence::attacker_offence(states, runtime, hit.actor, hit.session);
+        let perfect_damage = perfect_shot::damage(
+            runtime,
+            (hit.actor, hit.target),
+            hit.weapon.ranged.as_deref(),
+            hit.extension,
+            |dx, dy| offence.perfect_damage(dx, dy),
+        )?;
         let parts = if hit.weapon.ranged.is_some() {
-            ranged_damage.as_ref()?.components
+            ranged_damage?
         } else {
             let primary = u32::try_from(mitigated).ok()?;
             crate::spell::cast::WheelAttackComponents {
@@ -2287,9 +2345,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let attacker = states.get(runtime, hit.actor, hit.session)?;
         let target = states.get(runtime, hit.target, target_session)?;
+        let mut spends = std::collections::BTreeSet::new();
+        let charges = if let Some(equipment) = &target_protection.equipment {
+            Some(super::super::equipment_move::equipment_effects_owner::combat_charges::CombatCharges::qualify(equipment, content)?)
+        } else {
+            None
+        };
         let mut after_equipment = |magnitude: u32, kind: crate::player_lethal::PlayerHitKind| {
             use crate::content::ReferenceResistanceKind as Kind;
             use crate::player_lethal::PlayerHitKind;
+            let magnitude = if let Some(charges) = &charges {
+                charges.mitigate(&mut spends, magnitude, kind)?
+            } else {
+                magnitude
+            };
             let kind = match kind {
                 PlayerHitKind::Physical => Kind::Physical,
                 PlayerHitKind::Death => Kind::Death,
@@ -2297,18 +2366,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 PlayerHitKind::Energy => Kind::Energy,
                 PlayerHitKind::Fire => Kind::Fire,
                 PlayerHitKind::Ice => Kind::Ice,
+                PlayerHitKind::Holy => Kind::Holy,
                 _ => return None,
             };
-            let sum = ranged_damage
-                .as_ref()
-                .and_then(|read| read.protections.get(&kind).copied())
-                .or_else(|| {
-                    if hit.weapon.ranged.is_none() && kind != Kind::Physical {
-                        target.equipped_element_protection(kind)
-                    } else {
-                        None
-                    }
-                });
+            // PvP qualification admits empty equipment or charge-only protection.
+            let sum = if hit.weapon.ranged.is_none() && kind != Kind::Physical {
+                target.equipped_element_protection(kind)
+            } else {
+                None
+            };
             let magnitude = match sum {
                 Some(sum) => apply_protection(i64::from(magnitude), sum)?,
                 None => i64::from(magnitude),
@@ -2343,7 +2409,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &mut after_equipment,
         )?;
         let magnitude = i64::from(damage.magnitude());
-        if magnitude <= 0 {
+        if magnitude <= 0 && spends.is_empty() {
             if !hit.extension {
                 publish_hit_sound(states, runtime, content, hit.actor, &hit.weapon);
             }
@@ -2351,19 +2417,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let atom = actor_atom(hit.target);
-        let plan = swing_plan(
-            hit.actor,
-            hit.lineage,
-            hit.ordinal,
-            magnitude,
-            digest,
-            &atom,
-            hit.revision,
-        )?;
+        let occurrence =
+            swing_ability_occurrence(hit.actor, hit.lineage, hit.ordinal, digest, hit.revision)?;
         let poison = hit
             .weapon
             .ranged
             .as_ref()
+            .filter(|_| magnitude > 0)
             .and_then(|r| r.scripted_arrow())
             .filter(|arrow| *arrow == ranged::ScriptedArrow::Poison)
             .and_then(|_| ranged::poison_definition())
@@ -2378,7 +2438,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             attacker: hit.attacker,
             current_lease_generation: hit.generation,
             command: hit.lineage,
-            occurrence: plan.occurrence().clone().into(),
+            occurrence: occurrence.into(),
             binding: b"oteryn:pvp-melee:v1".to_vec(),
             anchor: None,
             now_us: Some(now),
@@ -2393,21 +2453,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }],
             deferred: None,
         };
-        let prepared = PreparedSwingTarget::new(
-            runtime,
-            states,
-            room,
-            &objects_guard,
-            hit.actor,
-            hit.session,
-            hit.target,
-        );
-        let Some(prepared) = prepared else {
-            clear_held_pvp_target(attack, &hit);
-            return None;
-        };
         drop(attack_guard);
-        drop(objects_guard);
         drop(states_guard);
         drop(runtime_guard);
         let result = self
@@ -2418,7 +2464,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 batch,
                 hit.ordinal,
                 hit.primary,
-                hit.black,
+                super::super::pvp_live::PvpSwingProtection {
+                    target: target_protection,
+                    spends,
+                },
                 damage,
                 poison,
                 hit.leech.as_ref(),
@@ -2428,12 +2477,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let states = &mut *self.states.spell_states.lock().await;
         match result {
             Ok(true) => {
-                if !hit.extension {
-                    publish_hit_sound(states, runtime, content, hit.actor, &hit.weapon);
-                }
-                train_pvp_swing(states, runtime, content, &hit, magnitude, now, trained);
+                finish_pvp_swing(states, runtime, content, &hit, magnitude, now, trained);
             }
             Err(DurabilityError::RootUnavailable) => return Some(hit),
+            _ if permit.has_unresolved() => return Some(hit),
             _ => {
                 let mut attack = self.states.attack.lock().await;
                 clear_held_pvp_target(&mut attack, &hit);
@@ -2450,6 +2497,21 @@ fn clear_held_pvp_target(attack: &mut ChannelAttackStates, hit: &PvpSwing) {
     {
         attack.entries[index].clear_target();
     }
+}
+
+fn finish_pvp_swing(
+    states: &mut ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    content: &NativeGameplayState,
+    hit: &PvpSwing,
+    magnitude: i64,
+    now: SemanticTimeMicros,
+    trained: &mut TrainingDue,
+) {
+    if !hit.extension {
+        publish_hit_sound(states, runtime, content, hit.actor, &hit.weapon);
+    }
+    train_pvp_swing(states, runtime, content, hit, magnitude, now, trained);
 }
 
 /// The attacker of `hit` trains its weapon skill by what the target's defence and armor left.
@@ -2917,89 +2979,54 @@ fn pvp_swing_components(
     Some((scale(physical)?, scale(secondary)?, element))
 }
 
-struct RangedPlayerDamage {
-    components: crate::spell::cast::WheelAttackComponents,
-    protections: std::collections::BTreeMap<
-        crate::content::ReferenceResistanceKind,
-        crate::content::ReferenceRationalPercent,
-    >,
-}
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    async fn ranged_player_damage(
-        &self,
-        content: &NativeGameplayState,
-        session: GameSessionId,
-        ranged: &ranged::RangedLoadout,
-        hit: &PvpSwing,
-        constants: &AttackConstants,
-        root: &GameplayDecisionRoot,
-        armor: u32,
-    ) -> Option<RangedPlayerDamage> {
-        use crate::content::ProjectV2RangedElement as Element;
-        use crate::durability::character_equipment as equipment;
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(session)
-                .await
-                .ok()?
-                .0;
-        let fence = crate::gameplay_transport::item_fence_of(current)?;
-        let pass = self.root.try_issue_semantic_pass().ok()?;
-        let mut context = (self, content);
-        let command = CommandRef::new(session, hit.lineage.command_id());
-        let effects = pass.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
-            let (owner, content) = context;
-            let mut tx = crate::durability::spell_item_transaction::begin_spell_owner_transaction(holder, deadline).await?;
-            let authority = equipment::assert_equipment_authority_in_transaction(&mut tx, owner.root, owner.character, owner.holder, &fence, command, content.source_digest()).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-            let equipment = equipment::read_equipment_in_transaction(&mut tx, &authority).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-            crate::gameplay_transport::equipment_move::equipment_effects_owner::equipment_effects(&equipment, content).ok_or(crate::durability::DurabilityError::Unavailable)
-        })).await.ok()?;
-        let (physical, elemental, element) = hit.components;
-        let physical = if physical > 0 {
-            oteryn_gameplay_combat_rules::resolution::swing_mitigated(
-                root,
-                constants,
-                hit.actor.placement_identity(),
-                (
-                    *hit.lineage.game_session_id().as_bytes(),
-                    hit.lineage.command_id().get(),
-                ),
-                hit.ordinal,
-                physical,
-                None,
-                armor,
-            )?
-        } else {
-            0
-        };
-        let element = match element {
-            Element::Physical => crate::player_lethal::PlayerHitKind::Physical,
-            Element::Death => crate::player_lethal::PlayerHitKind::Death,
-            Element::Earth => crate::player_lethal::PlayerHitKind::Earth,
-            Element::Energy => crate::player_lethal::PlayerHitKind::Energy,
-            Element::Fire => crate::player_lethal::PlayerHitKind::Fire,
-            Element::Ice => crate::player_lethal::PlayerHitKind::Ice,
-        };
-        let physical = u32::try_from(physical).ok()?;
-        let elemental = u32::try_from(elemental).ok()?;
-        let components = if matches!(ranged.damage, ranged::RangedDamage::Magic { .. }) {
-            crate::spell::cast::WheelAttackComponents {
-                primary: (elemental, element),
-                secondary: (0, element),
-            }
-        } else {
-            crate::spell::cast::WheelAttackComponents {
-                primary: (physical, crate::player_lethal::PlayerHitKind::Physical),
-                secondary: (elemental, element),
-            }
-        };
-        Some(RangedPlayerDamage {
-            components,
-            protections: effects.protections,
-        })
-    }
+fn ranged_player_damage(
+    ranged: &ranged::RangedLoadout,
+    hit: &PvpSwing,
+    (physical, elemental, element): (i64, i64, crate::content::ProjectV2RangedElement),
+    constants: &AttackConstants,
+    root: &GameplayDecisionRoot,
+    armor: u32,
+) -> Option<crate::spell::cast::WheelAttackComponents> {
+    use crate::content::ProjectV2RangedElement as Element;
+    let physical = if physical > 0 {
+        oteryn_gameplay_combat_rules::resolution::swing_mitigated(
+            root,
+            constants,
+            hit.actor.placement_identity(),
+            (
+                *hit.lineage.game_session_id().as_bytes(),
+                hit.lineage.command_id().get(),
+            ),
+            hit.ordinal,
+            physical,
+            None,
+            armor,
+        )?
+    } else {
+        0
+    };
+    let element = match element {
+        Element::Physical => crate::player_lethal::PlayerHitKind::Physical,
+        Element::Death => crate::player_lethal::PlayerHitKind::Death,
+        Element::Earth => crate::player_lethal::PlayerHitKind::Earth,
+        Element::Energy => crate::player_lethal::PlayerHitKind::Energy,
+        Element::Fire => crate::player_lethal::PlayerHitKind::Fire,
+        Element::Ice => crate::player_lethal::PlayerHitKind::Ice,
+    };
+    let physical = u32::try_from(physical).ok()?;
+    let elemental = u32::try_from(elemental).ok()?;
+    let components = if matches!(ranged.damage, ranged::RangedDamage::Magic { .. }) {
+        crate::spell::cast::WheelAttackComponents {
+            primary: (elemental, element),
+            secondary: (0, element),
+        }
+    } else {
+        crate::spell::cast::WheelAttackComponents {
+            primary: (physical, crate::player_lethal::PlayerHitKind::Physical),
+            secondary: (elemental, element),
+        }
+    };
+    Some(components)
 }
 
 /// Canary weapons.cpp:23-33, player.cpp:11959-12053 (99902524): weapon
@@ -3097,7 +3124,49 @@ fn reported_primary(primary: i64, committed: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use super::charm_combat::tests::assigned_auto_attack_outcomes;
+    use super::{AutoAttackTarget, EquippedOffence, charm_combat};
     use super::{melee_swing_formula, swing_lands};
+
+    #[test]
+    fn cleave_extension_hit_triggers_no_charms() {
+        let target = AutoAttackTarget::classify(true, false);
+        let triggered: Vec<_> = ["low_blow", "savage_blow", "wound"]
+            .into_iter()
+            .filter(|name| {
+                let (damage, hit) = assigned_auto_attack_outcomes(target, name);
+                !damage.is_empty() || !hit.is_empty()
+            })
+            .collect();
+        assert!(triggered.is_empty(), "Cleave triggered {triggered:?}");
+    }
+
+    #[test]
+    fn cleave_primary_hit_keeps_charms_and_leech() {
+        let primary = AutoAttackTarget::classify(false, false);
+        for name in ["low_blow", "savage_blow"] {
+            let (outcomes, _) = assigned_auto_attack_outcomes(primary, name);
+            let mut offence = EquippedOffence::default();
+            charm_combat::bonuses(&mut offence, &outcomes);
+            assert!(
+                offence.critical_chance > 0 || offence.critical_damage > 0,
+                "{name}"
+            );
+        }
+        let equipment = EquippedOffence::from_sums(0, 0, 1600, 800);
+        for (name, life) in [("vampiric_embrace", true), ("voids_call", false)] {
+            let (_, outcomes) = assigned_auto_attack_outcomes(primary, name);
+            let mut offence = equipment.clone();
+            charm_combat::committed_hit_bonuses(&mut offence, &outcomes, false);
+            if life {
+                assert!(offence.life_leech > equipment.life_leech);
+                assert_eq!(offence.mana_leech, equipment.mana_leech);
+            } else {
+                assert_eq!(offence.life_leech, equipment.life_leech);
+                assert!(offence.mana_leech > equipment.mana_leech);
+            }
+        }
+    }
 
     #[test]
     fn global_parity_wiki_200_damage_with_zaoan_helmet_protection_amulet_and_armor_9()

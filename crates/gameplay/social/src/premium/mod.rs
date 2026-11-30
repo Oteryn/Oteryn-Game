@@ -387,6 +387,25 @@ impl PremiumConsumer {
         classify(self.lock().get(&account_id), now)
     }
 
+    /// Classification and age of the last retained snapshot for diagnostics.
+    /// Age is zero when there is no snapshot or trusted clock.
+    pub fn snapshot_diagnostics(
+        &self,
+        account: [u8; 16],
+        now: Option<TrustedNow>,
+    ) -> (PremiumClass, u64) {
+        let accounts = self.lock();
+        let view = accounts.get(&account);
+        let age = now
+            .zip(view.and_then(|view| view.fence.as_ref()))
+            .map_or(0, |(now, fence)| {
+                now.lower_us()
+                    .saturating_sub(fence.latest.authority_issued_at_us)
+                    / 1_000
+            });
+        (classify(view, now), u64::try_from(age).unwrap_or(0))
+    }
+
     /// The one Premium read of Game (PREMIUM-DELIVERY-0 §6).
     pub fn premium_current(&self, account_id: [u8; 16], now: Option<TrustedNow>) -> bool {
         self.class(account_id, now) == PremiumClass::CurrentAuthority

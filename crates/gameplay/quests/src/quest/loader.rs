@@ -907,6 +907,48 @@ mod tests {
     }
 
     #[test]
+    fn explorer_poetry_saves_can_start_memory_stone() -> Result<(), String> {
+        let loaded =
+            load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let prefix = "oteryn:quest-progress/quest/u7_6/explorer_society/";
+        let line = format!("{prefix}quest_line");
+        let poetry = format!("{prefix}the_elven_poetry");
+        let memory = format!("{prefix}the_memory_stone");
+        let callbacks = crate::quest::world_callbacks::load_for(catalogue)?;
+
+        for npc in ["angus", "mortimer"] {
+            let start = format!("oteryn:quest-reward/explorer-society/{npc}/memory-stone-start");
+            let transition = catalogue.transition(&start).ok_or(&start)?;
+            crate::quest::admission_binding::validate_resolved_world(
+                catalogue, transition, false, &callbacks,
+            )?;
+            // Completed field-course saves may predate shared quest-line writes.
+            for saved_line in [0, 8, 38] {
+                let saved = BTreeMap::from([(line.clone(), saved_line), (poetry.clone(), 38)]);
+                let changes = catalogue
+                    .evaluate(transition, &saved, 0)
+                    .map_err(|error| format!("{npc}, saved quest line {saved_line}: {error:?}"))?;
+                for track in [&line, &memory] {
+                    assert_eq!(
+                        changes
+                            .iter()
+                            .find(|change| &change.track == track)
+                            .map(|c| c.after),
+                        Some(39)
+                    );
+                }
+            }
+            for (saved_line, poetry_stage) in [(8, 37), (39, 38)] {
+                let saved =
+                    BTreeMap::from([(line.clone(), saved_line), (poetry.clone(), poetry_stage)]);
+                assert!(catalogue.evaluate(transition, &saved, 0).is_err());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn quest_parity_explorer_tools_and_portals_bind_exact_assets() -> Result<(), String> {
         use crate::quest::world_callbacks::{self, Position, Trigger};
 
