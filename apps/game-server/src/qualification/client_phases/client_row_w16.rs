@@ -109,6 +109,10 @@ pub(super) fn occupied_cells(
             y: placement.y,
             floor: placement.floor,
         });
+    // The separately imported runtime NPC catalogue places Pyro Peter at
+    // (32949, 32095, 6), with a two-tile wander radius on that floor.
+    let pyro_peter_wander =
+        (32947..=32951).flat_map(|x| (32093..=32097).map(move |y| TilePos { x, y, floor: 6 }));
     let spawns = spawns.sources.iter().flat_map(|source| {
         source.points.iter().map(|point| TilePos {
             x: point.x,
@@ -116,7 +120,7 @@ pub(super) fn occupied_cells(
             floor: source.floor,
         })
     });
-    npcs.chain(spawns).collect()
+    npcs.chain(spawns).chain(pyro_peter_wander).collect()
 }
 
 fn approach_landing(
@@ -656,6 +660,14 @@ mod tests {
     #[ignore = "requires the compiled W16 qualification bundle"]
     fn w16_compiled_town_to_wayland_route() -> TestResult {
         let (world, occupied) = qualification_bundle()?;
+        assert!(
+            occupied.contains(&TilePos {
+                x: 32950,
+                y: 32095,
+                floor: 6,
+            }),
+            "route planner must exclude the live blocked tile beside Pyro Peter"
+        );
         let previous = approach_route(position(TOWN), |cell, direction| {
             destination(world, cell, direction)
         })?;
