@@ -791,6 +791,7 @@ impl ChannelActorCarrier {
             health,
             committed,
             damage_contributors,
+            spell_combat,
             ..
         } = &self.slots[index]
         else {
@@ -825,6 +826,13 @@ impl ChannelActorCarrier {
         }
         if *health == 0 {
             return Err(CarrierError::CreatureNotActionable);
+        }
+        if spell_combat
+            .encounter_vulnerability_ms
+            .as_ref()
+            .is_some_and(|interval| !now_ms.is_some_and(|now| interval.contains(&now)))
+        {
+            return Err(CarrierError::PlanConflict);
         }
         if let Some(attacker) = attacker {
             if deferred {

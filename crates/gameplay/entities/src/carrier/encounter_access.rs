@@ -683,6 +683,32 @@ impl ChannelRuntimeV1 {
                 .any(|p| p.occurrence.death_key() == Ok(key))
     }
 
+    /// Publish an encounter's half-open vulnerability interval on an exact
+    /// actor. An empty interval shields it until the next owner update.
+    pub fn set_encounter_vulnerability(
+        &mut self,
+        actor: ExactActorRef,
+        interval: std::ops::Range<u64>,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        if interval.start > interval.end {
+            return Err(CarrierError::PlanConflict);
+        }
+        let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
+        self.carrier.assert_slot_spell_unreserved(index)?;
+        match &mut self.carrier.slots[index] {
+            Slot::CreatureOccupied {
+                health,
+                spell_combat,
+                ..
+            } if *health > 0 => {
+                spell_combat.encounter_vulnerability_ms = Some(interval);
+                Ok(())
+            }
+            _ => Err(CarrierError::CreatureTargetMismatch),
+        }
+    }
+
     pub fn remove_encounter_actor(&mut self, actor: ExactActorRef) -> Result<(), CarrierError> {
         self.carrier.remove(&self.continuity, actor.0).map(|_| ())
     }

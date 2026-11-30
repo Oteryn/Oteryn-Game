@@ -88,6 +88,10 @@ pub(super) async fn exercise(
         .fetch_one(&h.pool)
         .await?;
     eprintln!("QUESTPC7_ELIGIBILITY POSTGRES_STARTED version={version}");
+    if name.starts_with("questpc7-eligibility-make-believe-") {
+        return make_believe(owner, admitted, h, name.ends_with("-high")).await;
+    }
+
     let [elane, wayland] = super::classic_quests_fixtures::install(
         owner,
         admitted,
@@ -272,5 +276,63 @@ pub(super) async fn exercise(
             "denied eligibility creates no quest receipt or progress"
         );
     }
+    Ok(())
+}
+
+async fn make_believe(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    eligible: bool,
+) -> TestResult {
+    let [wayland, pocaro] = super::classic_quests_fixtures::install(
+        owner,
+        admitted,
+        ["oteryn:npc.wayland_smythers", "oteryn:npc.mayor_pocaro"],
+    )
+    .await?;
+    let talk = super::classic_quests_fixtures::talk;
+    talk(owner, admitted, wayland, 1_410, "hi").await?;
+    let offer = talk(owner, admitted, wayland, 1_411, "further").await?;
+    assert!(offer.iter().any(|reply| reply.contains("Doctor Marrow")));
+    if eligible {
+        talk(owner, admitted, wayland, 1_412, "yes").await?;
+        talk(owner, admitted, wayland, 1_413, "infiltration").await?;
+        talk(owner, admitted, wayland, 1_414, "yes").await?;
+    } else {
+        let mut current = *admitted;
+        let answer = super::qengine_rewards_fixtures::talk_outcome(
+            owner, &mut current, wayland, 1_412, "yes",
+        )
+        .await?;
+        assert_eq!(answer.disposition, NpcIntentDisposition::Rejected);
+    }
+    let story = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT value FROM game_character_quest_tracks
+             WHERE character_id=encode($1,'hex')::uuid
+               AND track_key='oteryn:quest-progress/make-believe/story'",
+        )
+        .bind(id(41).as_slice())
+        .fetch_optional(&h.pool)
+        .await
+    };
+    assert_eq!(story().await?, eligible.then_some(2));
+    if eligible {
+        talk(owner, admitted, pocaro, 1_415, "hi").await?;
+        let mut current = *admitted;
+        super::qengine_rewards_fixtures::talk_outcome(
+            owner, &mut current, pocaro, 1_416, "help",
+        )
+        .await?;
+        assert_eq!(story().await?, Some(2), "Pocaro requires the arrival step");
+    }
+    let titles: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(titles, 0);
     Ok(())
 }
