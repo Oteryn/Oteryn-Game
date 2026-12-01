@@ -165,7 +165,7 @@ pub(super) async fn replace_vessel(
         "one receipt identity cannot be reused for another slot change"
     );
 
-    // Putting it back is one more durable Wheel change with the twelve-slot receipt vector.
+    // Putting it back is one more durable Wheel change with the eight-slot receipt vector.
     super::next_fresh_wheel_action(owner)?;
     let back = send_v2(
         owner,
@@ -177,7 +177,7 @@ pub(super) async fn replace_vessel(
     assert!(!back.refused);
     assert_eq!(back.wheel_revision, 3);
     assert_eq!(back.vessels[1].gem, Some(socketed));
-    let mut expected = vec![serde_json::Value::Null; 12];
+    let mut expected = vec![serde_json::Value::Null; 8];
     expected[1] = serde_json::to_value(socketed)?;
     let (recorded, legacy_cells): (serde_json::Value, serde_json::Value) = sqlx::query_as(
         "SELECT gem_vessels_after, vessels_after FROM game_character_wheel_receipts

@@ -1,10 +1,14 @@
-//! Migration 2770 converts legacy four-cell domain vessels into twelve Gem Vessel slots exactly as
-//! the server's own legacy conversion does, and refuses rather than drop a gem.
+//! Migrations 2770 and 3536 convert legacy domain cells and remap stored Gem Vessel boards.
 use super::TestResult;
-use super::fixture::{Harness, run};
-use oteryn_gameplay_progression::atelier::GemQuality;
-use oteryn_gameplay_progression::atelier::vessels::{
-    GemVessels, NO_GEM_VESSELS, from_legacy_cells,
+use super::fixture::{Harness, debug, run};
+use oteryn_gameplay_progression::{
+    atelier::{
+        AtelierState, Gem, GemQuality,
+        vessels::{self, GemVessels, NO_GEM_VESSELS, from_legacy_cells},
+    },
+    wheel::{WHEEL_LEVEL_OFFSET, WheelAllocation, WheelSlots},
+    wheel_effects::derive_runtime_effects,
+    wheel_gem_data::WheelGemData,
 };
 
 fn gem(tag: u8) -> [u8; 16] {
@@ -38,7 +42,7 @@ async fn convert(
     atelier: &serde_json::Value,
 ) -> Result<GemVessels, sqlx::Error> {
     let converted: serde_json::Value =
-        sqlx::query_scalar("SELECT game_wheel_gem_vessels_from_legacy($1, $2)")
+        sqlx::query_scalar("SELECT game_wheel_winter_vessels(game_wheel_gem_vessels_from_legacy($1, $2))")
             .bind(serde_json::to_value(cells).map_err(|e| sqlx::Error::Decode(Box::new(e)))?)
             .bind(atelier)
             .fetch_one(&h.pool)
@@ -94,6 +98,13 @@ fn gem_vessel_migration_converts_legacy_domain_cells_like_the_server() -> TestRe
         assert!(refused(
             convert(&h, [Some(gem(1)), Some(gem(1)), None, None], &atelier).await
         ));
+        let full = (1..=12_u8).map(gem).collect::<Vec<_>>();
+        let migrated: serde_json::Value = sqlx::query_scalar("SELECT game_wheel_winter_vessels($1)")
+            .bind(serde_json::to_value(&full)?)
+            .fetch_one(&h.pool).await?;
+        // Three old slot classes, in original occupancy order. Excess Lesser/Regular
+        // gems leave the equipment vector and remain in the untouched Atelier inventory.
+        assert_eq!(migrated, serde_json::to_value([1, 2, 3, 4, 6, 5, 9, 12].map(gem))?);
         let (default, slots): (String, String) = sqlx::query_as(
             "SELECT (SELECT column_default FROM information_schema.columns
                       WHERE table_name='game_character_wheel_receipts'
@@ -103,8 +114,70 @@ fn gem_vessel_migration_converts_legacy_domain_cells_like_the_server() -> TestRe
         )
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(default.matches("null").count(), 12, "new receipts default to empty slots");
-        assert!(slots.contains("12"));
+        assert_eq!(default.matches("null").count(), 8, "new receipts default to empty slots");
+        assert!(slots.contains("8"));
+        h.cleanup().await
+    })
+}
+
+#[test]
+fn gem_vessel_migration_preserves_greater_gem_hit_points() -> TestResult {
+    run(async |admin| {
+        let h = Harness::create(admin, "gem_vessel_migration_effects", false).await?;
+        let data = WheelGemData::embedded().map_err(debug)?;
+        let rules = data.wheel_ruleset().map_err(debug)?;
+        let slots = WheelSlots::new(rules.capacities()).map_err(debug)?;
+        let level = slots.total() + WHEEL_LEVEL_OFFSET;
+        let allocation = WheelAllocation {
+            wheel_ruleset_revision: Some(data.revision().into()),
+            wheel_revision: 1,
+            slots,
+            current: true,
+        };
+        let mut effects = derive_runtime_effects(data.wheel(), &allocation, "knight", level, true, true)
+            .ok_or("fully allocated knight Wheel effects")?;
+        let wheel_health = effects.max_health;
+
+        let mut legacy = [None; 12];
+        let mut atelier = AtelierState {
+            vocation: "knight".into(),
+            ..Default::default()
+        };
+        let health_gem = gem(3);
+        for (index, id) in [2, 5, 8, 11].into_iter().zip([gem(1), gem(2), health_gem, gem(4)]) {
+            legacy[index] = Some(id);
+            let id_key = u128::from_be_bytes(id);
+            atelier.gems.insert(
+                id_key,
+                Gem {
+                    id: id_key,
+                    quality: GemQuality::Greater,
+                    mods: vec![if id == health_gem { 31 } else { 3 }, 0, 0],
+                    locked: false,
+                    vessel: false,
+                    slot: None,
+                    ruleset_revision: data.revision().into(),
+                },
+            );
+        }
+        let migrated: serde_json::Value =
+            sqlx::query_scalar("SELECT game_wheel_winter_vessels($1)")
+                .bind(serde_json::to_value(legacy)?)
+                .fetch_one(&h.pool)
+                .await?;
+        let migrated: GemVessels = serde_json::from_value(migrated)?;
+        assert_eq!(
+            migrated,
+            [None, None, Some(gem(1)), None, Some(gem(2)), None, Some(health_gem), Some(gem(4))]
+        );
+
+        vessels::project(&mut atelier, &migrated);
+        effects
+            .contribute_gems(&atelier, &data, &allocation)
+            .ok_or("cast contribution from migrated vessels")?;
+        assert_eq!(effects.sockets.effective_grades.len(), 4);
+        assert_eq!(effects.max_health, wheel_health + 300);
+        eprintln!("GEM_VESSEL_MIGRATION_EFFECTS POSTGRES_CASE_COMPLETED");
         h.cleanup().await
     })
 }

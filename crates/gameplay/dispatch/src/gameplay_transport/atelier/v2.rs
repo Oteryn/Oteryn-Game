@@ -244,6 +244,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     open: slot < open,
                     gem: *gem,
                 })
+                // Capability 483 has a fixed twelve-row envelope. Old clients decode it;
+                // current clients hide these permanently locked, unoccupied reserved rows.
+                .chain((vessels::GEM_VESSEL_SLOTS..wire::GEM_VESSEL_SLOTS).map(|_| wire::VesselSlotView {
+                    quality: 0, open: false, gem: None,
+                }))
                 .collect()
         };
         wire::encode_reply(&wire::AtelierReply {

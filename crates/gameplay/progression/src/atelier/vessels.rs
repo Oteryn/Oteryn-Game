@@ -7,24 +7,16 @@
 
 use super::{AtelierState, GemQuality};
 
-/// One slot per Gem Vessel node of a vocation's Wheel (twelve, three per former domain).
-pub const GEM_VESSEL_SLOTS: usize = 12;
-
-/// The fixed quality of each slot, in opening order. The order is not published (spec open
-/// question 1); "Gem slots come in a fixed order of quality" with lesser, regular, greater
-/// repeated is the reading the evidence supports best. This table is the only place it lives.
+/// The eight selectable Gem Vessels, in the Winter Update unlock order.
+pub const GEM_VESSEL_SLOTS: usize = 8;
 pub const GEM_VESSEL_SLOT_QUALITIES: [GemQuality; GEM_VESSEL_SLOTS] = [
     GemQuality::Lesser,
     GemQuality::Regular,
     GemQuality::Greater,
     GemQuality::Lesser,
+    GemQuality::Greater,
     GemQuality::Regular,
     GemQuality::Greater,
-    GemQuality::Lesser,
-    GemQuality::Regular,
-    GemQuality::Greater,
-    GemQuality::Lesser,
-    GemQuality::Regular,
     GemQuality::Greater,
 ];
 
@@ -279,7 +271,7 @@ mod tests {
         expected[0] = Some([2; 16]);
         expected[1] = Some([1; 16]);
         expected[2] = Some([4; 16]);
-        expected[4] = Some([3; 16]);
+        expected[5] = Some([3; 16]);
         assert_eq!(converted, Some(expected));
         // Every legacy gem keeps a slot: no socket is lost.
         assert_eq!(converted.map(|v| v.iter().flatten().count()), Some(4));
@@ -300,7 +292,7 @@ mod tests {
         // A gem still listed keeps its slot; an unlisted one leaves.
         let kept = from_legacy_cells(&expected, &[None, Some([3; 16]), None, None], quality);
         let mut only = NO_GEM_VESSELS;
-        only[4] = Some([3; 16]);
+        only[5] = Some([3; 16]);
         assert_eq!(kept, Some(only));
         assert_eq!(
             legacy_cells(&expected),
@@ -325,7 +317,7 @@ mod tests {
                 .map(|gem| gem.quality)
         };
         let mut current = NO_GEM_VESSELS;
-        for (slot, id) in [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)] {
+        for (slot, id) in [(0, 1), (1, 2), (2, 3), (3, 4), (5, 5)] {
             current[slot] = Some([id; 16]);
         }
         let shown = legacy_cells(&current);
@@ -342,10 +334,22 @@ mod tests {
         );
         let mut expected = current;
         expected[0] = None;
-        expected[5] = Some([6; 16]);
+        expected[4] = Some([6; 16]);
         assert_eq!(saved, Some(expected));
         // Saving exactly what was shown changes nothing.
         assert_eq!(from_legacy_cells(&current, &shown, quality), Some(current));
+    }
+
+    #[test]
+    fn eighth_vessel_completes_the_winter_quality_order() {
+        use GemQuality::{Greater, Lesser, Regular};
+        assert_eq!(
+            GEM_VESSEL_SLOT_QUALITIES.as_slice(),
+            [
+                Lesser, Regular, Greater, Lesser, Greater, Regular, Greater, Greater
+            ]
+        );
+        assert_eq!(open_slots(12), 8);
     }
 
     #[test]

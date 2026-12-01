@@ -447,7 +447,7 @@ impl DurabilityRoot {
                                 gem,
                             ) {
                                 Some(vessels) => Some(vessels),
-                                None => return Ok(Err(CharacterProgressionError::InvalidInput)),
+                                None => return refuse(WheelRefusal::RulesetNotCurrent),
                             }
                         }
                         // A vector that cannot be placed into the ordered slots is a rule
@@ -1354,7 +1354,7 @@ mod tests {
                 },
             );
         }
-        // A full Wheel opens one slot per vessel node, independent of the stored vector length.
+        // A full Wheel opens one slot per vessel node, and gems fit by quality regardless of domain.
         let open = node_slots(&ruleset, "knight").len();
         let mut accepted = 0;
         for (seed, quality) in gems {

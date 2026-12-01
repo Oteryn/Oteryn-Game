@@ -641,7 +641,11 @@ fn current_cast_reads_grade_iv_and_socketed_mastery_in_the_same_transaction() ->
                 assert_eq!(effects.flat_damage_bonus(), Some(20));
                 assert_eq!(effects.flat_healing_bonus(), Some(20));
             } else {
-                assert_eq!(read.allocation().slots.total(), 850);
+                assert_eq!(
+                    read.allocation().slots.total(),
+                    900,
+                    "850 in green and 50 in the purple centre"
+                );
                 assert!(
                     read.atelier().ok_or("same transaction Atelier")?.gems
                         [&u128::from_be_bytes(id(105))]
@@ -654,7 +658,7 @@ fn current_cast_reads_grade_iv_and_socketed_mastery_in_the_same_transaction() ->
                 );
                 assert_eq!(
                     stages.value["gift_of_life"], 3,
-                    "850 allocated +150 mastery reaches stage3"
+                    "850 green points +125 slice Mastery +150 gem Mastery reaches stage III"
                 );
                 assert_eq!(stages.value["beam_mastery"], 0);
                 assert_eq!(stages.value["Beam Mastery"], 0);
