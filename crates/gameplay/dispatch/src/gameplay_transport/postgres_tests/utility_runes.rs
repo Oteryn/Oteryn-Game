@@ -28,6 +28,7 @@ use crate::gameplay_transport::connection::{
 };
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
 use crate::gameplay_transport::{SeamRooms, item_fence_of};
+use crate::map::spell_tiles::tests::movement_arena;
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::item_view::{
@@ -58,6 +59,7 @@ enum Case {
     NotConvinceable,
     SummonLimit,
     Animate,
+    AnimateInProtectionZone,
     AnimateRat,
     AnimateRatDragged,
     AnimateRatSuccessor,
@@ -80,6 +82,10 @@ fn utility_runes_convince_real_dispatch_refuses_summon_limit() -> TestResult {
 #[test]
 fn utility_runes_animate_real_dispatch_owns_skeleton_and_consumes_corpse() -> TestResult {
     scenario(Case::Animate)
+}
+#[test]
+fn utility_runes_animate_real_dispatch_allows_protection_zone() -> TestResult {
+    scenario(Case::AnimateInProtectionZone)
 }
 #[test]
 fn utility_runes_animate_dead_rat_use_summons_skeleton_and_consumes_corpse() -> TestResult {
@@ -129,9 +135,18 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     let rat = matches!(case, Case::AnimateRat | Case::AnimateRatDragged | Case::AnimateRatSuccessor);
     let animate = matches!(
         case,
-        Case::Animate | Case::AnimateRat | Case::AnimateRatDragged | Case::AnimateRatSuccessor | Case::AnimateBlackSkull | Case::NonCorpse
+        Case::Animate
+            | Case::AnimateInProtectionZone
+            | Case::AnimateRat
+            | Case::AnimateRatDragged
+            | Case::AnimateRatSuccessor
+            | Case::AnimateBlackSkull
+            | Case::NonCorpse
     );
-    let committed = matches!(case, Case::Convince | Case::Animate) || rat;
+    let committed = matches!(
+        case,
+        Case::Convince | Case::Animate | Case::AnimateInProtectionZone
+    ) || rat;
     let harness =
         Harness::create_with_admission_seed(admin, "utility_runes", !rat, false)
             .await?;
@@ -183,7 +198,22 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         .await
         .map_err(debug)?;
     let entry_room = pin.qualified_room();
-    let map = crate::map::spell_tiles::tests::movement_arena::world();
+    let map = if case == Case::AnimateInProtectionZone {
+        let caster = (u16::try_from(CASTER.x)?, u16::try_from(CASTER.y)?);
+        let corpse = (u16::try_from(VICTIM.x)?, u16::try_from(VICTIM.y)?);
+        let map = movement_arena::world_with_protection_zones(&[caster, corpse]);
+        for (x, y) in [caster, corpse] {
+            assert!(
+                map.base()
+                    .tile(x, y, -i8::try_from(CASTER.floor)?)
+                    .ok_or("protection zone fixture tile")?
+                    .protection_zone()
+            );
+        }
+        map
+    } else {
+        movement_arena::world()
+    };
     let cells = map
         .movement_cells(entry_room.movement_cells())
         .map_err(debug)?;

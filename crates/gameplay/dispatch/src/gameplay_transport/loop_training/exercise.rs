@@ -41,6 +41,8 @@ enum Checkpoint {
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static EXERCISE_COMMIT_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static EXERCISE_READBACK_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
@@ -65,6 +67,10 @@ impl Run {
             Some(Checkpoint::Committed { result, .. }) => &result.weapon,
             _ => &self.durable,
         }
+    }
+
+    fn more_ticks_due(&self, now: u64, ticks_left: u32) -> bool {
+        ticks_left > 0 && self.next_tick <= now
     }
 }
 fn remaining_charges(durable: u32, pending: u32) -> u32 {
@@ -181,11 +187,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let running = self
                 .advance_exercise_batch(run, stop, now, unix_now, &mut ticks_left)
                 .await?;
-            if !running || !run.rate_boundary {
-                return Some(running);
+            if !running {
+                return Some(false);
             }
             if run.pending.is_some() {
                 return (!stop).then_some(true);
+            }
+            if !(run.rate_boundary || stop && run.more_ticks_due(now, ticks_left)) {
+                return Some(true);
             }
             run.rate_boundary = false;
         }
@@ -226,7 +235,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_ok_and(|base| base == run.base_gain)
             });
         if matches!(run.pending, Some(Checkpoint::Committed { .. })) {
-            let stop = stop && !run.rate_boundary && run.next_tick > now;
+            let stop = stop && !run.rate_boundary && !run.more_ticks_due(now, *ticks_left);
             return self.finish_exercise_checkpoint(run, stop, qualified).await;
         }
         let current = self.training_fence_durable(run.fence).await.ok()?;
@@ -346,6 +355,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let checkpoint_due = now.checked_add(60_000_000)?;
+        #[cfg(test)]
+        if let Ok(barrier) = EXERCISE_COMMIT_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let result = self
             .root
             .commit_exercise_training(
@@ -386,7 +400,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let stop = stop && !run.rate_boundary && run.next_tick > now;
+        // A level checkpoint can end this batch before the loop sees a rate
+        // change. Stop still owes the due ticks in the remaining cadence budget.
+        let stop = stop && !run.rate_boundary && !run.more_ticks_due(now, *ticks_left);
         let finished = self.finish_exercise_checkpoint(run, stop, qualified).await;
         drop(permit);
         finished

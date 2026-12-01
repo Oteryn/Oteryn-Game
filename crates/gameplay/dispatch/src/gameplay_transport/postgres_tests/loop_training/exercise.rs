@@ -48,6 +48,26 @@ fn loop_training_postgres_exercise_stop_banks_both_rates_at_server_save() -> Tes
 }
 
 #[test]
+fn loop_training_postgres_exercise_stop_banks_both_rates_after_level_up() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| scenario(ExerciseCase::LevelBoundary, None).map_err(|e| e.to_string()))?
+        .join()
+        .map_err(|_| "exercise level boundary PG panic")??;
+    Ok(())
+}
+
+#[test]
+fn loop_training_postgres_exercise_rate_readback_leaves_runtime_available() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| scenario(ExerciseCase::PeriodicBoundary, None).map_err(|e| e.to_string()))?
+        .join()
+        .map_err(|_| "exercise periodic readback PG panic")??;
+    Ok(())
+}
+
+#[test]
 fn loop_training_postgres_exercise_terminal_readback_never_rebases_live_state() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -529,10 +549,114 @@ async fn exercise_published_statue(
 #[derive(Clone, Copy)]
 enum ExerciseCase {
     AtomicStop,
+    LevelBoundary,
     NodeBoot,
+    PeriodicBoundary,
     SecondStart,
     SplitBoundary,
     TerminalReadback,
+}
+
+async fn periodic_boundary_readback(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    schedule: &Schedule,
+    edge: i64,
+) -> TestResult {
+    use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let actor = admitted.runtime_actor.ok_or("trainer actor")?;
+    let session = admitted.game_session_id;
+    let clock = &owner.states.test_owner_time;
+    {
+        let _event = test_clock::set(schedule.clone(), edge - 1);
+        clock.fetch_add(2_000_000, Relaxed);
+        assert!(owner.training_before_save(actor, session, false).await);
+        let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_exercise_receipts")
+            .fetch_one(&h.pool)
+            .await?;
+        assert_eq!(receipts, 0, "the old-rate charge should still be unbanked");
+    }
+    let _event = test_clock::set(schedule.clone(), edge + 1);
+    clock.fetch_add(2_000_000, Relaxed);
+    let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let mut saving = Box::pin(EXERCISE_READBACK_BARRIER.scope(
+        Arc::clone(&barrier),
+        owner.training_before_save(actor, session, false),
+    ));
+    tokio::select! {
+        () = barrier.0.notified() => {}
+        result = saving.as_mut() => return Err(format!("cadence skipped the rate checkpoint: {result}").into()),
+    }
+
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    barrier.1.notify_one();
+    let read_blocked = async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND relation='game_durability_admission_account_guards'::regclass AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            if waiting {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::select! {
+        result = tokio::time::timeout(Duration::from_secs(5), read_blocked) => result??,
+        result = saving.as_mut() => return Err(format!("cadence readback ended before observing the database wait: {result}").into()),
+    }
+
+    let runtime_available = owner.runtime.try_lock().is_ok();
+    let spell_states_available = owner.states.spell_states.try_lock().is_ok();
+    blocker.rollback().await?;
+    assert!(saving.await, "cadence must reconcile when the read becomes available");
+    assert!(runtime_available, "durable exercise readback held the channel runtime");
+    assert!(spell_states_available, "durable exercise readback held the spell states");
+    Ok(())
+}
+
+async fn busy_second_checkpoint_blocks_movement(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::loop_training::EXERCISE_COMMIT_BARRIER;
+    use oteryn_protocol_oteryn::target_move::COMMAND_TYPE_TARGET_MOVE_INTENT;
+
+    let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let mut stopping = Box::pin(tokio::time::timeout(
+        Duration::from_secs(10),
+        EXERCISE_COMMIT_BARRIER.scope(
+            Arc::clone(&barrier),
+            owner.training_activity(admitted, COMMAND_TYPE_TARGET_MOVE_INTENT),
+        ),
+    ));
+    tokio::select! {
+        () = async {
+            barrier.0.notified().await;
+            barrier.1.notify_one();
+            barrier.0.notified().await;
+        } => {}
+        result = stopping.as_mut() => {
+            return Err(format!("movement gate ended before the second checkpoint: {result:?}").into());
+        }
+    }
+    // The first checkpoint has committed. Hold the slot across only the second write.
+    let held = owner.root.try_issue_semantic_pass()?;
+    barrier.1.notify_one();
+    assert!(
+        !stopping.await?,
+        "movement must wait for the deferred second checkpoint"
+    );
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    Ok(())
 }
 
 fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
@@ -543,6 +667,8 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let terminal_readback = matches!(case, ExerciseCase::TerminalReadback);
         let second_start = matches!(case, ExerciseCase::SecondStart);
         let tag = match case {
+            ExerciseCase::LevelBoundary => "exercise_level_boundary",
+            ExerciseCase::PeriodicBoundary => "exercise_periodic_boundary",
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
             ExerciseCase::SecondStart => "exercise_second_start",
             ExerciseCase::SplitBoundary => "exercise_split_boundary",
@@ -791,6 +917,48 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         )
         .await
         .map_err(|e| format!("node-boot vocation preparation: {e:?}"))?;
+        let level_boundary = if matches!(case, ExerciseCase::LevelBoundary) {
+            use crate::durability::character_build::{
+                BuildCause, BuildChangeRequest, BuildFormula, BuildOccurrence, DurableBuildState,
+            };
+            let before = h
+                .root
+                .read_character_build_state(&authority, fence.character_id)
+                .await
+                .map_err(debug)?;
+            let mut skills = before.skills();
+            let sword_level = skills[2].0;
+            let next_level = sword_level + 1;
+            let required = formula
+                .required(before.vocation(), 3, next_level)
+                .ok_or("next sword level")?;
+            let tries = required
+                .checked_sub(10)
+                .ok_or("sword level requires at least ten tries")?;
+            skills[2] = (sword_level, tries);
+            let after = DurableBuildState::new(before.vocation(), before.magic(), skills)
+                .map_err(debug)?;
+            slot.commit_build(
+                &h.root,
+                &authority,
+                &h.node,
+                gameplay,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(id(79)).map_err(debug)?,
+                    cause: BuildCause::Training,
+                    before,
+                    after,
+                    pruned_stance: None,
+                },
+                &formula,
+                None,
+            )
+            .await
+            .map_err(|e| format!("sword level boundary preparation: {e:?}"))?;
+            Some(next_level)
+        } else {
+            None
+        };
         drop(slot);
         sqlx::query("UPDATE game_character_build_state SET stamina_minutes=2339 WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
@@ -941,15 +1109,14 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         );
         let exercise_event = matches!(case, ExerciseCase::AtomicStop);
         let boundary = match case {
-            ExerciseCase::AtomicStop | ExerciseCase::SplitBoundary => Some(1_788_494_400), // September opening
-            ExerciseCase::TerminalReadback => Some(1_795_410_000), // November closing
+            ExerciseCase::AtomicStop | ExerciseCase::SplitBoundary | ExerciseCase::PeriodicBoundary => Some(1_788_494_400), // September opening
+            ExerciseCase::TerminalReadback | ExerciseCase::LevelBoundary => Some(1_795_410_000), // November closing
             _ => None,
         };
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
-        let lead = if matches!(case, ExerciseCase::SplitBoundary) {
-            3
-        } else {
-            1
+        let lead = match case {
+            ExerciseCase::SplitBoundary | ExerciseCase::LevelBoundary | ExerciseCase::PeriodicBoundary => 3,
+            _ => 1,
         };
         let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
         let result = crate::gameplay_transport::loop_training::wire::dispatch(
@@ -965,32 +1132,13 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
         drop(exercise_clock);
-        if matches!(case, ExerciseCase::SplitBoundary) {
-            let edge = boundary.ok_or("opening boundary")?;
+        if matches!(case, ExerciseCase::SplitBoundary | ExerciseCase::LevelBoundary) {
+            let edge = boundary.ok_or("event boundary")?;
             let _clock = test_clock::set(schedule.clone(), edge + 1);
-            owner
-                .states
-                .test_owner_time
-                .fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
-            use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
-            use std::future::{Future, poll_fn};
-            use std::task::Poll;
-
-            let observer = {
-                let mut runtime = owner.runtime.lock().await;
-                let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
-                let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
-                let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-                let position = runtime
-                    .read_actor_position(deps.actor)
-                    .map_err(debug)?
-                    .position();
-                runtime
-                    .initialize_pinned_test_position(actor, position)
-                    .map_err(debug)?;
-                actor
-            };
-            let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
+            if level_boundary.is_some() {
+                busy_second_checkpoint_blocks_movement(&owner, admitted).await?;
+            }
             let stop = crate::gameplay_transport::loop_training::wire::dispatch(
                 &owner,
                 admitted,
@@ -1002,58 +1150,81 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 &[8, 3],
                 Some(&items),
             );
-            let inspect = async {
-                // Let the first checkpoint finish. Stall only the second receipt's
-                // session read, after the checkpoint transaction has committed.
-                barrier.0.notified().await;
-                barrier.1.notify_one();
-                barrier.0.notified().await;
-                let mut blocker = h.pool.begin().await?;
-                let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-                    .fetch_one(&mut *blocker)
-                    .await?;
-                sqlx::query(
-                    "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE",
-                )
-                .execute(&mut *blocker)
-                .await?;
-                barrier.1.notify_one();
-                loop {
-                    let blocked: bool = sqlx::query_scalar(
-                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                         WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
-                         AND query LIKE 'LOCK TABLE %')",
-                    )
-                    .bind(pid)
-                    .fetch_one(&h.pool)
-                    .await?;
-                    if blocked {
-                        break;
+            let stopped = if level_boundary.is_some() {
+                stop.await
+            } else {
+                use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
+                use std::future::{Future, poll_fn};
+                use std::task::Poll;
+
+                let observer = {
+                    let mut runtime = owner.runtime.lock().await;
+                    let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+                    let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+                    let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                    let position = runtime.read_actor_position(deps.actor).map_err(debug)?.position();
+                    runtime.initialize_pinned_test_position(actor, position).map_err(debug)?;
+                    actor
+                };
+                let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let inspect = async {
+                    // Let the first checkpoint finish. Stall only the second receipt's
+                    // session read, after the checkpoint transaction has committed.
+                    barrier.0.notified().await;
+                    barrier.1.notify_one();
+                    barrier.0.notified().await;
+                    let mut blocker = h.pool.begin().await?;
+                    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                        .fetch_one(&mut *blocker).await?;
+                    sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE")
+                        .execute(&mut *blocker).await?;
+                    barrier.1.notify_one();
+                    loop {
+                        let blocked: bool = sqlx::query_scalar(
+                            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                             WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+                             AND query LIKE 'LOCK TABLE %')",
+                        )
+                        .bind(pid)
+                        .fetch_one(&h.pool)
+                        .await?;
+                        if blocked {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
                     }
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-                let mut observe = std::pin::pin!(owner.observe_actor_position(observer));
-                let position = poll_fn(|cx| Poll::Ready(observe.as_mut().poll(cx))).await;
-                blocker.rollback().await?;
-                Ok::<_, sqlx::Error>(position)
+                    let mut observe = std::pin::pin!(owner.observe_actor_position(observer));
+                    let position = poll_fn(|cx| Poll::Ready(observe.as_mut().poll(cx))).await;
+                    blocker.rollback().await?;
+                    Ok::<_, sqlx::Error>(position)
+                };
+                let (stopped, position) = tokio::time::timeout(Duration::from_secs(15), async {
+                    tokio::join!(EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), stop), inspect)
+                }).await?;
+                assert!(matches!(position?, Poll::Ready(Some(_))), "position read must complete while checkpoint readback waits on SQL");
+                stopped
             };
-            let (stopped, position) = tokio::time::timeout(Duration::from_secs(15), async {
-                tokio::join!(
-                    EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), stop),
-                    inspect
-                )
-            })
-            .await?;
-            assert!(
-                matches!(position?, Poll::Ready(Some(_))),
-                "position read must complete while checkpoint readback waits on SQL"
-            );
             let stopped = stopped.ok_or("boundary stop")?;
             assert_eq!((stopped.disposition, stopped.charges), (2, 498));
             let receipts: Vec<(i32, i64)> = sqlx::query_as(
                 "SELECT charges_before - charges_after, gain FROM game_character_exercise_receipts ORDER BY committed_character_revision"
             ).fetch_all(&h.pool).await?;
-            assert_eq!(receipts, [(1, 7), (1, 14)]);
+            if let Some(level) = level_boundary {
+                assert_eq!(receipts, [(1, 14), (1, 7)]);
+                let build = h.root.read_character_build_state(&authority, fence.character_id)
+                    .await.map_err(debug)?;
+                assert_eq!(build.skills()[2], (level, 11));
+            } else {
+                assert_eq!(receipts, [(1, 7), (1, 14)]);
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+        if matches!(case, ExerciseCase::PeriodicBoundary) {
+            let edge = boundary.ok_or("opening boundary")?;
+            periodic_boundary_readback(&h, &owner, admitted, schedule, edge).await?;
             drop(owner);
             drop(authority);
             drop(seal);
