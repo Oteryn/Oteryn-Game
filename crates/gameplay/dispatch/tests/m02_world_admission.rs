@@ -1,6 +1,5 @@
 //! The production World callback fence selector handles stateless observations.
-#[path = "../src/gameplay_transport/quest_callbacks/admission.rs"]
-mod admission;
+use oteryn_gameplay_dispatch_questcb::admission;
 
 use admission::{character_fence_required, stateless_observation_required};
 use oteryn_gameplay_quests::quest::world_callbacks;

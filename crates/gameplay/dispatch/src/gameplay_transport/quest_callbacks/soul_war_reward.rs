@@ -5,36 +5,13 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::quest_state::soul_war::{
     SOUL_WAR_REWARD_PLACEMENT, SOUL_WAR_REWARD_REVISION,
 };
-use crate::durability::reward_claim_mint::{
-    RewardClaimMintError, RewardClaimMintRequest, RewardClaimRefusal,
-};
+use crate::durability::reward_claim_mint::{RewardClaimMintError, RewardClaimMintRequest};
+use oteryn_gameplay_dispatch_questcb::soul_war_reward::{disposition, is_source_chest};
 
 #[derive(Clone)]
 pub(super) struct Pending {
     character: crate::domain::CharacterId,
     request: RewardClaimMintRequest,
-}
-
-fn is_source_chest(position: TilePos) -> bool {
-    // Crystal201189f action-reward_soul_war.lua:4-28 registers this position.
-    // BundleMap TilePos is native negative depth; carrier z is converted once for reach.
-    position
-        == (TilePos {
-            x: 33620,
-            y: 31400,
-            floor: -10,
-        })
-}
-
-fn disposition(error: &RewardClaimMintError) -> UseDisposition {
-    match error {
-        RewardClaimMintError::Refused(
-            RewardClaimRefusal::MainBackpackFull
-            | RewardClaimRefusal::CarryingCapacity
-            | RewardClaimRefusal::NoMainBackpack,
-        ) => UseDisposition::NoRoom,
-        _ => UseDisposition::Rejected,
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -282,22 +259,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition: result,
             ..UseOutcome::rejected()
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn soul_war_reward_requires_exact_source_placement() {
-        let chest = TilePos {
-            x: 33620,
-            y: 31400,
-            floor: -10,
-        };
-        assert!(is_source_chest(chest));
-        assert!(!is_source_chest(TilePos { floor: 10, ..chest }));
-        assert!(!is_source_chest(TilePos { x: 33621, ..chest }));
     }
 }

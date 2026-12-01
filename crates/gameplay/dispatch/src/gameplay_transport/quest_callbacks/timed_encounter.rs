@@ -75,7 +75,7 @@ impl TimedEncounter {
                 .effects
                 .encounter
                 .as_ref()
-                .is_some_and(|room| super::encounter::room_contains(room, position))
+                .is_some_and(|room| room_contains(room, position))
     }
 
     pub(super) fn next_due_us(&self) -> u64 {

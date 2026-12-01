@@ -3,7 +3,7 @@ use super::*;
 use crate::durability::character_last_position::LastVitals;
 use crate::durability::quest_world_callback::paid_projection::PaidArrival;
 use crate::foundation::SourceStepCommitProof;
-pub(super) const DREAD_LORD_SCROLL: &str = "oteryn:quest-callback/dreamer-dread-lord-scroll";
+pub(super) use oteryn_gameplay_dispatch_questcb::effects::DREAD_LORD_SCROLL;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn paid_arrival(

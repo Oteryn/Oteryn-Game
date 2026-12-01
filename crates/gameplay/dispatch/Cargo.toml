@@ -19,6 +19,7 @@ test-support = ["dep:ed25519-dalek", "oteryn-gameplay-encounters/test-support", 
 [dependencies]
 oteryn-gameplay-dispatch-connection = { version = "=0.1.0", path = "../dispatch-connection" }
 oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core" }
+oteryn-gameplay-dispatch-questcb = { version = "=0.1.0", path = "../dispatch-questcb" }
 oteryn-gameplay-dispatch-npccmd = { version = "=0.1.0", path = "../dispatch-npccmd" }
 oteryn-gameplay-dispatch-monsterprof = { version = "=0.1.0", path = "../dispatch-monsterprof" }
 oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change" }
