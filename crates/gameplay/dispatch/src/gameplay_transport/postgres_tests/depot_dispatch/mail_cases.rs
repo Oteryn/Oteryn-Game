@@ -214,7 +214,14 @@ pub(super) async fn exercise(
     if list {
         super::depot_list::exercise(owner, admitted).await?;
     }
-    if matches!(mode, Mode::Inbox | Mode::InboxParcel | Mode::InboxLetter | Mode::InboxWithdraw) {
+    if matches!(
+        mode,
+        Mode::Inbox
+            | Mode::InboxParcel
+            | Mode::InboxLetter
+            | Mode::InboxWithdraw
+            | Mode::InboxReceipt
+    ) {
         admitted.continuity.selected_capabilities = inbox_capabilities(owner)?;
         match mode {
             Mode::Inbox => {
@@ -258,6 +265,14 @@ pub(super) async fn exercise(
                 assert_eq!(inscription.text, name);
                 assert!(!inscription.writable);
                 assert_eq!(state(pool, letter).await?.1, 1);
+            }
+            Mode::InboxReceipt => {
+                recover_inbox_withdrawal(owner, admitted, letter).await?;
+                assert_eq!(
+                    state(pool, letter).await?.1,
+                    0,
+                    "the original write committed"
+                );
             }
             Mode::InboxWithdraw => {
                 let take = LoopMove {
@@ -311,6 +326,51 @@ fn inbox_capabilities(
     .ok_or("inbox capabilities")?;
     assert!(selected.contains(694));
     Ok(selected)
+}
+
+async fn recover_inbox_withdrawal(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    letter: [u8; 16],
+) -> TestResult {
+    use super::super::item_mutation_receipt::{recover, reserve};
+    use oteryn_protocol_oteryn::item_view as items;
+    let source = std::num::NonZeroU64::MIN;
+    let wire = items::encode_item_move_intent(&items::ItemMoveIntent {
+        source,
+        destination: items::ItemMoveDestination::MainBackpack,
+    })
+    .map_err(debug)?;
+    let (stream, reference) = reserve(owner, &admitted, &wire)?;
+    let (result, committed) =
+        crate::durability::with_stalled_commit_response(owner.move_loop_item(
+            admitted.runtime_actor.ok_or("actor")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: reference.command_id().get(),
+                item_fence: admitted.item_fence,
+            },
+            LoopMove {
+                item: ItemKey::InboxEntry(letter),
+                count: None,
+                target: LoopTarget::MainBackpack,
+                slot: None,
+            },
+        ))
+        .await;
+    assert!(
+        committed,
+        "the lost acknowledgement follows a successful database COMMIT"
+    );
+    assert_eq!(result, LoopMoveResult::Unknown);
+    drop(stream);
+
+    let (_, payload) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        items::decode_item_move_result(&payload).map_err(debug)?,
+        items::ItemMoveOutcome::Moved
+    );
+    Ok(())
 }
 
 async fn exercise_inbox_container(
@@ -467,6 +527,14 @@ async fn exercise_inbox_container(
             items::decode_item_move_result(&result).map_err(debug)?,
             items::ItemMoveOutcome::Moved
         );
+        let after_letter = views(&mut client).await?;
+        assert_eq!(after_letter.views.len(), 2);
+        assert!(
+            after_letter
+                .views
+                .iter()
+                .all(|view| view.entries.iter().all(|entry| entry.handle != letter))
+        );
         assert_eq!(
             command(
                 &mut client,
@@ -477,6 +545,116 @@ async fn exercise_inbox_container(
             .await?,
             (CommandStatus::DuplicateReplay, result),
         );
+
+        use oteryn_protocol_oteryn::world_spatial::{
+            self as spatial, StepDirection, StepDisposition,
+        };
+        let step =
+            async |client: &mut tokio::io::DuplexStream, sequence, direction| -> TestResult {
+                let (status, result) = command(
+                    client,
+                    sequence,
+                    spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                    &spatial::encode_step_intent(direction),
+                )
+                .await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                assert_eq!(
+                    spatial::decode_step_result(&result).map_err(debug)?,
+                    StepDisposition::Moved
+                );
+                Ok(())
+            };
+        step(&mut client, id + 4, StepDirection::East).await?;
+        assert!(
+            views(&mut client).await?.views.is_empty(),
+            "walking off locker reach closes both views"
+        );
+        step(&mut client, id + 5, StepDirection::West).await?;
+        let (_, result) = command(
+            &mut client,
+            id + 6,
+            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+            &open,
+        )
+        .await?;
+        assert_eq!(
+            tree::decode_container_view_result(&result).map_err(debug)?,
+            tree::ContainerViewOutcome::Stale
+        );
+
+        let (_, result) = command(&mut client, id + 7, 6467, &[]).await?;
+        assert_eq!(
+            tree::decode_container_view_result(&result).map_err(debug)?,
+            tree::ContainerViewOutcome::Opened
+        );
+        let reopened = views(&mut client).await?;
+        let inbox = reopened.views.first().ok_or("reopened inbox view")?;
+        let new_parcel = inbox
+            .entries
+            .iter()
+            .find(|entry| entry.appearance_id == 3504)
+            .ok_or("parcel in reopened inbox")?
+            .handle;
+        assert_ne!(new_parcel, parcel);
+        let open = tree::encode_container_view_intent(&tree::ContainerViewIntent::Open {
+            handle: new_parcel,
+            replace_view: None,
+        })
+        .map_err(debug)?;
+        let (_, result) = command(
+            &mut client,
+            id + 8,
+            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+            &open,
+        )
+        .await?;
+        assert_eq!(
+            tree::decode_container_view_result(&result).map_err(debug)?,
+            tree::ContainerViewOutcome::Opened
+        );
+        assert_eq!(views(&mut client).await?.views.len(), 2);
+        let take = items::encode_item_move_intent(&items::ItemMoveIntent {
+            source: new_parcel,
+            destination: items::ItemMoveDestination::MainBackpack,
+        })
+        .map_err(debug)?;
+        let (_, result) = command(
+            &mut client,
+            id + 9,
+            items::COMMAND_TYPE_ITEM_MOVE_INTENT,
+            &take,
+        )
+        .await?;
+        assert_eq!(
+            items::decode_item_move_result(&result).map_err(debug)?,
+            items::ItemMoveOutcome::Moved
+        );
+        let after_withdrawal = views(&mut client).await?;
+        assert_eq!(
+            after_withdrawal.views.len(),
+            1,
+            "withdrawal closes the open parcel"
+        );
+        assert_eq!(
+            after_withdrawal.views[0].container_handle,
+            inbox.container_handle
+        );
+        assert!(
+            after_withdrawal.views[0].entries.is_empty(),
+            "the Inbox no longer lists the parcel"
+        );
+        let (_, result) = command(
+            &mut client,
+            id + 10,
+            tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
+            &open,
+        )
+        .await?;
+        assert_eq!(
+            tree::decode_container_view_result(&result).map_err(debug)?,
+            tree::ContainerViewOutcome::Stale
+        );
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
@@ -486,7 +664,7 @@ async fn exercise_inbox_container(
     .await?;
     result?;
     assert_eq!(state(pool, letter).await?.1, 0);
-    assert_eq!(state(pool, parcel).await?.1, 1);
+    assert_eq!(state(pool, parcel).await?.1, 0);
     Ok(())
 }
 

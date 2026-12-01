@@ -1,7 +1,7 @@
 //! One content-declared rotation under the existing Character and Channel item owner.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_equipment::assert_current_equipment_in_transaction;
-use super::db::begin_type2_transaction;
+use super::db::{begin_semantic_transaction, begin_type2_transaction, commit_semantic_read};
 use super::item_loop_move::lock_loop_command;
 use super::item_mint::TypedDefinitionRef;
 use super::item_transfer::{CurrentCharacterItemFence, scope_of};
@@ -101,49 +101,121 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let mut native = native;
-        self.try_issue_semantic_pass()?.run_with_context(&mut native, move |holder, deadline, native| Box::pin(async move {
-            let mut tx = begin_type2_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &record).await?;
-            lock_loop_command(&mut tx, command).await?;
-            if assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(command),scope.content_generation).await.is_err() {
-                return Ok(Reply::StaleState);
-            }
-            let replay: Option<(Vec<u8>,Vec<u8>)> = sqlx::query_as(
-                "SELECT uuid_send(character_id),intent FROM game_generic_item_rotate_receipts
-                 WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
-                 UNION ALL
-                 SELECT uuid_send(character_id),intent FROM game_terrain_tool_receipts
-                 WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric"
-            ).bind(fence.game_session_id.as_bytes().as_slice()).bind(command.command_id().get().to_string())
-                .fetch_optional(&mut **tx).await?;
-            let result = if let Some((character, prior)) = replay {
-                if character.as_slice() == fence.character_id.as_bytes() && prior == intent {
-                    Reply::Committed
-                } else {
-                    Reply::Rejected
-                }
-            } else {
-                match target {
-                    ChannelRotateTarget::Map(mutation) => {
-                        if !map_pair(native, &mutation) {
-                            Reply::NothingToUse
-                        } else if apply_map_in_transaction(&mut tx,fence,command,&intent,&scope,&mutation).await? {
-                            Reply::Committed
-                        } else {
-                            Reply::StaleState
+        self.try_issue_semantic_pass()?
+            .run_with_context(&mut native, move |holder, deadline, native| {
+                Box::pin(async move {
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    lock_loop_command(&mut tx, command).await?;
+                    if assert_current_equipment_in_transaction(
+                        &mut tx,
+                        &record,
+                        &node,
+                        &fence,
+                        Some(command),
+                        scope.content_generation,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        return Ok(Reply::StaleState);
+                    }
+                    let result = if let Some(replay) =
+                        channel_rotation_receipt(&mut tx, fence, command, &intent).await?
+                    {
+                        replay
+                    } else {
+                        match target {
+                            ChannelRotateTarget::Map(mutation) => {
+                                if !map_pair(native, &mutation) {
+                                    Reply::NothingToUse
+                                } else if apply_map_in_transaction(
+                                    &mut tx, fence, command, &intent, &scope, &mutation,
+                                )
+                                .await?
+                                {
+                                    Reply::Committed
+                                } else {
+                                    Reply::StaleState
+                                }
+                            }
+                            ChannelRotateTarget::Instance { item, origin } => {
+                                rotate_instance(
+                                    &mut tx,
+                                    fence,
+                                    command,
+                                    &scope,
+                                    &intent,
+                                    item,
+                                    origin,
+                                    (world.as_bytes(), channel.as_bytes()),
+                                    native,
+                                )
+                                .await?
+                            }
+                            ChannelRotateTarget::Refused(reason) => reason,
                         }
-                    }
-                    ChannelRotateTarget::Instance { item,origin } => {
-                        rotate_instance(&mut tx, fence, command, &scope, &intent, item, origin,
-                            (world.as_bytes(), channel.as_bytes()), native).await?
-                    }
-                    ChannelRotateTarget::Refused(reason) => reason,
-                }
-            };
-            tx.commit(deadline).await?;
-            Ok(result)
-        })).await
+                    };
+                    tx.commit(deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await
     }
+    /// The command lock also covers the map writer, so a missing receipt settles
+    /// an unacknowledged write without consulting the affected item or placement.
+    pub async fn read_channel_rotation_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        intent: Vec<u8>,
+    ) -> Result<Option<Reply>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let record = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    lock_loop_command(&mut tx, command).await?;
+                    let result = channel_rotation_receipt(&mut tx, fence, command, &intent).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await
+    }
+}
+
+async fn channel_rotation_receipt(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    intent: &[u8],
+) -> Result<Option<Reply>, DurabilityError> {
+    let replay: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT uuid_send(character_id),intent FROM game_generic_item_rotate_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+         UNION ALL
+         SELECT uuid_send(character_id),intent FROM game_terrain_tool_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(replay.map(|(character, prior)| {
+        if character.as_slice() == fence.character_id.as_bytes() && prior == intent {
+            Reply::Committed
+        } else {
+            Reply::Rejected
+        }
+    }))
 }
 
 fn map_pair(native: &NativeGameplayState, mutation: &MapMutation) -> bool {
@@ -184,7 +256,8 @@ async fn rotate_instance(
 ) -> Result<Reply, DurabilityError> {
     let row = sqlx::query(
         "SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,
-                i.state_revision::text,i.key_number,l.custody,l.cell
+                i.state_revision::text, EXISTS (SELECT 1 FROM game_item_keys k
+                    WHERE k.item_instance_id=i.item_instance_id) AS keyed, l.custody,l.cell
          FROM game_item_instances i CROSS JOIN LATERAL game_generic_rotate_location(
             i.item_instance_id,i.world_id,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5
          ) l
@@ -212,7 +285,7 @@ async fn rotate_instance(
         production_key: row.try_get("definition_production_key")?,
         revision_ref: row.try_get("definition_revision_ref")?,
     };
-    if row.try_get::<i32, _>("key_number")? != 0 {
+    if row.try_get::<bool, _>("keyed")? {
         return Ok(Reply::NotPossible);
     }
     let Some(after) = rotation_successor(native, &before) else {

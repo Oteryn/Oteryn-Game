@@ -13,14 +13,21 @@ pub(super) async fn at_locker(
     actor: ExactActorRef,
     fence: CurrentCharacterItemFence,
 ) -> bool {
+    locker_reach(owner, actor, fence).await == Some(true)
+}
+
+async fn locker_reach(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+) -> Option<bool> {
     let mut runtime = owner.runtime.lock().await;
-    runtime
-        .player_control_facts(actor, fence.game_session_id)
-        .is_ok_and(|facts| facts.control_loss.is_none())
-        && super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
-            .as_ref()
-            .and_then(super::depot::locker)
-            .is_some()
+    let facts = runtime.player_control_facts(actor, fence.game_session_id).ok()?;
+    if facts.control_loss.is_some() {
+        return None;
+    }
+    let position = super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)?;
+    Some(super::depot::locker(&position).is_some())
 }
 
 // The caller holds the Channel lane. As with other observations, nothing in
@@ -31,16 +38,19 @@ pub(super) async fn observe(
     fence: CurrentCharacterItemFence,
     requested: MailInboxRead,
 ) -> Option<ContainerObservation> {
-    if !at_locker(owner, actor, fence).await {
-        return None;
+    if !locker_reach(owner, actor, fence).await? {
+        return Some(ContainerObservation::TooFar);
     }
     let index = pinned_index(&*owner.runtime.lock().await, owner.active_generation)?;
     let native = owner.active_generation?.native_gameplay()?;
-    let view = owner
+    let Some(view) = owner
         .root
         .read_locker_mail(owner.character, owner.holder, fence, requested)
         .await
-        .ok()??;
+        .ok()?
+    else {
+        return Some(ContainerObservation::Gone);
+    };
     let item = |entry: &crate::durability::item_transfer::InventoryItem, sub_type| {
         Some(ViewItem {
             appearance_id: appearance_of(&entry.definition),
@@ -81,7 +91,7 @@ pub(super) async fn observe(
                 .collect::<Option<Vec<_>>>()?;
             (Some(ItemKey::Inbox), capacity, entries)
         }
-        MailInboxView::Letter(..) => return None,
+        MailInboxView::Letter(..) => return Some(ContainerObservation::Gone),
     };
     Some(ContainerObservation::Container {
         parent,

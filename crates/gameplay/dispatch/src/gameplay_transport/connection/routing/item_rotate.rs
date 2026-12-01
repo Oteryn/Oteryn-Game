@@ -17,6 +17,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
     }
+    if let Some(ledger) = authority.session_commands() {
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(command.command_id).ok()?,
+        );
+        ledger.remember_use_wire(reference, command.payload)?;
+    }
     let target = match wire::decode(command.payload) {
         Ok(UseTarget::WorldObject(target)) => Target::Map(target),
         Ok(UseTarget::Item(handle)) => items

@@ -39,7 +39,7 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &record).await?;
             lock_admission_relations(&mut tx).await?;
             if super::super::character_progression::assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
-                return Ok(None);
+                return Err(DurabilityError::Unavailable);
             }
             let (item, definition_key, limit) = match requested {
                 MailInboxRead::Locker => (None, None, MAIL_ROOTS_MAX + 1),

@@ -74,7 +74,12 @@ fn scenario() -> TestResult {
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
             .await?;
-        for (item, key) in [(70, "oteryn:item.tibia.i2854"), (71, chair), (72, chair)] {
+        for (item, key) in [
+            (70, "oteryn:item.tibia.i2854"),
+            (71, chair),
+            (72, chair),
+            (73, chair),
+        ] {
             sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
                 VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
                 .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(key).execute(&mut *tx).await?;
@@ -93,6 +98,16 @@ fn scenario() -> TestResult {
              decode('01','hex'),nextval('game_item_ground_stack_ordinal_seq'))")
             .bind(id(72).as_slice()).bind(id(42).as_slice()).bind(id(43).as_slice())
             .bind(fence.scope_ownership_generation.get().to_string()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id)
+            VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($1,'hex')::uuid)")
+            .bind(id(73).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).bind(id(70).as_slice()).execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO game_item_keys(item_instance_id,key_number,minted_transaction_id)
+            VALUES(encode($1,'hex')::uuid,123,encode($1,'hex')::uuid)",
+        )
+        .bind(id(73).as_slice())
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
 
         let permit = owner.spell_lane_permit().await.ok_or("Channel lane")?;
@@ -135,6 +150,24 @@ fn scenario() -> TestResult {
             rotate(3, 71, (7, 0, -7), replaced).await?,
             Reply::StaleState
         );
+        assert_eq!(rotate(4, 73, (7, 0, -7), fence).await?, Reply::NotPossible);
+        // Exercise the guard independently of the Rust preflight's key check.
+        let applied: bool = sqlx::query_scalar(
+            "SELECT game_generic_rotate_item(encode($1,'hex')::uuid,5,$2::text::numeric,
+              encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,
+              1,$7,'definition-r1',$8,'definition-r1','map-1',NULL,decode('ab','hex'))",
+        )
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .bind(fence.connection_generation.get().to_string())
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(id(42).as_slice())
+        .bind(id(43).as_slice())
+        .bind(id(73).as_slice())
+        .bind(chair)
+        .bind(&successor.production_key)
+        .fetch_one(&harness.pool)
+        .await?;
+        assert!(!applied, "a keyed instance cannot change definition in SQL");
         for item in [71, 72] {
             let state: (String, i64, String) = sqlx::query_as(
                 "SELECT definition_production_key,quantity,state_revision::text

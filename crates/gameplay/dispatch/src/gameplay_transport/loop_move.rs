@@ -1275,6 +1275,11 @@ async fn move_loop_item_attempt(
             return LoopMoveResult::TooFar;
         }
         use crate::durability::item_loop_move::DepotSearchRetrieval;
+        let reference = CommandRef::new(command.game_session_id, command_id);
+        admission.mark_item_mutation(
+            reference,
+            super::session_ingress::ItemMutationReceipt::InboxWithdrawal(item),
+        );
         let result = admission
             .root
             .withdraw_mail_root(
@@ -1282,7 +1287,7 @@ async fn move_loop_item_attempt(
                 admission.character,
                 admission.holder,
                 fence,
-                CommandRef::new(command.game_session_id, command_id),
+                reference,
                 &NativeItemWeights(native).for_admission(admission),
                 item,
             )

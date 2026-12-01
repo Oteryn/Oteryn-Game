@@ -198,7 +198,7 @@ BEGIN
   OR before_row.definition_production_key IS DISTINCT FROM p_before_key
   OR before_row.definition_revision_ref IS DISTINCT FROM p_before_revision
   OR p_after_revision IS DISTINCT FROM p_before_revision
-  OR before_row.key_number<>0
+  OR EXISTS (SELECT 1 FROM game_item_keys WHERE item_instance_id=p_item)
   OR game_generic_rotate_pair(p_before_key,p_after_key) IS DISTINCT FROM true
  THEN RETURN false; END IF;
 
@@ -231,6 +231,28 @@ REVOKE ALL ON game_generic_item_rotate_receipts FROM PUBLIC;
 GRANT SELECT ON game_generic_item_rotate_receipts TO oteryn_game_runtime;
 GRANT SELECT ON game_generic_item_rotate_receipts TO oteryn_game_control;
 
+-- Recover the old command without reopening the placement or requiring the
+-- actor to retain access to the furniture after losing the connection.
+CREATE FUNCTION game_house_base_decoration_recover_fenced(
+ p_session UUID,p_character UUID,p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC,
+ p_node UUID,p_node_revision NUMERIC,p_world UUID,p_house TEXT,p_bundle BYTEA,p_command NUMERIC,p_intent BYTEA)
+RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE r game_house_base_decoration_receipts%ROWTYPE;
+BEGIN
+ IF NOT game_node_lock_current_registration(p_node,p_node_revision)
+  OR NOT game_item_action_house_current(p_session,p_character,p_connection,p_lease,p_scope,
+  p_node,p_node_revision,p_world,p_house) THEN RETURN 'stale'; END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('oteryn:house-base:'||p_world::text||':'||p_house,0));
+ SELECT * INTO r FROM game_house_base_decoration_receipts
+  WHERE game_session_id=p_session AND command_id=p_command AND ordinal=0;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ IF r.character_id IS DISTINCT FROM p_character OR r.world_id IS DISTINCT FROM p_world
+  OR r.house_key IS DISTINCT FROM p_house OR r.bundle_digest IS DISTINCT FROM p_bundle
+  OR r.intent IS DISTINCT FROM p_intent OR r.parent_item_transaction IS NOT NULL
+ THEN RETURN 'stale'; END IF;
+ RETURN 'committed';
+END $$;
+
 DO $rotate$
 DECLARE body text; begin_at integer; edit record; signature text;
 BEGIN
@@ -258,7 +280,8 @@ $after$)
    'game_generic_rotate_pair(text,text)','game_generic_rotate_path(uuid,uuid)',
    'game_generic_rotate_location(uuid,uuid,uuid,uuid,text)',
    'game_generic_rotate_item(uuid,numeric,numeric,uuid,uuid,uuid,uuid,numeric,text,text,text,text,text,bytea,bytea)',
-   'game_generic_rotate_expected(game_generic_item_rotate_receipts)'
+   'game_generic_rotate_expected(game_generic_item_rotate_receipts)',
+   'game_house_base_decoration_recover_fenced(uuid,uuid,numeric,numeric,numeric,uuid,numeric,uuid,text,bytea,numeric,bytea)'
  ] LOOP
   EXECUTE format('ALTER FUNCTION %s SET search_path=pg_catalog,%I,pg_temp',signature,current_schema());
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC',signature);
@@ -271,3 +294,6 @@ GRANT EXECUTE ON FUNCTION game_generic_rotate_location(uuid,uuid,uuid,uuid,text)
  TO oteryn_game_runtime;
 GRANT EXECUTE ON FUNCTION game_generic_rotate_item(uuid,numeric,numeric,uuid,uuid,uuid,uuid,numeric,text,text,text,text,text,bytea,bytea)
  TO oteryn_game_runtime;
+
+GRANT EXECUTE ON FUNCTION game_house_base_decoration_recover_fenced(uuid,uuid,numeric,numeric,numeric,uuid,numeric,uuid,text,bytea,numeric,bytea)
+ TO oteryn_game_runtime,oteryn_game_control;

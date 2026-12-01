@@ -2,6 +2,8 @@
 use super::connection::{AdmittedSession, UseCommand};
 use super::item_ref_admission::pinned_index;
 use super::item_view::ItemKey;
+use super::session_ingress::{ItemMutationReceipt, RotationReply};
+use crate::durability::DurabilityError;
 use super::{ComposedFreshAdmission, bundle_map_position, item_transform};
 use crate::durability::consume_transform::{ConsumeTransformRequest, HouseActionContext};
 use crate::durability::item_rotate::ChannelRotateTarget;
@@ -99,6 +101,7 @@ pub(super) async fn execute(
                             item_fence: Some(fence),
                         },
                         &target,
+                        RotationReply::Generic,
                     )
                     .await
                     .map_or(Reply::Locked, |result| result.disposition),
@@ -175,6 +178,12 @@ pub(super) async fn execute(
     };
     let _ground_change =
         super::loop_move::GroundChange((!is_map).then_some(&owner.states.loop_ground));
+    let scope = owner.terrain_scope()?;
+    owner.mark_item_mutation(command, ItemMutationReceipt::ChannelRotation {
+        map: is_map,
+        intent: intent.to_vec(),
+        reply: RotationReply::Generic,
+    });
     let result = owner
         .root
         .rotate_channel_item(
@@ -183,7 +192,7 @@ pub(super) async fn execute(
             owner.holder,
             fence,
             command,
-            owner.terrain_scope()?,
+            scope,
             intent.to_vec(),
             prepared,
             native,
@@ -256,22 +265,27 @@ pub(super) async fn legacy_map_use(
         command.game_session_id,
         CommandId::new(command.command_id).ok()?,
     );
+    let scope = owner.terrain_scope()?;
+    owner.mark_item_mutation(command, ItemMutationReceipt::ChannelRotation {
+        map: true,
+        intent: intent.clone(),
+        reply: RotationReply::WorldUse,
+    });
     let result = owner
         .root
         .rotate_channel_item(
-            &permit,
-            owner.character,
-            owner.holder,
-            fence,
-            command,
-            owner.terrain_scope()?,
-            intent,
-            prepared,
-            native,
+            &permit, owner.character, owner.holder, fence, command, scope, intent, prepared, native,
         )
-        .await
-        .ok()?;
+        .await;
     drop(permit);
+    let result = match result {
+        Ok(result) => result,
+        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout) => {
+            owner.states.command_ingress.wait_for_use_receipt(command);
+            return None;
+        }
+        Err(_) => return None,
+    };
     if result == Reply::Committed {
         owner.refresh_terrain_tools().await;
     }
@@ -328,6 +342,11 @@ async fn rotate_house_instance(
         target: None,
         intent,
     };
+    owner.mark_item_mutation(command, ItemMutationReceipt::HouseItemRotation {
+        house: context.house().clone(),
+        request: request.clone(),
+        reply: RotationReply::Generic,
+    });
     owner
         .root
         .consume_transform_in_house(

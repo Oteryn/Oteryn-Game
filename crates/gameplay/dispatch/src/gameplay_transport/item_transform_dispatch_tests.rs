@@ -373,3 +373,66 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
         .map_err(|_| "rotation test panic")?
         .map_err(Into::into)
 }
+
+#[test]
+fn pending_map_rotation_does_not_publish_a_refusal() -> Result<(), Box<dyn Error>> {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::session_ingress::SessionCommands;
+
+    #[derive(Default)]
+    struct PendingRotation {
+        commands: SessionCommands,
+        called: Cell<bool>,
+    }
+
+    impl FreshAdmissionAuthority for PendingRotation {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Unavailable)
+        }
+
+        fn session_commands(&self) -> Option<&SessionCommands> {
+            Some(&self.commands)
+        }
+
+        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+            Some(at(0))
+        }
+
+        async fn use_object(
+            &self,
+            _: ExactActorRef,
+            command: UseCommand,
+            _: WorldObjectTarget,
+        ) -> UseOutcome {
+            self.called.set(true);
+            self.commands.wait_for_use_receipt(CommandRef::new(
+                command.game_session_id,
+                CommandId::new(command.command_id).expect("valid command id"),
+            ));
+            UseOutcome::rejected()
+        }
+    }
+
+    run(async {
+        let authority = PendingRotation::default();
+        let admitted = positioned()?;
+        let (end, frames) = drive_session(
+            &authority,
+            admitted,
+            &[use_command(1, 1, 2, b"map-rotation-placement", 0)],
+        )
+        .await?;
+        assert!(authority.called.get());
+        assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+        assert!(frames.iter().all(|frame| {
+            decode_wire_envelope(frame)
+                .is_ok_and(|envelope| envelope.message_type() != MessageType::CommandResult)
+        }));
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        assert!(authority.commands.pending_reconciliation(command));
+        Ok(())
+    })
+}
