@@ -2,6 +2,7 @@
 //! through the composed owner and the fenced durable Wheel writer.
 use super::*;
 use crate::gameplay_transport::capabilities::OfferedCapability;
+use oteryn_gameplay_progression::atelier::{GemQuality, vessels::GEM_VESSEL_SLOT_QUALITIES};
 use oteryn_protocol_oteryn::atelier::v2 as atelier;
 
 async fn send_v2(
@@ -89,6 +90,14 @@ pub(super) async fn replace_vessel(
     assert!(view.vessels[1].open);
     assert_eq!(view.vessels[1].quality, 1);
     assert!(!view.vessels[10].open, "a partial Wheel cannot open the eleventh slot");
+    let closed_regular = GEM_VESSEL_SLOT_QUALITIES
+        .iter()
+        .rposition(|quality| *quality == GemQuality::Regular)
+        .ok_or("another Regular vessel slot")?;
+    assert!(closed_regular > 1);
+    assert_eq!(view.vessels[closed_regular].quality, 1);
+    assert!(!view.vessels[closed_regular].open);
+    let closed_regular = u8::try_from(closed_regular)?;
     let socketed_view = view.gems.iter().find(|gem| gem.id == socketed);
     assert_eq!(socketed_view.and_then(|gem| gem.slot), Some(1));
     assert_eq!(view.gems.iter().filter(|gem| gem.slot.is_some()).count(), 1);
@@ -96,13 +105,17 @@ pub(super) async fn replace_vessel(
 
     // Rule refusals: a slot of another quality, a closed slot and a stale Wheel revision.
     let before = character_revision(h, &character).await?;
-    for (occurrence, expected, slot) in [(180, 1, 0), (181, 1, 10), (182, 0, 4)] {
+    for (occurrence, expected, slot, gem) in [
+        (180, 1, 0, Some(socketed)),
+        (181, 1, closed_regular, Some(socketed)),
+        (182, 0, 1, None),
+    ] {
         super::next_fresh_wheel_action(owner)?;
         let refused = send_v2(
             owner,
             admitted,
             atelier::COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL,
-            &replace(occurrence, expected, slot, Some(socketed))?,
+            &replace(occurrence, expected, slot, gem)?,
         )
         .await?;
         assert!(refused.refused, "slot {slot} expected revision {expected}");

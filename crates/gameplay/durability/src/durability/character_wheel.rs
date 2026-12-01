@@ -1326,7 +1326,7 @@ mod tests {
     fn valid_vessels_accepts_a_gem_in_every_open_slot_of_its_quality_without_a_domain() {
         use oteryn_gameplay_progression::atelier::{
             AtelierState, Gem, GemQuality,
-            vessels::{GEM_VESSEL_SLOT_QUALITIES, NO_GEM_VESSELS},
+            vessels::{GEM_VESSEL_SLOT_QUALITIES, NO_GEM_VESSELS, node_slots},
         };
         let ruleset = oteryn_gameplay_progression::wheel_gem_data::WheelGemData::embedded()
             .expect("embedded data")
@@ -1354,7 +1354,8 @@ mod tests {
                 },
             );
         }
-        // The twelve slots span the four former domains; no slot is tied to one any more.
+        // A full Wheel opens one slot per vessel node, independent of the stored vector length.
+        let open = node_slots(&ruleset, "knight").len();
         let mut accepted = 0;
         for (seed, quality) in gems {
             for (slot, slot_quality) in GEM_VESSEL_SLOT_QUALITIES.iter().enumerate() {
@@ -1367,11 +1368,15 @@ mod tests {
                     &ruleset,
                     (&full, "knight", 2_000, true),
                 );
-                assert_eq!(valid, *slot_quality == quality, "gem {seed} slot {slot}");
+                assert_eq!(
+                    valid,
+                    slot < open && *slot_quality == quality,
+                    "gem {seed} slot {slot}"
+                );
                 accepted += usize::from(valid);
             }
         }
-        assert_eq!(accepted, 12);
+        assert_eq!(accepted, 8);
     }
 
     #[test]
