@@ -45,12 +45,16 @@ def evidence(root, quests):
             raise ValueError(f"Unknown or duplicate coverage entry for {key}")
         if status not in {"Journey", "Slice", "Other lane"} or not scope:
             raise ValueError(f"Invalid coverage status or scope for {key}")
-        module, function = reference.split("::")
-        if not re.fullmatch(r"[a-z][a-z0-9_]*", module):
-            raise ValueError(f"Expected an auto-mounted module, got {module}")
-        path = TESTS / f"{module}.rs"
+        *modules, function = reference.split("::")
+        if not modules or any(not re.fullmatch(r"[a-z][a-z0-9_]*", mod) for mod in modules):
+            raise ValueError(f"Expected a path under an auto-mounted module, got {reference}")
+        for depth, child in enumerate(modules[1:], 1):
+            parent = TESTS.joinpath(*modules[:depth]).with_suffix(".rs")
+            if not re.search(rf"(?m)^(?:pub(?:\([^\n]*\))? )?mod {child};", (root / parent).read_text()):
+                raise ValueError(f"{parent} does not mount {child}")
+        path = TESTS.joinpath(*modules).with_suffix(".rs")
         source = (root / path).read_text()
-        pattern = rf"(?m)^#\[test\]\s*\n(?:#\[[^\n]+\]\s*\n)*fn {re.escape(function)}\("
+        pattern = rf"(?m)^#\[test\]\s*\n(?:#\[(?!ignore\b)[^\n]+\]\s*\n)*fn {re.escape(function)}\("
         if not re.search(pattern, source):
             raise ValueError(f"{reference} is missing a test declaration")
         entries[key] = (status, f"[`{reference}`](../../{path})", scope)
