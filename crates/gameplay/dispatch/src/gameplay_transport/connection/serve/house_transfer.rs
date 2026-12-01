@@ -175,6 +175,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &domains,
         )
         .map_err(|_| ServeEnd::Disconnected)?;
+        if !authority.join_transport_current(actor, staged).await {
+            return Err(ServeEnd::Disconnected);
+        }
         for frame in snapshot {
             write_frame_with_progress(stream, &frame, &mut snapshot_started)
                 .await
@@ -290,6 +293,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 ..
             } = match event {
                 house_hireling::step::Event::Services => {
+                    authority.retry_house_login_awards(admitted).await;
                     services.tick(stream, authority, &mut admitted).await?;
                     house_hireling::step::services_completed(&mut service_cadence);
                     continue;

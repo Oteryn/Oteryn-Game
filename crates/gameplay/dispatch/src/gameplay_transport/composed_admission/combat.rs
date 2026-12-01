@@ -102,7 +102,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
         tokio::sync::MutexGuard<'_, super::attack::ChannelAttackStates>,
     ) {
-        // Keep the ATTACK-1b lock order: runtime, spell states, attack.
+        // A queued attack waiter keeps its turn if it can take the earlier
+        // ATTACK-1b locks without waiting.
         loop {
             let (runtime, spells) = self.runtime_with_spell_states().await;
             if let Ok(attack) = self.states.attack.try_lock() {
@@ -110,7 +111,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             drop(spells);
             drop(runtime);
-            drop(self.states.attack.lock().await);
+            let attack = self.states.attack.lock().await;
+            if let Ok(runtime) = self.runtime.try_lock()
+                && let Ok(spells) = self.states.spell_states.try_lock()
+            {
+                return (runtime, spells, attack);
+            }
         }
     }
 

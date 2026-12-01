@@ -168,6 +168,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states.title_refresh.mark([character]);
     }
 
+    pub(super) async fn retry_house_login_awards(&self, admitted: AdmittedSession) {
+        let (Some(fence), Some(actor)) = (admitted.item_fence, admitted.runtime_actor) else {
+            return;
+        };
+        let session = admitted.game_session_id;
+        let generation = admitted.continuity.connection_generation;
+        let character = fence.character_id;
+        if !self.states.title_refresh.is_marked(character)
+            || fence.game_session_id != session
+            || fence.connection_generation.get() != generation
+            || !self.states.spell_states.lock().await.current_cooldown_transport(
+                actor, session, generation,
+            )
+        {
+            return;
+        }
+        self.states.title_refresh.unmark(character);
+        if !self.refresh_titles_for_fence(fence).await {
+            self.states.title_refresh.mark([character]);
+        }
+    }
+
     pub(super) async fn character_info_command(
         &self,
         admitted: AdmittedSession,

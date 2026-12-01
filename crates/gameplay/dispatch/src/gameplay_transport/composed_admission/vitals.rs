@@ -32,6 +32,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor_spell::observe_vitals(&runtime, &states, actor, game_session_id)
     }
 
+    pub(in crate::gameplay_transport) async fn await_current_join_transport(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> bool {
+        let session = admitted.game_session_id;
+        let generation = admitted.continuity.connection_generation;
+        loop {
+            let decision = {
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                // An evicted generation entry defaults to the fresh generation.
+                // Require exact runtime custody even when that lookup agrees.
+                if states.cooldown_transport_generation(actor, session) != generation
+                    || (runtime.player_control_facts(actor, session).is_err()
+                        && runtime.house_actor_state(actor, session).is_err())
+                {
+                    return false;
+                }
+                states.transport_view_pause(actor, session, generation)
+            };
+            let Some(decision) = decision else {
+                return true;
+            };
+            decision.await;
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn observe_actor_join(
         &self,
         actor: ExactActorRef,
@@ -41,16 +68,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let session = admitted.game_session_id;
         let generation = admitted.continuity.connection_generation;
         loop {
-            let decision = {
-                let states = self.states.spell_states.lock().await;
-                if states.cooldown_transport_generation(actor, session) != generation {
-                    return (None, None);
-                }
-                states.transport_view_pause(actor, session, generation)
-            };
-            if let Some(decision) = decision {
-                decision.await;
-                continue;
+            if !self.await_current_join_transport(actor, admitted).await {
+                return (None, None);
             }
             let ready = house
                 || self

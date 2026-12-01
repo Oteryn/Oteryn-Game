@@ -389,6 +389,10 @@ fn channel_bootstrap_waits_for_refused_house_recovery() -> Result<(), Box<dyn Er
         assert!(std::future::poll_fn(|cx| {
             std::task::Poll::Ready(std::future::Future::poll(serving.as_mut(), cx).is_pending())
         }).await, "a temporary recovery pause disconnected the destination");
+        assert!(
+            tokio::time::timeout(std::time::Duration::ZERO, client.read(&mut [0])).await.is_err(),
+            "the paused transport must not write any snapshot bytes",
+        );
         authority.receipt.set_paused(generation, false);
         let client = async {
             let mut snapshot = false;
@@ -413,4 +417,234 @@ fn channel_bootstrap_waits_for_refused_house_recovery() -> Result<(), Box<dyn Er
         .join()
         .map_err(|_| "channel bootstrap test thread failed")??;
     Ok(())
+}
+
+struct HandoffBootstrap {
+    destination: AdmittedSession,
+    reached: tokio::sync::Notify,
+    spells: tokio::sync::Mutex<super::super::actor_spell::ChannelSpellStates>,
+}
+
+impl FreshAdmissionAuthority for HandoffBootstrap {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+        Some(at(0))
+    }
+
+    async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        Ok(Some((1, vec![1])))
+    }
+
+    async fn house_transfer(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        _: &[u8],
+    ) -> crate::gameplay_transport::house_transfer::TransferResult {
+        Some((Some(self.destination), vec![1]))
+    }
+
+    async fn observe_join_vitals(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        _: bool,
+    ) -> crate::gameplay_transport::spell_cooldowns::JoinVitals {
+        let session = admitted.game_session_id;
+        let generation = admitted.continuity.connection_generation;
+        let decision = self
+            .spells
+            .lock()
+            .await
+            .transport_view_pause(actor, session, generation);
+        if let Some(decision) = decision {
+            self.reached.notify_one();
+            decision.await;
+        }
+        let current = self
+            .spells
+            .lock()
+            .await
+            .current_cooldown_transport(actor, session, generation);
+        (current.then_some((1, SERENE_VITALS)), None)
+    }
+
+    async fn join_transport_current(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> bool {
+        self.spells.lock().await.current_cooldown_transport(
+            actor,
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        )
+    }
+}
+
+#[test]
+fn in_band_house_handoff_bootstrap_times_out_in_both_directions() -> Result<(), String> {
+    check_handoff_bootstrap(false)
+}
+
+#[test]
+fn replaced_house_handoff_cannot_publish_without_presentation() -> Result<(), String> {
+    check_handoff_bootstrap(true)
+}
+
+fn check_handoff_bootstrap(replace: bool) -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            run(async move {
+                use crate::durability::{
+                    ROOT_RECOVERY_WINDOW, item_transfer::CurrentCharacterItemFence,
+                };
+                use crate::foundation::{
+                    ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+                };
+                use oteryn_protocol_oteryn::hireling::CAPABILITY_HIRELING_V1;
+                use oteryn_protocol_oteryn::house_transfer::{
+                    CAPABILITY_HOUSE_TRANSFER_V1, COMMAND_TYPE_HOUSE_TRANSFER,
+                };
+
+                tokio::time::pause();
+                let selection = SelectedCapabilities::select(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &[3, 51, CAPABILITY_HOUSE_TRANSFER_V1, CAPABILITY_HIRELING_V1],
+                )
+                .ok_or("House hireling selection")?;
+                assert!(selection.contains(CAPABILITY_HIRELING_V1));
+                for exit in [false, true] {
+                    let mut source = positioned()?;
+                    let actor = source.runtime_actor.ok_or("source actor")?;
+                    source.continuity.selected_capabilities = selection;
+                    let house_scope = RuntimeScopeRefV1::instance(source.world_id, uuid_v7(0x64))
+                        .map_err(|err| format!("{err:?}"))?;
+                    let fence = |session, generation, runtime_scope| -> Result<_, Box<dyn Error>> {
+                        Ok(CurrentCharacterItemFence {
+                            character_id: crate::domain::CharacterId::from_bytes(uuid_v7(0x65))?,
+                            game_session_id: session,
+                            connection_generation: ConnectionGeneration::new(generation)
+                                .map_err(|err| format!("{err:?}"))?,
+                            character_lease_generation: generation,
+                            runtime_scope,
+                            scope_ownership_generation: ScopeOwnershipGeneration::new(1)
+                                .map_err(|err| format!("{err:?}"))?,
+                        })
+                    };
+                    let mut destination = source;
+                    destination.game_session_id = GameSessionId::decode(&uuid_v7(0x63))?;
+                    destination.continuity.connection_generation = 2;
+                    if exit {
+                        source.item_fence = Some(fence(source.game_session_id, 1, house_scope)?);
+                    } else {
+                        destination.item_fence =
+                            Some(fence(destination.game_session_id, 2, house_scope)?);
+                    }
+                    let authority = HandoffBootstrap {
+                        destination,
+                        reached: Default::default(),
+                        spells: Default::default(),
+                    };
+                    let destination = authority.destination.game_session_id;
+                    let pause = {
+                        let mut states = authority.spells.lock().await;
+                        states.replace_cooldown_transport(actor, destination, 2);
+                        states.pause_transport_views(actor, destination)
+                    };
+                    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+                    let serving = async {
+                        let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(1);
+                        let end = join_recovery::JOIN_RECOVERY
+                            .scope(
+                                join_recovery::JoinRecovery::by(deadline),
+                                serve_admitted_by(
+                                    &mut server,
+                                    source,
+                                    &authority,
+                                    IDLE_LIVENESS,
+                                    Some(deadline),
+                                ),
+                            )
+                            .await;
+                        drop(server);
+                        end
+                    };
+                    let drive = async {
+                        loop {
+                            let frame = super::super::tcp_tls::read_frame(&mut client).await?;
+                            if decode_wire_envelope(&frame)?.message_type()
+                                == MessageType::SnapshotCommit
+                            {
+                                break;
+                            }
+                        }
+                        tokio::time::advance(std::time::Duration::from_millis(2)).await;
+                        let command = oteryn_protocol_oteryn::encode_client_command(
+                            1,
+                            &oteryn_protocol_oteryn::ClientCommandValue {
+                                command_id: 1,
+                                command_type: COMMAND_TYPE_HOUSE_TRANSFER,
+                                payload: &[8, if exit { 2 } else { 1 }, 18, 1, b'h'],
+                            },
+                        )?;
+                        write_frame(&mut client, &command).await?;
+                        let frame = super::super::tcp_tls::read_frame(&mut client).await?;
+                        let result = decode_wire_envelope(&frame)?;
+                        assert_eq!(result.message_type(), MessageType::CommandResult);
+                        assert_eq!(
+                            oteryn_protocol_oteryn::decode_command_result(result.payload())?.status,
+                            CommandStatus::Accepted
+                        );
+                        authority.reached.notified().await;
+
+                        if replace {
+                            authority.spells.lock().await.resolve_transport_views(
+                                actor,
+                                destination,
+                                &pause,
+                                Some(3),
+                            );
+                        }
+                        let refusal = super::super::tcp_tls::read_frame(&mut client).await?;
+                        let refusal = decode_wire_envelope(&refusal)?;
+                        assert_eq!(refusal.connection_generation(), 2);
+                        assert_eq!(refusal.message_type(), MessageType::ProtocolError);
+                        assert_eq!(
+                            oteryn_protocol_oteryn::decode_protocol_error(refusal.payload())?
+                                .error_code,
+                            FoundationProtocolError::SessionJoinUnavailable.code(),
+                        );
+                        assert_eq!(
+                            client.read(&mut [0]).await?,
+                            0,
+                            "destination wrote a snapshot"
+                        );
+                        Ok::<_, Box<dyn Error>>(())
+                    };
+                    let (end, ()) = tokio::time::timeout(ROOT_RECOVERY_WINDOW * 2, async {
+                        tokio::try_join!(async { Ok(serving.await) }, drive)
+                    })
+                    .await
+                    .map_err(|_| format!("destination bootstrap stayed paused: exit={exit}"))??;
+                    assert!(matches!(
+                        end,
+                        ConnectionEnd::AdmittedThenDisconnected(retained)
+                            if retained.game_session_id == authority.destination.game_session_id
+                    ));
+                }
+                Ok(())
+            })
+            .map_err(|err| err.to_string())
+        })
+        .map_err(|err| err.to_string())?
+        .join()
+        .map_err(|_| "House handoff test panicked".to_owned())?
 }

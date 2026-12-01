@@ -21,6 +21,7 @@ pub(super) async fn interleave(
     let a = sessions[0];
     let b = sessions[1];
     let actor = b.runtime_actor.ok_or("pickup actor")?;
+    h.root.await_ready().await?;
     {
         let spells = observer.states.spell_states.lock().await;
         let mut read = std::pin::pin!(observer.observe_inventory_capacity(a));
@@ -28,9 +29,20 @@ pub(super) async fn interleave(
             std::task::Poll::Ready(std::future::Future::poll(read.as_mut(), cx).is_pending())
         }).await);
         assert!(observer.runtime.try_lock().is_ok(), "capacity waited for spell state while excluding unrelated runtime work");
+        let mut second = std::pin::pin!(observer.observe_inventory_capacity(a));
+        assert!(std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(second.as_mut(), cx).is_pending())
+        }).await);
         drop(spells);
-        // Cancel before SQL. The existing checks below drive the real read and its recheck.
+        let (first, second) = timeout(Duration::from_secs(3), async {
+            tokio::join!(read, second)
+        })
+        .await?;
+        // A concurrent PostgreSQL read can return unavailable. At least one
+        // refresh should succeed and neither may keep passing the spell lock.
+        assert!(first.is_some() || second.is_some());
     }
+    h.root.await_ready().await?;
 
     let command = |command_id| UseCommand {
         game_session_id: b.game_session_id,

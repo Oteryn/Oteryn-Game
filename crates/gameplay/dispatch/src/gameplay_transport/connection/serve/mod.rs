@@ -390,7 +390,11 @@ where
                 Ok(next) => next,
                 Err(end) => return *end,
             };
+            // The House exit is a new destination bootstrap on the same socket.
+            join_deadline =
+                Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
         }
+        let generation = admitted.continuity.connection_generation;
         let playable = matches!(
             admitted.first_entry,
             FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
@@ -609,6 +613,9 @@ where
                         session.activity_ack.take(),
                     ));
                     admitted = *next;
+                    // The source snapshot consumed its deadline before this House handoff.
+                    join_deadline =
+                        Some(tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }

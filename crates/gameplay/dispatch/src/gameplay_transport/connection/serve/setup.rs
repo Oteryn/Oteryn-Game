@@ -266,6 +266,12 @@ where
             "snapshot_encode",
         ));
     };
+    if !authority.join_transport_current(actor, *admitted).await {
+        return Err(JoinFailure::Unprepared(
+            ServeEnd::Disconnected,
+            "transport_generation",
+        ));
+    }
     record_join_progress("snapshot_write", admitted.first_entry);
     for frame in &snapshot {
         if write_frame_with_progress(stream, frame, snapshot_started)

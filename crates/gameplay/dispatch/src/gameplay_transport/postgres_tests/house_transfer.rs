@@ -1587,6 +1587,7 @@ fn busy_holder_join_preserves_committed_handoff_postgres() -> TestResult {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SavedHouseJoinCase {
+    BadgeRetry,
     BeforeIssue,
     AfterCommit,
     OccupiedAfterCommit,
@@ -1636,6 +1637,11 @@ fn unpublished_house_collision_read_leaves_runtime_available_while_postgres_wait
 #[test]
 fn house_join_publishes_selected_cyclopedia_tracker_postgres() -> TestResult {
     run_saved_house_join_case("house_join_tracker", SavedHouseJoinCase::Tracker)
+}
+
+#[test]
+fn saved_house_badge_retry_runs_on_cadence_without_hireling_postgres() -> TestResult {
+    run_saved_house_join_case("saved_house_badge_retry", SavedHouseJoinCase::BadgeRetry)
 }
 
 fn run_saved_house_join_case(tag: &'static str, case: SavedHouseJoinCase) -> TestResult {
@@ -1702,6 +1708,14 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
     } else {
         initialize_transfer_source(h, &owner, &deps, cells.scope().generation_digest).await?
     };
+    if case == SavedHouseJoinCase::BadgeRetry {
+        source.continuity.selected_capabilities =
+            crate::gameplay_transport::connection::fresh_capability_selection(
+                &owner, &[wire::CAPABILITY_HOUSE_TRANSFER_V1],
+            )
+            .await
+            .ok_or("House transfer selection")?;
+    }
     if case == SavedHouseJoinCase::Tracker {
         use oteryn_protocol_oteryn::{
             cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
@@ -1862,6 +1876,56 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         },
     )
     .map_err(debug)?;
+    if case == SavedHouseJoinCase::BadgeRetry {
+        sqlx::query("INSERT INTO game_account_loyalty_projections(account_id,loyalty_points,platform_revision) SELECT account_id,101,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice()).execute(&h.pool).await?;
+        let mut badges_locked = h.pool.begin().await?;
+        sqlx::query("LOCK TABLE game_account_badges IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *badges_locked).await?;
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let limit = crate::durability::ROOT_RECOVERY_WINDOW;
+        let admitted = admit_frame_by(
+            &mut server, &frame, &owner, &Candidate(source_session),
+            tokio::time::Instant::now() + limit,
+        ).await.map_err(debug)?;
+        let fence = admitted.item_fence.ok_or("saved House fence")?;
+        assert!(matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }));
+        assert!(owner.states.title_refresh.is_marked(fence.character_id));
+        badges_locked.rollback().await?;
+        let granted = || async {
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM game_account_badges b JOIN game_character_roots r USING(account_id) WHERE r.character_id=encode($1,'hex')::uuid AND b.badge=$2)")
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(i16::from(oteryn_protocol_oteryn::cyclopedia_character::Badge::TibiaLoyalistGrade1.id()))
+                .fetch_one(&h.pool).await
+        };
+        assert!(!granted().await?);
+        let watch = async {
+            loop {
+                let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+                if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
+                    break;
+                }
+            }
+            while !granted().await? {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            client.shutdown().await?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        tokio::time::timeout(limit * 2, async {
+            tokio::try_join!(
+                async {
+                    let end = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await;
+                    drop(server);
+                    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+                    Ok(end)
+                },
+                watch,
+            )
+        }).await??;
+        assert!(!owner.states.title_refresh.is_marked(fence.character_id));
+        return Ok(());
+    }
     let stage = match case {
         SavedHouseJoinCase::BeforeIssue => SavedHouseJoinPause::BeforeIssue,
         SavedHouseJoinCase::AccessLostAfterPlacement => SavedHouseJoinPause::AfterPlacement,

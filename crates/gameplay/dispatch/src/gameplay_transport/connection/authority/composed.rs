@@ -1781,6 +1781,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_join(actor, admitted, house).await
     }
 
+    async fn join_transport_current(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> bool {
+        self.await_current_join_transport(actor, admitted).await
+    }
+
     fn cooldown_clock_us(&self) -> u64 {
         self.owner_now().get()
     }
@@ -1961,6 +1969,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.expire_house_furniture_on_tick(actor, game_session_id, None)
             .await;
         self.tick_actor_vitals(actor, game_session_id).await
+    }
+
+    async fn retry_house_login_awards(&self, admitted: AdmittedSession) {
+        ComposedFreshAdmission::retry_house_login_awards(self, admitted).await;
     }
 
     async fn tick_house_vitals(

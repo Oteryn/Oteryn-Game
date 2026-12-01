@@ -92,7 +92,10 @@ impl JoinRecovery {
 }
 
 pub(super) fn join_deadline() -> Option<tokio::time::Instant> {
-    JOIN_RECOVERY.try_with(|join| join.deadline).ok().flatten()
+    JOIN_RECOVERY
+        .try_with(|join| join.deadline.filter(|_| !join.published()))
+        .ok()
+        .flatten()
 }
 
 pub(super) fn retain_fresh_selection(selected: SelectedCapabilities) {

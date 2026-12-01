@@ -1688,6 +1688,16 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
+    /// Wait for any recovery decision and confirm the snapshot still belongs
+    /// to this transport before publishing it.
+    fn join_transport_current(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
     fn cooldown_clock_us(&self) -> u64 {
         0
     }
@@ -1698,6 +1708,10 @@ pub trait FreshAdmissionAuthority {
         admitted: AdmittedSession,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         self.observe_vitals(actor, admitted.game_session_id)
+    }
+
+    fn retry_house_login_awards(&self, _admitted: AdmittedSession) -> impl Future<Output = ()> {
+        async {}
     }
 
     fn tick_house_vitals(

@@ -77,8 +77,17 @@ fn combat_observation_leaves_runtime_available_while_attack_is_locked() -> TestR
                     std::task::Poll::Ready(std::future::Future::poll(read.as_mut(), cx).is_pending())
                 }).await);
                 assert!(owner.runtime.try_lock().is_ok(), "combat waited for attack while excluding unrelated runtime work");
+                let mut second = std::pin::pin!(
+                    owner.observe_actor_combat_state(deps.actor, deps.admitted.game_session_id)
+                );
+                assert!(std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(std::future::Future::poll(second.as_mut(), cx).is_pending())
+                }).await);
                 drop(locked);
-                assert!(read.await.is_some());
+                let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                    tokio::join!(read, second)
+                }).await?;
+                assert!(first.is_some() && second.is_some());
                 Ok(())
             }.await;
             h.cleanup().await?;
