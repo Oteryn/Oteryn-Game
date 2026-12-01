@@ -27,6 +27,7 @@ oteryn-gameplay-domain = { version = "=0.1.0", path = "../domain" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }
 oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities" }
 oteryn-gameplay-foundation = { version = "=0.1.0", path = "../foundation" }
+oteryn-gameplay-node-files = { version = "=0.1.0", path = "../node-files" }
 oteryn-gameplay-world = { version = "=0.1.0", path = "../world" }
 oteryn-ntp-clock = { version = "=0.1.0", path = "../../ntp-clock" }
 oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }

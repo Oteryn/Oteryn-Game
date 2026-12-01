@@ -460,7 +460,8 @@ jobs:
     name: PR early signal / Durability PostgreSQL harness (${{ matrix.partition }})
     needs: build
     if: inputs.run_partitions
-    runs-on: ${{ ((inputs.pg_runner_mode == 'on' || (inputs.pg_runner_mode == 'split' && matrix.partition <= 4)) && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') && fromJSON('["self-hosted","linux","x64","oteryn-molehill"]') || 'ubuntu-24.04' }}
+    # Unmerged test binaries must not retain runner-user access to a persistent host.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -475,10 +476,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.partitions) }}
-    # An empty image skips the service container on Molehill, which starts its own cluster below.
+    # Each hosted partition gets its own pinned PostgreSQL service container.
     services:
       postgres:
-        image: ${{ !((inputs.pg_runner_mode == 'on' || (inputs.pg_runner_mode == 'split' && matrix.partition <= 4)) && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') && 'postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc' || '' }}
+        image: postgres:18.6-bookworm@sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc
         env:
           POSTGRES_USER: oteryn_test_admin
           POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}

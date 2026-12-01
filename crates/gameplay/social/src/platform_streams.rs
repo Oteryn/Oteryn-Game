@@ -422,7 +422,7 @@ impl StreamPuller {
     pub fn from_env() -> Result<Vec<Self>, ClientConfigError> {
         Self::from_lookup(|key| std::env::var_os(key))
     }
-    fn from_lookup(
+    pub fn from_lookup(
         lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
     ) -> Result<Vec<Self>, ClientConfigError> {
         let mut streams = Vec::new();
@@ -451,14 +451,20 @@ impl StreamPuller {
             return Ok(Vec::new());
         }
         let read = |var: &'static str| {
-            lookup(var)
-                .and_then(|path| std::fs::read(path).ok())
-                .ok_or(ClientConfigError::Invalid(var))
+            crate::premium::client::read_platform_pem(
+                lookup(var),
+                var,
+                oteryn_gameplay_node_files::secure_file::FileClass::Secret,
+            )
         };
         let origin = lookup(STREAMS_URL_VAR)
             .and_then(|v| v.into_string().ok())
             .ok_or(ClientConfigError::Invalid(STREAMS_URL_VAR))?;
-        let platform_ca_pem = read(STREAMS_PLATFORM_CA_VAR)?;
+        let platform_ca_pem = crate::premium::client::read_platform_pem(
+            lookup(STREAMS_PLATFORM_CA_VAR),
+            STREAMS_PLATFORM_CA_VAR,
+            oteryn_gameplay_node_files::secure_file::FileClass::Trusted,
+        )?;
         let premium_identity = match lookup(IDENTITY_VAR) {
             Some(_) => Some(read(IDENTITY_VAR)?),
             None => None,

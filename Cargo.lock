@@ -5500,6 +5500,7 @@ dependencies = [
  "oteryn-gameplay-durability",
  "oteryn-gameplay-entities",
  "oteryn-gameplay-foundation",
+ "oteryn-gameplay-node-files",
  "oteryn-gameplay-progression",
  "oteryn-gameplay-social-rules",
  "oteryn-gameplay-world",
