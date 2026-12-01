@@ -602,7 +602,7 @@ fn forge_world_open_lookup_returns_busy_without_running_recovery()
         .spawn(move || {
             run(async {
                 let harness = Harness::create(admin, "forge_world_open").await?;
-                let result = check_forge_projection(&harness).await;
+                let result = check_forge_projection(&harness, false).await;
                 let cleanup = harness.cleanup().await;
                 result.and(cleanup)
             })
@@ -613,7 +613,7 @@ fn forge_world_open_lookup_returns_busy_without_running_recovery()
     Ok(())
 }
 
-async fn check_forge_projection(harness: &Harness) -> TestResult {
+async fn check_forge_projection(harness: &Harness, cold_only: bool) -> TestResult {
     use crate::content::channel_content_pin::ChannelContentPin;
     use crate::foundation::{
         CharacterId, CharacterLease, CommandId, CommandRef, MovementLocalPosition,
@@ -809,6 +809,10 @@ async fn check_forge_projection(harness: &Harness) -> TestResult {
         Ok(())
     };
     lookup(Status::Busy, "cold projection").await?;
+    assert!(owner.spell_lane.try_acquire_unparked().is_some());
+    if cold_only {
+        return Ok(());
+    }
 
     sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
         .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).execute(&harness.pool).await?;
@@ -846,5 +850,27 @@ async fn check_forge_projection(harness: &Harness) -> TestResult {
     };
     let (_, parked) = unresolved.into_resolution();
     assert_eq!(parked.downcast_ref(), Some(&attempt));
+    Ok(())
+}
+
+#[test]
+fn forge_world_open_does_not_exclude_item_moves_during_ground_read()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            run(async {
+                let harness = Harness::create(admin, "forge_world_open_cold").await?;
+                let result = check_forge_projection(&harness, true).await;
+                let cleanup = harness.cleanup().await;
+                result.and(cleanup)
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Forge cold projection thread")??;
     Ok(())
 }

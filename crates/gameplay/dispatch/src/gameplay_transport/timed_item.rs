@@ -136,6 +136,14 @@ impl TimedRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    pub(super) fn try_imbuement_clocks(
+        &self,
+    ) -> Option<
+        std::sync::MutexGuard<'_, HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
+    > {
+        self.imbuements.try_lock().ok()
+    }
+
     pub(super) fn suspended_imbuements(&self) -> Vec<String> {
         self.imbuement_clocks()
             .values()

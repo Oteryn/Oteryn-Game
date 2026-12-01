@@ -68,22 +68,54 @@ impl ChannelRuntimeV1 {
     ) -> Result<MovementPositionSnapshot, CarrierError> {
         self.player_control_facts(actor, game_session_id)?;
         let current = self.carrier.read_position(&self.continuity, actor.0)?;
-        let free = |cell| {
-            !self
-                .position_occupied_excluding_in_context(
-                    Some(actor),
-                    cell,
-                    current.version.context,
-                    false,
-                )
-                .unwrap_or(true)
-        };
-        let target = recorded
-            .and_then(|recorded| {
-                respawn_fallback_cells(recorded).find(|cell| admissible(*cell) && free(*cell))
-            })
+        let target = self
+            .admitted_respawn_target(actor, recorded, current.version.context, admissible)
             .unwrap_or_else(|| self.respawn_position());
         self.place_respawned_player(actor, game_session_id, target)
+    }
+
+    /// Place a new admission at its selected cell before publishing a position.
+    /// An existing position reconciles under the pinned context.
+    pub fn initialize_admitted_player_position(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        recorded: Option<MovementLocalPosition>,
+        entry_start_allowed: bool,
+        admissible: impl Fn(MovementLocalPosition) -> bool,
+    ) -> Result<FirstEntryPosition, CarrierError> {
+        self.player_control_facts(actor, session)?;
+        match self.read_actor_position(actor) {
+            Ok(_) => return self.initialize_first_entry_position(actor),
+            Err(CarrierError::PositionUnavailable) => {}
+            Err(error) => return Err(error),
+        }
+        let target = self
+            .admitted_respawn_target(actor, recorded, self.pinned_position_context(), admissible)
+            .or_else(|| entry_start_allowed.then(|| self.respawn_position()))
+            .ok_or(CarrierError::PositionUnavailable)?;
+        self.initialize_first_entry_position_at(
+            actor,
+            LocalPosition {
+                x: target.x,
+                y: target.y,
+                floor: target.floor,
+            },
+        )
+    }
+
+    fn admitted_respawn_target(
+        &self,
+        actor: ExactActorRef,
+        recorded: Option<MovementLocalPosition>,
+        context: PreProductionPositionContext,
+        admissible: impl Fn(MovementLocalPosition) -> bool,
+    ) -> Option<MovementLocalPosition> {
+        respawn_fallback_cells(recorded?).find(|&cell| {
+            admissible(cell)
+                && self.position_occupied_excluding_in_context(Some(actor), cell, context, false)
+                    == Ok(false)
+        })
     }
 }
 

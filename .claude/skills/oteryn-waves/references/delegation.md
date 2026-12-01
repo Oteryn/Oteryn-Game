@@ -139,6 +139,14 @@ The receiving agent cannot see this skill, so paste these lines verbatim:
 
 - No Docker, no new third-party dependencies, no network access beyond what
   the task names; use only the database route this packet gives.
+- Codex Cloud runs light checks only: `cargo fmt`, `cargo check` and Clippy
+  of the changed crate, the named unit tests of the changed crate, and the
+  focused non-Cargo checks the packet names for its paths (for a `.claude/`
+  or governance change, the Python validator and its tests). No full
+  workspace build, no full nextest, no PostgreSQL tests, no node boot and no
+  heavy suite in Codex Cloud (owner 2026-11-30, repeated 2026-12-01). A
+  required check Codex Cloud cannot run is run by the coordinator or a PC
+  lane (item 6) or is left to GitHub CI; the packet says which.
 - Never weaken, skip or delete a test; never hand-edit pins or digests; never
   edit a merged migration.
 - Never read credentials, tokens or `.env` files; never print a database URL.
@@ -167,6 +175,25 @@ Before a returned diff goes onto a branch:
    is a claim, not evidence (`oteryn-verify`).
 5. Review it (`oteryn-review`), push one commit with the result, then open or
    update the PR (`oteryn-dev` `references/mechanic.md`, *The PR*).
+
+**Watching a Codex Cloud task (owner 2026-12-01).** The session that
+launched a task checks it every 5 minutes until it ends, and records at
+launch the time and, for a code-writing task, the branch head SHA. Each
+check runs `poll <thread>` (a terminal state means finished) and, for a
+code-writing task, `git ls-remote origin <branch>`; a changed SHA is
+progress and restarts the clock. A finished task is read at once and its
+diff taken back (below); it never waits for the next check. For a
+code-writing task, real progress is a new commit or a new diff in the task,
+never `IN_PROGRESS` or a reply: no new commit or diff for 30 minutes from
+launch or the last change, or no step at all 15 minutes after launch, is a
+stall; report it to the coordinator and relaunch from the same packet. A
+read-only review task (`oteryn-review`) produces no commit while it traces
+callers, so it is not stalled for lack of one. A review that ends without
+a result is not simply resubmitted: first reconcile from the live task and
+the PR (`docs/agents/OWNER_FUNDED_AI_POLICY.md`, failed or ambiguous
+trigger). Resubmit only when the first request never started (no step, its
+environment never came up) or a replacement is separately authorized;
+otherwise it counts as that head's review.
 
 A task that died without a result (capacity error, timeout) is restarted from
 the same packet, not silently dropped. Track every delegated task until its

@@ -819,6 +819,11 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
+    /// Machine USE reaches its receipt before the other carried-item owners.
+    fn is_mount_taming_machine(&self, _intent: &UseIntent) -> bool {
+        false
+    }
+
     /// MOUNTTAME: replay is resolved before current item and creature visibility.
     fn tame_mount(
         &self,
