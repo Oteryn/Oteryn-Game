@@ -314,7 +314,7 @@ pub const fn minimum_level(difficulty: u8) -> Option<u32> {
         0 => Some(8),
         1 => Some(30),
         2 => Some(150),
-        3 => Some(300),
+        3 => Some(400),
         _ => None,
     }
 }
@@ -523,7 +523,7 @@ fn apply_inner(
                 return Err(TaskBoardRefusal::WrongState);
             }
             if data.bounty.state == BountyStatus::None {
-                generate_bounty(&mut data.bounty, context.creatures, draw)?;
+                generate_bounty(&mut data.bounty, context, draw)?;
             }
         }
         TaskBoardAction::SelectBounty { slot } => {
@@ -565,20 +565,30 @@ fn apply_inner(
                 .filter(|sum| *sum <= i64::from(MAX_BOUNTY_POINTS))
                 .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
             effects.reroll_tokens_granted = u32::from(context.reroll_tokens < MAX_REROLL_TOKENS);
-            generate_bounty(&mut data.bounty, context.creatures, draw)?;
+            if master_roll_locked(&data.bounty, context.level) {
+                // A saved Master completion still pays in full after level loss.
+                data.bounty.difficulty = (0..3)
+                    .rev()
+                    .find(|&tier| require_level(context.level, tier).is_ok())
+                    .unwrap_or(0);
+                data.bounty.active = None;
+                data.bounty.offers.clear();
+                data.bounty.state = BountyStatus::None;
+            } else {
+                generate_bounty(&mut data.bounty, context, draw)?;
+            }
         }
         TaskBoardAction::ChangeBountyDifficulty { difficulty } => {
             require_level(context.level, *difficulty)?;
             data.bounty.difficulty = *difficulty;
         }
         TaskBoardAction::RerollBounty => {
-            // Crystal iobountytasks.cpp:331-351 keeps the chosen difficulty
-            // after level loss; only ChangeBountyDifficulty checks its level gate.
+            // Preserve the saved difficulty. New Master rolls enforce the winter level gate.
             if context.reroll_tokens == 0 {
                 return Err(TaskBoardRefusal::InsufficientResources);
             }
             effects.reroll_tokens_spent = 1;
-            generate_bounty(&mut data.bounty, context.creatures, draw)?;
+            generate_bounty(&mut data.bounty, context, draw)?;
         }
         TaskBoardAction::RetiredDailyReroll => return Err(TaskBoardRefusal::RetiredAction),
         TaskBoardAction::ClaimDailyBountyToken => {
@@ -770,12 +780,20 @@ fn fill_weekly(
     Ok(())
 }
 
+fn master_roll_locked(board: &BountyBoard, level: u32) -> bool {
+    board.difficulty == 3 && require_level(level, 3).is_err()
+}
+
 fn generate_bounty(
     board: &mut BountyBoard,
-    creatures: &[TaskBoardCreature],
+    context: &TaskBoardContext<'_>,
     draw: &mut impl FnMut(u32) -> u32,
 ) -> Result<(), TaskBoardRefusal> {
-    let mut candidates: Vec<_> = creatures
+    if master_roll_locked(board, context.level) {
+        return Err(TaskBoardRefusal::LevelTooLow);
+    }
+    let mut candidates: Vec<_> = context
+        .creatures
         .iter()
         .filter(|creature| {
             eligible(creature)

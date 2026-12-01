@@ -14,7 +14,7 @@ fn creatures() -> Vec<TaskBoardCreature> {
 
 fn context(creatures: &[TaskBoardCreature]) -> TaskBoardContext<'_> {
     TaskBoardContext {
-        level: 300,
+        level: 400,
         has_vocation: true,
         now_unix_seconds: 1_800_000_000,
         period: 42,
@@ -42,7 +42,7 @@ fn difficulty_gates_counts_and_caps_match_crystal() -> Result<(), TaskBoardRefus
         (0, 8, 50, 1000, 200000),
         (1, 30, 100, 2000, 800000),
         (2, 150, 200, 3000, 3000000),
-        (3, 300, 300, 4000, 799999880000008),
+        (3, 400, 300, 4000, 799999880000008),
     ] {
         let mut data = TaskBoardData::default();
         let mut balances = TaskBoardBalances::default();
@@ -687,7 +687,7 @@ fn difficulty_changes_wait_for_reroll_and_preserve_active_reward() -> Result<(),
         Err(TaskBoardRefusal::InvalidInput)
     );
     assert_eq!(data.bounty.difficulty, 0);
-    ctx.level = 300;
+    ctx.level = 400;
     apply(
         &mut data,
         &mut balances,
@@ -793,6 +793,60 @@ fn token_owner_boundary_keeps_capped_balance_and_claims_completed_bounty()
         );
         assert_eq!(data.bounty.state, BountyStatus::Selection);
     }
+    Ok(())
+}
+
+#[test]
+fn master_bounties_require_400_for_new_rolls_and_pay_saved_completions()
+-> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let mut ctx = context(&catalogue);
+    ctx.level = 399;
+    ctx.reroll_tokens = 1;
+    let mut data = TaskBoardData::default();
+    let mut balances = TaskBoardBalances::default();
+    let master = TaskBoardAction::ChangeBountyDifficulty { difficulty: 3 };
+    assert_eq!(
+        apply(&mut data, &mut balances, master.clone(), &ctx),
+        Err(TaskBoardRefusal::LevelTooLow)
+    );
+    ctx.level = 400;
+    apply(&mut data, &mut balances, master, &ctx)?;
+    apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+    let reward = data.bounty.offers[0].clone();
+    ctx.level = 399;
+    let before = data.clone();
+    assert_eq!(
+        apply(
+            &mut data,
+            &mut balances,
+            TaskBoardAction::RerollBounty,
+            &ctx
+        ),
+        Err(TaskBoardRefusal::LevelTooLow)
+    );
+    assert_eq!(data, before);
+    apply(
+        &mut data,
+        &mut balances,
+        TaskBoardAction::SelectBounty { slot: 0 },
+        &ctx,
+    )?;
+    data.bounty.state = BountyStatus::Completed;
+    let claim = apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx)?;
+    assert_eq!(claim.experience, reward.experience);
+    assert_eq!(balances.bounty_points, i64::from(reward.points));
+    assert_eq!(claim.reroll_tokens_granted, 1);
+    assert_eq!(data.bounty.state, BountyStatus::None);
+    assert_eq!(data.bounty.difficulty, 2);
+    assert!(data.bounty.active.is_none());
+    assert_eq!(
+        apply(&mut data, &mut balances, TaskBoardAction::ClaimBounty, &ctx),
+        Err(TaskBoardRefusal::WrongState)
+    );
+    apply(&mut data, &mut balances, TaskBoardAction::OpenBounty, &ctx)?;
+    assert_eq!(data.bounty.offers.len(), 3);
+    assert!(data.bounty.offers.iter().all(|offer| offer.difficulty == 2));
     Ok(())
 }
 
