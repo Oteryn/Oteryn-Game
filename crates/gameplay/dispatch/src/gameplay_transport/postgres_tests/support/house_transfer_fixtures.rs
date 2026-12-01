@@ -1,7 +1,7 @@
-use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 use super::*;
 use crate::foundation::{MessageType, decode_wire_envelope};
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
 
 pub(super) const TRANSFER_TEST_HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 
@@ -86,7 +86,10 @@ pub(super) async fn create_other_house_owner(
     use crate::gameplay_transport::canonical_uuid;
 
     let account = canonical_uuid(&id(120));
-    evidence.refresh_account(&h.root, &h.node, &account).await.map_err(debug)?;
+    evidence
+        .refresh_account(&h.root, &h.node, &account)
+        .await
+        .map_err(debug)?;
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -115,11 +118,16 @@ pub(super) async fn create_other_house_owner(
     });
     let intent = bootstrap::decode_producer_response(&serde_json::to_vec(&source)?, operation)
         .map_err(debug)?;
-    let created = h.root.bootstrap_character(authority, &h.node, &intent).await.map_err(debug)?;
+    let created = h
+        .root
+        .bootstrap_character(authority, &h.node, &intent)
+        .await
+        .map_err(debug)?;
     Ok(*created.character_id.as_bytes())
 }
 
 pub(super) struct RecoverySource {
+    pub(super) deny_recovery: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) clock: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub(super) evidence: crate::gameplay_transport::fresh_evidence::FreshEvidenceSource,
     task: tokio::task::JoinHandle<()>,
@@ -132,7 +140,9 @@ impl Drop for RecoverySource {
 }
 
 impl RecoverySource {
-    pub(super) fn stop_peer(&self) { self.task.abort(); }
+    pub(super) fn stop_peer(&self) {
+        self.task.abort();
+    }
     pub(super) async fn start(h: &Harness) -> TestResult<Self> {
         Self::start_at(h, None).await
     }
@@ -144,6 +154,23 @@ impl RecoverySource {
         root: &crate::durability::DurabilityRoot,
         node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
         fixed_now: Option<u64>,
+    ) -> TestResult<Self> {
+        Self::start_on_with_recovery_account_pause(root, node, fixed_now, None).await
+    }
+
+    pub(super) async fn start_with_recovery_account_pause(
+        h: &Harness,
+        fixed_now: Option<u64>,
+        pause: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
+    ) -> TestResult<Self> {
+        Self::start_on_with_recovery_account_pause(&h.root, &h.node, fixed_now, pause).await
+    }
+
+    async fn start_on_with_recovery_account_pause(
+        root: &crate::durability::DurabilityRoot,
+        node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+        fixed_now: Option<u64>,
+        pause: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
     ) -> TestResult<Self> {
         use crate::durability::native_admission_source::{
             DescriptorRegistration, FreshStoreProvenance,
@@ -187,7 +214,10 @@ impl RecoverySource {
             .await?;
         let clock = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(fixed_now.unwrap_or(0)));
         let peer_clock = clock.clone();
+        let deny_recovery = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let peer_denial = deny_recovery.clone();
         let task = tokio::spawn(async move {
+            let mut pause = pause;
             let mut revision = 1_u64;
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
@@ -222,8 +252,16 @@ impl RecoverySource {
                 let Ok(input) = serde_json::from_slice::<serde_json::Value>(&body) else {
                     return;
                 };
+                if input["operation"].as_str() == Some("ReadRecoveryAccountSecurityV2")
+                    && let Some(pause) = pause.take()
+                {
+                    pause.0.notify_one();
+                    pause.1.notified().await;
+                }
                 let fixed = peer_clock.load(std::sync::atomic::Ordering::SeqCst);
-                let now = if fixed != 0 { fixed } else {
+                let now = if fixed != 0 {
+                    fixed
+                } else {
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|v| v.as_secs())
@@ -246,7 +284,9 @@ impl RecoverySource {
                         "fresh_admission"
                     }
                     .into();
-                    reply["allowed"] = true.into();
+                    reply["allowed"] = (!(recovery
+                        && peer_denial.load(std::sync::atomic::Ordering::SeqCst)))
+                    .into();
                     reply["minimum_valid_generation"] = "1".into();
                 } else {
                     use base64::Engine;
@@ -297,6 +337,7 @@ impl RecoverySource {
             }
         });
         Ok(Self {
+            deny_recovery,
             clock,
             evidence: crate::gameplay_transport::fresh_evidence::FreshEvidenceSource::new(
                 descriptor,
@@ -442,16 +483,19 @@ pub(super) fn bytes(out: &mut Vec<u8>, tag: u8, value: &[u8]) {
     out.extend_from_slice(value);
 }
 
-pub(super) async fn prepare_transfer_scene(h: &Harness) -> TestResult<(
+pub(super) async fn prepare_transfer_scene(
+    h: &Harness,
+) -> TestResult<(
     crate::content::ContentActivationController,
     crate::content::NativeEntryMovementCells,
     Dependencies,
 )> {
     let base = Dependencies::new()?;
-    let (controller, native_pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-        base.admitted.world_id,
-        "content-1",
-    )?;
+    let (controller, native_pin) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            base.admitted.world_id,
+            "content-1",
+        )?;
     let room = native_pin.qualified_room().clone();
     let world = transfer_bundle(base.admitted.world_id, base.admitted.channel_id)?;
     let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
@@ -500,7 +544,8 @@ pub(super) async fn initialize_transfer_source_for_owner(
     house_owner: [u8; 16],
 ) -> TestResult<AdmittedSession> {
     use crate::durability::house_scope_handoff::{
-        HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome, HouseScopeAssignmentRequest,
+        HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome,
+        HouseScopeAssignmentRequest,
     };
     use crate::durability::runtime_scope_assignment::{ControlActor, OperationKey};
     use crate::foundation::MovementLocalPosition;
@@ -547,7 +592,8 @@ pub(super) async fn initialize_transfer_source_for_owner(
                 actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
                 actor_role: "oteryn_test_admin".into(),
                 command: HouseScopeAssignmentCommand::Assign {
-                    house: HouseId::new(deps.admitted.world_id, TRANSFER_TEST_HOUSE).ok_or("house")?,
+                    house: HouseId::new(deps.admitted.world_id, TRANSFER_TEST_HOUSE)
+                        .ok_or("house")?,
                     target: h.node.fact()
                 }
             })
