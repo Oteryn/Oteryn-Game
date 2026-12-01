@@ -236,7 +236,6 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
-    quest_log::CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -496,10 +495,6 @@ mod native_advertisement_tests {
             CLIENT_SUPPORTED_CAPABILITIES
                 .contains(&quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1)
         );
-        assert!(
-            CLIENT_SUPPORTED_CAPABILITIES
-                .contains(&quest_log::CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1)
-        );
         let id = |last: u8| {
             let mut bytes = [1; 16];
             bytes[6] = 0x70;
@@ -514,12 +509,10 @@ mod native_advertisement_tests {
             client_build_id: "native-advertisement-regression",
             supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
         })?;
-        assert_eq!(
-            decode_wire_envelope(&bootstrap)?
-                .client_bootstrap()?
-                .supported_capabilities,
-            CLIENT_SUPPORTED_CAPABILITIES
-        );
+        let envelope = decode_wire_envelope(&bootstrap)?;
+        let offered = envelope.client_bootstrap()?.supported_capabilities;
+        assert!(!offered.contains(&676));
+        assert_eq!(offered, CLIENT_SUPPORTED_CAPABILITIES);
         // The real acceptance encoder additionally checks registration and every
         // transitive registry prerequisite when the full advertisement is selected.
         encode_server_accepted(&ServerAcceptedValue {

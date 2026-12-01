@@ -36,7 +36,6 @@ pub const COMMAND_TYPE_QUEST_LOG_QUERY: u32 = 22;
 
 pub const CAPABILITY_QUEST_MISSION_TRACKING_V1: u32 = 577;
 pub const COMMAND_TYPE_QUEST_MISSION_TRACK: u32 = 6318;
-pub const CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1: u32 = 676;
 // Tibia Global Premium Features, "Trackable quests".
 pub const MAX_FREE_TRACKED_MISSIONS: usize = 5;
 pub const MAX_PREMIUM_TRACKED_MISSIONS: usize = 20;
@@ -44,7 +43,7 @@ pub const MAX_PREMIUM_TRACKED_MISSIONS: usize = 20;
 pub const MAX_TRACKED_MISSIONS: usize = 25;
 pub const MAX_QUEST_MISSION_TRACK_BYTES: usize = MAX_TRACKED_MISSIONS * 14;
 
-/// Payload of a cap refusal when `QUEST_MISSION_TRACK_CAP_REFUSAL_V1` is selected.
+/// Optional payload of a rejected mission tracking command.
 /// The refusal reason is field 1, `uint32 tracking_cap_reached`, carrying the cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuestMissionTrackRefusal {

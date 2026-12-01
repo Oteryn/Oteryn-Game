@@ -638,8 +638,8 @@ fn deferred_loot_keeps_first_receipt_and_repeated_item_alerts_when_full()
     };
     apply_at(&mut panel, &[drop(&[platinum, gold, platinum], 7)], 0);
     panel.auto_track_value = 200;
-    let limit = super::tracking::MAX_DEFERRED_RECEIPTS as u64;
-    for race in 8..=(limit as u32 + super::tracking::MAX_RECENT as u32 + 8) {
+    // Distinct races used to fill the 16,384 overflow keys in addition to recent history.
+    for race in 8..=(16_384 + super::tracking::MAX_RECENT as u32 + 8) {
         apply_at(&mut panel, &[drop(&[gold], race)], u64::from(race));
     }
     apply_at(&mut panel, &[drop(&[platinum], 9)], 20_000);
@@ -663,11 +663,7 @@ fn deferred_loot_keeps_first_receipt_and_repeated_item_alerts_when_full()
             payload: encode_reply(&rows)?,
         }
     ));
-    assert_eq!(panel.tracked_loot_receipts, limit);
-    assert_eq!(
-        panel.omitted_deferred_receipts,
-        panel.loot_receipt_sequence - limit
-    );
+    assert_eq!(panel.tracked_loot_receipts, panel.loot_receipt_sequence);
     assert_eq!(
         panel
             .pending_drop_alerts
@@ -681,7 +677,10 @@ fn deferred_loot_keeps_first_receipt_and_repeated_item_alerts_when_full()
             (platinum.get(), NonZeroU32::new(7))
         ]
     );
-    assert_eq!(panel.pending_drop_alerts.len() as u64, limit + 2);
+    assert_eq!(
+        panel.pending_drop_alerts.len() as u64,
+        panel.loot_receipt_sequence + 2
+    );
     Ok(())
 }
 

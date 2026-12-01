@@ -1,7 +1,7 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_ui::quest_log::{
-    MAX_FREE_TRACKED_MISSIONS, QuestLogQuery, QuestRefusal, QuestSort, TrackedMission, mission_tracking_replacement, request,
+    QuestLogQuery, QuestRefusal, QuestSort, TrackedMission, mission_tracking_replacement, request,
     tracked_missions, tracking_query,
 };
 use oteryn_input_actions::NormalizedInputEvent;
@@ -187,12 +187,7 @@ impl PlayLink {
             }
             return;
         }
-        let cap = if panel.state.mission_tracking && !panel.state.mission_tracking_cap_refusal {
-            Some(confirmed_cap.unwrap_or(MAX_FREE_TRACKED_MISSIONS))
-        } else {
-            confirmed_cap
-        };
-        if let Some(request) = tracker_request(&mut mailbox.quest, now, cap) {
+        if let Some(request) = tracker_request(&mut mailbox.quest, now, confirmed_cap) {
             let queued = match request {
                 TrackerRequest::Query(query) => {
                     let queued = self.enqueue_quest_request(&mut mailbox, &query);
@@ -216,19 +211,6 @@ impl PlayLink {
     ) -> bool {
         if mailbox.quest_pending {
             return false;
-        }
-        if !mailbox.quest.state.mission_tracking_cap_refusal
-            && pairs.len() > mailbox.quest.state.log.tracked.len()
-        {
-            // A legacy server accepts up to the wire bound. Use the observed
-            // allowance, or the Free limit while account status is unknown.
-            let cap = super::view::mission_allowance(mailbox).unwrap_or(MAX_FREE_TRACKED_MISSIONS);
-            if pairs.len() > cap {
-                mailbox.quest.state.refusal = Some(QuestRefusal::TrackingCapReached {
-                    cap: cap as u32,
-                });
-                return false;
-            }
         }
         let request =
             oteryn_client_ui::quest_mission_tracking::request(&mailbox.quest.state, pairs)

@@ -85,7 +85,6 @@ impl Outbox {
             return;
         }
         if result.status == CommandStatus::Rejected
-            && panel.state.mission_tracking_cap_refusal
             && let Ok(QuestMissionTrackRefusal::TrackingCapReached { cap }) =
                 QuestMissionTrackRefusal::decode(&result.payload)
         {

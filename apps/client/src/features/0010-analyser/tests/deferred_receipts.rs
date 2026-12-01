@@ -2,7 +2,7 @@ use crate::{
     combat_input::PlayCommand,
     play::{Outbox, PlayLink, mailbox::lock, play_channel},
 };
-use oteryn_client_ui::analyser::tracking::{MAX_DEFERRED_RECEIPTS, MAX_RECENT, MAX_TRACKED};
+use oteryn_client_ui::analyser::tracking::{MAX_RECENT, MAX_TRACKED};
 use oteryn_session::{
     AppliedDelta, CommandStatus, GatedCommandResult, SessionEvent,
     analyser_catalogue::{ItemInfo, MAX_ITEMS, decode_request, encode_reply},
@@ -10,6 +10,8 @@ use oteryn_session::{
 };
 use std::num::{NonZeroU16, NonZeroU32};
 use tokio::sync::mpsc::UnboundedReceiver;
+
+const FORMER_DEFERRED_LIMIT: usize = 16_384;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -141,19 +143,18 @@ fn catalogue_mailbox_preserves_partial_head_across_large_backlog() -> TestResult
 
     link.analyser_auto_value("101");
     let receipt = |index| corpse([1, 2], 41 + (index % 2) as u32);
-    deliver(&outbox, (0..MAX_DEFERRED_RECEIPTS).map(receipt).collect());
+    deliver(&outbox, (0..FORMER_DEFERRED_LIMIT).map(receipt).collect());
     {
         let panel = link.analyser_panel();
-        assert_eq!(panel.pending_drop_groups.len(), MAX_DEFERRED_RECEIPTS);
+        assert_eq!(panel.pending_drop_groups.len(), FORMER_DEFERRED_LIMIT);
     }
     reply(&outbox, &[1], |_| 1)?;
-    assert_eq!(link.analyser_panel().pending_drop_groups.len(), MAX_DEFERRED_RECEIPTS);
+    assert_eq!(link.analyser_panel().pending_drop_groups.len(), FORMER_DEFERRED_LIMIT);
 
     for added in 1..=16 {
         deliver(&outbox, vec![receipt(added)]);
         let panel = link.analyser_panel();
-        assert_eq!(panel.pending_drop_groups.len(), MAX_DEFERRED_RECEIPTS);
-        assert_eq!(panel.omitted_deferred_receipts, u64::try_from(added)?);
+        assert_eq!(panel.pending_drop_groups.len(), FORMER_DEFERRED_LIMIT + added);
         assert_eq!(panel.tracked_loot_receipts, 0);
     }
     assert_eq!(requested(&link, &mut commands)?, [2]);
@@ -172,9 +173,8 @@ fn catalogue_mailbox_gives_the_last_slot_to_the_oldest_qualifying_receipt() -> T
     link.analyser_auto_value("1");
     // The oldest qualifying receipt still gets the last slot in a large backlog.
     deliver(&outbox, vec![corpse([3030], 7), corpse([3035, 3031], 8)]);
-    deliver(&outbox, vec![corpse([3031], 9); MAX_DEFERRED_RECEIPTS - 1]);
-    assert_eq!(link.analyser_panel().pending_drop_groups.len(), MAX_DEFERRED_RECEIPTS);
-    assert_eq!(link.analyser_panel().omitted_deferred_receipts, 1);
+    deliver(&outbox, vec![corpse([3031], 9); FORMER_DEFERRED_LIMIT - 1]);
+    assert_eq!(link.analyser_panel().pending_drop_groups.len(), FORMER_DEFERRED_LIMIT + 1);
     let ids = requested(&link, &mut commands)?;
     reply(&outbox, &ids, |id| match id {
         3030 => 10_000,
@@ -187,7 +187,7 @@ fn catalogue_mailbox_gives_the_last_slot_to_the_oldest_qualifying_receipt() -> T
     assert!(!panel.loot_tracked.contains(&3031));
     assert_eq!(panel.tracked_loot_receipts, 1);
     assert_eq!(panel.pending_drop_alerts.front().and_then(|alert| alert.race), NonZeroU32::new(7));
-    assert_eq!(panel.loot_items, MAX_DEFERRED_RECEIPTS as u64 + 2);
+    assert_eq!(panel.loot_items, FORMER_DEFERRED_LIMIT as u64 + 2);
     Ok(())
 }
 
@@ -219,7 +219,7 @@ fn catalogue_mailbox_counts_the_retained_sea_serpent_after_fifo_overflow() -> Te
     link.analyser_auto_value("101");
     deliver(
         &outbox,
-        (0..MAX_DEFERRED_RECEIPTS - 1)
+        (0..FORMER_DEFERRED_LIMIT)
             .map(|index| corpse([3031], 1 + (index % 2) as u32))
             .collect(),
     );
@@ -229,9 +229,8 @@ fn catalogue_mailbox_counts_the_retained_sea_serpent_after_fifo_overflow() -> Te
     deliver(&outbox, vec![corpse([3031], 2); MAX_RECENT]);
     assert_eq!(
         link.analyser_panel().pending_drop_groups.len(),
-        MAX_DEFERRED_RECEIPTS
+        FORMER_DEFERRED_LIMIT + MAX_RECENT + 1
     );
-    assert_eq!(link.analyser_panel().omitted_deferred_receipts, MAX_RECENT as u64);
 
     let ids = requested(&link, &mut commands)?;
     assert_eq!(ids, [3031, 3035]);
@@ -243,6 +242,36 @@ fn catalogue_mailbox_counts_the_retained_sea_serpent_after_fifo_overflow() -> Te
     assert_eq!(
         panel.pending_drop_alerts.front().and_then(|alert| alert.race),
         NonZeroU32::new(12)
+    );
+    Ok(())
+}
+
+#[test]
+fn catalogue_mailbox_resolves_attributed_drop_after_large_backlog() -> TestResult {
+    let (link, mut commands, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    leave_one_slot(&outbox);
+    link.analyser_auto_value("100");
+    deliver(&outbox, vec![corpse([3031], 42); FORMER_DEFERRED_LIMIT]);
+    outbox.push(vec![SessionEvent::AnalyserAttributedFacts(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 1,
+        new_revision: 2,
+        value: vec![oteryn_protocol_oteryn::analyser::AttributedFact {
+            attacker: None,
+            fact: corpse([3035], 43),
+        }],
+    })]);
+
+    let ids = requested(&link, &mut commands)?;
+    assert_eq!(ids, [3031, 3035]);
+    reply(&outbox, &ids, |id| if id == 3035 { 100 } else { 1 })?;
+    let panel = link.analyser_panel();
+    assert!(panel.loot_tracked.contains(&3035));
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    assert_eq!(
+        panel.pending_drop_alerts.front().map(|alert| (alert.item, alert.race)),
+        Some((3035, NonZeroU32::new(43)))
     );
     Ok(())
 }
@@ -261,7 +290,7 @@ fn tracked_drop_alerts_bypass_unavailable_catalogue_and_saturated_fifo() -> Test
         status: CommandStatus::Rejected,
         payload: vec![],
     });
-    deliver(&outbox, vec![corpse([1], 41); MAX_DEFERRED_RECEIPTS]);
+    deliver(&outbox, vec![corpse([1], 41); FORMER_DEFERRED_LIMIT]);
     deliver(&outbox, vec![corpse([1, 10_000], 42)]);
     outbox.push(vec![SessionEvent::AnalyserAttributedFacts(AppliedDelta {
         server_sequence: 3,
@@ -276,7 +305,6 @@ fn tracked_drop_alerts_bypass_unavailable_catalogue_and_saturated_fifo() -> Test
     assert_eq!(panel.tracked_loot_receipts, 2);
     let alerts: Vec<_> = panel.pending_drop_alerts.iter().map(|alert| alert.item).collect();
     assert_eq!(alerts, [10_000, 10_001]);
-    assert_eq!(panel.pending_drop_groups.len(), MAX_DEFERRED_RECEIPTS);
-    assert_eq!(panel.omitted_deferred_receipts, 2);
+    assert_eq!(panel.pending_drop_groups.len(), FORMER_DEFERRED_LIMIT + 2);
     Ok(())
 }

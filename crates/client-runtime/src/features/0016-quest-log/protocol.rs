@@ -49,9 +49,6 @@ pub async fn send<S: SessionStream>(
     let valid = if command == COMMAND_TYPE_QUEST_MISSION_TRACK {
         result.payload.is_empty()
             || (result.status == CommandStatus::Rejected
-                && session
-                    .selected_capabilities()
-                    .contains(&CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1)
                 && QuestMissionTrackRefusal::decode(&result.payload).is_ok())
     } else {
         match (result.status, decode_quest_log_query(payload)) {

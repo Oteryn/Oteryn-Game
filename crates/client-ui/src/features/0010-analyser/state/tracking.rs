@@ -13,7 +13,6 @@ use std::{
 };
 pub const MAX_TRACKED: usize = 128;
 pub const MAX_RECENT: usize = 1024;
-pub const MAX_DEFERRED_RECEIPTS: usize = 16_384;
 const TRACKED_DROP_LIFETIME: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drop {
@@ -222,7 +221,7 @@ pub(super) fn receive(
         return;
     }
     // Already tracked drops need no catalogue decision. Deliver them even
-    // when an earlier receipt is waiting for metadata or the FIFO is full.
+    // when an earlier receipt is waiting for metadata.
     let mut pending = std::mem::take(&mut receipt.items);
     pending.retain(|&(item, qualification)| {
         if matches!(qualification, Qualification::Earned) {
@@ -235,12 +234,9 @@ pub(super) fn receive(
     if pending.is_empty() {
         return;
     }
-    if panel.pending_drop_groups.len() < MAX_DEFERRED_RECEIPTS {
-        receipt.items = pending;
-        Arc::make_mut(&mut panel.pending_drop_groups.0).push_back(receipt);
-    } else {
-        panel.omitted_deferred_receipts = panel.omitted_deferred_receipts.saturating_add(1);
-    }
+    // Recent history is bounded independently of unresolved tracker decisions.
+    receipt.items = pending;
+    Arc::make_mut(&mut panel.pending_drop_groups.0).push_back(receipt);
 }
 
 /// Consume a contiguous prefix of the head. An incomplete receipt stays in the same queue slot.
@@ -441,13 +437,6 @@ pub fn text(panel: &Panel, now: Duration) -> String {
             text,
             "Earlier recent entries omitted: {}. Item counters and minute charts remain available.\r\n",
             panel.omitted_drops
-        );
-    }
-    if panel.omitted_deferred_receipts != 0 {
-        let _ = lwrite!(
-            text,
-            "Deferred loot receipts omitted: {}\r\n",
-            panel.omitted_deferred_receipts
         );
     }
     if panel.omitted_items != 0 {

@@ -287,7 +287,29 @@ fn native_manual_tracking_stops_at_allowance_with_legacy_peer() -> Result<(), Bo
     quest.mission = Some(1);
     drop(mailbox);
 
-    assert!(!link.quest_toggle_tracking(Some(6), Some(1)));
-    assert!(commands.try_recv().is_err());
+    assert_eq!(link.quest_panel().mission_tracking_cap, None);
+    assert!(link.quest_toggle_tracking(Some(6), Some(1)));
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected mission tracking command".into());
+    };
+    assert_eq!(command.kind, 6318);
+    use oteryn_client_runtime::quest_log::{QuestMissionTrackRefusal, QuestRefusal};
+    outbox.quest_tracking_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        payload: QuestMissionTrackRefusal::TrackingCapReached { cap: 5 }.encode(),
+    });
+    let panel = link.quest_panel();
+    assert_eq!(panel.state.refusal, Some(QuestRefusal::TrackingCapReached { cap: 5 }));
+    assert_eq!(panel.state.log.tracked.len(), 5);
+    assert_eq!(panel.mission_tracking_cap, Some(5));
+
+    // A manual retry asks the server to check its current allowance again.
+    assert!(link.quest_toggle_tracking(Some(6), Some(1)));
+    let PlayCommand::Feature(retry) = commands.try_recv()? else {
+        return Err("expected mission tracking retry".into());
+    };
+    assert_eq!(retry, command);
     Ok(())
 }

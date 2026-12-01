@@ -544,8 +544,14 @@ fn analyser_tracker_edits_preserve_already_earned_receipts() -> TestResult {
         click_caption(&mut app, "Track item")?;
         analyser_link(&app)?.analyser_auto_value("100");
         analyser_test_drop(&outbox, NonZeroU32::new(204).ok_or("blocker")?);
-        analyser_test_drop(&outbox, NonZeroU32::new(202).ok_or("tracked item")?);
         assert_eq!(analyser_link(&app)?.analyser_panel().tracked_loot_receipts, 0);
+        analyser_test_drop(&outbox, NonZeroU32::new(202).ok_or("tracked item")?);
+        {
+            let panel = analyser_link(&app)?.analyser_panel();
+            assert_eq!(panel.tracked_loot_receipts, 1);
+            assert_eq!(panel.pending_drop_alerts.len(), 1);
+            assert_eq!(panel.pending_drop_alerts.front().map(|alert| alert.item), Some(202));
+        }
 
         if action == "Start new session" {
             select(&mut app, Tool::Hunting)?;

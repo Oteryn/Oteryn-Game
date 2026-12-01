@@ -7,7 +7,7 @@ use super::super::{
 use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::quest_log::{
-    CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1, COMMAND_TYPE_QUEST_MISSION_TRACK, MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
+    COMMAND_TYPE_QUEST_MISSION_TRACK, MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
     QuestLogQuery, QuestMissionTrackRefusal, decode_quest_mission_track,
 };
 
@@ -43,14 +43,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             };
             let observation = authority.observe_quest_log(actor, admitted.game_session_id, None).await;
             if pairs.len() > limit && matches!(observation, QuestLogObservation::Changed(_)) {
-                let payload = if admitted.continuity.selected_capabilities.contains(
-                    CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
-                ) {
-                    QuestMissionTrackRefusal::TrackingCapReached { cap: limit as u32 }.encode()
-                } else {
-                    Vec::new()
-                };
-                return Some(Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload));
+                return Some(Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    QuestMissionTrackRefusal::TrackingCapReached { cap: limit as u32 }.encode(),
+                ));
             }
             return match state.track_missions(&mut admitted.continuity.quest_log, &pairs, limit, observation) {
                 Some(Ok(domain)) => Some(Dispatch::QuestLog(domain)),

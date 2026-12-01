@@ -17,7 +17,6 @@ pub(super) fn quest_state() -> QuestState {
     QuestState {
         selected: true,
         mission_tracking: false,
-        mission_tracking_cap_refusal: false,
         revision: Some(1),
         log: QuestLog {
             view: Some(QuestLogView::Line(QuestLine {

@@ -479,9 +479,8 @@ mod connection {
         encode_command_result, encode_single_chunk_snapshot, encode_state_delta,
     };
     use oteryn_protocol_oteryn::quest_log::{
-        CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
-        COMMAND_TYPE_QUEST_LOG_QUERY, DELTA_TYPE_QUEST_LOG_V1, SNAPSHOT_TYPE_QUEST_LOG_V1,
-        STATE_DOMAIN_QUEST_LOG, encode_quest_log_query,
+        CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, DELTA_TYPE_QUEST_LOG_V1,
+        SNAPSHOT_TYPE_QUEST_LOG_V1, STATE_DOMAIN_QUEST_LOG, encode_quest_log_query,
     };
     use oteryn_protocol_oteryn::world_object::{
         SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1, STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
@@ -520,10 +519,6 @@ mod connection {
         OfferedCapability {
             id: 577,
             requires: &[16],
-        },
-        OfferedCapability {
-            id: CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
-            requires: &[577],
         },
     ];
 
@@ -879,7 +874,8 @@ mod connection {
     #[test]
     fn fixture_quest_log_negotiates_mission_tracking_and_enforces_both_caps() -> TestResult {
         use crate::gameplay_transport::capabilities::{
-            ITEM_VIEW_OFFERED_CAPABILITIES, PRODUCTION_OFFERED_CAPABILITIES,
+            BUNDLE_WORLD_OFFERED_CAPABILITIES, ITEM_VIEW_OFFERED_CAPABILITIES,
+            PRODUCTION_OFFERED_CAPABILITIES,
         };
         use oteryn_protocol_oteryn::quest_log::{
             CAPABILITY_QUEST_LOG_V1, CAPABILITY_QUEST_MISSION_TRACKING_V1,
@@ -888,15 +884,22 @@ mod connection {
         let supported = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
-            CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1,
+            676,
         ];
         for offered in [
             PRODUCTION_OFFERED_CAPABILITIES,
             ITEM_VIEW_OFFERED_CAPABILITIES,
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
         ] {
             let selection =
                 SelectedCapabilities::select(offered, &supported).ok_or("fixture selection")?;
-            assert_eq!(selection.as_slice(), supported);
+            assert_eq!(
+                selection.as_slice(),
+                &[
+                    CAPABILITY_QUEST_LOG_V1,
+                    CAPABILITY_QUEST_MISSION_TRACKING_V1
+                ]
+            );
             for (premium, cap) in [
                 (false, MAX_FREE_TRACKED_MISSIONS),
                 (true, MAX_PREMIUM_TRACKED_MISSIONS),
@@ -966,11 +969,31 @@ mod connection {
 
     #[test]
     fn quest_tracker_over_cap_is_empty_for_legacy_clients() -> TestResult {
-        for (premium, cap) in [(false, 5), (true, 20)] {
-            let (frames, tracked) = track_at_and_over_cap(premium, cap, selected(&[16, 577]))?;
-            assert_eq!(tracked, usize::from(cap));
-            assert!(frames.contains(&result(3, 2, CommandStatus::Rejected)));
-        }
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    let authority = QuestAuthority::new(Some(listed()));
+                    let payload: Vec<_> =
+                        (0..6).flat_map(|index| [10, 4, 8, 0, 16, index]).collect();
+                    let request = encode_client_command(
+                        1,
+                        &ClientCommandValue {
+                            command_id: 1,
+                            command_type: 6318,
+                            payload: &payload,
+                        },
+                    )?;
+                    let (end, frames) =
+                        serve(&authority, session(selected(&[16]))?, &[request]).await?;
+                    assert_eq!(ended(end)?.quest_log.missions.len, 0);
+                    assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "legacy mission tracker test panicked")??;
         Ok(())
     }
 
@@ -990,11 +1013,7 @@ mod connection {
             .and_then(|entry| entry["max_result_payload_bytes"].as_u64())
             .ok_or("missing mission tracking result bound")?;
         for (premium, cap) in [(false, 5), (true, 20)] {
-            let (frames, _) = track_at_and_over_cap(
-                premium,
-                cap,
-                selected(&[16, 577, CAPABILITY_QUEST_MISSION_TRACK_CAP_REFUSAL_V1]),
-            )?;
+            let (frames, _) = track_at_and_over_cap(premium, cap, selected(&[16, 577]))?;
             let payload = [8, cap];
             let refusal = encode_command_result(1, 3, 2, CommandStatus::Rejected, &payload)?;
             assert!(

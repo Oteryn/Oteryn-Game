@@ -133,9 +133,8 @@ message QuestMapMarkV1 {
 // Premium is checked for every replacement. Command 6318 shares the command 22
 // rate limit. Acceptance has an empty result followed by a whole-domain delta.
 // Requests above the allowance within the 25-pair wire bound are rejected with
-// QuestMissionTrackRefusalV1 when the quest copy is available and capability
-// 676 QUEST_MISSION_TRACK_CAP_REFUSAL_V1 is selected. Otherwise the refusal
-// is empty.
+// QuestMissionTrackRefusalV1 when the quest copy is available. Other
+// refusals have an empty payload.
 // The mission selection follows the GameSession across connections and transfers.
 // Command 22's track alternative remains available to clients without 577.
 message QuestMissionTrackV1 {
@@ -146,7 +145,7 @@ message QuestMissionTrackV1 {
   repeated Pair missions = 1;
 }
 
-// Rejected command 6318 result for capability 676. At most two bytes.
+// Cap refusal for command 6318, under capability 577. At most two bytes.
 message QuestMissionTrackRefusalV1 {
   uint32 tracking_cap_reached = 1; // 5 (Free) or 20 (Premium), explicitly present
 }
