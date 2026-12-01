@@ -439,6 +439,7 @@ mod elemental_arrival;
 pub(super) use elemental_arrival::{ElementalClockSource, claim_elemental_clock};
 mod world_spawns;
 pub use world_spawns::spawned_bosses_for_epoch;
+pub(super) use world_spawns::world_boss_is_active;
 #[path = "boss_encounter/reward_chest.rs"]
 pub mod reward_chest;
 

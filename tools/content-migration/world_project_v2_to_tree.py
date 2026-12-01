@@ -21,6 +21,7 @@ from typing import Any
 
 from item_taxonomy import build_taxonomy, taxonomy_inputs
 from item_tree_index import ITEM_SHARD_SIZE, item_index_fields
+from prepare_loot_completion import replay_world_loot
 
 ROOT = Path(__file__).resolve().parents[2]
 LEGACY = ROOT / "content" / "world"
@@ -626,6 +627,11 @@ def main(*, items_only: bool = False) -> int:
     item_aliases = item_alias_targets()
     item_records, item_shards, authoring_by_target, editors, bindings, tables = (
         materialize_item_tree(reference, declarations, editor, sources)
+    )
+    replay_world_loot(
+        reference["records"],
+        item_records,
+        load(ROOT / "imports/crystalserver/t2-loot/loot-completion.json"),
     )
     from ranged_item_profiles import RANGED_PROFILES
 

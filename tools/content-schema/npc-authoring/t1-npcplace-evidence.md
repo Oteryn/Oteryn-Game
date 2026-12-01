@@ -1,0 +1,56 @@
+# T1 NPC placement evidence
+
+Base `c942431e12ecf46eda1b2dbd79df1d809b09b321`, target 15.30. The base has 1,292 distinct NPC definition keys and 1,090 distinct keys in the static placement shards, leaving 202 keys to review. The lane brief's count was 144. The audit included the full 202-key difference and checked the existing conditional producers.
+
+The spawn search covered all NPC spawn XML under each pinned donor's `world` directories, including the Global, custom, example-map and annual-event files. Source coordinates use the spawn center plus child x/y offsets and the parent floor, as in `convert.py`. Donor rows are OTS_HYPOTHESIS_ONLY. The wiki cross-check used TIBIAWIKI_STRUCTURED facts from the retained BR MediaWiki API capture and English wikitext from the retained archive. English citations give the archived revision timestamp where the index supplies no revision ID. [Crystal tree](https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8) · [Canary tree](https://github.com/opentibiabr/canary/tree/47dfd51f45280a59a1d3e50ba7edd573d7234446) · [BR capture](../../../imports/tibiawiki/npc-br/README.md) · [English archive](https://tibia.fandom.com/wiki/Special:Statistics)
+
+## Placed
+
+| NPC key | Source cell and facing | Native map check |
+| --- | --- | --- |
+| `oteryn:npc.cassino` | `32354,32226,7` in both custom spawn XMLs, with zero x/y offsets. Both omit facing, so the converter uses north. The committed promotion candidate agrees. Neither retained wiki contains a matching NPC article. | `content/world/placements/region-z07-x126-y125.b3` has a single ground entry `oteryn:item.tibia.i10146`, routed to walkable terrain. The tile has no house, teleport or spawn-point collision. [Crystal lines 54–56](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/custom/global-custom-npc.xml#L54-L56) · [Canary lines 48–50](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/world/custom/otservbr-custom-npc.xml#L48-L50) |
+
+The custom donor spawn provides Oteryn placement evidence for an existing custom definition. The Crystal XML SHA-256 is pinned in `npc_placement_scope.json`. The matching Canary XML SHA-256 is `6196e92cac5301d463f178b38ef60ec5ebbcd991f18cd03b361091c5d29f8f29`.
+
+## Unplaced in the static family
+
+Keys below use the `oteryn:npc.` prefix. All 201 entries that still lack a static placement are accounted for here.
+
+| NPC keys | Reason |
+| --- | --- |
+| `dal_the_huntress_day`, `dal_the_huntress_night`, `evrard`, `evrard_the_miller`, `fitzmaurice`, `fral_the_butcher_day`, `fral_the_butcher_night`, `ghostly_wolf`, `innkeeper_alphonse`, `jehan_the_baker_day`, `jehan_the_baker_night`, `kesar_s_valet_day`, `kesar_s_valet_night`, `kesar_the_younger_day`, `kesar_the_younger_night`, `onfroi_day`, `onfroi_night`, `talila`, `valindara`, `wes_the_blacksmith_day`, `wes_the_blacksmith_night` | Main already serves them on the day/night schedule, including the Fitzmaurice and Alphonse XML contacts. [Native schedule](../../../apps/game-server/src/node/serve/bundle_npcs.rs#L37) · [Crystal schedule](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/world_changes/spawns_npc_by_time.lua#L3-L130) |
+| `dal_the_huntress`, `fral_the_butcher`, `jehan_the_baker` | Unqualified base identities of actors already served under the day/night variant keys. A permanent actor would duplicate the scheduled contact. [Native schedule](../../../apps/game-server/src/node/serve/bundle_npcs.rs#L37) |
+| `balduin_the_baker`, `benny_the_baker`, `biff_the_baker`, `billy_the_baker`, `brian_the_baker`, `brutus_the_baker`, `santa_claus`, `hoaxette`, `rascalio`, `yasir` | Existing conditional producers own the seasonal, event and daily appearances. [Seasonal](../../../apps/game-server/src/node/serve/bundle_npcs/seasonal.rs#L1) · [Hoaxette](../../../apps/game-server/src/node/serve/bundle_npcs/conditional.rs#L18) · [Rascalio](../../../apps/game-server/src/node/serve/bundle_npcs/event_contacts.rs#L7) · [Yasir](../../../apps/game-server/src/node/serve/daily_world_changes.rs#L127) |
+| `awarness_of_the_emperor` | Canary's misspelled identity points to the cell held by the correctly spelled Crystal identity already on main. [Canary line 2951](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/world/otservbr-npc.xml#L2951) · [Regional placement](regional_placements.json#L68) |
+| `anaztassja_moroia_vampires_lair` | Its candidate shares a cell with the differently typed Crystal Init contact already on main. [Existing identity decision](../../../docs/reference/content-prep/cnpc2-regional-npc-placements.md) |
+| `brom`, `brutus`, `roughington`, `shadowpunch`, `victor` | Donor rows retain retired Duelling Arena supervisors. BR marks all five removed in 13.12.13018 and the English pages mark them deprecated. [BR facts](../../../imports/tibiawiki/npc-br/2026-09-28/tibiawiki-br-npc-facts.json) · [English Duelling Arena](https://tibia.fandom.com/wiki/Duelling_Arena) |
+| `elgar` | Both Global XMLs retain the former Travora NPC. The donor cell has no classified walkable ground. BR revision 356981 has no cell, and the English archive (2022-03-07) describes the NPC as obsolete since the Travora revamp. [Crystal line 2054](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-npc.xml#L2054) · [BR 356981](https://www.tibiawiki.com.br/index.php?oldid=356981) · [English Elgar](https://tibia.fandom.com/wiki/Elgar) |
+| `doctor_marrow` | Main explicitly holds the Make Believe NPC for a position conflict. The two retained wiki cells also differ from the pinned Crystal XML. [Existing hold decision](../../../docs/architecture/reviews/OTERYN_GAME_NPC_PLACE1_NPC_PLACEMENTS_DECISION_2026-10-06.md#43-source-level-holds) · [Crystal line 986](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-npc.xml#L986) · [BR 440529](https://www.tibiawiki.com.br/index.php?oldid=440529) · [English Doctor Marrow (NPC), 2026-07-13](https://tibia.fandom.com/wiki/Doctor_Marrow_(NPC)) |
+| `plunderpurse` | The matching donor cell `32071,31882,5` has no classified walkable ground. BR `32055,31900,4` and English `32070,31882,4` disagree with the donor and with each other. [Crystal line 349](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-npc.xml#L349) · [Canary line 286](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/world/otservbr-npc.xml#L286) · [BR 417239](https://www.tibiawiki.com.br/index.php?oldid=417239) · [English Plunderpurse, 2024-03-18](https://tibia.fandom.com/wiki/Plunderpurse) |
+| `archery`, `battlemart`, `imbuement_assistant`, `rashid_of_island`, `runtel_blackspark`, `the_lootmonger`, `zuma_magehide` | Donor positions are on custom or example maps, outside the native world's tile set. [Crystal custom XML](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/custom/global-custom-npc.xml) · [Canary custom XML](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/world/custom/otservbr-custom-npc.xml) |
+| `avan` | No spawn row in either pinned donor. Both wikis report `33782,32572,9`, which has native walkable ground, but this is a wiki-only position. [BR 420241](https://www.tibiawiki.com.br/index.php?oldid=420241) · [English Avan, 2026-04-22](https://tibia.fandom.com/wiki/Avan) |
+| `kiru` | No pinned donor spawn row. The wikis agree on `33023,32913,2`. The native tile has an unresolved palette entry and no classified walkable ground. [BR 401291](https://www.tibiawiki.com.br/index.php?oldid=401291) · [English Kiru, 2023-07-10](https://tibia.fandom.com/wiki/Kiru) |
+| `ghost_captain`, `casper` | No pinned donor spawn rows. The two wiki positions differ for each actor, and the English pages describe event appearances. [BR Ghost Captain 355623](https://www.tibiawiki.com.br/index.php?oldid=355623) · [English Ghost Captain, 2021-06-04](https://tibia.fandom.com/wiki/Ghost_Captain) · [BR Casper 401880](https://www.tibiawiki.com.br/index.php?oldid=401880) · [English Casper, 2025-07-26](https://tibia.fandom.com/wiki/Casper) |
+| `ortelio` | No spawn row in either pinned donor. A historic candidate points elsewhere, and the two retained Azzilon wiki positions lack native tiles. [Prior audit](../../../docs/reference/content-prep/cnpc2-regional-npc-placements.md) · [BR 420348](https://www.tibiawiki.com.br/index.php?oldid=420348) · [English Ortelio, 2025-04-17](https://tibia.fandom.com/wiki/Ortelio) |
+
+The following keys have no matching pinned spawn XML row for the admitted identity. Wiki-only positions and candidates from other revisions were outside this donor-backed pass.
+
+- `a_blue_stone`, `a_captive_forest_fury`, `a_runaway_goblin`, `a_skull`, `a_stressed_sugar_cube_worker`, `a_taffy_bunny`, `a_vision_of_the_past`, `absaan`
+- `absentminded_assistant`, `agostina`, `ahau_s_dead_chamberlain`, `airclairebear`, `alberto`, `aletta`, `arenamaster`, `barzak`
+- `ben`, `blubster`, `boasty_twoeyes`, `bodh_the_kan`, `bulltus`, `candis`, `candra`, `cheaty`
+- `cheesy_the_chosen`, `chesa_the_guardian`, `coco`, `coltrayne`, `dahr_enpa_rahng`, `dajcho_the_monk`, `deepling_idol`, `demon_mother`
+- `demonic_messenger`, `dino`, `dog_lady`, `dread_guardian`, `dulcineo`, `dwarf_captain`, `dwarf_deep_guard`, `dwarf_explorer`
+- `dwarf_guard_day_shift`, `dwarf_guard_night_shift`, `dwarf_outpost_soldier`, `dwarven_guard`, `emilie`, `emilio`, `escaped_rascoohan`, `exhausted_lion_knight`
+- `fabiana`, `friedolin`, `gaberiel`, `garzon`, `geoffray`, `georgia_rainbird`, `gerib`, `gilmak_copperbeard`
+- `gnomcruiter`, `gnome_crystalomancer`, `gnome_explorer`, `gnome_gemsplicer`, `gnome_guard`, `gnome_guard_captain`, `gnome_guard_night_shift`, `gnome_outer_guard`
+- `gnomenace`, `gnomenezer`, `gnomevisor`, `gnominimus`, `gnomnerdia`, `gnomoney`, `gnomonster`, `gnops_member`
+- `grovebeast_npc`, `gruffy`, `hardened_lion_archer`, `heliodor`, `inquisition_guardsman`, `ivora`, `izzkl`, `jata`
+- `jelly`, `john_the_carpenter`, `kalissa`, `kaumudi`, `kito`, `knightmare_npc`, `lorenzo`, `lost_traveler`
+- `makao`, `malech`, `mandly`, `menesto`, `mud`, `mutated_assistant`, `mysterious_device`, `nagging_naga`
+- `namasa`, `nathaniel`, `ned_nobel`, `nihaka`, `olhan`, `omniphant`, `opticorder_forge_npc`, `owin`
+- `paulette`, `persevering_lion_archer`, `planestrider_npc`, `player_level_1000`, `player_level_1001`, `player_level_1003`, `player_level_999_female`, `player_level_999_male`
+- `praline`, `proprietor_piers`, `red_robert`, `relaxed_bartender`, `rosemarie`, `rosina`, `saih_the_guardian`, `secretive_rascoohan`
+- `skullfrost_npc`, `smaralda`, `spirit_speaker`, `stranded_lion_knight`, `stressed_storeman`, `sugar_plum_fairy`, `swashbuckling_lion_archer`, `tamru`
+- `tatak`, `the_dentist`, `the_draccoon_npc`, `the_thaian`, `theodora`, `thundergiant_npc`, `timira`, `toffee`
+- `vasko`, `vrisaki`, `weary_lion_knight`, `wounded_atui`, `xaver`, `yerga`, `yrlin`, `ysbasra`
+- `yselda`

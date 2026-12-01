@@ -508,6 +508,7 @@ mod tests {
                 ]
                 .into_iter()
                 .map(|boss_policy| spawn::Point {
+                    weight: None,
                     creature: 0,
                     x: 0,
                     y: 31,
