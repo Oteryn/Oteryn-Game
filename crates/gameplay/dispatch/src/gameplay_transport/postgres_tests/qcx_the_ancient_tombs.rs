@@ -182,6 +182,11 @@ async fn exercise_basin(
     };
     use oteryn_protocol_oteryn::item_view::WorldTilePosition;
     let rule = basin_rule()?;
+    let ground = LoopTarget::Ground(WorldTilePosition {
+        x: i32::from(rule.anchor.x),
+        y: i32::from(rule.anchor.y),
+        floor: i16::from(rule.anchor.floor),
+    });
     let peer = if other_player {
         let observer =
             super::appearance_change_postgres_fixtures::observer_visibility_tests::initialize(
@@ -217,6 +222,17 @@ async fn exercise_basin(
         None
     };
     if trade_fenced {
+        let result = owner.move_loop_item(deps.actor, UseCommand {
+            command_id: 3,
+            game_session_id: admitted.game_session_id,
+            item_fence: admitted.item_fence,
+        }, LoopMove {
+            item: ItemKey::Instance(id(72)),
+            count: None,
+            slot: None,
+            target: ground,
+        }).await;
+        assert_eq!(result, LoopMoveResult::Committed, "the basin accepts an ordinary drop");
         let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
         let fence = owner
             .current_quest_fence(session)
@@ -245,11 +261,7 @@ async fn exercise_basin(
             item: ItemKey::Instance(id(item)),
             count,
             slot: None,
-            target: LoopTarget::Ground(WorldTilePosition {
-                x: i32::from(rule.anchor.x),
-                y: i32::from(rule.anchor.y),
-                floor: i16::from(rule.anchor.floor),
-            }),
+            target: ground,
         };
         let command = UseCommand {
             command_id,

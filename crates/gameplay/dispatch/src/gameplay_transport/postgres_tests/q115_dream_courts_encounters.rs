@@ -64,8 +64,10 @@ fn scenario(name: &'static str, use_pole: bool) -> TestResult {
                 return Err("timed phase missing".into());
             };
             let at = selector.position;
-            let world = if use_pole && let TimedMechanic::Curse { pole, .. } = &config.mechanic {
-                let cells = room.monsters.iter().map(|monster| monster.position).collect::<Vec<_>>();
+            let world = if use_pole && let TimedMechanic::Curse { pole, eject, .. } = &config.mechanic {
+                let cells = [config.exit, *eject].into_iter()
+                    .chain(room.monsters.iter().map(|monster| monster.position))
+                    .collect::<Vec<_>>();
                 super::quest_world_callbacks_fixtures::world_cells(
                     &callback, pole.position, pole.appearance, pole.ordinal, &[], &[],
                     Some((native, &[])), &cells,

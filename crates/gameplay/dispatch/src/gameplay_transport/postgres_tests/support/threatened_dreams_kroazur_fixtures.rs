@@ -4,6 +4,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
 };
 use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
 use std::time::Duration;
 
@@ -36,6 +37,12 @@ pub(super) async fn exercise(
         ..member.from
     };
     let actor = admitted.runtime_actor.ok_or("Kroazur visitor")?;
+    {
+        let native = owner.active_generation.and_then(|generation| generation.native_gameplay())
+            .ok_or("Kroazur native policies")?;
+        let mut runtime = owner.runtime.lock().await;
+        native.install_companion_policies(&mut runtime).map_err(debug)?;
+    }
     h.root.set_test_quest_clock(1_700_000_000)?;
     wire(owner, admitted, 1, 1, encode_step_intent(StepDirection::East)).await?;
     assert_eq!(position(owner, actor).await?, local(west));
