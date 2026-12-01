@@ -502,10 +502,15 @@ def test_charges_and_duration_qualification():
 
 
 def test_released_rattica_equipment():
-    path = lower.ROOT / "tools/content-schema/item-authoring/samples/rattica-15-40-stats.json"
+    path = (
+        lower.ROOT
+        / "tools/content-schema/item-authoring/samples/rattica-15-40-stats.json"
+    )
     release = json.loads(path.read_bytes())
     records = release["records"]
-    canonical = json.dumps(records, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    canonical = json.dumps(
+        records, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
     assert hashlib.sha256(canonical.encode()).hexdigest() == release["snapshot_sha256"]
     assert release["schema"] == "OTERYN_ITEM_WIKI_STATS_SNAPSHOT/v1"
     item_ids = {55433, 55494, 55495, 55496, 55497, 55498, 55504, 55505, 55506}
@@ -517,12 +522,14 @@ def test_released_rattica_equipment():
     assert counts["equipment.patterns"] == counts["physical.weight"] == len(item_ids)
     values = rows_by(rows)
     for item_id in item_ids:
-        pattern, = values[lower.ITEM_KEY.format(item_id), "equipment.patterns"]["value"]
+        (pattern,) = values[lower.ITEM_KEY.format(item_id), "equipment.patterns"][
+            "value"
+        ]
         assert pattern["level"]["value"] == 150
     assert values[lower.ITEM_KEY.format(55433), "weapon.attack"]["value"] == 40
     assert values[lower.ITEM_KEY.format(55504), "weapon.defense"]["value"] == 50
     for book in ("55505", "55506"):
-        observation, = records[book]["observations"]
+        (observation,) = records[book]["observations"]
         assert "+5% critical extra damage" in observation["fields"]["augments"]
 
 
