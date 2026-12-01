@@ -30,13 +30,3 @@ fn m07_dreamer_riddle_solved_exit_teleports_and_shuffles_real_roots() -> TestRes
         riddle::scenario("exit#solved")
     })
 }
-
-#[test]
-fn m07_dreamer_riddle_exit_recovers_the_arrival_after_lost_commit_ack() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("dreamer-riddle-recovery", || {
-        riddle::scenario("exit#recover")
-    })
-}

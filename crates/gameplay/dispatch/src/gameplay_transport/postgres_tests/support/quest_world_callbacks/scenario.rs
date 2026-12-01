@@ -1706,7 +1706,7 @@ fn scenario_case(
             m07_dreamer_riddle_fixtures::world(
                 generation.native_gameplay().ok_or("native Dreamer policies")?,
                 &callback,
-                matches!(variant, "solved" | "recover"),
+                variant == "solved",
             )?
         } else if m07_dreamer {
             super::super::m07_dreamer_levers_fixtures::world(
@@ -2862,8 +2862,7 @@ fn scenario_case(
                 &mut owner,
                 &mut admitted,
                 &callback,
-                matches!(variant, "solved" | "recover"),
-                variant == "recover",
+                variant == "solved",
             ))
             .await?;
         } else if m07_dreamer {

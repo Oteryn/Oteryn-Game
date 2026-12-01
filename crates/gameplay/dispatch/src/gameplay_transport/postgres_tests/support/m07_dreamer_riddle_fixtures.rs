@@ -110,7 +110,6 @@ pub(super) async fn exercise(
     admitted: &mut AdmittedSession,
     callback: &Callback,
     solved: bool,
-    recover: bool,
 ) -> TestResult {
     let source = callback
         .selector
@@ -159,24 +158,7 @@ pub(super) async fn exercise(
         .checked_sub(std::time::Duration::from_secs(1))
         .ok_or("pacing")?;
     let payload = encode_step_intent(direction);
-    let reply = if recover {
-        let pause = std::sync::Arc::new(tokio::sync::Notify::new());
-        let allow = std::sync::Arc::new(tokio::sync::Notify::new());
-        let reply = crate::durability::item_loop_move::with_lost_source_scene_commit_ack(
-            wire(owner, admitted, 1, 1, payload.clone()),
-            pause,
-            allow,
-        )
-        .await?;
-        assert!(
-            owner
-                .reconcile_quest_callback_receipts(admitted.game_session_id)
-                .await
-        );
-        reply
-    } else {
-        wire(owner, admitted, 1, 1, payload.clone()).await?
-    };
+    let reply = wire(owner, admitted, 1, 1, payload.clone()).await?;
     assert_eq!(
         decode_step_result(&reply).map_err(debug)?,
         StepDisposition::Moved

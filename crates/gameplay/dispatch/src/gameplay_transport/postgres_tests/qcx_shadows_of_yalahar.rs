@@ -174,6 +174,15 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         Some(activation),
         Some(h.root.clone()),
     );
+    if through_disassembly {
+        level(h, native, 75).await?;
+        owner.premium_coordinator = Some(&premium);
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h, &owner, &admitted, &[(MISSION.to_owned(), 2)], 92,
+        ).await?;
+        owner.refresh_quest_session(admitted.game_session_id, false).await;
+        return exercise_disassembler(h, &mut owner, &mut admitted, telas, &mut command).await;
+    }
 
     converse(
         &mut owner,
@@ -260,9 +269,6 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         2,
         "five distinct researchers finish the errand"
     );
-    if through_disassembly {
-        exercise_disassembler(h, &mut owner, &mut admitted, telas, &mut command).await?;
-    }
     Ok(())
 }
 

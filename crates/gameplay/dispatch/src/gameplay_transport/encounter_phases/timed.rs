@@ -600,18 +600,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             let mut outcome = UseOutcome::rejected();
+            let tile = map.overlay.base().tile(at.x, at.y, at.floor)?;
+            let id = tile
+                .ids()
+                .iter()
+                .zip(tile.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .nth(usize::from(ordinal))
+                .map(|(&id, _)| id)?;
+            let original = map.facts.base_entry(at, ordinal, id)?;
             if !phase.participants.contains(&(actor, session))
                 || runtime.bound_attacker_lease(actor, session).is_err()
                 || states.is_dead(actor)
                 || !states.spell_idle(&runtime, actor, session)
                 || !running
                 || !reaches(from, local(pole.position))
-                || !map.facts.quest_callback_matches(
-                    placement_key,
-                    None,
-                    None,
-                    Some(pole.appearance),
-                )
+                || original.appearance_id != pole.appearance
+                || !map
+                    .facts
+                    .quest_callback_native_object(placement_key, id, pole.appearance)
                 || map.facts.object_revision(placement_key) != revision
                 || !super::super::quest_callbacks::room_contains(&phase.room, from)
             {
@@ -630,14 +637,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Some(outcome);
             }
-            let tile = map.overlay.base().tile(at.x, at.y, at.floor)?;
-            let original = tile
-                .ids()
-                .iter()
-                .zip(tile.depths())
-                .filter(|(_, depth)| **depth == 0)
-                .nth(usize::from(ordinal))
-                .and_then(|(&id, _)| map.facts.base_entry(at, ordinal, id))?;
             let empty = map
                 .facts
                 .quest_callback_replacement(placement_key, EMPTY_POLE)?;

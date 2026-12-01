@@ -259,7 +259,7 @@ async fn exercise_basin(
     for (command_id, item, count) in [(1, 71, Some(1)), (2, 72, None)] {
         let request = LoopMove {
             item: ItemKey::Instance(id(item)),
-            count,
+            count: if trade_fenced { None } else { count },
             slot: None,
             target: ground,
         };
@@ -488,7 +488,7 @@ fn run(name: &'static str, rewards: bool) -> TestResult {
             let rule = basin_rule()?;
             super::item_look_fixtures::seed_main_backpack(
                 &h,
-                &[(&rule.item, 2), ("oteryn:item.tibia.i3030", 1)],
+                &[(&rule.item, if trade_fenced { 1 } else { 2 }), ("oteryn:item.tibia.i3030", 1)],
             )
             .await?;
         } else {
