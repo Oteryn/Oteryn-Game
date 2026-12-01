@@ -470,8 +470,15 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
         assert_eq!(result, UseDisposition::KeyMismatch);
         assert_eq!(map.facts().doors().revision(placement_key), 0);
         owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
-        let (next, result, replay) =
-            super::item_craft_fixtures::exchange(&owner, next, 2, &payload, reference(key_item)).await?;
+        sqlx::query("ALTER TABLE game_mount_taming_attempts RENAME TO test_hidden_taming_attempts")
+            .execute(&harness.pool)
+            .await?;
+        let result =
+            super::item_craft_fixtures::exchange(&owner, next, 2, &payload, reference(key_item)).await;
+        sqlx::query("ALTER TABLE test_hidden_taming_attempts RENAME TO game_mount_taming_attempts")
+            .execute(&harness.pool)
+            .await?;
+        let (next, result, replay) = result?;
         assert_eq!(result, UseDisposition::Committed);
         assert_eq!(map.facts().doors().revision(placement_key), 1);
         assert!(map.enterable(station_pos));

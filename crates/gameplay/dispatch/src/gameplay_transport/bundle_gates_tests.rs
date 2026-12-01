@@ -1247,6 +1247,11 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/support/hireling_lifecycle_fixtures.rs",
         1,
     ),
+    // The mount taming fixture binds only its bundle room (`SeamRooms::new(None, ..)`).
+    (
+        "gameplay_transport/postgres_tests/mount_taming/fixture.rs",
+        1,
+    ),
     (
         "gameplay_transport/postgres_tests/support/srx3_activity_source_fixture.rs",
         2,

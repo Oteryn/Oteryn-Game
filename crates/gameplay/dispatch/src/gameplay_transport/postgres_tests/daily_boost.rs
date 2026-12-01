@@ -8,6 +8,39 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAut
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_boost::*;
 
+async fn daily_boost_reply_reproves_current_connection(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::daily_boost::{DailyBoostReply, PRE_DAILY_BOOST_REPLY};
+    use crate::gameplay_transport::logout::RetryBarrier;
+
+    let mut owner = owner.clone();
+    owner.activity_runtimes = Default::default();
+    assert!(owner.remember_activity_connection(admitted));
+    let barrier = RetryBarrier::default();
+    let reply = PRE_DAILY_BOOST_REPLY.scope(
+        barrier.clone(),
+        owner.daily_boost_wire(admitted, 7, COMMAND_TYPE_DAILY_BOOST_QUERY, &[]),
+    );
+    tokio::pin!(reply);
+    tokio::select! {
+        result = &mut reply => return Err(format!("daily boost finished before the re-proof: {result:?}").into()),
+        () = barrier.0.notified() => {}
+    }
+    let mut newer = admitted;
+    newer.continuity.connection_generation += 1;
+    let mut fence = newer.item_fence.ok_or("daily boost item fence")?;
+    fence.connection_generation =
+        crate::foundation::ConnectionGeneration::new(newer.continuity.connection_generation)
+            .map_err(debug)?;
+    newer.item_fence = Some(fence);
+    assert!(owner.remember_activity_connection(newer));
+    barrier.1.notify_one();
+    assert!(matches!(reply.await, DailyBoostReply::Rejected));
+    Ok(())
+}
+
 async fn assert_parked_trade_query(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
@@ -123,14 +156,46 @@ async fn pre_admission_case(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     world: crate::foundation::WorldId,
     pool: &sqlx::PgPool,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
 ) -> TestResult {
     use oteryn_protocol_oteryn::daily_boost::login;
     let request = login::encode_request(*world.as_bytes());
     // The World respawn owner commits this independently of player admission.
-    owner
-        .initialize_daily_boost()
-        .await
-        .map_err(|()| "boost init")?;
+    let mut blocker = pool.begin().await?;
+    let blocker_pid: i32 = sqlx::query_scalar(
+        "SELECT pg_backend_pid() FROM game_world_reset_active
+         WHERE world_id=encode($1,'hex')::uuid FOR UPDATE",
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_one(&mut *blocker)
+    .await?;
+    let contention = super::boss_activity_fixtures::SqlContention::new("daily_boost");
+    let initialize = contention.observe(owner.initialize_daily_boost());
+    tokio::pin!(initialize);
+    let (runtime_available, lane_available) = tokio::select! {
+        result = &mut initialize => return Err(format!("boost init finished before the reset lock wait: {result:?}").into()),
+        available = async {
+            contention.wait(pool, blocker_pid).await?;
+            super::boss_activity_fixtures::move_contention_item(owner, actor, fence).await?;
+            TestResult::Ok((
+                owner.runtime.try_lock().is_ok(),
+                tokio::time::timeout(std::time::Duration::from_millis(50), owner.spell_lane.acquire())
+                    .await.is_ok_and(|permit| permit.is_ok()),
+            ))
+        } => available?,
+    };
+    blocker.rollback().await?;
+    contention.resume();
+    initialize.await.map_err(|()| "boost init")?;
+    assert!(
+        runtime_available,
+        "the reset row lock must leave the Channel runtime available"
+    );
+    assert!(
+        lane_available,
+        "the reset row lock must leave the spell lane available"
+    );
     let (mut stream, mut peer) = tokio::io::duplex(8192);
     assert!(crate::gameplay_transport::world_login_info::route(&mut stream, &request, owner).await);
     drop(stream);
@@ -240,7 +305,6 @@ fn scenario(preadmission: bool) -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
-        support::seed(&h, world.base().digest()).await?;
         let pin = ChannelContentPin::from_activation(
             deps.admitted.world_id,
             1,
@@ -250,6 +314,23 @@ fn scenario(preadmission: bool) -> TestResult {
             world.map_revision_digest(),
             (1, 0, 7),
         );
+        if preadmission {
+            let world_id = deps.admitted.world_id;
+            let channel_id = deps.admitted.channel_id;
+            sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+                .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
+                .execute(&h.pool).await?;
+            sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+                .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice())
+                .bind(pin.server_artifact_digest().as_slice()).bind(pin.client_artifact_digest().as_slice())
+                .bind(pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
+        }
+        support::seed(&h, world.base().digest()).await?;
+        let current =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(deps.admitted.game_session_id)
+                .await?
+                .0;
         let make_runtime = || -> TestResult<ChannelRuntimeV1> {
             let mut runtime = ChannelRuntimeV1::from_committed_assignment(
                 deps.admitted.world_id,
@@ -268,6 +349,13 @@ fn scenario(preadmission: bool) -> TestResult {
                 .map_err(debug)?;
             let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
             runtime
+                .bind_attacker_lease(
+                    actor,
+                    deps.admitted.game_session_id,
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
+            runtime
                 .initialize_first_entry_position(actor)
                 .map_err(debug)?;
             Ok(runtime)
@@ -279,18 +367,31 @@ fn scenario(preadmission: bool) -> TestResult {
         owner.active_generation = Some(generation);
         deps.initialize(&owner).await;
         if preadmission {
-            let result = pre_admission_case(&owner, deps.admitted.world_id, &h.pool).await;
+            // The login fixture already placed the coin stack in backpack 70.
+            // Add the target bag alongside it for the same-root item move.
+            let mut seed = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *seed).await?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(
+                crate::durability::item_fee_burn::test_support::item(
+                    71, "oteryn:item.tibia.i2854", "definition-r1", 1,
+                ),
+            )).execute(&mut *seed).await?;
+            sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id)
+                VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($3,'hex')::uuid)")
+                .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(71).as_slice())
+                .bind(id(42).as_slice()).execute(&mut *seed).await?;
+            seed.commit().await?;
+            let fence = owner.current_quest_fence(deps.admitted.game_session_id).await
+                .map_err(|()| "item move fence")?.ok_or("item move session")?.item_fence();
+            let result = pre_admission_case(
+                &owner, deps.admitted.world_id, &h.pool, deps.actor, fence,
+            ).await;
             drop(owner);
             drop(authority);
             drop(seal);
             h.cleanup().await?;
             return result;
         }
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-                .current_session_at(deps.admitted.game_session_id)
-                .await?
-                .0;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
@@ -414,7 +515,6 @@ fn scenario(preadmission: bool) -> TestResult {
         .await?;
         assert_eq!(status, CommandStatus::Accepted);
         assert_eq!(first, restarted);
-        let permit = owner.spell_lane_permit().await.ok_or("permit")?;
         let scope =
             crate::foundation::RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id);
         let binding = || crate::durability::daily_boost::DailyBoostBinding {
@@ -428,7 +528,6 @@ fn scenario(preadmission: bool) -> TestResult {
             .prepare_daily_boost(
                 &authority,
                 &h.node,
-                &permit,
                 binding(),
                 (
                     vec!["different creature".into()],
@@ -445,14 +544,12 @@ fn scenario(preadmission: bool) -> TestResult {
                 .prepare_daily_boost(
                     &authority,
                     &h.node,
-                    &permit,
                     stale,
                     (vec!["other".into()], vec!["other boss".into()])
                 )
                 .await
                 .is_err()
         );
-        drop(permit);
         assert_eq!(
             support::exchange(
                 &owner,
@@ -466,6 +563,7 @@ fn scenario(preadmission: bool) -> TestResult {
             CommandStatus::Rejected
         );
         assert_parked_trade_query(&owner, &mut admitted, &first).await?;
+        daily_boost_reply_reproves_current_connection(&owner, admitted).await?;
         let mut reset_tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *reset_tx)
@@ -480,7 +578,6 @@ fn scenario(preadmission: bool) -> TestResult {
                 .await,
             crate::gameplay_transport::daily_boost::DailyBoostReply::Unavailable
         ));
-        let permit = owner.spell_lane_permit().await.ok_or("new epoch permit")?;
         let mut next = binding();
         next.epoch = 1;
         let tomorrow = h
@@ -488,7 +585,6 @@ fn scenario(preadmission: bool) -> TestResult {
             .prepare_daily_boost(
                 &authority,
                 &h.node,
-                &permit,
                 next,
                 (
                     vec![choice.creature.clone(), "other creature".into()],
@@ -499,7 +595,6 @@ fn scenario(preadmission: bool) -> TestResult {
             .map_err(debug)?;
         assert_eq!(tomorrow.creature, "other creature");
         assert_eq!(tomorrow.boss, "other boss");
-        drop(permit);
         // Multiple epochs can occur within a day: the older choice must remain excluded
         // even though it is no longer the immediately previous epoch.
         for (epoch, age, expected_creature, expected_boss) in [
@@ -522,7 +617,6 @@ fn scenario(preadmission: bool) -> TestResult {
             sqlx::query("UPDATE game_world_reset_active SET reset_epoch=$2::text::numeric WHERE world_id=encode($1,'hex')::uuid")
                 .bind(id(42).as_slice()).bind(epoch.to_string()).execute(&mut *tx).await?;
             tx.commit().await?;
-            let permit = owner.spell_lane_permit().await.ok_or("history permit")?;
             let mut next = binding();
             next.epoch = epoch;
             if epoch == 2 {
@@ -535,7 +629,7 @@ fn scenario(preadmission: bool) -> TestResult {
                     exhausted.epoch = epoch;
                     assert!(
                         h.root
-                            .prepare_daily_boost(&authority, &h.node, &permit, exhausted, pools)
+                            .prepare_daily_boost(&authority, &h.node, exhausted, pools)
                             .await
                             .is_err()
                     );
@@ -555,7 +649,7 @@ fn scenario(preadmission: bool) -> TestResult {
             );
             let selected = h
                 .root
-                .prepare_daily_boost(&authority, &h.node, &permit, next, pools)
+                .prepare_daily_boost(&authority, &h.node, next, pools)
                 .await
                 .map_err(debug)?;
             assert_eq!(

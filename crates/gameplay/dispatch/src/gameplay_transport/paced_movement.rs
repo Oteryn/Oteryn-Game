@@ -89,13 +89,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (StepOutcome::rejected(), None);
         }
         use crate::movement::{CardinalStep, MovementError};
-        // Let an already issued spell turn finish before doing movement
-        // preflight reads. The preflight may itself wait for a busy holder.
-        let Some(preceding_turn) = self.spell_lane_permit().await else {
-            operator_event("event=step_rejected_lane");
-            return (StepOutcome::rejected(), None);
-        };
-        drop(preceding_turn);
+        // Drain the preceding spell turn and any pending boss publication
+        // before preflight. The preflight may itself wait for a busy holder.
+        loop {
+            let Some(permit) = self.spell_lane_permit().await else {
+                #[cfg(test)]
+                eprintln!("M25 movement preflight rejected at {}", line!());
+                operator_event("event=step_rejected_lane");
+                return (StepOutcome::rejected(), None);
+            };
+            let publishing = self.source_boss_publishing(session);
+            drop(permit);
+            if !publishing {
+                break;
+            }
+            if !self.wait_source_boss_publication(session).await {
+                operator_event("event=step_rejected_source_boss_publication");
+                return (StepOutcome::rejected(), None);
+            }
+        }
         if !source_map_initialized
             || super::loop_move::reconcile_cask_collision(self)
                 .await
@@ -130,7 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || native.qualifies_soul_war_callbacks(native.source_digest())
             });
         use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-        let mut budget = None;
+        let mut budget: Option<super::AdmissionRetryBudget<'_>> = None;
         let mut refusal = (!needs_field_pass).then_some(Rejected);
         let source_doors = self
             .rooms()
@@ -143,6 +155,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 operator_event("event=step_rejected_lane");
                 return (StepOutcome::rejected(), None);
             };
+            // A boss reservation may have begun during detached preflight.
+            if self.source_boss_publishing(session) {
+                drop(permit);
+                if let Some(retry) = &mut budget {
+                    // Publication may need the holder to reconcile its receipt.
+                    drop(retry.waiter.take());
+                }
+                if !self.wait_source_boss_publication(session).await {
+                    operator_event("event=step_rejected_source_boss_publication");
+                    return (StepOutcome::rejected(), None);
+                }
+                continue;
+            }
             let Ok(runtime) = self.runtime.try_lock() else {
                 drop(permit);
                 drop(self.runtime.lock().await);
@@ -686,6 +711,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         "source_map",
         "dead",
         "lane",
+        "source_boss_publication",
         "pvp_locks",
         "stale_position",
         "pending_spell",
@@ -707,15 +733,22 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     );
     // The second lane acquisition adds a rejection, and an absent door
     // owner uses the existing source_map event. Detached refusals use the
-    // common closed movement mapping. The snow-bunny rollback is
-    // transaction diagnostics and accompanies no rejected StepOutcome.
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 13);
+    // common closed movement mapping. Boss publication can refuse before or
+    // after the detached preflight, with its closed event at each boundary.
+    // The snow-bunny rollback is transaction diagnostics and accompanies no
+    // rejected StepOutcome.
+    assert_eq!(
+        body.matches("operator_event(\"event=step_rejected_source_boss_publication\")")
+            .count(),
+        2
+    );
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 15);
     assert_eq!(
         body.matches("operator_event(").count()
             - body
                 .matches("operator_event(\"snowbunny_step_transaction_rolled_back\")")
                 .count(),
-        13
+        15
     );
     Ok(())
 }
@@ -729,7 +762,7 @@ pub(super) struct PlayerDoorAccess<'a> {
 
 impl crate::map::floor::CellBlocker for PlayerDoorAccess<'_> {
     fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
-        self.inner.blocks(cell)
+        self.states.quest_callbacks.source_boss_blocks_entry(cell) || self.inner.blocks(cell)
     }
 
     fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
