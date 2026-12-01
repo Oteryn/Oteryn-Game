@@ -667,6 +667,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             prepared.publish(due);
             *catcher = Some(entry);
             map.facts.emit_movement_effect(spawn, 3);
+            self.states
+                .chat
+                .push_quest_feedback(session, "You can rip off a dream catcher!");
             states.owner_wake.notify_one();
             outcome.disposition = UseDisposition::Committed;
             return Some(outcome);
@@ -735,14 +738,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Fight::Timed(fight) = &mut phase.fight else {
                 continue;
             };
+            let target_session = phase.participants.iter().find_map(|&(who, control)| {
+                (who == player.actor
+                    && runtime
+                        .present_player_lease(who)
+                        .is_ok_and(|(current, _)| current == control))
+                .then_some(control)
+            });
+            let Some(target_session) = target_session else {
+                continue;
+            };
             if !fight.running(&runtime, now)
                 || !phase.participants.contains(&(actor, session))
-                || !phase.participants.iter().any(|&(who, control)| {
-                    who == player.actor
-                        && runtime
-                            .present_player_lease(who)
-                            .is_ok_and(|(current, _)| current == control)
-                })
                 || !super::super::quest_callbacks::room_contains(&phase.room, from)
                 || !super::super::quest_callbacks::room_contains(&phase.room, to)
             {
@@ -767,6 +774,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *state = transferred;
                 *catcher = None;
                 *next_sleep_ms = now.saturating_add(1_000);
+                self.states
+                    .chat
+                    .push_quest_feedback(target_session, "You have a feeling of dread.");
                 self.states
                     .chat
                     .push_quest_feedback(session, "You take the dreamcurse on yourself!");
