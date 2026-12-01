@@ -123,7 +123,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let account = source.controller.ok_or(Unavailable)?.account_id;
         self.admit_premium(account, source.game_session_id);
         self.admit_promotion(source.game_session_id).await?;
-        self.refresh_session_titles(source.game_session_id).await;
+        self.refresh_login_titles(item.character_id, Some(item))
+            .await;
         self.bind_house_source_progression(&source, &budget).await?;
         budget
             .retry_unavailable(async || {

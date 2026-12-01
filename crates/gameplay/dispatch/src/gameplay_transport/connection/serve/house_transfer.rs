@@ -144,7 +144,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &staged,
             services.cooldowns.as_mut(),
             &mut item_domains,
-        )?;
+        )
+        .await?;
         cyclopedia_tracker::snapshot(authority, staged, &mut item_domains).await?;
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,

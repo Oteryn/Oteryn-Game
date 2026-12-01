@@ -19,13 +19,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()??
                 .item_fence();
-            let runtime = self.runtime.lock().await;
-            return self.states.spell_states.lock().await.house_vitals(
-                &runtime,
-                actor,
-                game_session_id,
-                fence,
-            );
+            let (runtime, states) = self.runtime_with_spell_states().await;
+            return states.house_vitals(&runtime, actor, game_session_id, fence);
         }
         if !self
             .prepare_channel_vitals(actor, game_session_id, None)
@@ -33,8 +28,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
+        let (runtime, states) = self.runtime_with_spell_states().await;
         actor_spell::observe_vitals(&runtime, &states, actor, game_session_id)
     }
 
@@ -46,42 +40,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> crate::gameplay_transport::spell_cooldowns::JoinVitals {
         let session = admitted.game_session_id;
         let generation = admitted.continuity.connection_generation;
-        if !self
-            .states
-            .spell_states
-            .lock()
-            .await
-            .current_cooldown_transport(actor, session, generation)
-        {
-            return (None, None);
+        loop {
+            let decision = {
+                let states = self.states.spell_states.lock().await;
+                if states.cooldown_transport_generation(actor, session) != generation {
+                    return (None, None);
+                }
+                states.transport_view_pause(actor, session, generation)
+            };
+            if let Some(decision) = decision {
+                decision.await;
+                continue;
+            }
+            let ready = house
+                || self
+                    .prepare_channel_vitals(actor, session, Some(generation))
+                    .await;
+            let (runtime, mut states) = self.runtime_with_spell_states().await;
+            if states.cooldown_transport_generation(actor, session) != generation {
+                return (None, None);
+            }
+            if let Some(decision) = states.transport_view_pause(actor, session, generation) {
+                drop(states);
+                drop(runtime);
+                decision.await;
+                continue;
+            }
+            let cooldowns = states.subscribe_cooldowns(&runtime, actor, admitted, self.spells);
+            let vitals = if house {
+                admitted
+                    .item_fence
+                    .filter(|fence| fence.connection_generation.get() == generation)
+                    .and_then(|fence| states.house_vitals(&runtime, actor, session, fence))
+            } else if ready {
+                actor_spell::observe_vitals(&runtime, &states, actor, session)
+            } else {
+                None
+            };
+            return (vitals, cooldowns);
         }
-        let ready = house
-            || self
-                .prepare_channel_vitals(actor, session, Some(generation))
-                .await;
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if !states.current_cooldown_transport(
-            actor,
-            session,
-            admitted.continuity.connection_generation,
-        ) {
-            return (None, None);
-        }
-        let cooldowns = states.subscribe_cooldowns(&runtime, actor, admitted, self.spells);
-        let vitals = if house {
-            admitted
-                .item_fence
-                .filter(|fence| {
-                    fence.connection_generation.get() == admitted.continuity.connection_generation
-                })
-                .and_then(|fence| states.house_vitals(&runtime, actor, session, fence))
-        } else if ready {
-            actor_spell::observe_vitals(&runtime, &states, actor, session)
-        } else {
-            None
-        };
-        (vitals, cooldowns)
     }
 
     async fn prepare_channel_vitals(
@@ -141,8 +138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let deadline = self.cake_regeneration_deadline();
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let (runtime, mut states) = self.runtime_with_spell_states().await;
         if !states.current_cooldown_transport(actor, session, fence.connection_generation.get()) {
             return None;
         }
@@ -214,8 +210,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.drain_source_party_deadlines_bounded().await;
         // DEATH-2 §4.5: a dead player's cadence tick settles its death and respawns it.
         let death = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states) = self.runtime_with_spell_states().await;
             states.player_death(&runtime, actor, game_session_id)
         };
         if let Some(death) = death {
@@ -270,7 +265,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // PKG-P3/P10 UNVERIFIED: map evidence currently identifies PZ tiles, not
         // Global's narrower resting-area subset. This preserves the existing tile gate.
         {
-            let mut runtime = self.runtime.lock().await;
+            let (mut runtime, mut states) = self.runtime_with_spell_states().await;
             let inside =
                 actor_spell::qualified_protection_zone(&mut runtime, self.movement_cells(), actor)
                     == Some(true);
@@ -279,13 +274,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .states
                 .resting_areas
                 .tier(game_session_id, actor, inside);
-            if let Some(state) =
-                self.states
-                    .spell_states
-                    .lock()
-                    .await
-                    .get_mut(&runtime, actor, game_session_id)
-            {
+            if let Some(state) = states.get_mut(&runtime, actor, game_session_id) {
                 state.set_resting_streak(streak);
             }
         }
@@ -297,8 +286,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.tick_spell_periodic(actor, game_session_id).await
         } else {
             let now = self.owner_now();
-            let mut runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let (mut runtime, mut states) = self.runtime_with_spell_states().await;
             states.tick_in_environment(
                 &mut runtime,
                 self.movement_cells(),
@@ -309,8 +297,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let fifth_taint = self.tick_soul_war_fifth_taint(actor, game_session_id).await;
         let resting = {
-            let mut runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let (mut runtime, mut states) = self.runtime_with_spell_states().await;
             let inside =
                 actor_spell::qualified_protection_zone(&mut runtime, self.movement_cells(), actor)
                     == Some(true);

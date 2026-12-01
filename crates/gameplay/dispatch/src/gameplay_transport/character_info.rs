@@ -95,25 +95,25 @@ pub(super) fn unix_now_ms() -> i64 {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// PAR-P12a/b automatic title unlock and account badge grant for `session`'s Character from
-    /// its native facts. Best effort:
-    /// a failed refresh keeps every stored title and is repeated at the next trigger.
-    pub(super) async fn refresh_session_titles(&self, session: crate::foundation::GameSessionId) {
-        let Ok(Some(fence)) = self.current_quest_fence(session).await else {
-            return;
-        };
-        let item_fence = crate::durability::item_transfer::CurrentCharacterItemFence {
-            character_id: fence.character_id,
-            game_session_id: fence.game_session_id,
-            connection_generation: fence.connection_generation,
-            character_lease_generation: fence.character_lease_generation,
-            runtime_scope: fence.runtime_scope,
-            scope_ownership_generation: fence.scope_ownership_generation,
-        };
-        self.refresh_titles_for_fence(item_fence).await;
+    /// The bounded login attempt leaves either failed grant pending for the actor cadence.
+    pub(super) async fn refresh_login_titles(
+        &self,
+        character: crate::domain::CharacterId,
+        item_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+    ) {
+        let refreshed = super::connection::join_optional_stage(async {
+            match item_fence {
+                Some(fence) => self.refresh_titles_for_fence(fence).await,
+                None => false,
+            }
+        })
+        .await;
+        if refreshed != Some(true) {
+            self.states.title_refresh.mark([character]);
+        }
     }
 
-    pub(super) async fn refresh_titles_for_fence(
+    async fn refresh_titles_for_fence(
         &self,
         item_fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     ) -> bool {
@@ -130,15 +130,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         // PAR-P12b: badges share the trigger points (Crystal checks both at login).
-        let _ = self
+        let badges = self
             .root
             .refresh_account_badges(self.character, self.holder, item_fence, now)
             .await;
-        titles.is_ok()
+        titles.is_ok() && badges.is_ok()
     }
 
-    /// The actor-cadence leg of [`Self::refresh_session_titles`] for a Character marked by a
-    /// kill settlement (level, tracked creature or boss) or Task Board point change.
+    /// Retry failed login grants and refresh after a kill settlement or Task Board point change.
     pub(super) async fn refresh_marked_titles(
         &self,
         actor: crate::foundation::ExactActorRef,
@@ -160,7 +159,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         self.states.title_refresh.unmark(character);
-        self.refresh_session_titles(session).await;
+        if let Ok(Some(fence)) = self.current_quest_fence(session).await
+            && fence.character_id == character
+            && self.refresh_titles_for_fence(fence.item_fence()).await
+        {
+            return;
+        }
+        self.states.title_refresh.mark([character]);
     }
 
     pub(super) async fn character_info_command(

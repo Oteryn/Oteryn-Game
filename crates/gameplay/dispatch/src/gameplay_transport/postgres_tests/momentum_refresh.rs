@@ -56,6 +56,37 @@ fn momentum_vitals_refresh_with_no_helmet_finishes_while_spell_lane_is_held() ->
     scenario(Case::NoHelmetVitalsOverlap, "momentum_vitals_overlap")
 }
 
+#[test]
+fn combat_observation_leaves_runtime_available_while_attack_is_locked() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("combat-runtime-lock", move || {
+        crate::bestiary_postgres_harness::runtime()?.block_on(async move {
+            let h = Harness::create_with_admission_seed(admin, "combat_runtime_lock", true, false).await?;
+            let result = async {
+                let seal = h.recovery.seal_current().map_err(debug)?;
+                let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                let deps = Dependencies::new()?;
+                let owner = deps.owner(&h, &authority);
+                let locked = owner.states.attack.lock().await;
+                let mut read = std::pin::pin!(
+                    owner.observe_actor_combat_state(deps.actor, deps.admitted.game_session_id)
+                );
+                assert!(std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(std::future::Future::poll(read.as_mut(), cx).is_pending())
+                }).await);
+                assert!(owner.runtime.try_lock().is_ok(), "combat waited for attack while excluding unrelated runtime work");
+                drop(locked);
+                assert!(read.await.is_some());
+                Ok(())
+            }.await;
+            h.cleanup().await?;
+            result
+        })
+    })
+}
+
 fn scenario(case: Case, name: &'static str) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)

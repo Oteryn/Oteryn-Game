@@ -197,9 +197,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut runtime = self.runtime.lock().await;
-        let spells = self.states.spell_states.lock().await;
-        let attack = self.states.attack.lock().await;
+        let (mut runtime, spells, attack) = self.runtime_with_combat_states().await;
         let locks = super::combat_lock_fact::CombatLockFact::read(
             &spells,
             &attack,

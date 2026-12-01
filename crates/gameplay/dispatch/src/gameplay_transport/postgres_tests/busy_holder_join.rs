@@ -47,7 +47,7 @@ fn busy_holder_join_shared_deadline_postgres() -> TestResult {
                         let h =
                             Harness::create_with_admission_seed(admin.clone(), tag, true, false)
                                 .await?;
-                        let result = exercise(&h, expire, false, false, false).await;
+                        let result = exercise(&h, expire, false, false, None).await;
                         h.cleanup().await?;
                         result?;
                     }
@@ -68,7 +68,7 @@ fn busy_holder_fresh_commit_without_ack_retains_exact_reservation_postgres() -> 
     super::kill_reward_e2e_fixtures::scenario_thread::run("fresh-commit-without-ack", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "fresh_commit_no_ack", true, false).await?;
-            let result = exercise(&h, true, true, false, false).await;
+            let result = exercise(&h, true, true, false, None).await;
             h.cleanup().await?;
             result
         })
@@ -83,7 +83,7 @@ fn fresh_join_keeps_promotion_when_optional_stage_times_out_postgres() -> TestRe
     super::kill_reward_e2e_fixtures::scenario_thread::run("join-promotion", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "join_promotion", true, false).await?;
-            let result = exercise(&h, false, false, true, false).await;
+            let result = exercise(&h, false, false, true, None).await;
             h.cleanup().await?;
             result
         })
@@ -98,11 +98,80 @@ fn fresh_join_publishes_vip_online_when_title_refresh_times_out_postgres() -> Te
     super::kill_reward_e2e_fixtures::scenario_thread::run("join-vip-presence", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "join_vip_presence", true, false).await?;
-            let result = exercise(&h, false, false, false, true).await;
+            let result = exercise(&h, false, false, false, Some(LoginRefreshCase::TitleTimeout)).await;
             h.cleanup().await?;
             result
         })
     })
+}
+
+#[test]
+fn fresh_join_retries_when_only_the_badge_refresh_fails_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("join-badge-retry", move || {
+        crate::bestiary_postgres_harness::runtime()?.block_on(async move {
+            let h = Harness::create_with_admission_seed(admin, "join_badge_retry", true, false).await?;
+            let result = exercise(&h, false, false, false, Some(LoginRefreshCase::BadgeFailure)).await;
+            h.cleanup().await?;
+            result
+        })
+    })
+}
+
+async fn warm_title_sources(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult {
+    use crate::durability::character_authority::CharacterAuthorityError;
+    // The test session does not exist yet. Calling the real owner loads the static
+    // title catalogues without making their first parse part of the login budget.
+    h.root.await_ready().await?;
+    let result = h.root.refresh_character_titles(
+        owner.character, owner.holder, super::fence(1)?.item_fence(),
+        crate::gameplay_transport::character_info::unix_now_ms(), None, None,
+    ).await;
+    assert!(matches!(result, Err(CharacterAuthorityError::Rejected)), "{result:?}");
+    Ok(())
+}
+
+async fn badge_failure_during_join(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    frame: &[u8],
+) -> TestResult {
+    warm_title_sources(h, owner).await?;
+    sqlx::query("INSERT INTO game_account_loyalty_projections(account_id,loyalty_points,platform_revision) SELECT account_id,101,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice())
+        .execute(&h.pool)
+        .await?;
+    // Fail the badge query immediately. The timeout fallback would already mark
+    // a retry on BASE and would miss the discarded error from the badge owner.
+    sqlx::query("ALTER TABLE game_account_badges RENAME TO unavailable_game_account_badges")
+        .execute(&h.pool).await?;
+    let (mut server, _client) = tokio::io::duplex(1 << 20);
+    let deadline = tokio::time::Instant::now() + ROOT_RECOVERY_WINDOW;
+    let admitted = admit_frame_by(&mut server, frame, owner, &Identifiers, deadline)
+        .await.map_err(debug)?;
+    let character = admitted.item_fence.ok_or("admission fence")?.character_id;
+    let grant: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid AND title=$2)")
+        .bind(character.as_bytes().as_slice())
+        .bind(i16::from(oteryn_protocol_oteryn::character_info::CharacterTitle::Aeternal.id()))
+        .fetch_one(&h.pool).await?;
+    assert!(grant, "title refresh must commit before the badge error");
+    assert!(owner.states.title_refresh.is_marked(character), "badge-only failure must mark a retry");
+    sqlx::query("ALTER TABLE unavailable_game_account_badges RENAME TO game_account_badges")
+        .execute(&h.pool).await?;
+    h.root.await_ready().await?;
+    owner.refresh_marked_titles(admitted.runtime_actor.ok_or("admitted actor")?, admitted.game_session_id).await;
+    assert!(!owner.states.title_refresh.is_marked(character), "the actor cadence must finish the retry");
+    let granted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_account_badges b JOIN game_character_roots r USING(account_id) WHERE r.character_id=encode($1,'hex')::uuid AND b.badge=$2)")
+        .bind(character.as_bytes().as_slice())
+        .bind(i16::from(oteryn_protocol_oteryn::cyclopedia_character::Badge::TibiaLoyalistGrade1.id()))
+        .fetch_one(&h.pool).await?;
+    assert!(granted, "the retry must grant the eligible badge");
+    Ok(())
 }
 
 async fn vip_online_with_titles_blocked(
@@ -112,6 +181,7 @@ async fn vip_online_with_titles_blocked(
 ) -> TestResult {
     use crate::chat::relay::{RelayDestination, RelayKey, RelayKeyRing, ReplayWindow, channel_name};
     use crate::gameplay_transport::{canonical_uuid, chat_relay::ChatRelay};
+    warm_title_sources(h, owner).await?;
     let world = owner.world_id.as_bytes();
     let channel = channel_name(&canonical_uuid(world))?;
     let mut listener = sqlx::postgres::PgListener::connect_with(&h.pool).await?;
@@ -179,12 +249,18 @@ async fn vip_online_with_titles_blocked(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum LoginRefreshCase {
+    TitleTimeout,
+    BadgeFailure,
+}
+
 async fn exercise(
     h: &Harness,
     expire: bool,
     ambiguous: bool,
     promoted: bool,
-    vip_online: bool,
+    refresh: Option<LoginRefreshCase>,
 ) -> TestResult {
     let source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let now = i64::try_from(
@@ -224,8 +300,10 @@ async fn exercise(
         },
     )
     .map_err(debug)?;
-    if vip_online {
-        return vip_online_with_titles_blocked(h, &owner, &frame).await;
+    match refresh {
+        Some(LoginRefreshCase::TitleTimeout) => return vip_online_with_titles_blocked(h, &owner, &frame).await,
+        Some(LoginRefreshCase::BadgeFailure) => return badge_failure_during_join(h, &owner, &frame).await,
+        None => {}
     }
     if promoted {
         let mut tx = h.pool.begin().await?;

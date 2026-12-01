@@ -218,8 +218,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = crate::gameplay_transport::item_fence_of(current) else {
             return (StepOutcome::rejected(), None);
         };
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
+        let (runtime, states) = self.runtime_with_spell_states().await;
         let Ok(expected) = runtime.read_house_movement(actor, session) else {
             return (StepOutcome::rejected(), None);
         };

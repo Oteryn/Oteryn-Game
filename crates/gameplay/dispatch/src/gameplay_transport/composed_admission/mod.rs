@@ -51,3 +51,23 @@ mod vitals;
 mod wheel;
 mod wheel_gift;
 mod world_map;
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Keep runtime -> spell lock order, but queue for a busy spell owner
+    /// without preventing unrelated runtime work.
+    pub(super) async fn runtime_with_spell_states(
+        &self,
+    ) -> (
+        tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
+    ) {
+        loop {
+            let runtime = self.runtime.lock().await;
+            if let Ok(spells) = self.states.spell_states.try_lock() {
+                return (runtime, spells);
+            }
+            drop(runtime);
+            drop(self.states.spell_states.lock().await);
+        }
+    }
+}

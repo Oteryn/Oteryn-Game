@@ -21,6 +21,17 @@ pub(super) async fn interleave(
     let a = sessions[0];
     let b = sessions[1];
     let actor = b.runtime_actor.ok_or("pickup actor")?;
+    {
+        let spells = observer.states.spell_states.lock().await;
+        let mut read = std::pin::pin!(observer.observe_inventory_capacity(a));
+        assert!(std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(read.as_mut(), cx).is_pending())
+        }).await);
+        assert!(observer.runtime.try_lock().is_ok(), "capacity waited for spell state while excluding unrelated runtime work");
+        drop(spells);
+        // Cancel before SQL. The existing checks below drive the real read and its recheck.
+    }
+
     let command = |command_id| UseCommand {
         game_session_id: b.game_session_id,
         command_id,

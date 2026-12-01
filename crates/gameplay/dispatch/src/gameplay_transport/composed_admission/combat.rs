@@ -85,19 +85,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         modes: oteryn_protocol_oteryn::attack::FightModes,
     ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
+        let (runtime, states, mut attack) = self.runtime_with_combat_states().await;
         if states.get(&runtime, actor, game_session_id).is_some()
-            && self
-                .states
-                .attack
-                .lock()
-                .await
-                .set_modes(&runtime, actor, game_session_id, modes)
+            && attack.set_modes(&runtime, actor, game_session_id, modes)
         {
             oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
         } else {
             oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected
+        }
+    }
+
+    pub(in crate::gameplay_transport) async fn runtime_with_combat_states(
+        &self,
+    ) -> (
+        tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
+        tokio::sync::MutexGuard<'_, super::attack::ChannelAttackStates>,
+    ) {
+        // Keep the ATTACK-1b lock order: runtime, spell states, attack.
+        loop {
+            let (runtime, spells) = self.runtime_with_spell_states().await;
+            if let Ok(attack) = self.states.attack.try_lock() {
+                return (runtime, spells, attack);
+            }
+            drop(spells);
+            drop(runtime);
+            drop(self.states.attack.lock().await);
         }
     }
 
@@ -120,10 +133,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut advance_momentum = advance_momentum;
         loop {
             {
-                // ATTACK-1b lock order: runtime, spell states, attack.
-                let mut runtime = self.runtime.lock().await;
-                let mut states = self.states.spell_states.lock().await;
-                let mut attack = self.states.attack.lock().await;
+                let (mut runtime, mut states, mut attack) = self.runtime_with_combat_states().await;
                 let now = self.owner_now();
                 attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
                 attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);

@@ -349,3 +349,68 @@ fn assert_rescue_cast_frames(sparse: bool) -> Result<(), Box<dyn Error>> {
         Ok(())
     })
 }
+
+#[test]
+fn channel_bootstrap_waits_for_refused_house_recovery() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope, presentation};
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+        let (_, actor, game_session_id) =
+            super::super::actor_spell::tests::runtime_with_player(0x73);
+        let mut continuity = SessionContinuity::FRESH;
+        let offered = super::super::native_cue_offer::offered(
+            super::super::capabilities::PRODUCTION_OFFERED_CAPABILITIES,
+            true,
+        );
+        let supported = vec![6, presentation::CAPABILITY_PRESENTATION_V1];
+        continuity.selected_capabilities =
+            SelectedCapabilities::select(&offered, &supported).ok_or("presentation selection")?;
+        let admitted = AdmittedSession {
+            game_session_id,
+            world_id: WorldId::decode(&uuid_v7(0x60))?,
+            channel_id: ChannelId::decode(&uuid_v7(0x61))?,
+            runtime_actor: Some(actor),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            continuity,
+            item_fence: None,
+        };
+        let authority = RescuedCastAuthority {
+            receipt: Default::default(),
+        };
+        let generation = admitted.continuity.connection_generation;
+        authority.receipt.set_paused(generation, true);
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let mut serving = std::pin::pin!(serve_admitted(
+            &mut server, admitted, &authority, IDLE_LIVENESS,
+        ));
+        assert!(std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(serving.as_mut(), cx).is_pending())
+        }).await, "a temporary recovery pause disconnected the destination");
+        authority.receipt.set_paused(generation, false);
+        let client = async {
+            let mut snapshot = false;
+            while !snapshot {
+                let frame = super::super::tcp_tls::read_frame(&mut client).await?;
+                snapshot = decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit;
+            }
+            client.shutdown().await?;
+            Ok::<_, Box<dyn Error>>(())
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            tokio::select! {
+                biased;
+                result = client => result,
+                end = serving => Err(format!("bootstrap ended before its snapshot: {end:?}").into()),
+            }
+        })
+        .await?
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "channel bootstrap test thread failed")??;
+    Ok(())
+}

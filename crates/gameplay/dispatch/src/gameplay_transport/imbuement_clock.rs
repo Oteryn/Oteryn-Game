@@ -29,8 +29,8 @@ fn uuid(bytes: &[u8; 16]) -> String {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Prove the staged read still belongs to the same actor, scope, lease and transport.
-    pub(super) async fn imbuement_fence_scope(
-        &self,
+    pub(super) fn imbuement_fence_scope(
+        states: &super::actor_spell::ChannelSpellStates,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterItemFence,
@@ -61,10 +61,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        self.states
-            .spell_states
-            .lock()
-            .await
+        states
             .current_cooldown_transport(actor, session, fence.connection_generation.get())
             .then_some(house)
     }
@@ -87,10 +84,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let item_fence = fence.item_fence();
             let timed = &self.states.timed_items;
             let (house, revision) = {
-                let runtime = self.runtime.lock().await;
-                let Some(house) = self
-                    .imbuement_fence_scope(&runtime, actor, item_fence)
-                    .await
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                let Some(house) = Self::imbuement_fence_scope(&states, &runtime, actor, item_fence)
                 else {
                     return false;
                 };
@@ -117,11 +112,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return false;
             };
             let (pending, revision, has_combat_effects) = {
-                let runtime = self.runtime.lock().await;
-                if self
-                    .imbuement_fence_scope(&runtime, actor, item_fence)
-                    .await
-                    != Some(house)
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                if Self::imbuement_fence_scope(&states, &runtime, actor, item_fence) != Some(house)
                 {
                     return false;
                 }
@@ -218,11 +210,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return false;
                 }
-                let runtime = self.runtime.lock().await;
-                if self
-                    .imbuement_fence_scope(&runtime, actor, item_fence)
-                    .await
-                    != Some(house)
+                let (runtime, states) = self.runtime_with_spell_states().await;
+                if Self::imbuement_fence_scope(&states, &runtime, actor, item_fence) != Some(house)
                 {
                     return false;
                 }

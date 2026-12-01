@@ -233,6 +233,7 @@ where
         initial.cooldowns.as_mut(),
         &mut payloads,
     )
+    .await
     .map_err(|end| JoinFailure::Unprepared(end, "cooldowns"))?;
     let mut domains = payloads
         .iter()

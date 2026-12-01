@@ -470,10 +470,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 if admitted.game_session_id == attempt.game_session_id {
                     self.admit_promotion(admitted.game_session_id).await?;
-                    let _ = connection::join_optional_stage(async {
-                        self.refresh_session_titles(admitted.game_session_id).await;
-                    })
-                    .await;
+                    self.refresh_login_titles(character_id, admitted.item_fence)
+                        .await;
                 }
                 return Ok(admitted);
             }
@@ -485,13 +483,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let admitted = self.finish_channel_entry(source, &request).await?;
             connection::join_recovery::retain_committed_session(admitted);
             self.admit_promotion(admitted.game_session_id).await?;
-            let (refreshed, _) = tokio::join!(
-                connection::join_optional_stage(async {
-                    match admitted.item_fence {
-                        Some(fence) => self.refresh_titles_for_fence(fence).await,
-                        None => false,
-                    }
-                }),
+            tokio::join!(
+                self.refresh_login_titles(character_id, admitted.item_fence),
                 connection::join_optional_stage(async {
                     if let Ok(target) =
                         oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
@@ -500,9 +493,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 })
             );
-            if refreshed != Some(true) {
-                self.states.title_refresh.mark([character_id]);
-            }
             Ok(admitted)
         };
         finish.await
