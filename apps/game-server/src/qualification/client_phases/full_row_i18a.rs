@@ -1,9 +1,8 @@
 //! I18a: browse field, open a tile's browse container with walk-to.
 //! Drops one of the character's own backpack items on its tile (item move to ground, Moved),
-//! walks at least four tiles away and asks to browse the dropped item's tile: the server must
-//! refuse `TooFar` and open no view. The character then walks back next to the tile and the same
-//! request must answer `Opened` with a browse view whose page is that tile and that lists the
-//! dropped item. The item is picked up again and the restored backpack count is re-read.
+//! walks at least four tiles away and checks `TooFar` on an unreachable floor. Browsing the
+//! original tile must then walk into range and open a page listing the dropped item. The item
+//! is picked up again and the restored backpack count is re-read.
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use std::collections::BTreeMap;
@@ -228,38 +227,106 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })
     .ok_or("step=walk-away observed=no-route;needed:walkable-tiles-around-the-town-start")?;
     walk(&mut client, world, &away).await?;
-    let (far, view) = browse_open(&mut client, at).await?;
-    if far != tree::ContainerViewOutcome::TooFar || view.is_some() {
-        return Err(format!("step=browse-far observed={far:?};needed=TooFar").into());
-    }
-    let now = tile(client.world_spatial().actor_position)?;
-    let back = route(world, now, |tile| {
-        tile.floor == t0.floor && tile.x.abs_diff(t0.x).max(tile.y.abs_diff(t0.y)) <= 1
-    })
-    .ok_or("step=walk-back observed=no-route")?;
-    walk(&mut client, world, &back).await?;
-    let (near, view) = browse_open(&mut client, at).await?;
-    let view =
-        view.ok_or_else(|| format!("step=browse-near observed={near:?};needed=Opened-with-view"))?;
-    let page = view
-        .browse
-        .ok_or("step=browse-near observed=no-browse-page")?;
-    if near != tree::ContainerViewOutcome::Opened || page.position != at {
+    let before = here(&client);
+    let unreachable = WorldTilePosition {
+        floor: if at.floor == 0 { 1 } else { 0 },
+        ..at
+    };
+    let (outcome, view) = browse_open(&mut client, unreachable).await?;
+    if outcome != tree::ContainerViewOutcome::TooFar || view.is_some() || here(&client) != before {
         return Err(format!(
-            "step=browse-near observed={near:?}-{:?};needed=Opened-at-{at:?}",
-            page.position
+            "step=browse-unreachable observed={outcome:?};needed=TooFar-without-walk"
         )
         .into());
     }
-    let entry =
-        has(&view, definition).ok_or("step=browse-near observed=dropped-item-not-listed")?;
+    let (outcome, view) = browse_open(&mut client, at).await?;
+    let view = check_walk_to_browse(at, before, here(&client), outcome, view.as_ref())?;
+    let entry = has(view, definition).ok_or("step=browse-walk observed=dropped-item-not-listed")?;
     take_entry(&mut client, &entry).await?;
     if quantity(&client, definition)? < u64::from(count.get()) {
         return Err("step=restore observed=backpack-count-not-restored".into());
     }
     logout(&mut client).await?;
     Ok(format!(
-        "too-far-then-opened-with-item-entries={}",
+        "unreachable-too-far-then-walk-opened-with-item-entries={}",
         view.entries.len()
     ))
+}
+
+fn check_walk_to_browse(
+    target: WorldTilePosition,
+    before: WorldTilePosition,
+    after: WorldTilePosition,
+    outcome: tree::ContainerViewOutcome,
+    view: Option<&tree::ContainerView>,
+) -> TestResult<&tree::ContainerView> {
+    let distance = |at: WorldTilePosition| at.x.abs_diff(target.x).max(at.y.abs_diff(target.y));
+    if before.floor != target.floor
+        || distance(before) < 4
+        || after.floor != target.floor
+        || distance(after) > 1
+    {
+        return Err(format!(
+            "step=browse-walk observed={before:?}-to-{after:?};needed=walk-into-range-of-{target:?}"
+        )
+        .into());
+    }
+    view.filter(|view| {
+        outcome == tree::ContainerViewOutcome::Opened
+            && view.browse.is_some_and(|page| page.position == target)
+    })
+    .ok_or_else(|| {
+        format!("step=browse-walk observed={outcome:?};needed=Opened-at-{target:?}").into()
+    })
+}
+
+#[test]
+fn browse_review_i18a_accepts_open_after_server_walk() -> TestResult {
+    let target = WorldTilePosition {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
+    let before = WorldTilePosition { x: 104, ..target };
+    let after = WorldTilePosition { x: 101, ..target };
+    let view = tree::ContainerView {
+        view_id: 1,
+        container_handle: std::num::NonZeroU64::MIN,
+        parent_handle: None,
+        capacity: browse::BROWSE_FIELD_CAPACITY,
+        entries: vec![],
+        browse: Some(browse::BrowseFieldPage {
+            position: target,
+            index: 0,
+            total: 0,
+        }),
+    };
+    check_walk_to_browse(
+        target,
+        before,
+        after,
+        tree::ContainerViewOutcome::Opened,
+        Some(&view),
+    )?;
+    assert!(
+        check_walk_to_browse(
+            target,
+            before,
+            before,
+            tree::ContainerViewOutcome::Opened,
+            Some(&view)
+        )
+        .is_err()
+    );
+    assert!(
+        check_walk_to_browse(
+            target,
+            before,
+            after,
+            tree::ContainerViewOutcome::TooFar,
+            None
+        )
+        .is_err()
+    );
+    Ok(())
 }
