@@ -29,6 +29,10 @@ on:
       dispatch_shards:
         required: true
         type: string
+      test_jobs:
+        description: Number of jobs covering the five hash partitions (2 or 5)
+        type: number
+        default: 5
       native_entry_required:
         default: false
         type: boolean
@@ -54,7 +58,29 @@ jobs:
       runner_image: ${{ steps.identity.outputs.image }}
       runner_platform: ${{ steps.identity.outputs.platform }}
       run_attempt: ${{ steps.identity.outputs.run_attempt }}
+      test_matrix: ${{ steps.test_matrix.outputs.matrix }}
     steps:
+      - name: Plan archive test jobs
+        id: test_matrix
+        env:
+          TEST_JOBS: ${{ inputs.test_jobs }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+
+          count = os.environ["TEST_JOBS"]
+          if count == "5":
+              jobs = [{"slug": f"tests-{n}-5", "shard": f"{n}/5"}
+                      for n in range(1, 6)]
+          elif count == "2":
+              jobs = [{"shard": "1-3/5", "partitions": "1 2 3"},
+                      {"shard": "4-5/5", "partitions": "4 5"}]
+          else:
+              raise SystemExit("test_jobs must be 2 or 5")
+          print("matrix=" + json.dumps({"include": jobs}))
+          PY
+
       - name: Report archive runner identity
         id: identity
         run: |
@@ -353,18 +379,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - slug: tests-1-5
-            shard: '1/5'
-          - slug: tests-2-5
-            shard: '2/5'
-          - slug: tests-3-5
-            shard: '3/5'
-          - slug: tests-4-5
-            shard: '4/5'
-          - slug: tests-5-5
-            shard: '5/5'
+      matrix: ${{ fromJSON(needs.build.outputs.test_matrix) }}
     env:
       EXPECTED_SHA: ${{ inputs.target_sha }}
       BASE_SHA: ${{ inputs.base_sha }}
@@ -373,8 +388,7 @@ jobs:
       PLAN_IMAGE: ${{ inputs.plan_image }}
       PLAN_PLATFORM: ${{ inputs.plan_platform }}
       ARCHIVE: ${{ inputs.archive }}
-      SHARD: ${{ matrix.shard }}
-      SLUG: ${{ matrix.slug }}
+      PARTITIONS: ${{ matrix.partitions || matrix.shard }}
       BUILD_IMAGE: ${{ needs.build.outputs.runner_image }}
       BUILD_PLATFORM: ${{ needs.build.outputs.runner_platform }}
       BUILD_ATTEMPT: ${{ needs.build.outputs.run_attempt }}
@@ -415,19 +429,36 @@ jobs:
       - name: Select crates without a passed result
         id: selection
         run: |
-          python3 -I "$FAST_ARCHIVE_HELPER" plan \
-            --out "$RUNNER_TEMP/rust-fast-results/$ARCHIVE/$SLUG"
+          set -euo pipefail
+          pending=()
+          position=0
+          plan_output=$(mktemp)
+          trap 'rm -f "$plan_output"' EXIT
+          for partition in $PARTITIONS; do
+            partition="${partition%/5}"
+            position=$((position + 1))
+            slug="tests-$partition-5"
+            > "$plan_output"
+            SHARD="$partition/5" SLUG="$slug" GITHUB_OUTPUT="$plan_output" \
+              python3 -I "$FAST_ARCHIVE_HELPER" plan \
+                --out "$RUNNER_TEMP/rust-fast-results/$ARCHIVE/$slug"
+            if ! grep -qx 'hit=true' "$plan_output"; then
+              pending+=("$partition")
+            fi
+            printf 'slug%s=%s\n' "$position" "$slug" >> "$GITHUB_OUTPUT"
+          done
+          echo "pending=${pending[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust toolchain
-        if: steps.selection.outputs.hit != 'true'
+        if: steps.selection.outputs.pending != ''
         run: rustup toolchain install 1.100.0 --profile minimal
 
       - name: Free hosted runner disk for archived artifacts
-        if: steps.selection.outputs.hit != 'true'
+        if: steps.selection.outputs.pending != ''
         run: *cleanup_cargo_disk
 
       - name: Download this unit-test archive by immutable ID
-        if: steps.selection.outputs.hit != 'true'
+        if: steps.selection.outputs.pending != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
@@ -436,7 +467,7 @@ jobs:
 
       - name: Verify canonical Dispatch archive
         if: >-
-          steps.selection.outputs.hit != 'true' && startsWith(inputs.archive, 'dispatch-')
+          steps.selection.outputs.pending != '' && startsWith(inputs.archive, 'dispatch-')
           && hashFiles('tools/ci/shared_dispatch_archive.py') != ''
         run: |
           python3 tools/ci/shared_dispatch_archive.py verify \
@@ -446,25 +477,53 @@ jobs:
       # Hash partition and package filters are identical to the former combined
       # worker. Only the completion boundary changes from all archives to one.
       - name: Run this archive and record its current result
-        if: steps.selection.outputs.hit != 'true'
+        if: steps.selection.outputs.pending != ''
+        env:
+          PENDING_PARTITIONS: ${{ steps.selection.outputs.pending }}
         run: |
           set -euo pipefail
           export PATH="$RUNNER_TEMP/rust-fast-archive/$ARCHIVE:$PATH"
           unset OTERYN_TEST_POSTGRES_ADMIN_URL
-          python3 -I "$FAST_ARCHIVE_HELPER" run \
-            --artifact "$RUNNER_TEMP/rust-fast-archive/$ARCHIVE" \
-            --extract "$RUNNER_TEMP/rust-fast-extract/$ARCHIVE" \
-            --out "$RUNNER_TEMP/rust-fast-results/$ARCHIVE/$SLUG"
+          status=0
+          for partition in $PENDING_PARTITIONS; do
+            slug="tests-$partition-5"
+            extract="$RUNNER_TEMP/rust-fast-extract/$ARCHIVE/$slug"
+            SHARD="$partition/5" SLUG="$slug" python3 -I "$FAST_ARCHIVE_HELPER" run \
+              --artifact "$RUNNER_TEMP/rust-fast-archive/$ARCHIVE" \
+              --extract "$extract" \
+              --out "$RUNNER_TEMP/rust-fast-results/$ARCHIVE/$slug" || status=$?
+            rm -rf -- "$extract"
+          done
+          exit "$status"
 
-      # Exit 100 is a completed test run with failing tests. Other failures leave
-      # completed=false; cancellation never produces a successful result bundle.
-      # The parent alone joins every archive before updating a package ledger.
-      - name: Upload current archive-shard result
-        if: always() && !cancelled() && steps.selection.outcome == 'success'
+      # Exit 100 records completed evidence with failing tests. Upload each
+      # partition separately so the parent can join the same per-slug reports.
+      - name: Upload current archive-shard result (1)
+        if: always() && !cancelled() && steps.selection.outcome == 'success' && steps.selection.outputs.slug1 != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: rust-fast-results-${{ github.run_attempt }}-${{ inputs.archive }}-${{ matrix.slug }}
-          path: ${{ runner.temp }}/rust-fast-results/
+          name: rust-fast-results-${{ github.run_attempt }}-${{ inputs.archive }}-${{ steps.selection.outputs.slug1 }}
+          path: ${{ runner.temp }}/rust-fast-results/*/${{ steps.selection.outputs.slug1 }}/*
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Upload current archive-shard result (2)
+        if: always() && !cancelled() && steps.selection.outcome == 'success' && steps.selection.outputs.slug2 != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rust-fast-results-${{ github.run_attempt }}-${{ inputs.archive }}-${{ steps.selection.outputs.slug2 }}
+          path: ${{ runner.temp }}/rust-fast-results/*/${{ steps.selection.outputs.slug2 }}/*
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Upload current archive-shard result (3)
+        if: always() && !cancelled() && steps.selection.outcome == 'success' && steps.selection.outputs.slug3 != ''
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: rust-fast-results-${{ github.run_attempt }}-${{ inputs.archive }}-${{ steps.selection.outputs.slug3 }}
+          path: ${{ runner.temp }}/rust-fast-results/*/${{ steps.selection.outputs.slug3 }}/*
           if-no-files-found: error
           retention-days: 30
           compression-level: 0

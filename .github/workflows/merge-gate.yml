@@ -1001,6 +1001,7 @@ jobs:
       plan_image: ${{ needs.runner_route.outputs.rust_test_image }}
       plan_platform: ${{ needs.runner_route.outputs.rust_test_platform }}
       archive: ${{ matrix.archive }}
+      test_jobs: ${{ contains(fromJSON('["dispatch-2","dispatch-3","dispatch-4","dispatch-5","dispatch-6","bins"]'), matrix.archive) && 2 || 5 }}
       dispatch_shards: ${{ needs.runner_route.outputs.dispatch_shards }}
       # Mirror Native entry room qualification's path demand. Common server
       # edits must not pay for an integration binary with no consumer.
