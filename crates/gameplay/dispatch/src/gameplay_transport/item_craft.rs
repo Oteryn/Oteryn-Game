@@ -558,7 +558,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
                 super::attack::skill_training::train_hit(
-                    &mut states,
+                    &mut *states,
                     &runtime,
                     native.training_formula(),
                     actor,

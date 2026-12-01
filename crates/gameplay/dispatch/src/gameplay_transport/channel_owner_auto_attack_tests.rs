@@ -748,22 +748,6 @@ fn a_rat_in_a_protection_zone_and_an_attacker_in_one_are_refused() {
 }
 
 #[test]
-fn every_target_refusal_has_its_wire_disposition() {
-    use AttackIntentDisposition as D;
-    for (refusal, disposition) in [
-        (TargetRefusal::NotVisible, D::TargetNotVisible),
-        (TargetRefusal::Dead, D::TargetNotVisible),
-        (TargetRefusal::NotAttackableKind, D::TargetNotACreature),
-        (TargetRefusal::TargetInProtectionZone, D::ProtectionZone),
-        (TargetRefusal::AttackerInProtectionZone, D::ProtectionZone),
-        (TargetRefusal::ReentryProtected, D::ReentryProtected),
-        (TargetRefusal::TargetReentryProtected, D::ReentryProtected),
-    ] {
-        assert_eq!(refusal_disposition(refusal), disposition, "{refusal:?}");
-    }
-}
-
-#[test]
 fn the_qualification_rat_is_attackable_outside_a_protection_zone() {
     let owner = owner();
     let rat = owner.runtime.visible_entities().creatures[0].actor;
@@ -1072,46 +1056,6 @@ fn domain_ten_sends_a_delta_only_for_a_changed_state_and_never_reuses_a_revision
         continuity.snapshot(&fighting).map(|(revision, _)| revision),
         Some(3)
     );
-}
-
-/// ATTACK-2 (VIS-1): a source world's native floor sees as the Tibia floor of its negation:
-/// Thalom's surface -7 sees -6 and -5 above it, never the underground -8.
-#[test]
-fn a_source_world_floor_sees_as_the_tibia_floor_of_its_negation() {
-    let at = |x, y, floor| MovementLocalPosition { x, y, floor };
-    assert!(sees(at(2, 11, -7), at(1, 11, -7)));
-    assert!(sees(at(0, 0, -7), at(9, 6, -7)));
-    assert!(
-        !sees(at(0, 0, -7), at(-9, 0, -7)),
-        "outside the 18 x 14 view"
-    );
-    assert!(sees(at(2, 11, -7), at(2, 11, -6)), "a surface floor above");
-    assert!(
-        sees(at(2, 11, -7), at(1, 10, -5)),
-        "two surface floors above"
-    );
-    assert!(!sees(at(2, 11, -7), at(2, 11, -8)), "underground below");
-    assert!(
-        sees(at(2, 11, -8), at(2, 11, -6)),
-        "underground sees two up"
-    );
-    assert!(
-        sees(at(2, 11, -8), at(2, 11, -10)),
-        "underground sees two down"
-    );
-    assert!(
-        !sees(at(2, 11, -8), at(2, 11, -5)),
-        "three up is out of reach"
-    );
-    // Native floors match the Tibia floors of their negation, shift included.
-    assert_eq!(
-        sees(at(5, 5, -7), at(4, 4, -6)),
-        sees(at(5, 5, 7), at(4, 4, 6))
-    );
-    assert!(!sees(at(0, 0, -16), at(0, 0, -16)), "off the 16 floors");
-    // Visibility floors keep the reference rules, other floors included.
-    assert!(sees(at(0, 0, 7), at(1, 0, 7)));
-    assert!(sees(at(5, 5, 7), at(4, 4, 6)));
 }
 
 /// Codex P1 on #1798: a closed client held by its in-fight deadline stays a creature target,

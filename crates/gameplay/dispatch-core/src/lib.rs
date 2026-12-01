@@ -1,5 +1,6 @@
 //! Shared session state, actor bindings and owner interfaces for gameplay dispatch.
 
+pub mod attack_seam;
 pub mod authority;
 pub mod capabilities;
 pub mod combat_continuity;
