@@ -164,9 +164,8 @@ async fn claim_material(
     command: u64,
 ) -> TestResult {
     let (creature, body, material) = source;
-    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
     use crate::gameplay_transport::item_view::ItemKey;
-    use oteryn_protocol_oteryn::world_object::UseDisposition;
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 
     let actor = admitted.runtime_actor.ok_or("hunter")?;
     let position = owner
@@ -192,25 +191,29 @@ async fn claim_material(
     .fetch_one(&h.pool)
     .await?;
     let corpse = ItemKey::Instance(corpse.try_into().map_err(|_| "corpse UUID")?);
-    for (offset, expected) in [
-        (1, UseDisposition::Committed),
-        (1, UseDisposition::Committed),
-        (2, UseDisposition::NothingToUse),
+    let mut view =
+        crate::gameplay_transport::item_view::SessionItemView::resume(Default::default())
+            .with_map_view();
+    let handle = view
+        .map_view(&[corpse], |table| Ok(table.handle(&corpse)))
+        .map_err(super::fixture::debug)?
+        .ok_or("corpse handle")?;
+    let mut items = Some(view);
+    let intent = UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    };
+    for (expected, attempts) in [
+        (UseDisposition::Committed, 2),
+        (UseDisposition::NothingToUse, 1),
     ] {
-        let outcome = owner
-            .use_quest_corpse(
-                actor,
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    item_fence: admitted.item_fence,
-                    command_id: command + offset,
-                },
-                corpse,
-            )
-            .await
-            .map_err(|()| "corpse reward USE")?
-            .ok_or("corpse reward owner")?;
-        assert_eq!(outcome.disposition, expected);
+        let actual = super::quest_world_callbacks_fixtures::wire_item_use(
+            owner, admitted, &mut items, &intent, attempts,
+        )
+        .await?;
+        assert_eq!(actual, expected);
         assert_eq!(carried(h, material).await?, 1);
     }
     Ok(())

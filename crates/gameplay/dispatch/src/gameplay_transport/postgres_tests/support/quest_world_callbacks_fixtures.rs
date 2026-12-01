@@ -1225,6 +1225,99 @@ pub(super) async fn wire(
     result
 }
 
+pub(super) async fn wire_item_use(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    items: &mut Option<crate::gameplay_transport::item_view::SessionItemView>,
+    intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+    attempts: usize,
+) -> TestResult<UseDisposition> {
+    use crate::gameplay_transport::{
+        connection::{FreshAdmissionAuthority, test_use_frame},
+        session_ingress::{CommandAction, SessionCommandStream},
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, encode_client_command, encode_command_result,
+        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+        world_object::{
+            CAPABILITY_ITEM_USE_V1, CAPABILITY_WORLD_INTERACTION_V1, COMMAND_TYPE_USE_INTENT,
+            encode_item_use_intent, encode_use_result,
+        },
+        world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    };
+
+    super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        admitted,
+        &[
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_ITEM_VIEW_MOVE_V1,
+            CAPABILITY_WORLD_MAP_VIEW_V1,
+            CAPABILITY_ITEM_USE_V1,
+            CAPABILITY_WORLD_INTERACTION_V1,
+        ],
+    )?;
+    admitted.item_fence = Some(
+        owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(debug)?
+            .ok_or("item USE fence")?
+            .item_fence(),
+    );
+    let mut stream =
+        SessionCommandStream::open(owner.session_commands(), admitted).ok_or("item USE stream")?;
+    let command_id = stream.next_command_id();
+    let generation = admitted.continuity.connection_generation;
+    let sequence = admitted.continuity.server_sequence;
+    assert!(matches!(
+        stream
+            .begin(command_id, generation, sequence, false)
+            .map_err(debug)?,
+        CommandAction::Execute
+    ));
+    let payload = encode_item_use_intent(intent).map_err(debug)?;
+    let frame = encode_client_command(
+        generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: COMMAND_TYPE_USE_INTENT,
+            payload: &payload,
+        },
+    )
+    .map_err(debug)?;
+    let result = test_use_frame(owner, admitted, &frame, items)
+        .await
+        .ok_or("item USE dispatch")?
+        .disposition;
+    for _ in 1..attempts {
+        let replay = test_use_frame(owner, admitted, &frame, items)
+            .await
+            .ok_or("item USE replay")?;
+        assert_eq!(replay.disposition, result);
+    }
+    let status = if result == UseDisposition::Committed {
+        CommandStatus::Accepted
+    } else {
+        CommandStatus::Rejected
+    };
+    let reply = encode_command_result(
+        generation,
+        sequence + 1,
+        command_id,
+        status,
+        &encode_use_result(result).map_err(debug)?,
+    )
+    .map_err(debug)?;
+    stream
+        .terminalize(command_id, &reply)
+        .ok_or("terminalize item USE")?;
+    admitted.continuity.next_command_id = stream.next_command_id();
+    admitted.continuity.server_sequence = sequence + 1;
+    Ok(result)
+}
+
 pub(super) use scenario::scenario;
 
 #[allow(

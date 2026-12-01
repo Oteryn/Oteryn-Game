@@ -306,10 +306,14 @@ async fn exercise_disassembler(
     telas: EntityRef,
     npc_command: &mut u64,
 ) -> TestResult {
-    use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey};
+    use crate::gameplay_transport::{
+        connection::FreshAdmissionAuthority,
+        item_view::{ItemKey, SessionItemView},
+    };
     use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
-    use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
-    use std::num::NonZeroU64;
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseDisposition, UseIntent, UseTarget,
+    };
 
     let catalogue = owner.quest_catalogue.as_deref().ok_or("quest catalogue")?;
     let callbacks = reward_callbacks::load_for(catalogue).map_err(debug)?;
@@ -381,23 +385,36 @@ async fn exercise_disassembler(
     sqlx::query("INSERT INTO q115_fixture_draw VALUES($1)")
         .bind(i16::from(draw)).execute(&h.pool).await?;
 
+    let tool = ItemKey::Instance(*tool_id.as_bytes());
+    let corpse = ItemKey::Instance(*selected.as_bytes());
+    let mut view = SessionItemView::resume(Default::default()).with_map_view();
+    let inventory = owner
+        .observe_character_inventory(actor, admitted.game_session_id)
+        .await
+        .ok_or("disassembler inventory")?;
+    view.snapshot(inventory, None).map_err(debug)?;
+    let tool_handle = view.table().handle(&tool).ok_or("disassembler handle")?;
+    let corpse_handle = view
+        .map_view(&[corpse], |table| Ok(table.handle(&corpse)))
+        .map_err(debug)?
+        .ok_or("corpse handle")?;
+    let mut items = Some(view);
     let intent = UseIntent {
-        target: UseTarget::Item(NonZeroU64::MIN),
-        use_with_map_item: Some(MapUseTarget::Item(NonZeroU64::MIN)),
+        target: UseTarget::Item(tool_handle),
+        use_with_map_item: Some(MapUseTarget::Item(corpse_handle)),
         use_with: None,
         use_with_position: None,
     };
-    let use_tool = async |command_id| -> TestResult<UseDisposition> {
-        let fence = owner.current_quest_fence(admitted.game_session_id).await.map_err(debug)?.ok_or("quest fence")?;
-        let outcome = owner.use_carried_quest_item(actor, UseCommand {
-            game_session_id: admitted.game_session_id, command_id, item_fence: Some(fence.item_fence()),
-        }, &intent, Some(ItemKey::Instance(*tool_id.as_bytes())), Some(*selected.as_bytes()))
-            .await.map_err(debug)?.ok_or("corpse USE outcome")?;
-        Ok(outcome.disposition)
-    };
-    assert_eq!(use_tool(7810).await?, UseDisposition::Committed);
-    assert_eq!(use_tool(7810).await?, UseDisposition::Committed, "identical ingress replays");
-    assert_eq!(use_tool(7811).await?, UseDisposition::Rejected, "a fresh command cannot reuse the transformed body");
+    let use_tool = super::quest_world_callbacks_fixtures::wire_item_use;
+    assert_eq!(
+        use_tool(owner, admitted, &mut items, &intent, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_tool(owner, admitted, &mut items, &intent, 1).await?,
+        UseDisposition::Rejected,
+        "a fresh command cannot reuse the transformed body"
+    );
     let bodies: Vec<(sqlx::types::Uuid, String)> = sqlx::query_as(
         "SELECT i.item_instance_id,i.definition_production_key FROM game_item_instances i
           JOIN game_item_ground_locations g USING(item_instance_id) WHERE i.item_instance_id IN ($1,$2) ORDER BY i.item_instance_id",

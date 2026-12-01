@@ -974,7 +974,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn use_quest_corpse(
+    pub(super) async fn use_plain_quest_creature_corpse(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
