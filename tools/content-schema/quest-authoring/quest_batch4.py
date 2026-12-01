@@ -232,6 +232,49 @@ def validate_native(callback, context):
         context + ': native rule has unrelated effects or feedback')
 
 
+def within_room(cell, lower, upper):
+    return cell[2] == lower[2] == upper[2] and all(
+        lo <= value <= hi for value, lo, hi in zip(cell[:2], lower[:2], upper[:2])
+    )
+
+
+def validate_world_requirements(callback, context):
+    requirements = callback.get('world_requirements', [])
+    require(isinstance(requirements, list) and len(requirements) <= MAX_EFFECTS,
+            context + ': invalid world requirements')
+    for entry in requirements:
+        fields(entry, {'position'}, {'position', 'appearance', 'ground_stack', 'ground'},
+               context + ': world requirement')
+        position(entry['position'], context + ': world requirement')
+        appearance = entry.get('appearance', 0)
+        stack = entry.get('ground_stack')
+        ground = entry.get('ground')
+        require(integer(appearance, 0, 65535)
+                and (appearance != 0 or stack is not None or ground is not None),
+                context + ': missing world requirement witness')
+        if ground is not None:
+            require(appearance == 0 and stack is None, context + ': competing ground witnesses')
+            fields(ground, {'stacks'}, {'stacks'}, context + ': exact ground stacks')
+            stack = ground['stacks']
+        if ground is not None or stack is not None:
+            count = 'quantity' if ground is not None else 'count'
+            names = {'item', count} | ({'revision'} if ground is not None else set())
+            require(isinstance(stack, list) and 1 <= len(stack) <= MAX_EFFECTS,
+                    context + ': invalid ground stack bounds')
+            for item in stack:
+                fields(item, names, names, context + ': ground stack item')
+                require(valid_key(item['item']) and item['item'].startswith('oteryn:item.')
+                        and integer(item[count], 1, 100), context + ': invalid ground stack item')
+                if ground is not None:
+                    require(isinstance(item['revision'], str)
+                            and re.fullmatch(r'[A-Za-z0-9._-]{1,128}', item['revision']),
+                            context + ': invalid ground item revision')
+    if requirements:
+        require(not (callback['storage'] or callback.get('state_operations') or callback['offerings']
+                     or callback.get('item_on_target')) or callback.get('requires_world_admission'),
+                context + ': world requirement needs world admission')
+
+
 def validate_effects(callback, context):
     """The optional Channel effects share the Rust world_callbacks closed shape."""
     legacy_facing = callback.get('facing')
@@ -270,7 +313,12 @@ def validate_effects(callback, context):
         appearances = pair['appearances']
         require(isinstance(appearances, list) and len(appearances) == 2
                 and all(integer(value, 1, 65535) for value in appearances)
-                and appearances[0] != appearances[1], context + ': paired appearances')
+                and appearances[0] != appearances[1]
+                and callback['trigger'] == 'use' and callback.get('lever') is not None
+                and callback['selector'].get('position') is not None
+                and callback['selector']['position'] != pair['position']
+                and not callback['passages'] and callback.get('item_on_target') is None,
+                context + ': invalid paired transform')
     if 'base_vocation' in effects:
         require(effects['base_vocation'] in ('sorcerer', 'druid', 'paladin', 'knight', 'monk'),
                 context + ': invalid base vocation')
@@ -279,20 +327,42 @@ def validate_effects(callback, context):
         layout = {'switches', 'stations', 'room_min', 'room_max', 'exit', 'monster',
                   'warning_after_ms', 'reset_after_ms'}
         fields(latch, layout, layout, context + ': shared latch')
+        groups = {}
         for group in ('switches', 'stations'):
             require(isinstance(latch[group], list) and 2 <= len(latch[group]) <= 8,
                     context + ': invalid latch group')
-            for cell in latch[group]:
-                position(cell, context + ': latch cell')
-        for cell in ('room_min', 'room_max', 'exit'):
-            position(latch[cell], context + ': latch cell')
+            groups[group] = {position(cell, context + ': latch cell') for cell in latch[group]}
+            require(len(groups[group]) == len(latch[group]), context + ': duplicate latch cell')
+        lower, upper, exit_cell = (
+            position(latch[cell], context + ': latch cell') for cell in ('room_min', 'room_max', 'exit')
+        )
         require(integer(latch['warning_after_ms'], 1, 3_599_999)
                 and integer(latch['reset_after_ms'], latch['warning_after_ms'] + 1, 3_600_000),
                 context + ': latch deadlines')
         fields(latch['monster'], {'position', 'creature'}, {'position', 'creature'}, context + ': latch monster')
-        position(latch['monster']['position'], context + ': latch spawn')
-        require(valid_key(latch['monster']['creature']), context + ': latch monster key')
-        require(isinstance(effects.get('scene'), dict), context + ': missing barrier scene')
+        monster = position(latch['monster']['position'], context + ': latch spawn')
+        require(valid_key(latch['monster']['creature']) and within_room(monster, lower, upper)
+                and len(groups['switches']) == len(groups['stations'])
+                and all(within_room(cell, lower, upper) for cell in groups['switches'] | groups['stations'])
+                and not within_room(exit_cell, lower, upper)
+                and callback['selector'].get('position') in latch['switches']
+                and callback.get('lever') is not None and callback['reversible']
+                and not callback['storage'] and not callback.get('state_operations')
+                and effects.get('encounter') is None and effects.get('party_transfer') is None,
+                context + ': invalid latch layout')
+        scene = effects.get('scene')
+        require(isinstance(scene, dict) and isinstance(scene.get('open'), list)
+                and isinstance(scene.get('close'), list)
+                and 0 < len(scene['open']) == len(scene['close'])
+                and not any(scene.get(field) for field in ('relocations', 'evacuate_open', 'evacuate_close')),
+                context + ': invalid barrier scene')
+        for add, remove in zip(scene['open'], scene['close']):
+            require(isinstance(add, dict) and isinstance(remove, dict)
+                    and within_room(position(add.get('position'), context + ': barrier'), lower, upper)
+                    and add.get('remove') is None and add.get('passable') is False
+                    and remove.get('position') == add['position']
+                    and remove.get('remove') == add.get('create') and remove.get('create') is None,
+                    context + ': invalid barrier inverse')
     if 'scripted_teleport' in effects:
         require(type(effects['scripted_teleport']) is bool, context + ': invalid scripted teleport')
         if effects['scripted_teleport']:
@@ -367,21 +437,28 @@ def validate_effects(callback, context):
         require(integer(effects['source_appearance'], 1, 65535)
                 and callback['trigger'] == 'use' and callback.get('requires_world_admission')
                 and selector.get('native') is not None
-                and all(selector.get(field) is None for field in ('position', 'unique', 'action')),
-                context + ': live appearance requires a fenced native Use')
+                and all(selector.get(field) is None for field in ('position', 'unique', 'action'))
+                and all(callback.get(field) is None for field in ('lever', 'teleport', 'remote_teleport'))
+                and not callback['passages']
+                and integer(effects.get('transform'), 1, 65535)
+                and effects['transform'] != effects['source_appearance']
+                and all(effects.get(field) is None for field in ('encounter', 'scene', 'portals', 'item_cycle')),
+                context + ': live appearance requires a fenced native Use and distinct transform')
     item_reward = effects.get('item_reward')
     if item_reward is not None:
         fields(item_reward, {'item', 'count', 'contents'}, {'item', 'count', 'contents'},
                context + ': item reward')
         require(valid_key(item_reward['item']) and item_reward['item'].startswith('oteryn:item.')
-                and item_reward['count'] == 1 and item_reward['contents'] == [],
+                and integer(item_reward['count'], 1, 1) and item_reward['contents'] == [],
                 context + ': expected a single fixed item')
     pool = effects.get('mount_filtered_rewards')
     if pool is not None:
         fields(pool, {'mount', 'alternatives'}, {'mount', 'alternatives'}, context + ': reward pool')
         require(valid_key(pool['mount']) and pool['mount'].startswith('oteryn:content.mount.')
                 and item_reward is not None and effects.get('source_appearance') is not None
-                and effects.get('transform') is not None
+                and not callback['reversible']
+                and any(operation['effect'] == {'kind': 'set_now'}
+                        for operation in callback.get('state_operations', []))
                 and isinstance(pool['alternatives'], list) and 1 <= len(pool['alternatives']) <= 8,
                 context + ': invalid mount-filtered pool')
         items = {item_reward['item']}
@@ -429,11 +506,16 @@ def validate_effects(callback, context):
             for cell in ('initiator', 'room_min', 'room_max'):
                 position(carried[cell], context + ': carried admission')
             require(not callback['offerings'] and callback.get('opening_only') is True
-                    and isinstance(carried['items'], list) and len(carried['items']) == len(party['stations'])
+                    and callback.get('requires_world_admission') is True
+                    and isinstance(carried['items'], list) and isinstance(party['stations'], list)
+                    and len(carried['items']) == len(party['stations'])
                     and all(valid_key(item) for item in carried['items'])
                     and valid_key(carried['track'])
                     and integer(carried['minimum'], -(2 ** 63), 2 ** 63 - 1)
-                    and integer(carried['maximum'], carried['minimum'], 2 ** 63 - 1),
+                    and integer(carried['maximum'], carried['minimum'], 2 ** 63 - 1)
+                    and any(not guard.get('preserve') and guard['track'] == carried['track']
+                            and (guard['minimum'], guard['maximum']) == (carried['minimum'], carried['maximum'])
+                            for guard in callback['storage']),
                     context + ': invalid carried admission')
         require(integer(party['activation_appearance'], 1, 65535)
                 and party['activation_appearance'] in callback['lever']
@@ -446,6 +528,10 @@ def validate_effects(callback, context):
         require(isinstance(party['stations'], list) and 1 <= len(party['stations']) <= MAX_EFFECTS
                 and (carried is not None or len(callback['offerings']) == len(party['stations'])), context + ': party bounds')
         origins, destinations, altars = set(), set(), set()
+        if carried is not None:
+            lower, upper = (position(carried[field], context + ': party room')
+                            for field in ('room_min', 'room_max'))
+            initiator = position(carried['initiator'], context + ': party initiator')
         for station in party['stations']:
             names = {'from', 'to', 'vocation', 'offering'}
             fields(station, names, names, context + ': party station')
@@ -459,6 +545,9 @@ def validate_effects(callback, context):
             origins.add(origin)
             destinations.add(destination)
             altars.add(altar)
+        if carried is not None:
+            require(initiator in origins and all(within_room(cell, lower, upper) for cell in destinations),
+                    context + ': invalid carried party room')
     reward_door = effects.get('reward_door')
     if reward_door is not None:
         fields(reward_door, {'claim'}, {'claim'}, context + ': reward door')
@@ -664,6 +753,14 @@ def validate_callback(callback, directory):
                     and not storage.get('increment', False) and not storage.get('at_least', False)
                     and callback.get('native_rule') is None, key + ': invalid conditional set')
         require(type(storage.get('read_only', False)) is bool, key + ': invalid read_only')
+    initials = callback.get('track_initials', {})
+    require(isinstance(initials, dict) and all(
+        integer(initial, -(2 ** 63), 2 ** 63 - 1) and callback.get('native_rule') is None
+        and any(storage['track'] == track and not storage.get('preserve')
+                and initial <= max(storage['maximum'], storage['set']) for storage in callback['storage'])
+        for track, initial in initials.items()
+    ), key + ': invalid track initials')
+    validate_world_requirements(callback, key)
     if any(entry.get('read_only', False) for entry in callback['storage']):
         require(all(entry.get('read_only', False) and not entry.get('preserve', False)
                     for entry in callback['storage'])
@@ -873,6 +970,20 @@ def unnatural_selection_journey():
         ('61-64', [(32344, 32265, 0)]),
         ('65-68', [(32316, 31752, 0)]),
     )
+    # Oteryn-authored lines retain the donor's distinct observations per stop.
+    observations = (
+        'You raise the skull to the lookout without reaching for the telescope.',
+        'You lift the skull for a glimpse of the elven town through the leaves.',
+        'Thanita looks puzzled as you raise the skull for a look around.',
+        'You raise the skull again, accustomed to the curious looks by now.',
+        'You show the skull the view and hurry down before the sun burns you.',
+        'You hold up the skull. The view will do after that climb.',
+        'You give the skull a view from high enough to satisfy Lazaran.',
+        'You hold up the skull at this accessible lookout. It will have to do.',
+        'You let the skull take in the snowy horizon before your fingers freeze.',
+        'You raise the skull at one of the highest points you have found.',
+        'You finish with a view worthy of the Queen. Time to return to Lazaran.',
+    )
 
     def storage(name, before, after):
         state = {'track': prefix + name, 'minimum': before, 'maximum': before, 'set': after}
@@ -903,12 +1014,12 @@ def unnatural_selection_journey():
         }
 
     world = []
-    for stage, (lines, positions) in enumerate(viewpoints, 1):
+    for stage, ((lines, positions), observation) in enumerate(zip(viewpoints, observations, strict=True), 1):
         for offset in range(0, len(positions), 8):
             cells = positions[offset:offset + 8]
             row = world_callback(
                 f'view-{stage:02}-{offset // 8 + 1}', 'step_in', cells[0],
-                {'player_speech': 'The skull has seen this viewpoint.'},
+                {'player_speech': observation},
                 [f'{SOURCE_PREFIX}{script}:{lines}', f'{SOURCE_PREFIX}{script}:73-96'],
                 [storage('mission02', stage, stage + 1)], present=[item(10159)],
             )

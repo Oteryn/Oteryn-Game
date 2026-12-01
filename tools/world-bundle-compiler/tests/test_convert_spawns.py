@@ -1,6 +1,7 @@
 """Tests for convert_spawns.py: the canonical spawn family is the pinned CrystalServer file minus
 the held groups (SPAWN-ADMIT-1)."""
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -27,12 +28,12 @@ class ConvertSpawnsTest(unittest.TestCase):
         cls.held = json.loads(cs.HELD.read_text())["records"]
 
     def test_counts(self):
-        self.assertEqual(len(self.records), 55082)
+        self.assertEqual(len(self.records), 55091)
         self.assertEqual(
-            sum(len(r["declaration"]["points"]) for r in self.records), 88484
+            sum(len(r["declaration"]["points"]) for r in self.records), 88497
         )
-        self.assertEqual(self.index["record_count"], 55082)
-        self.assertEqual(self.index["point_count"], 88484)
+        self.assertEqual(self.index["record_count"], 55091)
+        self.assertEqual(self.index["point_count"], 88497)
 
     def test_crystal_revision_delta_accounts_for_every_exact_source_point(self):
         capture = cs.crystal_capture()
@@ -85,6 +86,35 @@ class ConvertSpawnsTest(unittest.TestCase):
             {"unsupported-source-behavior": 26},
         )
 
+    def test_authored_spawn_inventories_cannot_omit_or_duplicate_anchors(self):
+        def variants(document, collection):
+            yield {**document, collection: []}
+            yield {**document, collection: [*document[collection], *document[collection]]}
+
+        for source, collection, error in (
+            (cs.WARD_CALLBACKS, "callbacks", "Inquisition ward callback anchors"),
+            (cs.PIRATE_SCUM, "records", "Spectral Scum spawn inventory"),
+        ):
+            data = json.loads(source.read_bytes())
+            field = "WARD_CALLBACKS" if collection == "callbacks" else "PIRATE_SCUM"
+            with tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / source.name
+                for document in variants(data, collection):
+                    path.write_text(json.dumps(document))
+                    with patch.object(cs, field, path), self.assertRaisesRegex(ValueError, error):
+                        cs.convert(cs.XML.read_bytes())
+            pin = next(row for row in self.index["additional_sources"]
+                       if row["path"] == source.relative_to(cs.ROOT).as_posix())
+            self.assertEqual(pin["sha256"], hashlib.sha256(source.read_bytes()).hexdigest())
+
+    def test_library_boss_homes_keep_the_donor_respawn(self):
+        for creature, (x, y, floor) in cs.LIBRARY_BOSSES.items():
+            [point] = [p for r in self.records for p in r["declaration"]["points"]
+                       if p["creature"] == creature]
+            self.assertEqual(point["cell"], {"x": x, "y": y, "floor": floor})
+            self.assertEqual(point["boss_policy"], {"respawn": {"min_s": 60, "max_s": 60}})
+            self.assertNotIn("respawn_ms", point)
+
     def test_provenance_is_crystalserver(self):
         self.assertEqual(
             self.index["source"]["source_key"], "oteryn:source.crystalserver"
@@ -124,8 +154,8 @@ class ConvertSpawnsTest(unittest.TestCase):
                 self.assertNotIn("respawn_ms", point)
         self.assertEqual(self.index["additional_sources"][0]["record_count"], 10)
         held = json.loads(self.files["held-bosses.json"])["records"]
-        self.assertEqual(len(held), 27)
-        self.assertEqual(self.index["held_bosses"]["point_count"], 27)
+        self.assertEqual(len(held), 19)
+        self.assertEqual(self.index["held_bosses"]["point_count"], 19)
         self.assertTrue(all("boss_policy" not in row["point"] for row in held))
 
     def test_public_pharaohs_retain_their_exact_spawn_and_respawn(self):

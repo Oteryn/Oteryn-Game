@@ -9,11 +9,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 
-from build_spider_nest import ROOT, append_layers, donor_bytes, recipe
+from build_spider_nest import ROOT, project as project_spider_nest
 from otbm_reader import read_tiles
-from project_reset_variants import project, render_layers
+from project_reset_variants import LAYERS, project as project_reset_variants
+from world_change_layers import merge_rows, render_layers
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "encounter-authoring"))
+from rotating_passages import project as project_rotating_passages
 
 REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
 PREFIX = "data-global/world/world_changes/"
@@ -111,20 +116,29 @@ def main():
     source.add_argument("--donor", type=Path)
     source.add_argument("--refresh-river", type=Path,
                         help="Refresh the river from world.otbm and retain other generated layers")
-    parser.add_argument("--out", type=Path, required=True)
+    source.add_argument("--check", action="store_true",
+                        help="Verify the retained layers and their authored projections")
+    parser.add_argument("--out", type=Path, default=LAYERS)
     args = parser.parse_args()
-    spider = recipe(ROOT)
     if args.donor:
         result = extract(args.donor)
         world_map = args.donor / "data-global/world/world.otbm"
     else:
-        result = json.loads(donor_bytes(args.out.read_bytes(), spider))
+        result = json.loads(args.out.read_bytes())
         world_map = args.refresh_river
-    result["layers"] = [
-        layer for layer in result["layers"] if not layer["key"].startswith("river_runs_deep/")
-    ] + river_layers(world_map)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_bytes(append_layers(render_layers(project(result)).encode(), spider))
+    if world_map is not None:
+        merge_rows(result, "layers", river_layers(world_map),
+                   owns=lambda key: key.startswith("river_runs_deep/"))
+    project_reset_variants(result)
+    project_rotating_passages(result)
+    project_spider_nest(result)
+    output = render_layers(result).encode()
+    if args.check:
+        if args.out.read_bytes() != output:
+            raise SystemExit(f"{args.out} differs from generated World-change layers")
+    else:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_bytes(output)
 
 
 if __name__ == "__main__":

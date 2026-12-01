@@ -588,7 +588,8 @@
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua:1-18",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1011-1020"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1011-1020",
+        "CHOSEN_OTERYN_APPROXIMATION: the switch remains spent after the one-way Ground conversion. Crystal toggles the lever appearance independently of those edits."
       ],
       "world_requirements": [
         {
@@ -673,7 +674,8 @@
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_outlaw_camp/actions_power_switch.lua:1-18",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1011-1020"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1011-1020",
+        "CHOSEN_OTERYN_APPROXIMATION: the switch remains spent after the one-way Ground conversion. Crystal toggles the lever appearance independently of those edits."
       ]
     },
     {

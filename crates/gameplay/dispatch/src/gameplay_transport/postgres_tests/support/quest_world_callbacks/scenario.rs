@@ -95,6 +95,7 @@ fn scenario_case(
             | new_frontier_journey_fixtures::POLISHER_RETRY
     );
     let sarina_vine = name.starts_with("thieves-guild-sarina-vine-");
+    let inquisition_reward = name == "inquisition-reward-1300";
     let inquisition_ward = name == "inquisition-portal-2168";
     let vampire_coffin = super::super::inquisition_coffin_recovery_fixtures::matches(name);
     let dread_lord_retirement = name == "dreamer-dread-lord-scroll/retirement";
@@ -207,7 +208,7 @@ fn scenario_case(
     let katana_lever = name == "katana-hidden-lever";
     let hunter_hymn = name == "hunter-hymn-piano";
     let kroazur = name == "threatened-dreams-kroazur-entry";
-    let native_crop = hot_cuisine_books || liquid_black || pinned_qc_world
+    let native_crop = inquisition_reward || hot_cuisine_books || liquid_black || pinned_qc_world
         || kroazur
         || sea_serpent_telescope || retained_dive.is_some()
         || katana_lever
@@ -1238,6 +1239,7 @@ fn scenario_case(
             || shared_rewards
             || name.starts_with("spring_into_life/")
             || qengine_reward
+            || inquisition_reward
             || demon_oak
             || outfit_world
             || liquid_black
@@ -1344,7 +1346,15 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if inquisition_ward {
+        let world = if inquisition_reward {
+            use crate::map::overlay::TilePos;
+            super::super::source_world_crop::compiled_region(
+                TilePos { x: trigger.x - 2, y: trigger.y - 2, floor: trigger.floor },
+                TilePos { x: trigger.x + 2, y: trigger.y + 2, floor: trigger.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Inquisition reward native profiles")?,
+            )?
+        } else if inquisition_ward {
             use crate::map::overlay::TilePos;
             let landing = callback.teleport.ok_or("ward landing")?;
             let retreat = callback.failure_teleport.ok_or("ward retreat")?;
@@ -3914,6 +3924,10 @@ fn scenario_case(
                     destination,
                 );
             }
+        } else if inquisition_reward {
+            Box::pin(super::super::inquisition_ward_fixtures::exercise_reward(
+                &mut owner, &mut admitted, &h, &authority, &world, trigger,
+            )).await?;
         } else if inquisition_ward {
             Box::pin(super::super::inquisition_ward_fixtures::exercise(
                 &owner, deps.actor, admitted.game_session_id, &callback, variant,

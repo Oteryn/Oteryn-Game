@@ -676,7 +676,7 @@ def full_generation_trace(
         root = Path(temp)
         index, _ = item_index_fixture(root)
         write(root, DERIVED, index)
-        for tool in rc.AUTHORING_TOOLS:
+        for tool, *_ in rc.AUTHORING_TOOLS:
             write(root, tool, "")
         # Seed the committed inputs so the in-process Nomads refresh runs as usual.
         profile = json.loads((rc.ROOT / rc.NOMADS_WINDOW).read_bytes())
@@ -1147,18 +1147,26 @@ def test_downstream_quest_producers_follow_inputs_and_precede_consumers() -> Non
     events = []
     assert full_generation_trace(events, consume, checks=True) == 0
     assert all(events.count(command) == 1 for command in commands)
-    authored = [("python3", tool, "content") for tool in rc.AUTHORING_TOOLS]
-    last_authored = max(i for i, command in enumerate(events) if command in authored)
-    assert (
-        last_authored
-        < events.index(commands[0])
-        < events.index(commands[1])
-        < events.index(native)
-    )
     quest_prefix = "tools/content-schema/quest-authoring/"
     tree = next(
         index for index, command in enumerate(events)
         if command[:2] == ("python3", quest_prefix + "quest_tree_authoring.py")
+    )
+    authored = [("python3", *command) for command in rc.AUTHORING_TOOLS]
+    authoring_phase = [i for i, command in enumerate(events[:tree]) if command in authored]
+    assert [events[i] for i in authoring_phase] == authored
+    raid = ("python3", "tools/content-migration/raid_catalogue.py", "content")
+    early_raid, late_raid = [i for i, command in enumerate(events) if command == raid]
+    assert early_raid in authoring_phase
+    assert events.index(("world-metadata",)) < late_raid
+    assert late_raid < events.index((
+        "python3", "tools/content-migration/refresh_season_creature_inventory.py",
+    ))
+    assert (
+        authoring_phase[-1]
+        < events.index(commands[0])
+        < events.index(commands[1])
+        < events.index(native)
     )
     callbacks = ("python3", quest_prefix + "qengine_rewards.py")
     completion = ("python3", quest_prefix + "quest_completion_import.py")
@@ -1592,8 +1600,25 @@ def test_native_generation_refreshes_custody_census_before_first_pin() -> None:
                 assert bool(checked) == (not skip_checks)
 
 
+def test_world_change_check_keeps_overlays_and_refuses_duplicate_layers() -> None:
+    generator = "tools/content-schema/world-authoring/build_world_change_layers.py"
+    command = ["python3", generator, "--check"]
+    assert command in rc.CHECKS
+    subprocess.run(command, cwd=rc.ROOT, check=True)
+    document = json.loads((rc.ROOT / "content/encounters/world-changes/layers.json").read_bytes())
+    assert document["encounters"] and document["spawn_gates"]
+    document["layers"].append(document["layers"][0])
+    with tempfile.TemporaryDirectory() as temp:
+        out = Path(temp) / "layers.json"
+        out.write_text(json.dumps(document))
+        result = subprocess.run([*command, "--out", str(out)], cwd=rc.ROOT,
+                                capture_output=True, text=True)
+    assert result.returncode != 0 and "duplicate keys in World-change layers" in result.stderr
+
+
 def main() -> None:
     tests = [
+        test_world_change_check_keeps_overlays_and_refuses_duplicate_layers,
         test_native_generation_refreshes_custody_census_before_first_pin,
         test_item_bootstrap_precedes_materializer_and_refusal_stops_world_work,
         test_normal_generation_orders_native_callback_producers,

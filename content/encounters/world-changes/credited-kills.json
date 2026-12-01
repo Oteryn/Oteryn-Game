@@ -551,6 +551,11 @@
       ]
     },
     {
+      "key": "nimmersatts_lair",
+      "kind": "nimmersatt",
+      "sources": []
+    },
+    {
       "key": "overhunting",
       "kind": "overhunting",
       "sources": [
@@ -634,6 +639,156 @@
           }
         }
       ]
+    },
+    {
+      "key": "poacher_caves",
+      "kind": "poacher_caves",
+      "requires_spawn_cohort": true,
+      "sources": [
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32709,
+            32709,
+            31869,
+            31869,
+            8,
+            8
+          ]
+        },
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32724,
+            32724,
+            31901,
+            31901,
+            8,
+            8
+          ]
+        },
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32707,
+            32707,
+            31910,
+            31910,
+            8,
+            8
+          ]
+        },
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32751,
+            32751,
+            31911,
+            31911,
+            8,
+            8
+          ]
+        },
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32763,
+            32763,
+            31931,
+            31931,
+            8,
+            8
+          ]
+        },
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32762,
+            32762,
+            31935,
+            31935,
+            8,
+            8
+          ]
+        },
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32772,
+            32772,
+            31935,
+            31935,
+            8,
+            8
+          ]
+        },
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32719,
+            32719,
+            31882,
+            31882,
+            9,
+            9
+          ]
+        },
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32752,
+            32752,
+            31896,
+            31896,
+            9,
+            9
+          ]
+        },
+        {
+          "creature": "oteryn:creature.poacher",
+          "lane": 0,
+          "area": [
+            32787,
+            32787,
+            31933,
+            31933,
+            9,
+            9
+          ]
+        }
+      ],
+      "source_refs": [
+        {
+          "content_sha256": "4c4ddf155bb4d4a64eaba762b076f3c846bc1c04fae39bc981cfd9b4278e467c",
+          "pageid": 76257,
+          "provider": "tibia_fandom",
+          "relation": "base",
+          "revid": 1175804,
+          "url": "https://tibia.fandom.com/index.php?curid=76257&oldid=1175804"
+        },
+        {
+          "content_sha256": "3d6f6934f133efe0193ccf78938c6a08825cf755e79b6b84711961e8e95b3a1e",
+          "pageid": 76258,
+          "provider": "tibia_fandom",
+          "relation": "spoiler",
+          "revid": 1175805,
+          "url": "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
+        }
+      ]
+    },
+    {
+      "key": "roshamuul",
+      "kind": "roshamuul",
+      "sources": []
     },
     {
       "key": "the_fire_feathered_serpent",
@@ -979,161 +1134,6 @@
       "key": "thornfire",
       "kind": "thornfire",
       "sources": []
-    },
-    {
-      "key": "roshamuul",
-      "kind": "roshamuul",
-      "sources": []
-    },
-    {
-      "key": "nimmersatts_lair",
-      "kind": "nimmersatt",
-      "sources": []
-    },
-    {
-      "key": "poacher_caves",
-      "kind": "poacher_caves",
-      "requires_spawn_cohort": true,
-      "sources": [
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32709,
-            32709,
-            31869,
-            31869,
-            8,
-            8
-          ]
-        },
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32724,
-            32724,
-            31901,
-            31901,
-            8,
-            8
-          ]
-        },
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32707,
-            32707,
-            31910,
-            31910,
-            8,
-            8
-          ]
-        },
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32751,
-            32751,
-            31911,
-            31911,
-            8,
-            8
-          ]
-        },
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32763,
-            32763,
-            31931,
-            31931,
-            8,
-            8
-          ]
-        },
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32762,
-            32762,
-            31935,
-            31935,
-            8,
-            8
-          ]
-        },
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32772,
-            32772,
-            31935,
-            31935,
-            8,
-            8
-          ]
-        },
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32719,
-            32719,
-            31882,
-            31882,
-            9,
-            9
-          ]
-        },
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32752,
-            32752,
-            31896,
-            31896,
-            9,
-            9
-          ]
-        },
-        {
-          "creature": "oteryn:creature.poacher",
-          "lane": 0,
-          "area": [
-            32787,
-            32787,
-            31933,
-            31933,
-            9,
-            9
-          ]
-        }
-      ],
-      "source_refs": [
-        {
-          "content_sha256": "4c4ddf155bb4d4a64eaba762b076f3c846bc1c04fae39bc981cfd9b4278e467c",
-          "pageid": 76257,
-          "provider": "tibia_fandom",
-          "relation": "base",
-          "revid": 1175804,
-          "url": "https://tibia.fandom.com/index.php?curid=76257&oldid=1175804"
-        },
-        {
-          "content_sha256": "3d6f6934f133efe0193ccf78938c6a08825cf755e79b6b84711961e8e95b3a1e",
-          "pageid": 76258,
-          "provider": "tibia_fandom",
-          "relation": "spoiler",
-          "revid": 1175805,
-          "url": "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
-        }
-      ]
     }
   ],
   "spawn_rules": [

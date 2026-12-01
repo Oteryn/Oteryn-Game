@@ -114,8 +114,6 @@ def bind_creatures(generated, creature_path, manifest_path, canonical):
 
 if __name__ == "__main__":
     import register_spell_families as registry
-    from starting_loadout_profiles import FRAGMENT
-    import srx1_profile_updates
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source_xml", type=Path)
@@ -127,17 +125,4 @@ if __name__ == "__main__":
     witnesses = {str(item): ET.tostring(nodes[item], encoding="unicode").strip() for item in sorted(IDS)}
     root = shared.ROOT
     (root / PATH).write_bytes(shared.encode({"source": XML_SHA, "witnesses": witnesses}))
-    creature_path = registry.spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
-    inputs = (merger.PROFILE, registry.NATIVE_MANIFEST, creature_path,
-              FRAGMENT, merger.PROOF)
-    files = {path: (root / path).read_bytes() for path in inputs}
-    admit(root, files, merger.PROFILE, registry.NATIVE_MANIFEST,
-          registry.provider_order, registry.spell_import.canonical_bytes)
-    bind_creatures(files, creature_path, registry.NATIVE_MANIFEST, registry.spell_import.canonical_bytes)
-    srx1_profile_updates.generate(root, files, merger.PROFILE, registry.NATIVE_MANIFEST,
-                                  registry.provider_order, registry.spell_import.canonical_bytes)
-    registry.refresh_registered_loot(root, files)
-    files.pop(merger.PROOF)
-    files.pop(FRAGMENT)
-    for path, content in files.items():
-        (root / path).write_bytes(content)
+    raise SystemExit(registry.main([]))

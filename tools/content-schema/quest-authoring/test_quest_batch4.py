@@ -44,6 +44,34 @@ def packet(directory):
 
 
 class QuestBatch4Tests(unittest.TestCase):
+    def test_committed_nested_requirements_and_effects_reject_drift(self):
+        root = Path(tool.__file__).resolve().parents[3]
+        packets = {packet['quest_directory']: packet for packet in tool.load_packets(root, available=True)}
+        for directory, suffix, change in (
+            ('elemental_spheres', '/entry-1', lambda row: row['effects']['paired_transform'].update(
+                position=row['selector']['position'])),
+            ('elemental_spheres', '/lord-switch-1', lambda row: row['effects']['shared_latch'].update(
+                stations=row['effects']['shared_latch']['stations'][:2])),
+            ('elemental_spheres', '/lord-admission', lambda row: row.update(requires_world_admission=False)),
+            ('lions_rock', '/fountain', lambda row: row['effects'].update(
+                transform=row['effects']['source_appearance'])),
+            ('lions_rock', '/fountain', lambda row: row['effects']['item_reward'].update(count=True)),
+            ('lions_rock', '/fountain', lambda row: row.update(state_operations=[])),
+        ):
+            row = next(row for row in packets[directory]['callbacks'] if row['key'].endswith(suffix))
+            row = copy.deepcopy(row)
+            change(row)
+            with self.subTest(suffix=suffix, row=row['key']), self.assertRaises(ValueError):
+                tool.validate_callback(row, directory)
+        row = callback('waterfall', 'nested-world')
+        for extra in (
+            {'world_requirements': [True]},
+            {'world_requirements': [{'position': row['selector']['position'], 'appearance': True}]},
+            {'track_initials': {'oteryn:quest-progress/missing': 0}},
+        ):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                tool.validate_callback({**row, **extra}, 'waterfall')
+
     def test_paid_step_requires_explicit_native_world_admission(self):
         row = callback('waterfall', 'paid-step')
         row['requires_world_admission'] = True

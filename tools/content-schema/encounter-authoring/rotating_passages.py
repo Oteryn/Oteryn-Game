@@ -1,12 +1,15 @@
 """Project retained rotating passage recipes into compiler layer inputs."""
 import argparse
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 OWNER = ROOT / "content/encounters/world-changes"
 SOURCE = OWNER / "rotating-passages.json"
 LAYERS = OWNER / "layers.json"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "world-authoring"))
+from world_change_layers import merge_rows, render_layers
 
 
 def tile(position, flags, entries):
@@ -42,10 +45,11 @@ def validate_recipes(recipes):
             raise ValueError(f"invalid rotating passage placements for {recipe['key']}")
 
 
-def project(document):
-    recipes = json.loads(SOURCE.read_text())["passages"]
+def project(document, root=ROOT):
+    recipes = json.loads((root / SOURCE.relative_to(ROOT)).read_text())["passages"]
     validate_recipes(recipes)
-    generated = {}
+    prefixes = tuple(recipe["key"] + "/" for recipe in recipes)
+    layers = []
     for recipe in recipes:
         common = [
             tile(room["position"], room["flags"], room["entries"] +
@@ -59,60 +63,20 @@ def project(document):
                 for other in recipe["gates"]
             ]
             layer = gate["layer"] if gate else recipe["closed_layer"]
-            generated[layer] = {"key": layer, "tiles": common + surfaces + [
+            layers.append({"key": layer, "tiles": common + surfaces + [
                 tile(other["return_to"], 0, [[recipe["ground"], None, None]])
                 for other in recipe["gates"]
-            ]}
-    layers = []
-    for layer in document["layers"]:
-        key = layer["key"]
-        if key in generated:
-            layers.append(generated.pop(key))
-        elif not any(key.startswith(recipe["key"] + "/") for recipe in recipes):
-            layers.append(layer)
-    layers.extend(generated[key] for key in sorted(generated))
-    return {**document, "layers": layers}
-
-
-
-def replace_layers(raw, layers):
-    # Keep the other top-level values and the other generators' layer formatting byte for byte.
-    decode = json.JSONDecoder().raw_decode
-
-    def token(offset):
-        return len(raw) - len(raw[offset:].lstrip())
-
-    offset = token(raw.index("{") + 1)
-    while True:
-        key, offset = decode(raw, offset)
-        start = token(raw.index(":", offset) + 1)
-        _, end = decode(raw, start)
-        if key == "layers":
-            break
-        offset = token(token(end) + 1)
-
-    original = {}
-    offset = token(start + 1)
-    while offset < end - 1:
-        layer, stop = decode(raw, offset)
-        original[layer["key"]] = (layer, raw[offset:stop])
-        offset = token(token(stop) + 1)
-
-    rendered = []
-    for layer in layers:
-        prior, text = original.get(layer["key"], (None, None))
-        rendered.append(text if layer == prior else json.dumps(layer, separators=(",", ":")))
-    return raw[:start] + "[\n    " + ",\n    ".join(rendered) + "\n  ]" + raw[end:]
+            ]})
+    return merge_rows(document, "layers", layers, owns=lambda key: key.startswith(prefixes))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    raw = LAYERS.read_text()
-    document = json.loads(raw)
-    output = project(document)
-    if output != document:
-        if args.check:
+    output = render_layers(project(json.loads(LAYERS.read_bytes())))
+    if args.check:
+        if LAYERS.read_text() != output:
             raise SystemExit(f"{LAYERS} is stale")
-        LAYERS.write_text(replace_layers(raw, output["layers"]))
+    else:
+        LAYERS.write_text(output)

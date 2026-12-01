@@ -152,6 +152,7 @@ AUTHORING_TOOLS = (
 NOMADS_CAMPS_GENERATOR = "tools/content-schema/world-authoring/build_nomads_camps.py"
 
 CHECKS = (
+    ["python3", "tools/content-schema/world-authoring/build_world_change_layers.py", "--check"],
     ["python3", NOMADS_CAMPS_GENERATOR, "--check"],
     ["python3", "tools/content-migration/regional_npc_prices.py", "--check"],
     [
@@ -181,6 +182,8 @@ CHECKS = (
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/inquisition_wards.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/q115_secret_library.py", "--check"],
+    ["python3", "tools/content-schema/quest-authoring/quest_batch4.py", "--unnatural-selection-journey", "--check"],
     ["python3", "tools/content-schema/quest-authoring/last_creep_native.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/ice_islands_ritual.py", "--check"],
     ["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py", "--check"],
@@ -1131,7 +1134,9 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/inquisition_wards.py"])
     run(["python3", "tools/content-schema/quest-authoring/native_scene_callbacks.py"])
     run(["python3", "tools/content-schema/quest-authoring/targuna_arrival.py"])
+    run(["python3", "tools/content-schema/quest-authoring/q115_secret_library.py"])
     run(["python3", "tools/content-schema/quest-authoring/q115_tibia_tales.py"])
+    run(["python3", "tools/content-schema/quest-authoring/quest_batch4.py", "--unnatural-selection-journey"])
     run(
         [
             "python3",

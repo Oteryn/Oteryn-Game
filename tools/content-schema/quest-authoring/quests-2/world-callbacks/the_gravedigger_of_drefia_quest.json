@@ -376,7 +376,8 @@
       "return_on_failure": false,
       "failure_message": "No brains",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_brain.lua:1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_brain.lua:3-13",
+        "CHOSEN_OTERYN_APPROXIMATION: consume two carried brains and deliver the processed brain in the same fenced inventory transaction; Crystal uses three fixed ground cells."
       ],
       "requires_world_admission": true,
       "effects": {
@@ -434,7 +435,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_chalk.lua:1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_chalk.lua:7-11",
+        "CHOSEN_OTERYN_APPROXIMATION: replace the selected chalk with ashes in the same fenced inventory transaction; Crystal creates ashes at the used target."
       ],
       "requires_world_admission": true
     },

@@ -49,10 +49,20 @@ def outputs(root):
     rules.extend(rule('report-missing-' + flag, ['yes'], [223], [topic(0)],
                       [guard(flag, 'ne', 1)], '208-225', (3,)) for flag in FLAGS)
     rules.append(rule('decline', ['no'], [288], [topic(0)], [], '286-290', (2, 3)))
+    # Retain the source outfit keyword and accept the wording used by the quest log.
+    addon = rule('final-addon', ['outfit', 'addon'], [], [
+        set_value('questline', 24), set_value('mission07', 4), set_value('reward_door', 1),
+        {'kind': 'outfit_addon', 'look_type': 288, 'addon': 2},
+        {'kind': 'outfit_addon', 'look_type': 289, 'addon': 2},
+        {'kind': 'magic_effect', 'effect': 'CONST_ME_MAGIC_BLUE'},
+        {'kind': 'achievement', 'name': 'Demonbane'}, topic(0),
+    ], [guard('questline', 'eq', 23)], '296-315')
+    addon['reply'] = ['You have earned the final Demon Hunter addon.']
+    rules.append(addon)
     state = json.loads((root / 'content/quests/missions/quest-state.json').read_bytes())
-    wanted = {PREFIX + key for key in ('questline', 'mission01', *FLAGS)}
+    wanted = {PREFIX + key for key in ('questline', 'mission01', 'mission07', 'reward_door', *FLAGS)}
     tracks = [{**{key: track[key] for key in ('key', 'quest', 'initial', 'min', 'max')},
-               'sources': [cite('65-225')]} for quest in state['quests'] if quest['quest'] == QUEST
+               'sources': [cite('307-310' if track['key'] in {PREFIX + 'mission07', PREFIX + 'reward_door'} else '65-225')]} for quest in state['quests'] if quest['quest'] == QUEST
               for track in quest['tracks'] if track['key'] in wanted]
     if len(tracks) != len(wanted):
         raise ValueError('HENRICUS_TRACK_SET')

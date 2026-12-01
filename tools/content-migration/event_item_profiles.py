@@ -22,7 +22,7 @@ from build_world_change_layers import PREFIX as WORLD_LAYER_PREFIX
 from build_world_change_layers import REVISION as WORLD_LAYER_REVISION
 from project_reset_variants import SOURCE as RESET_VARIANT_SOURCE
 from project_reset_variants import variants as reset_variants
-from project_reset_variants import render_layers
+from world_change_layers import render_layers
 
 PATH = 'tools/content-schema/native-gameplay/event-item-profiles.json'
 ACTIONS = 'tools/content-schema/native-gameplay/event-item-actions.json'

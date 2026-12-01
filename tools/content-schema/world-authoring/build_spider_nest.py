@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+from world_change_layers import merge_rows, render_layers
+
 ROOT = Path(__file__).resolve().parents[3]
 DIRECTORY = ROOT / "content/encounters/world-changes"
 RECIPE_PATH = "tools/content-schema/world-authoring/spider-nest.json"
@@ -27,26 +29,16 @@ def project_layers(source):
     ]
 
 
-def donor_bytes(raw, source):
-    # Preserve and fingerprint the donor generator's bytes independently.
-    marker = f',\n    {{"key":"{source["open_layer"]}"'
-    original, separator, _ = raw.decode().partition(marker)
-    return (original + "\n  ]\n}\n").encode() if separator else raw
-
-
-def append_layers(raw, source):
-    original = donor_bytes(raw, source).decode()
-    append = ",\n" + ",\n".join(
-        "    " + json.dumps(layer, separators=(",", ":")) for layer in project_layers(source)
-    )
-    return (original.removesuffix("\n  ]\n}\n") + append
-            + '\n  ],\n  "encounters": ' + json.dumps([source], indent=2) + "\n}\n").encode()
+def project(document, root=ROOT):
+    source = recipe(root)
+    merge_rows(document, "layers", project_layers(source))
+    return merge_rows(document, "encounters", [source])
 
 
 def main():
     source = recipe(ROOT)
     path = DIRECTORY / "layers.json"
-    path.write_bytes(append_layers(path.read_bytes(), source))
+    path.write_text(render_layers(project(json.loads(path.read_bytes()))))
 
     path = DIRECTORY / "owner-catalogue.json"
     catalogue = json.loads(path.read_bytes())

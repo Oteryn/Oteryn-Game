@@ -4369,6 +4369,11 @@ def validate_callbacks(document):
         if callback["quest"] in callback.get("requires_completed_quests", []):
             raise ValueError("self-dependent reward completion " + callback["key"])
         storage = callback["storage"]
+        if callback.get("blessing_purchase") and (
+            storage[0]["minimum"] != storage[0]["maximum"]
+            or storage[0]["set"] != storage[0]["minimum"] + 1
+        ):
+            raise ValueError("invalid blessing purchase storage " + callback["key"])
         source, target = callback.get("carried_item"), callback.get("carried_target")
         if target is not None and (
             source is None
@@ -4379,11 +4384,42 @@ def validate_callbacks(document):
             or any({"item": item, "count": 1} not in callback["take"] for item in (source, target))
         ):
             raise ValueError("invalid carried quest recipe " + callback["key"])
+        creature = callback.get("creature_target") or ""
+        npc_tool = creature.startswith("oteryn:npc.")
+        corpse = callback.get("corpse_target") or {}
+        retained_tool = source is not None and {"item": source, "count": 1} in callback.get("present", [])
+        transform = corpse.get("transform")
+        if corpse and (
+            not creature.startswith("oteryn:creature.") or source is None
+            or callback.get("capture_creature")
+            or ((transform or corpse.get("advance_decay")) and (
+                callback.get("fresh_corpse") or callback["take"] or callback.get("give")
+                or not retained_tool
+            ))
+            or (transform and (
+                weighted or target or not any(state.get("preserve") for state in storage)
+                or transform["replacement"] == corpse["appearance"]
+                or sum(outcome["chance"] for outcome in transform["outcomes"]) != 100
+                or any(len(outcome["message"].encode("utf-8")) > 160
+                       or (outcome["effect"].get("reward") or {}).get("key_number") is not None
+                       for outcome in transform["outcomes"])
+            ))
+        ):
+            raise ValueError("invalid corpse quest tool " + callback["key"])
+        if npc_tool and not (
+            callback["npc"] == creature and not callback["keywords"] and not callback["take"]
+            and callback.get("give") is None and not callback.get("capture_creature")
+            and not corpse and retained_tool
+        ):
+            raise ValueError("invalid NPC quest tool " + callback["key"])
         if source is not None and (
             (
                 target is None
                 and not (
-                    (callback["take"] == [{"item": source, "count": 1}]
+                    npc_tool
+                    or (corpse and (corpse.get("advance_decay") or corpse.get("transform"))
+                        and not callback["take"] and retained_tool)
+                    or (callback["take"] == [{"item": source, "count": 1}]
                      and (callback.get("give") is None or callback.get("creature_target")))
                     or (callback.get("corpse_target") and callback.get("creature_target")
                         and not callback["take"]
@@ -4447,7 +4483,7 @@ def validate_callbacks(document):
             or counter["track"] in {r["track"] for r in callback.get("requires", [])}
         ):
             raise ValueError("invalid owned reward counter " + callback["key"])
-        value_guard = value_guard or (counter is not None and bool(storage or operations))
+        value_guard = value_guard or transform or (counter is not None and bool(storage or operations))
         if (
             len(all_keys) + int(counter is not None) > 16
             or len(all_keys) != len(set(all_keys))

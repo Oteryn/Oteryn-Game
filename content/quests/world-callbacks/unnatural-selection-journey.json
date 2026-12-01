@@ -78,7 +78,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You raise the skull to the lookout without reaching for the telescope."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:2-5",
@@ -124,7 +124,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You lift the skull for a glimpse of the elven town through the leaves."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:6-9",
@@ -170,7 +170,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "Thanita looks puzzled as you raise the skull for a look around."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:10-13",
@@ -216,7 +216,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You raise the skull again, accustomed to the curious looks by now."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:14-17",
@@ -299,7 +299,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You show the skull the view and hurry down before the sun burns you."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:18-38",
@@ -382,7 +382,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You show the skull the view and hurry down before the sun burns you."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:18-38",
@@ -450,7 +450,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You hold up the skull. The view will do after that climb."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:39-48",
@@ -496,7 +496,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You give the skull a view from high enough to satisfy Lazaran."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:49-52",
@@ -542,7 +542,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You hold up the skull at this accessible lookout. It will have to do."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:53-56",
@@ -588,7 +588,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You let the skull take in the snowy horizon before your fingers freeze."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:57-60",
@@ -634,7 +634,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You raise the skull at one of the highest points you have found."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:61-64",
@@ -680,7 +680,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
-        "player_speech": "The skull has seen this viewpoint."
+        "player_speech": "You finish with a view worthy of the Queen. Time to return to Lazaran."
       },
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua:65-68",
