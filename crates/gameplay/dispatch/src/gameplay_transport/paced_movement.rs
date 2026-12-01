@@ -99,6 +99,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             drop(permit);
             if !self.wait_source_boss_publication(session).await {
+                operator_event("event=step_rejected_source_boss_publication");
                 return (StepOutcome::rejected(), None);
             }
         };
@@ -614,6 +615,7 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
         "source_map",
         "dead",
         "lane",
+        "source_boss_publication",
         "pvp_locks",
         "stale_position",
         "pending_spell",
@@ -633,8 +635,8 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             .count(),
         1
     );
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 11);
-    assert_eq!(body.matches("operator_event(").count(), 11);
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 12);
+    assert_eq!(body.matches("operator_event(").count(), 12);
     Ok(())
 }
 

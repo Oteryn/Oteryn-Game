@@ -1033,59 +1033,100 @@ async fn two_player_encounter(
         barrier.1.notify_one();
         using_lever.await
     } else if matches!(case, Scenario::AdmissionAckLost) {
-        // A deferred constraint trigger runs at COMMIT, after the live stage.
-        sqlx::raw_sql(
-            "CREATE FUNCTION test_wait_source_boss_commit() RETURNS trigger LANGUAGE plpgsql AS $$
-             BEGIN PERFORM pg_advisory_xact_lock(46023); RETURN NEW; END $$;
-             CREATE CONSTRAINT TRIGGER test_wait_source_boss_commit
-             AFTER INSERT ON game_source_boss_admissions DEFERRABLE INITIALLY DEFERRED
-             FOR EACH ROW EXECUTE FUNCTION test_wait_source_boss_commit()",
-        ).execute(&h.pool).await?;
-        let mut blocker = h.pool.begin().await?;
-        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(46023)").execute(&mut *blocker).await?;
-        tokio::pin!(use_lever);
-        let observe = async {
-            super::boss_activity_fixtures::wait_for_blocked_query(&h.pool, pid).await?;
-            TestResult::Ok(tokio::time::timeout(
-                std::time::Duration::from_millis(250),
-                owner.observe_channel_entities(other),
-            ).await.is_ok_and(|entities| entities.is_some()))
-        };
-        let observed = tokio::select! {
-            outcome = &mut use_lever => return Err(format!(
-                "lever ended before its COMMIT wait: {:?}", outcome.disposition,
-            ).into()),
-            result = observe => result?,
-        };
-        assert!(observed, "entity observation must complete while COMMIT is blocked");
-        let permit = owner.spell_lane.try_acquire_unparked();
-        assert!(permit.is_some(), "the Channel lane stays free during boss COMMIT");
-        drop(permit);
-        let turn = owner.turn_actor(other, other_session, StepDirection::East);
-        tokio::pin!(turn);
-        let during_commit = std::future::poll_fn(|cx| {
-            std::task::Poll::Ready(std::future::Future::poll(turn.as_mut(), cx))
-        }).await;
-        assert!(during_commit.is_pending(), "the original TURN must wait for publication");
-        // Keep an ordinary owner turn open while the acknowledgement is lost
-        // and through the command's original one-second retry window.
-        let runtime = owner.runtime.lock().await;
-        blocker.rollback().await?;
-        tokio::select! {
-            outcome = &mut use_lever => return Err(format!(
-                "paid lever ended before the runtime was available: {:?}", outcome.disposition,
-            ).into()),
-            () = tokio::time::sleep(crate::gameplay_transport::COMMAND_HOLDER_WINDOW) => {}
-        }
-        drop(runtime);
-        let outcome = use_lever.await;
-        assert!(turn.await, "the original TURN must succeed after publication");
-        assert_eq!(
-            owner.runtime.lock().await.read_actor_position(other).map_err(debug)?.facing(),
-            Some(crate::foundation::MovementFacing::East),
-        );
-        outcome
+        use crate::gameplay_transport::connection::{ControllerBinding, FirstEntryOutcome};
+
+        let current = admissions.current_session_at(other_session).await?.0;
+        observer.item_fence = crate::gameplay_transport::item_fence_of(current);
+        let account_id: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(account_id) FROM game_durability_reconnect_sessions
+             WHERE game_session_id=encode($1,'hex')::uuid",
+        ).bind(other_session.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+        observer.controller = Some(ControllerBinding {
+            transport: current.current_transport().ok_or("STEP peer transport")?,
+            account_id: account_id.try_into().map_err(|_| "STEP peer account id")?,
+        });
+        observer.runtime_actor = Some(other);
+        observer.first_entry = FirstEntryOutcome::Positioned;
+        observer.continuity.connection_generation = current.current_connection_generation().get();
+        observer.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                owner.offered_capabilities(), &[6, 13],
+            ).ok_or("STEP peer capabilities")?;
+        let owner = &*owner;
+        Box::pin(super::source_boss_handoff_fixtures::with_step_peer(
+            owner, observer, async move |mut peer| {
+                // A deferred constraint trigger runs at COMMIT, after the live stage.
+                sqlx::raw_sql(
+                    "CREATE FUNCTION test_wait_source_boss_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+                     BEGIN PERFORM pg_advisory_xact_lock(46023); RETURN NEW; END $$;
+                     CREATE CONSTRAINT TRIGGER test_wait_source_boss_commit
+                     AFTER INSERT ON game_source_boss_admissions DEFERRABLE INITIALLY DEFERRED
+                     FOR EACH ROW EXECUTE FUNCTION test_wait_source_boss_commit()",
+                ).execute(&h.pool).await?;
+                let mut blocker = h.pool.begin().await?;
+                let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+                sqlx::query("SELECT pg_advisory_xact_lock(46023)").execute(&mut *blocker).await?;
+                tokio::pin!(use_lever);
+                let observe = async {
+                    super::boss_activity_fixtures::wait_for_blocked_query(&h.pool, pid).await?;
+                    TestResult::Ok(tokio::time::timeout(
+                        std::time::Duration::from_millis(250),
+                        owner.observe_channel_entities(other),
+                    ).await.is_ok_and(|entities| entities.is_some()))
+                };
+                let observed = tokio::select! {
+                    outcome = &mut use_lever => return Err(format!(
+                        "lever ended before its COMMIT wait: {:?}", outcome.disposition,
+                    ).into()),
+                    result = observe => result?,
+                };
+                assert!(observed, "entity observation must complete while COMMIT is blocked");
+                let permit = owner.spell_lane.try_acquire_unparked();
+                assert!(permit.is_some(), "the Channel lane stays free during boss COMMIT");
+                drop(permit);
+                let step = async {
+                    for command_id in observer.continuity.next_command_id..observer.continuity.next_command_id + 2 {
+                        let refused = peer.step(StepDirection::East).await?;
+                        assert_eq!(refused.command_id, command_id);
+                        assert_eq!(refused.status, oteryn_protocol_oteryn::CommandStatus::Rejected);
+                        assert_eq!(refused.disposition, StepDisposition::Rejected);
+                        assert_eq!(refused.step_wait_ms, 0);
+                        assert!(refused.world_spatial_delta.is_none());
+                    }
+                    TestResult::Ok(())
+                };
+                tokio::select! {
+                    outcome = &mut use_lever => return Err(format!(
+                        "lever ended before the party STEP refusals: {:?}", outcome.disposition,
+                    ).into()),
+                    result = step => result?,
+                }
+                let turn = owner.turn_actor(other, other_session, StepDirection::East);
+                tokio::pin!(turn);
+                let during_commit = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(std::future::Future::poll(turn.as_mut(), cx))
+                }).await;
+                assert!(during_commit.is_pending(), "the original TURN must wait for publication");
+                // Keep an ordinary owner turn open while the acknowledgement is lost
+                // and through the command's original one-second retry window.
+                let runtime = owner.runtime.lock().await;
+                blocker.rollback().await?;
+                tokio::select! {
+                    outcome = &mut use_lever => return Err(format!(
+                        "paid lever ended before the runtime was available: {:?}", outcome.disposition,
+                    ).into()),
+                    () = tokio::time::sleep(crate::gameplay_transport::COMMAND_HOLDER_WINDOW) => {}
+                }
+                drop(runtime);
+                let outcome = use_lever.await;
+                assert!(turn.await, "the original TURN must succeed after publication");
+                assert_eq!(
+                    owner.runtime.lock().await.read_actor_position(other).map_err(debug)?.facing(),
+                    Some(crate::foundation::MovementFacing::East),
+                );
+                Ok(outcome)
+            },
+        )).await?
     } else if matches!(case, Scenario::Abandonment) {
         super::boss_activity_fixtures::seed_contention_move(h).await?;
         let mut blocker = h.pool.begin().await?;

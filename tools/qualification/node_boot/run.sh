@@ -1024,6 +1024,7 @@ signal.signal(signal.SIGTERM, stop)
 events = {'serve_end', 'serve_command_end', 'command_guard_failed',
           'join_prepare_failed', 'listener_poll_slow', 'listener_connection_poll_slow',
           'pass_dropped', 'step_rejected_dawnport', 'step_rejected_source_map',
+          'step_rejected_source_boss_publication',
           'step_rejected_dead', 'step_rejected_lane', 'step_rejected_pvp_locks',
           'step_rejected_stale_position', 'step_rejected_pending_spell',
           'step_rejected_drome', 'step_rejected_movement', 'step_rejected_holder_busy',

@@ -531,14 +531,18 @@ fn primal_party_refusal_rejects_success_envelopes_without_replacing_confirmed_st
 #[test]
 fn busy_lever_reply_reopens_entry_for_outburst_and_hatred() -> Result<(), Box<dyn std::error::Error>>
 {
-    use oteryn_protocol_oteryn::boss_encounter::{
+    use oteryn_client_runtime::boss_encounter::{
         BossActivityRefusal, BossActivityReply, encode_boss_activity_reply,
     };
     let refusal = encode_boss_activity_reply(&BossActivityReply::Refused(
         BossActivityRefusal::ContentUnavailable,
-    ))?;
+    ))
+    .map_err(|error| format!("{error:?}"))?;
     for boss in ["oteryn:boss.outburst", "oteryn:boss.goshnar_s_hatred"] {
-        for payload in [b"busy".to_vec(), refusal.clone()] {
+        for (payload, feedback) in [
+            (b"busy".to_vec(), "Arena busy; retry"),
+            (refusal.clone(), "Arena content unavailable"),
+        ] {
             let mut panel = BossEncounterPanel {
                 selected: true,
                 ..Default::default()
@@ -555,7 +559,7 @@ fn busy_lever_reply_reopens_entry_for_outburst_and_hatred() -> Result<(), Box<dy
                     payload,
                 }
             ));
-            assert_eq!(panel.feedback, Some("Arena busy; retry"));
+            assert_eq!(panel.feedback, Some(feedback));
             assert_eq!(request(&mut panel, Intent::Enter), entry);
         }
     }
