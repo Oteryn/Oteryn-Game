@@ -205,6 +205,7 @@ mod tests {
             DeferReason::ActivityHeld,
             DeferReason::ActivityHandoff,
             DeferReason::ActivityReturn,
+            DeferReason::TimedEquipment,
             DeferReason::ItemEffects,
             DeferReason::FenceWait,
             DeferReason::FenceRefused,
