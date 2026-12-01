@@ -18,7 +18,7 @@ async fn elite(
     .await?;
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].1, CommandStatus::Accepted);
-    wire::full::decode_reply(&results[0].2).map_err(|error| debug(error).into())
+    wire::full::decode_reply(&results[0].2).map_err(debug)
 }
 
 async fn save(harness: &Harness, data: &rules::TaskBoardData) -> TestResult {
