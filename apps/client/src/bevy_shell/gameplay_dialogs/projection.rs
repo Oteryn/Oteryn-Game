@@ -227,6 +227,7 @@ pub(super) fn context_items(
         report,
         trade,
         browse,
+        marker,
         npc,
         player,
         attack,
@@ -293,6 +294,9 @@ pub(super) fn context_items(
     }
     if browse.is_some() {
         world.push((Item::entry("Browse Field"), Choice::Browse));
+    }
+    if marker.is_some() {
+        world.push((Item::entry("Add marker on this tile"), Choice::MarkTile));
     }
     if npc.is_some() {
         world.push((Item::entry("Talk"), Choice::Talk));

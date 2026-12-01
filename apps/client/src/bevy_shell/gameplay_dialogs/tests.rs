@@ -81,6 +81,7 @@ fn previous_generation_and_wrong_context_target_cannot_dispatch() -> Result {
             report: None,
             trade: None,
             browse: None,
+            marker: None,
             npc: None,
             player: None,
             attack: None,
@@ -119,6 +120,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         report: None,
         trade: None,
         browse: Some((tile, 0)),
+        marker: None,
         npc: None,
         player: Some("Bryn".into()),
         attack: Some(Box::new(AttackChoice {
@@ -178,6 +180,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         report: None,
         trade: None,
         browse: None,
+        marker: None,
         npc: None,
         player: None,
         attack: Some(Box::new(AttackChoice {

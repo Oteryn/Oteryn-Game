@@ -87,6 +87,44 @@ fn choose(app: &mut App, caption: &str) -> Result {
     Ok(())
 }
 #[test]
+fn world_tile_marker_opens_local_editor_at_clicked_tile_and_rejects_rebinding() -> Result {
+    let (mut app, mut commands, _) = app()?;
+    let tile = TileCoord::new(102, 99);
+    for rebind in [false, true] {
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .request_world_context(tile);
+        app.update();
+        if rebind {
+            app.world_mut()
+                .non_send_mut::<HostOwner>()
+                .play
+                .as_mut()
+                .ok_or("play")?
+                .view
+                .bind_minimap_world("beef");
+        }
+        choose(&mut app, "Add marker on this tile")?;
+        let owner = app.world().non_send::<HostOwner>();
+        assert!(!owner.dialogs.active());
+        let view = &owner.play.as_ref().ok_or("play")?.view;
+        assert_eq!(
+            view.take_minimap_marker_edit(),
+            (!rebind).then_some((102, 99, 7))
+        );
+        assert!(commands.try_recv().is_err());
+        app.update();
+    }
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .open_world_context(TileCoord::new(101, 100), true);
+    app.update();
+    assert!(app.world().non_send::<HostOwner>().dialogs.active());
+    assert!(choose(&mut app, "Add marker on this tile").is_err());
+    Ok(())
+}
+
+#[test]
 fn inspect_player_context_requests_equipment_and_opens_window() -> Result {
     let (mut app, mut commands, _) = app()?;
     app.world()
@@ -281,6 +319,7 @@ fn combined_menu_preserves_base_look_and_real_name_and_old_choices_cannot_replac
                 report: None,
                 trade: None,
                 browse: None,
+                marker: None,
                 npc: None,
                 player: Some("Visible player".into()),
                 attack: None,

@@ -41,6 +41,7 @@ enum Content {
         report: Option<Box<rule_violation::Target>>,
         trade: Option<(TileCoord, oteryn_session::EntityRef)>,
         browse: Option<(TileCoord, i16)>,
+        marker: Option<((i32, i32, i16), u64)>,
         npc: Option<(TileCoord, oteryn_session::EntityRef)>,
         /// The name of the clicked player other than the own character.
         player: Option<String>,
@@ -63,6 +64,7 @@ enum Choice {
     Report,
     Trade,
     Browse,
+    MarkTile,
     Talk,
     NpcTrade,
     Rotate,
@@ -161,6 +163,20 @@ impl HostOwner {
                 panel.selected && !panel.pending
             })
             .map(|play| (tile, play.view.satellite_player().2));
+        let marker = self.play.as_ref().and_then(|play| {
+            let floor = play.view.satellite_player().2;
+            (!from_row
+                && !play.view.gameplay_input_blocked(&play.link)
+                && u16::try_from(tile.x).is_ok()
+                && u16::try_from(tile.y).is_ok()
+                && (0..=15).contains(&floor))
+            .then(|| {
+                (
+                    (tile.x, tile.y, floor),
+                    play.view.minimap_binding_generation(),
+                )
+            })
+        });
         let npc = npc::target(self, tile).map(|entity| (tile, entity));
         let player = self
             .play
@@ -187,6 +203,7 @@ impl HostOwner {
                 || report.is_some()
                 || inspection.is_some()
                 || trade.is_some()
+                || marker.is_some()
                 || browse.is_some())
         {
             self.dialogs.open(
@@ -198,6 +215,7 @@ impl HostOwner {
                     report,
                     trade,
                     browse,
+                    marker,
                     npc,
                     player,
                     attack,
@@ -249,6 +267,7 @@ impl HostOwner {
                     report: None,
                     trade: None,
                     browse: None,
+                    marker: None,
                     npc: None,
                     player: None,
                     attack,
@@ -295,6 +314,19 @@ impl HostOwner {
             return self.choose_channel_switch(request, choice);
         }
         match (request.content, choice) {
+            (
+                Content::Context {
+                    marker: Some((at, binding)),
+                    ..
+                },
+                Choice::MarkTile,
+            ) => {
+                !self.modal_active()
+                    && self.play.as_ref().is_some_and(|play| {
+                        !play.view.gameplay_input_blocked(&play.link)
+                            && play.view.request_minimap_marker_edit(at, binding)
+                    })
+            }
             (
                 Content::Context {
                     inspection: Some((tile, entity)),
