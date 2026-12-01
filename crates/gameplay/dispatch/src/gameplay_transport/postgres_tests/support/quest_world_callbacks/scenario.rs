@@ -274,23 +274,16 @@ fn scenario_case(
         demon_helmet::start(name)?
     } else if calassa {
         Position { y: trigger.y - 1, ..trigger }
-    } else if cartography {
-        trigger
-    } else if cursed_crystal_vortex {
+    } else if cartography || cursed_crystal_vortex {
         trigger
     } else if erayo || tinder_ice {
         Position { x: trigger.x + 1, ..trigger }
-    } else if inquisition_ward {
+    } else if inquisition_ward || yakchal || orcsoberfest {
         Position {
             y: trigger.y - 1,
             ..trigger
         }
-    } else if yakchal {
-        Position { y: trigger.y - 1, ..trigger }
-    } else if orcsoberfest {
-        Position { y: trigger.y - 1, ..trigger }
     } else if vampire_coffin {
-
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
         let reverse = if name.ends_with("-climb") {
