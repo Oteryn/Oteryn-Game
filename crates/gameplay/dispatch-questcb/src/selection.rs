@@ -1,6 +1,4 @@
 //! Source selection and native placement matching for quest callbacks.
-#[cfg(test)]
-use crate::content;
 use crate::{durability, foundation, map};
 use durability::quest_world_callback::may_debit;
 use foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition};
