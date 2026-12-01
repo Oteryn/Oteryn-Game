@@ -36,7 +36,7 @@ pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpd
 
 /// The instants of the talk intents of the last second of one session.
 type RecentIntents = VecDeque<u64>;
-mod bank_balance;
+use oteryn_gameplay_dispatch_npccmd::bank_balance;
 mod bank_dialogue;
 mod bank_robbery;
 #[path = "benevola.rs"]
@@ -44,7 +44,7 @@ mod benevola;
 mod cake;
 mod cake_brutus;
 pub(super) mod catalogue;
-mod catalogue_track_mutation;
+use oteryn_gameplay_dispatch_npccmd::catalogue_track_mutation;
 mod classic_quests;
 mod coin_exchange;
 mod dark_trails;
@@ -63,14 +63,13 @@ mod liquid_black;
 mod magic_effects;
 mod marriage;
 mod monk;
-mod mordecai_shop;
+use oteryn_gameplay_dispatch_npccmd::mordecai_shop;
 mod npc_item_exchanges;
 mod planegazer_finale;
 mod premium_purchase;
 mod quest_dialogue;
 mod quest_shop;
 pub(super) mod reward_callbacks;
-pub use reward_callbacks::validate_quest_reward_offers;
 mod reward_facts;
 mod seasonal;
 pub(super) mod service_context;
@@ -289,7 +288,7 @@ impl NpcConversations {
     }
 
     pub fn bank_reply(intent: &NpcTalkIntent, line: String) -> NpcTalkOutcome {
-        Self::reply_with_state(intent, line, NpcConversationState::Open)
+        oteryn_gameplay_dispatch_npccmd::bank_reply(intent, line)
     }
 
     pub(super) fn reply_with_state(
@@ -297,16 +296,7 @@ impl NpcConversations {
         line: String,
         state: NpcConversationState,
     ) -> NpcTalkOutcome {
-        NpcTalkOutcome {
-            unknown: false,
-            inventory_changed: false,
-            disposition: NpcIntentDisposition::Ok,
-            conversation: Some(NpcConversation {
-                open: Some((intent.npc_actor, state)),
-                lines: vec![line],
-            }),
-            window: None,
-        }
+        oteryn_gameplay_dispatch_npccmd::reply_with_state(intent, line, state)
     }
 
     /// The session is retired: its rate window goes with it. The conversation itself lives in

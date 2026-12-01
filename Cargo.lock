@@ -5222,6 +5222,7 @@ dependencies = [
  "oteryn-gameplay-combat-rules",
  "oteryn-gameplay-content",
  "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-dispatch-npccmd",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
  "oteryn-gameplay-economy",
@@ -5273,6 +5274,22 @@ dependencies = [
  "oteryn-protocol-oteryn",
  "serde",
  "tokio",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-npccmd"
+version = "0.1.0"
+dependencies = [
+ "oteryn-gameplay-content",
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-domain",
+ "oteryn-gameplay-durability",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-npc",
+ "oteryn-gameplay-quests",
+ "oteryn-protocol-oteryn",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

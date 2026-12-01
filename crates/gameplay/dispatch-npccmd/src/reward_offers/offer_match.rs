@@ -22,13 +22,13 @@ const TRAVORA_SELLERS: &[&str] = &[
 ];
 
 impl Offer {
-    pub(super) fn matches_npc(&self, npc: &str) -> bool {
+    pub fn matches_npc(&self, npc: &str) -> bool {
         self.npc == npc
             || self.shared_with.as_deref() == Some(npc)
             || (self.shared_travora_ticket_dialogue && TRAVORA_SELLERS.contains(&npc))
     }
 
-    pub(super) fn valid_travora_sharing(&self) -> bool {
+    pub fn valid_travora_sharing(&self) -> bool {
         !self.shared_travora_ticket_dialogue
             || (self.npc == "oteryn:npc.captain_breezelda"
                 && self.shared_with.is_none()
@@ -46,7 +46,7 @@ impl Offer {
                 })
     }
 
-    pub(super) fn matches_keyword(&self, text: &str) -> bool {
+    pub fn matches_keyword(&self, text: &str) -> bool {
         if self
             .exclude_keywords
             .iter()
@@ -70,7 +70,7 @@ impl Offer {
         }
     }
 
-    pub(super) fn admits(
+    pub fn admits(
         &self,
         npc: &str,
         topic: u16,
@@ -100,9 +100,9 @@ impl Offer {
     }
 }
 
-pub(super) fn rafzan_offers() -> Option<Offers> {
+pub fn rafzan_offers() -> Option<Offers> {
     let rows: Offers = serde_json::from_str(include_str!(
-        "../../../../../../../content/quests/npc-offers/m13-guardcatcher.json"
+        "../../../../../content/quests/npc-offers/m13-guardcatcher.json"
     ))
     .ok()?;
     (rows.schema == 1).then_some(rows)
