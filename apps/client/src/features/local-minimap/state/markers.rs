@@ -53,6 +53,15 @@ impl Marker {
     ];
 }
 
+#[cfg(bevy_shell)]
+impl crate::play::PlayView {
+    pub(crate) fn minimap_marker_edit_position(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
+        let map = lock(&self.minimap);
+        map.marker_at_pixel(x, y)
+            .or_else(|| map.position(x / TILE_PX as i32, y / TILE_PX as i32))
+    }
+}
+
 impl Minimap {
     /// Project local icons in saved order, with later marks drawn on top.
     pub(crate) fn projected_markers(&self) -> impl DoubleEndedIterator<Item = (&Marker, [i32; 2])> {
