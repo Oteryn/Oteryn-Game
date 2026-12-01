@@ -1541,14 +1541,39 @@ fn fifth_outpost_accepts_a_delivery_sentence() -> Result<(), String> {
 
 #[cfg(test)]
 #[test]
-fn q5_chondur_dispatch_admits_the_source_shaman_hand_ins() -> Result<(), String> {
+fn q5_chondur_source_shaman_hand_ins_stay_held_until_counterspell_is_live() -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct ShamanCallbacks {
+        callbacks: Vec<reward_callbacks::RewardCallback>,
+    }
+
     let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
     let catalogue = state.catalogue();
-    let callbacks = reward_callbacks::offered_for(catalogue)?;
-    let offers = offers::embedded().ok_or("embedded offers")?;
+    let ShamanCallbacks { callbacks } = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/npc-callbacks/shaman-outfits.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let offers: Offers = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/npc-offers/shaman-outfits.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let live_callbacks = reward_callbacks::offered_for(catalogue)?;
+    assert_eq!(callbacks.len(), 4);
+    for callback in &callbacks {
+        assert!(
+            catalogue.transition(&callback.key).is_none(),
+            "{}",
+            callback.key
+        );
+        assert!(!live_callbacks.iter().any(|row| row.key == callback.key));
+    }
+    let live_offers = offers::embedded().ok_or("embedded offers")?;
     let npc = "oteryn:npc.chondur";
     let stage = "oteryn:quest-progress/quest/u7_8/shaman_outfits/addon_staff_mask";
+    assert!(!live_offers.offers.iter().any(|offer| {
+        offer.matches_npc(npc) && offer.storage.iter().any(|gate| gate.track == stage)
+    }));
     for (topic, step, prompt, addon, mission, expected) in [
         (5, 1, "mandrake", 2, "mission_staff", [(3002, 5), (5014, 1)]),
         (

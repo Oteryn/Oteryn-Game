@@ -1,4 +1,8 @@
-"""Chondur's source staff and mask commissions."""
+"""Held source commissions for Chondur's staff and mask.
+
+Publish both shards only once the live Shattered Isles route can earn the
+Counterspell prerequisite. The generated rows are retained for validation.
+"""
 
 REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
 SOURCE = f"crystal:{REVISION}:data-global/npc/chondur.lua"
