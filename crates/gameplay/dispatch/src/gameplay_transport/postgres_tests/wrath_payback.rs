@@ -2,14 +2,13 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{
-    ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, MovementLocalPosition,
+    ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef,
     OwnerDamageCommand,
 };
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
-use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use std::sync::{Arc, atomic::Ordering};
@@ -25,34 +24,22 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
             reset();
             let h = Harness::create_with_admission_seed(admin, "wrath_payback", true, false).await?;
             prepare_current_session(&h).await?;
-            let mut callback = super::quest_world_callbacks_fixtures::callback("authored-wrath-payback")?;
-            let origin = callback.selector.position.ok_or("lever")?;
-            // Translate the authored geometry to the fixture's map frame.
-            let translate = |at: Position| -> TestResult<Position> {
-                Ok(Position {
-                    x: u16::try_from(i32::from(at.x) - i32::from(origin.x) + 100)?,
-                    y: u16::try_from(i32::from(at.y) - i32::from(origin.y) + 101)?,
-                    floor: at.floor + 2,
-                })
-            };
-            let trigger = translate(origin)?;
-            callback.selector.position = Some(trigger);
-            callback.selector.ordinal = Some(1);
-            let encounter = callback.effects.encounter.as_mut().ok_or("encounter")?;
-            encounter.room_min = translate(encounter.room_min)?;
-            encounter.room_max = translate(encounter.room_max)?;
-            for monster in &mut encounter.monsters {
-                monster.position = translate(monster.position)?;
-            }
-            let group = encounter.group_lease.as_mut().ok_or("group lease")?;
-            group.staging_min = translate(group.staging_min)?;
-            group.staging_max = translate(group.staging_max)?;
-            group.arrival = translate(group.arrival)?;
+            let callback = super::quest_world_callbacks_fixtures::callback("authored-wrath-payback")?;
+            let trigger = callback.selector.position.ok_or("lever")?;
+            let ordinal = u8::try_from(callback.selector.ordinal.ok_or("lever ordinal")?)?;
+            let encounter = callback.effects.encounter.as_ref().ok_or("encounter")?;
+            let group = encounter.group_lease.as_ref().ok_or("group lease")?;
+            let start = super::quest_world_callbacks_fixtures::local(
+                oteryn_gameplay_quests::quest::world_callbacks::Position { y: trigger.y - 1, ..trigger },
+            );
             let arrival = group.arrival;
             let lease_us = u64::from(group.duration_ms) * 1000;
             let forms = group.boss_forms.clone();
             let monster_count = encounter.monsters.len();
-            let world = super::quest_world_callbacks_fixtures::world_with_cells(&callback, trigger, &[arrival])?;
+            let world = super::quest_world_callbacks_fixtures::world_cells(
+                &callback, trigger, callback.selector.appearance.ok_or("lever appearance")?,
+                ordinal, &[], &[], None, &[arrival],
+            )?;
             let mut deps = Dependencies::new()?;
             let (controller, activated) =
                 super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -72,9 +59,9 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                     frame,
                     world.map_revision_digest(),
                     crate::content::NativeEntryStart {
-                        x: 100,
-                        y: 100,
-                        floor: 7,
+                        x: start.x,
+                        y: start.y,
+                        floor: start.floor,
                     },
                 )
                 .ok_or("bundle room")?;
@@ -85,7 +72,7 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                 generation.identity().client_artifact_digest(),
                 frame,
                 world.map_revision_digest(),
-                (100, 100, 7),
+                (start.x, start.y, start.floor),
             );
             let mut runtime = ChannelRuntimeV1::from_committed_assignment(
                 deps.admitted.world_id,
@@ -106,11 +93,7 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
             runtime
                 .initialize_pinned_test_position(
                     deps.actor,
-                    MovementLocalPosition {
-                        x: 100,
-                        y: 100,
-                        floor: 7,
-                    },
+                    start,
                 )
                 .map_err(debug)?;
             native
@@ -133,14 +116,6 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                     .catalogue()
                     .clone(),
             ));
-            assert!(
-                owner
-                    .states
-                    .quest_callbacks
-                    .fixture
-                    .set(vec![callback.clone()])
-                    .is_ok()
-            );
             let mut admitted = deps.admitted;
             admitted.runtime_actor = Some(deps.actor);
             admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -208,7 +183,7 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                     .await
             );
 
-            let key = oteryn_world_bundle::bundle::placement_key(trigger.floor, trigger.x, trigger.y, 1)
+            let key = oteryn_world_bundle::bundle::placement_key(trigger.floor, trigger.x, trigger.y, ordinal)
                 .ok_or("lever key")?;
             let mut placement = world.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
@@ -261,7 +236,7 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                 let expected = runtime.read_actor_position(deps.actor).map_err(debug)?;
                 let proof = crate::map::floor::prepare_quest_callback_teleport(
                     &runtime, &cells, deps.actor, session, expected,
-                    MovementLocalPosition { x: 100, y: 100, floor: 7 }, false, &closed,
+                    start, false, &closed,
                 ).map_err(debug)?;
                 runtime.commit_source_step(proof).map_err(debug)?;
             }
@@ -290,7 +265,7 @@ async fn kill(
 ) -> TestResult {
     let queue = owner.states.attack.lock().await.kills().clone();
     let mut runtime = owner.runtime.lock().await;
-    let states = owner.states.spell_states.lock().await;
+    let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let lease = runtime
         .bound_attacker_lease(actor, admitted.game_session_id)

@@ -113,7 +113,7 @@ pub(super) async fn exercise(
                     })
                 })
         );
-        let mut spells = owner.states.spell_states.lock().await;
+        let mut spells = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         let state = spells
             .get_mut(&runtime, actor, session)
             .ok_or("live actor pools")?;
@@ -168,7 +168,7 @@ pub(super) async fn exercise(
 
     {
         let runtime = owner.runtime.lock().await;
-        let mut spells = owner.states.spell_states.lock().await;
+        let mut spells = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
         spells
             .get_mut(&runtime, actor, session)
             .ok_or("returned actor pools")?
@@ -202,7 +202,7 @@ async fn current(
     session: crate::foundation::GameSessionId,
 ) -> TestResult<(crate::foundation::MovementLocalPosition, u32)> {
     let runtime = owner.runtime.lock().await;
-    let spells = owner.states.spell_states.lock().await;
+    let spells = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
     let before = runtime
         .read_actor_position(actor)
         .map_err(debug)?

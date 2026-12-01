@@ -1,5 +1,5 @@
 //! The authored USE, opposing forces, native kill queue and Character writer.
-use super::cwarlock::{kill, tick, use_lever};
+use super::encounter_command_fixtures::{kill, tick, use_lever};
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, MovementLocalPosition};
@@ -224,13 +224,13 @@ fn scenario(victory: bool) -> TestResult {
                 kill(&owner, &admitted, *actor, key, command).await?;
                 command += 1;
             }
-            tick(&owner, admitted_at + 1).await;
+            tick(&owner, admitted_at + 1).await?;
             let current = actors(&owner).await?;
             if victory {
                 let boss = current.iter().find(|(_, key)| key == &skirmish.boss.creature)
                     .ok_or("victory did not publish a boss")?.0;
                 assert!(current.iter().any(|(_, key)| key == &skirmish.escort.creature));
-                tick(&owner, admitted_at + 2).await;
+                tick(&owner, admitted_at + 2).await?;
                 assert_eq!(actors(&owner).await?, current, "the boss wave publishes once");
                 kill(&owner, &admitted, boss, &skirmish.boss.creature, command).await?;
                 assert_eq!(owner.drain_kill_rewards(admitted.game_session_id).await,

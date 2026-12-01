@@ -104,7 +104,7 @@ fn scenario_case(
     } else {
         name
     };
-    let foolish_basket = name == super::super::what_a_foolish_quest::BASKET;
+    let foolish_basket = name == super::super::what_a_foolish_quest_fixtures::BASKET;
     let classic_access = super::super::classic_quest_parity_fixtures::access(name);
     let classic_ice = classic_access.is_some_and(|access|
         super::super::classic_quest_parity_fixtures::ICE_DELIVERY.contains(&access.name)
@@ -114,7 +114,7 @@ fn scenario_case(
     let ring_offering =
         name == "m07-ring-offering" || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
     let tower_defence = name == super::super::tower_defence_journey_fixtures::NAME;
-    use super::super::too_hot_finale;
+    use super::super::too_hot_finale_fixtures as too_hot_finale;
     let too_hot_finale = name == too_hot_finale::NAME;
     let too_hot_research = name == super::super::too_hot_research_fixtures::NAME;
     let m07_too_hot = name.starts_with("m07/too-hot-column-") || too_hot_research;
@@ -138,6 +138,8 @@ fn scenario_case(
     use super::super::gravedigger_amphora_fixtures as drefia;
     let gravedigger = name == drefia::NAME;
     let qm47 = name == "barbarian-test-mead-native";
+    use super::super::retained_dive_fixtures;
+    let retained_dive = retained_dive_fixtures::dive(name);
     let sea_serpent_telescope = name == "sea-serpent-telescope";
     use super::super::q115_druid_griffinclaw_fixtures as q115_druid_griffinclaw;
     let griffinclaw = name == q115_druid_griffinclaw::NAME;
@@ -207,7 +209,7 @@ fn scenario_case(
     let kroazur = name == "threatened-dreams-kroazur-entry";
     let native_crop = hot_cuisine_books || liquid_black || pinned_qc_world
         || kroazur
-        || sea_serpent_telescope
+        || sea_serpent_telescope || retained_dive.is_some()
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -270,7 +272,9 @@ fn scenario_case(
         || demon_access;
     let cartography = name == super::super::cartography_101_fixtures::NAME;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
-    let start = if demon_access {
+    let start = if let Some(dive) = retained_dive {
+        dive.start
+    } else if demon_access {
         demon_helmet::start(name)?
     } else if calassa {
         Position { y: trigger.y - 1, ..trigger }
@@ -923,7 +927,7 @@ fn scenario_case(
     let world = if orcsoberfest {
         world(&callback, trigger)?
     } else if blood_brothers {
-        super::super::blood_brothers::world(&callback, trigger)?
+        super::super::blood_brothers_fixtures::world(&callback, trigger)?
     } else if cartography {
         super::super::cartography_101_fixtures::world()?
     } else if yakchal {
@@ -1019,9 +1023,9 @@ fn scenario_case(
             floor: -10,
         });
         super::world_with_cells(&callback, trigger, &cells)?
-    } else if name == super::super::isle_of_evil_corpse_claims::NAME {
+    } else if name == super::super::isle_of_evil_corpse_claims_fixtures::NAME {
         super::world_with_cells(
-            &callback, trigger, &super::super::isle_of_evil_corpse_claims::cells(trigger),
+            &callback, trigger, &super::super::isle_of_evil_corpse_claims_fixtures::cells(trigger),
         )?
     } else if matches!(
         name,
@@ -1532,6 +1536,8 @@ fn scenario_case(
                 name,
                 generation.native_gameplay().ok_or("M03 native policies")?,
             )?
+        } else if let Some(dive) = retained_dive {
+            dive.world(generation.native_gameplay().ok_or("native dive policies")?)?
         } else if sea_serpent_telescope {
             use crate::map::overlay::TilePos;
             let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
@@ -2625,7 +2631,10 @@ fn scenario_case(
                 }).map(|entry| entry.completed),
                 opened.then_some(false),
             );
-            return Ok(());
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         } else if cursed_crystal_vortex {
             Box::pin(super::vortex::exercise(
                 &owner, &mut admitted, &h, trigger,
@@ -2738,8 +2747,10 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
-        } else if matches!(name, "sea-serpent-dive-north" | "sea-serpent-telescope") {
-            Box::pin(super::super::sea_serpent_fixtures::exercise(&owner, &mut admitted, &h, &callback)).await?;
+        } else if let Some(dive) = retained_dive {
+            Box::pin(dive.exercise(&owner, &mut admitted, &h)).await?;
+        } else if sea_serpent_telescope {
+            Box::pin(super::super::sea_serpent_fixtures::exercise_telescope(&owner, &mut admitted, &h, &callback)).await?;
         } else if gravedigger {
             Box::pin(drefia::exercise(&mut owner, &mut admitted, &h, &callback)).await?;
         } else if qm47 {
@@ -3473,8 +3484,8 @@ fn scenario_case(
             super::super::questpc7_smith_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "qengine-rewards-hot-corpses" {
             super::super::questpc7_hot_corpses_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
-        } else if name == super::super::isle_of_evil_corpse_claims::NAME {
-            Box::pin(super::super::isle_of_evil_corpse_claims::exercise(
+        } else if name == super::super::isle_of_evil_corpse_claims_fixtures::NAME {
+            Box::pin(super::super::isle_of_evil_corpse_claims_fixtures::exercise(
                 &mut owner, &mut admitted, &h, trigger,
             )).await?;
         } else if name == "qengine-rewards-goblin-slug" {
@@ -3566,9 +3577,9 @@ fn scenario_case(
             super::super::questpc7_outfit_items_fixtures::exercise(&mut owner, &mut admitted, &h, name)
                 .await?;
         } else if foolish_basket && variant == "bozo" {
-            super::super::what_a_foolish_quest::exercise_bozo(&mut owner, &mut admitted, &h).await?;
+            super::super::what_a_foolish_quest_fixtures::exercise_bozo(&mut owner, &mut admitted, &h).await?;
         } else if foolish_basket {
-            super::super::what_a_foolish_quest::exercise(&mut owner, &mut admitted, &h, &callback).await?;
+            super::super::what_a_foolish_quest_fixtures::exercise(&mut owner, &mut admitted, &h, &callback).await?;
         } else if name == "l1-warmaster-wardrobe" {
             super::super::questpc7_world_outfit_fixtures::exercise(
                 &mut owner,
@@ -3977,7 +3988,7 @@ fn scenario_case(
             let map = owner.bundle_map().ok_or("Waterfall Cliff map")?;
             assert!(map.facts.movement_effects_since(0).is_empty());
         } else if beregar_foundation {
-            Box::pin(super::super::beregar_railway::exercise_foundation(
+            Box::pin(super::super::beregar_railway_fixtures::exercise_foundation(
                 &mut owner, &mut admitted, &h, fence, &callback, trigger,
             )).await?;
         } else if outfit_world
@@ -4240,7 +4251,7 @@ fn scenario_case(
             ))
             .await?;
         } else if name.starts_with("banshees-fourth-seal") {
-            Box::pin(super::super::banshees_fourth_seal::exercise(
+            Box::pin(super::super::banshees_fourth_seal_fixtures::exercise(
                 &owner, &mut admitted, &h, &callback, origin, name.ends_with("-splash"),
             )).await?;
         } else if matches!(
@@ -4298,7 +4309,7 @@ fn scenario_case(
             ))
             .await?;
         } else if blood_brothers {
-            Box::pin(super::super::blood_brothers::exercise(
+            Box::pin(super::super::blood_brothers_fixtures::exercise(
                 &mut owner, &mut admitted, &h, &callback, trigger,
             )).await?;
         } else if callback.item_on_target.is_some()

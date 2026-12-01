@@ -96,6 +96,13 @@ fn outlaw_camp_power_switches_commit_ground_custody_and_scene() -> TestResult {
 }
 
 async fn journey(admin: String, power_only: bool) -> TestResult {
+    let h = Harness::create_with_admission_seed(admin, "outlaw_camp_journey", false, false).await?;
+    let result = exercise_journey(&h, power_only).await;
+    h.cleanup().await?;
+    result
+}
+
+async fn exercise_journey(h: &Harness, power_only: bool) -> TestResult {
     use oteryn_gameplay_quests::quest::{
         loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
     };
@@ -115,8 +122,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
             .ok_or("canonical Outlaw Treasure journal")?,
     )?;
     let log = QuestLogLines::new(journal).ok_or("quest log bounds")?;
-    let h = Harness::create_with_admission_seed(admin, "outlaw_camp_journey", false, false).await?;
-    let request = prepare_current_session(&h).await?;
+    let request = prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -232,7 +238,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = Some(fence);
 
-    let mut owner = deps.owner(&h, &authority);
+    let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     owner.quest_catalogue = Some(Arc::clone(&catalogue));
     owner.quest_log_content = Some(log.clone());
@@ -244,7 +250,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
     super::questpc8_magic_sword_fixtures::raise_level(&owner, &admitted, 45, 201).await?;
-    assert_snapshot(&h, &owner, &admitted, &[], (0, 0, false)).await?;
+    assert_snapshot(h, &owner, &admitted, &[], (0, 0, false)).await?;
 
     if power_only {
         return power_switches(&mut owner, &mut admitted).await;
@@ -280,7 +286,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
             _ => &[3301, 3302, 3303][..],
         };
         assert_snapshot(
-            &h,
+            h,
             &owner,
             &admitted,
             keys,
@@ -304,7 +310,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
         MINE,
         "the guarded entrance reaches the mine"
     );
-    assert_snapshot(&h, &owner, &admitted, &keys, (1, 1, false)).await?;
+    assert_snapshot(h, &owner, &admitted, &keys, (1, 1, false)).await?;
 
     let door = target(
         &owner,
@@ -315,7 +321,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
         use_object(&mut owner, &mut admitted, command, &door).await?,
         UseDisposition::Locked
     );
-    assert_snapshot(&h, &owner, &admitted, &keys, (1, 1, false)).await?;
+    assert_snapshot(h, &owner, &admitted, &keys, (1, 1, false)).await?;
     let oven = super::quest_world_callbacks_fixtures::callback("outlaw-camp-oven")?;
     assert_eq!(
         use_lever(&mut owner, &mut admitted, &oven).await?,
@@ -350,10 +356,10 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
     position_actor(&owner, &admitted, MINE).await?;
     let keys = [3301, 3302, 3303, 3304];
     unlock(&mut owner, &mut admitted, door).await?;
-    assert_snapshot(&h, &owner, &admitted, &keys, (1, 1, false)).await?;
+    assert_snapshot(h, &owner, &admitted, &keys, (1, 1, false)).await?;
     step(&mut owner, &mut admitted, North).await?;
     assert_eq!(actor_cell(&owner, &admitted).await?, PASSAGE);
-    assert_snapshot(&h, &owner, &admitted, &keys, (2, 1, false)).await?;
+    assert_snapshot(h, &owner, &admitted, &keys, (2, 1, false)).await?;
 
     let chest = target(&owner, placement_key(CHEST, 2).ok_or("treasure placement")?)?;
     let command = admitted.continuity.next_command_id;
@@ -361,7 +367,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
         use_object(&mut owner, &mut admitted, command, &chest).await?,
         UseDisposition::Committed
     );
-    assert_snapshot(&h, &owner, &admitted, &keys, (3, 1, true)).await?;
+    assert_snapshot(h, &owner, &admitted, &keys, (3, 1, true)).await?;
     let commands = std::mem::take(
         &mut Arc::get_mut(&mut owner.states)
             .ok_or("isolated Outlaw owner state")?
@@ -371,7 +377,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
 
     // Reload the durable quest copy while retaining the Channel's command stream.
     // The reconnecting client resends the original command after losing its reply.
-    let mut reconnect = deps.owner(&h, &authority);
+    let mut reconnect = deps.owner(h, &authority);
     reconnect.active_generation = Some(generation);
     reconnect.quest_catalogue = Some(catalogue);
     reconnect.quest_log_content = Some(log);
@@ -386,13 +392,13 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
         use_object(&mut reconnect, &mut admitted, command, &chest).await?,
         UseDisposition::Committed
     );
-    assert_snapshot(&h, &reconnect, &admitted, &keys, (3, 1, true)).await?;
+    assert_snapshot(h, &reconnect, &admitted, &keys, (3, 1, true)).await?;
     let fresh_command = admitted.continuity.next_command_id;
     assert_eq!(
         use_object(&mut reconnect, &mut admitted, fresh_command, &chest).await?,
         UseDisposition::Rejected
     );
-    assert_snapshot(&h, &reconnect, &admitted, &keys, (3, 1, true)).await?;
+    assert_snapshot(h, &reconnect, &admitted, &keys, (3, 1, true)).await?;
 
     let cmd = admitted.continuity.next_command_id;
     let result = wire(

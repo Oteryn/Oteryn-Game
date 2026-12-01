@@ -174,7 +174,7 @@ pub(super) async fn publish_creature_death(
             )
             .map_err(debug)?;
         let phase_states = if creature == "oteryn:creature.king_zelos" {
-            Some(owner.states.spell_states.lock().await)
+            Some(owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?)
         } else {
             None
         };

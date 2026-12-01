@@ -191,7 +191,7 @@ fn scenario(qualified: bool) -> TestResult {
                 let queue = owner.states.attack.lock().await.kills().clone();
                 {
                     let mut runtime = owner.runtime.lock().await;
-                    let states = owner.states.spell_states.lock().await;
+                    let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
                     let census = runtime.positioned_melee_census().map_err(debug)?;
                     let death_target = |key: &str| -> TestResult<Vec<_>> {
                         Ok(census.iter().map(|entry| entry.0).filter(|actor| {

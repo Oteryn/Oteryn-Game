@@ -17,7 +17,7 @@ fn worldchg_ordered_use_postgres_fifth_jar_and_replay() -> fixture::TestResult {
                 .map_err(fixture::debug)?
                 .block_on(async {
                     let h =
-                        fixture::Harness::create(admin, "ordered_world_change_use", false).await?;
+                        fixture::Harness::create_with_admission_seed(admin, "ordered_world_change_use", false, false).await?;
                     let result = exercise(&h).await;
                     h.cleanup().await?;
                     result
@@ -59,10 +59,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
             .await?,
         None
     );
-    sqlx::query("INSERT INTO game_durability_fresh_admission_receipts SELECT decode('01'||repeat('00',32),'hex'),game_session_id,account_id,character_id,world_id,runtime_scope_channel_id,character_lease_generation,scope_ownership_generation,1,current_transport_ref,1,'{}',1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid ON CONFLICT DO NOTHING")
-        .bind(fence.game_session_id.as_bytes().as_slice()).execute(&h.pool).await?;
-    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=2,control_loss_epoch=NULL,original_grace_deadline=NULL,predecessor_generation=NULL,fresh_replay_key=decode('01'||repeat('00',32),'hex') WHERE game_session_id=encode($1,'hex')::uuid")
-        .bind(fence.game_session_id.as_bytes().as_slice()).execute(&h.pool).await?;
+    super::engnpc2_live_transport::fresh(h).await?;
     let attempt = |reference, step| {
         h.root
             .use_mummy_jar(&authority, &h.node, fence, 1, reference, step)

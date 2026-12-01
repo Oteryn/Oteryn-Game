@@ -1,19 +1,15 @@
 //! CWARLOCK: real production lever USE, native lethal queue, shared encounter tick, PG receipts.
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
-use crate::foundation::{
-    ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, MovementLocalPosition,
-    OwnerDamageCommand,
-};
-use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
-};
+use super::encounter_command_fixtures::{kill, tick, use_lever};
+use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_encounters::bosses::phase_controller::court_warlock::{
     self as phases, WARLOCK,
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, court_warlock as source};
-use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 use std::sync::Arc;
 
 #[test]
@@ -441,7 +437,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     },
                 )
                 .await?;
-                tick(&owner, began).await;
+                tick(&owner, began).await?;
                 owner.clock_origin = owner
                     .clock_origin
                     .checked_sub(std::time::Duration::from_secs(1))
@@ -491,7 +487,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                         "both participants land on the shared centre"
                     );
                     drop(runtime);
-                    tick(&owner, began + 3_000_000).await;
+                    tick(&owner, began + 3_000_000).await?;
                     assert_eq!(
                         owner
                             .runtime
@@ -518,7 +514,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                         }
                     };
                     peer = Some(Box::pin(prepare_peer(&h, &owner, &admitted, destination)).await?);
-                    tick(&owner, began + 1_800_000_000).await;
+                    tick(&owner, began + 1_800_000_000).await?;
                     let runtime = owner.runtime.lock().await;
                     for actor in [
                         deps.actor,
@@ -557,7 +553,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     );
                 }
             } else if mode >= 2 {
-                tick(&owner, before + 2_999_999).await;
+                tick(&owner, before + 2_999_999).await?;
                 assert_eq!(
                     owner
                         .runtime
@@ -573,7 +569,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                 let waves = phases::waves();
                 assert_eq!(waves.len(), 22, "21 Raubritter waves then Falcons");
                 for (i, wave) in waves.iter().enumerate() {
-                    tick(&owner, began + wave.second * 1_000_000).await;
+                    tick(&owner, began + wave.second * 1_000_000).await?;
                     let creatures = {
                         let runtime = owner.runtime.lock().await;
                         let creatures = runtime.visible_entities().creatures;
@@ -611,7 +607,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                         crate::gameplay_transport::kill_reward::DrainOutcome::Drained
                     );
                 }
-                tick(&owner, began + 319_000_000).await;
+                tick(&owner, began + 319_000_000).await?;
                 let boss = {
                     let runtime = owner.runtime.lock().await;
                     let creatures = runtime.visible_entities().creatures;
@@ -628,8 +624,8 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     crate::gameplay_transport::kill_reward::DrainOutcome::Drained
                 );
                 assert_eq!(value(&h).await?, 12);
-                tick(&owner, began + 320_000_000).await;
-                tick(&owner, began + 379_999_999).await;
+                tick(&owner, began + 320_000_000).await?;
+                tick(&owner, began + 379_999_999).await?;
                 assert_eq!(
                     owner
                         .runtime
@@ -642,7 +638,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     2,
                     "full after-kill grace"
                 );
-                tick(&owner, began + 380_000_000).await;
+                tick(&owner, began + 380_000_000).await?;
                 let at = owner
                     .runtime
                     .lock()
@@ -680,37 +676,6 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
     Ok(())
 }
 
-pub(super) async fn use_lever(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &crate::gameplay_transport::connection::AdmittedSession,
-    placement: &[u8],
-    revision: u64,
-    command: u64,
-) -> UseDisposition {
-    let Some(actor) = admitted.runtime_actor else {
-        return UseDisposition::Rejected;
-    };
-    owner
-        .use_object(
-            actor,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: command,
-                item_fence: admitted.item_fence,
-            },
-            WorldObjectTarget {
-                placement: placement.to_vec(),
-                expected_revision: revision,
-            },
-        )
-        .await
-        .disposition
-}
-pub(super) async fn tick(owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>, now: u64) {
-    let mut runtime = owner.runtime.lock().await;
-    let states = owner.states.spell_states.lock().await;
-    crate::gameplay_transport::encounter_phases::tick(&mut runtime, &states, now);
-}
 async fn move_to(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &crate::gameplay_transport::connection::AdmittedSession,
@@ -833,65 +798,6 @@ async fn value(h: &Harness) -> TestResult<i64> {
     .bind(source::TRACK)
     .fetch_one(&h.pool)
     .await?)
-}
-
-pub(super) async fn kill(
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &crate::gameplay_transport::connection::AdmittedSession,
-    target: ExactActorRef,
-    creature: &str,
-    command: u64,
-) -> TestResult {
-    let queue = owner.states.attack.lock().await.kills().clone();
-    let mut runtime = owner.runtime.lock().await;
-    let states = owner.states.spell_states.lock().await;
-    let actor = admitted.runtime_actor.ok_or("actor")?;
-    let lease = runtime
-        .bound_attacker_lease(actor, admitted.game_session_id)
-        .map_err(debug)?;
-    let health = runtime.companion_snapshot(target).map_err(debug)?.health;
-    let observed = owner.owner_now();
-    let now = observed.get() / 1000;
-    runtime
-        .borrow_exact_actor_commit_at(now)
-        .commit_damage_for_bound_attacker(
-            target,
-            actor,
-            CommandRef::new(
-                admitted.game_session_id,
-                CommandId::new(command).map_err(debug)?,
-            ),
-            0,
-            OwnerDamageCommand {
-                target: creature.as_bytes(),
-                occurrence: b"cwarlock",
-                binding: b"cwarlock-wave-death",
-                damage: health,
-            },
-        )
-        .map_err(debug)?;
-    for _ in 0..2 {
-        crate::gameplay_transport::kill_reward::record_creature_kill(
-            &mut runtime,
-            crate::gameplay_transport::kill_reward::KillSink {
-                prey: Some(&states),
-                activity: &[],
-                queue: &queue,
-                rewards: owner.reward_table(),
-                charms: None,
-            },
-            target,
-            crate::combat::CapturedRewardPrincipal {
-                character: lease.character_id(),
-                lease_generation: lease.generation(),
-                session: admitted.game_session_id,
-                actor,
-            },
-            now,
-            Some(observed),
-        );
-    }
-    Ok(())
 }
 
 #[test]

@@ -51,7 +51,7 @@ fn scenario(name: &'static str) -> TestResult {
                 return Err("timed phase missing".into());
             };
             let at = selector.position;
-            let world = super::qcx_the_dream_courts::retained_world((at.x, at.y, at.floor), native)?;
+            let world = super::retained_quest_world::retained_world((at.x, at.y, at.floor), native)?;
             let cells = world.movement_cells(activated.qualified_room().movement_cells()).map_err(debug)?;
             let start = local(Position { x: world.start().x, y: world.start().y, floor: world.start().floor });
             let frame = world.frame_binding_digest(deps.admitted.world_id);
@@ -130,7 +130,7 @@ fn scenario(name: &'static str) -> TestResult {
 
             {
                 let mut runtime = owner.runtime.lock().await;
-                let states = owner.states.spell_states.lock().await;
+                let states = owner.states.spell_states.try_lock().map_err(|_| "fixture spell state is busy")?;
                 assert_eq!(runtime.read_actor_position(deps.actor).map_err(debug)?.position(), local(station.to));
                 let monster = &room.monsters[0];
                 let boss = runtime.positioned_melee_census().map_err(debug)?
