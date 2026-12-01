@@ -226,11 +226,12 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
             .await?;
-    // Trade's bootstrap allocates character IDs at admission setup. Use a
-    // different candidate Character on the first trader's Account, exercising
-    // the same account-global refusal as the one-character qualification.
+    // Trade's bootstrap allocates character IDs at admission setup. Use an
+    // unused Character on the first trader's Account, as in the one-character
+    // qualification. The harness's legacy Character already has a session
+    // without a session-use ledger, which Fresh checks before the Account fence.
     let contender = if interrupt_commit == Some(false) {
-        Some(antidup::prepare_contender(&h.pool, id(41), id(63)).await?)
+        Some(antidup::prepare_contender(&h.pool, id(101), id(63)).await?)
     } else {
         None
     };
