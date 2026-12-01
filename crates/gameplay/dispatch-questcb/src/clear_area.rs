@@ -1,7 +1,7 @@
 //! Bounded current-world trial predicates; no counter or command grants clearance.
-use super::*;
+use crate::{Callback, ChannelRuntimeV1, native, world_callbacks};
 
-pub(super) fn area_is_clear(runtime: &ChannelRuntimeV1, callback: &Callback) -> bool {
+pub fn area_is_clear(runtime: &ChannelRuntimeV1, callback: &Callback) -> bool {
     let Some(area) = &callback.effects.clear_area else {
         return true;
     };
@@ -60,11 +60,12 @@ fn candidates_clear(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::foundation::MovementLocalPosition;
+    use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
     #[test]
     fn m07_area_clear_observes_live_carrier_and_refuses_partial_census() -> Result<(), String> {
-        let (mut runtime, _, _) =
-            crate::gameplay_transport::actor_spell::tests::runtime_with_capacity(39, 8);
+        let (mut runtime, _, _) = crate::tests::runtime_with_capacity(39, 8);
         let policies = crate::content::native_gameplay::callback_source_native_test_policies(
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -175,12 +176,13 @@ mod tests {
 #[cfg(test)]
 mod population_tests {
     use super::*;
+    use crate::foundation::MovementLocalPosition;
+    use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
     #[test]
     fn trial_clearance_ignores_more_than_4096_live_creatures_outside_the_room() -> Result<(), String>
     {
-        let (mut runtime, _, _) =
-            crate::gameplay_transport::actor_spell::tests::runtime_with_capacity(39, 4_104);
+        let (mut runtime, _, _) = crate::tests::runtime_with_capacity(39, 4_104);
         let policies = crate::content::native_gameplay::callback_source_native_test_policies(
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),

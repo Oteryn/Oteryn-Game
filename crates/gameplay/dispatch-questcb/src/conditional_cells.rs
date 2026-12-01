@@ -1,7 +1,7 @@
 //! Read all source cells under the Channel owner; publish the selected branch atomically.
-use super::*;
 use crate::map::facts::QuestCallbackProjection;
-use crate::map::view::EntryFacts;
+use crate::map::view::{EntryFacts, MapFacts};
+use crate::{BundleMap, Callback, UseDisposition, placement_key, tile};
 use oteryn_gameplay_quests::quest::children_puzzle as puzzle;
 
 type Cells = [(u64, u64, EntryFacts); 4];
@@ -40,7 +40,7 @@ fn read(map: &BundleMap) -> Option<Cells> {
     cells.try_into().ok()
 }
 
-pub(super) fn matches(map: &BundleMap, callback: &Callback) -> bool {
+pub fn matches(map: &BundleMap, callback: &Callback) -> bool {
     let Some((index, solved)) = puzzle::binding(&callback.key) else {
         return true;
     };
@@ -49,7 +49,7 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback) -> bool {
         .is_some_and(|after| (after == puzzle::SOLVED) == solved)
 }
 
-pub(super) fn prepare(
+pub fn prepare(
     map: &BundleMap,
     callback: &Callback,
     projection: Option<QuestCallbackProjection>,

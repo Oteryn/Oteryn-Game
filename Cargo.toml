@@ -4,6 +4,7 @@ members = [
     "crates/admin/contracts",
     "crates/gameplay/dispatch",
     "crates/gameplay/dispatch-core",
+    "crates/gameplay/dispatch-questcb",
     "crates/gameplay/npc",
     "crates/gameplay/entities",
     "crates/gameplay/social-rules",

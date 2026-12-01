@@ -3,6 +3,7 @@ use super::super::grizzly_kills::{KosheiVisitClaim, PreparedEncounter};
 use super::*;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
+use oteryn_gameplay_dispatch_questcb::bounds_contain;
 use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterDefenders, EncounterSpawnReservation, ReservedQuestEncounter,
 };
@@ -61,23 +62,6 @@ pub(super) fn koshei_defender(
 pub(super) struct ReservedSourceBoss {
     pub(super) native: ReservedQuestEncounter,
     pub(super) players: Vec<EncounterPlayer>,
-}
-
-pub(in crate::gameplay_transport) fn room_contains(
-    encounter: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
-    at: MovementLocalPosition,
-) -> bool {
-    bounds_contain(encounter.room_min, encounter.room_max, at)
-}
-
-fn bounds_contain(
-    min: oteryn_gameplay_quests::quest::world_callbacks::Position,
-    max: oteryn_gameplay_quests::quest::world_callbacks::Position,
-    at: MovementLocalPosition,
-) -> bool {
-    at.floor == -i16::from(min.floor)
-        && (i32::from(min.x)..=i32::from(max.x)).contains(&at.x)
-        && (i32::from(min.y)..=i32::from(max.y)).contains(&at.y)
 }
 
 tokio::task_local! {
@@ -1156,7 +1140,3 @@ fn pending_encounter_matches(
 #[cfg(test)]
 #[path = "encounter_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "elemental_tests.rs"]
-mod elemental_tests;

@@ -1,7 +1,5 @@
 //! Resolve the authored remote object under the same Channel owner as the offering.
 use super::*;
-use crate::map::facts::QuestCallbackProjection;
-use oteryn_gameplay_quests::quest::world_callbacks::TargetTransform;
 
 impl PendingCallbacks {
     #[cfg(test)]
@@ -95,54 +93,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
         });
     }
-}
-
-pub(super) fn prepare(
-    map: &BundleMap,
-    target: &TargetTransform,
-) -> Result<QuestCallbackProjection, UseDisposition> {
-    let at = tile(target.position);
-    if map.facts.house_tile(at) {
-        return Err(UseDisposition::Rejected);
-    }
-    let base = map
-        .overlay
-        .base()
-        .tile(at.x, at.y, at.floor)
-        .ok_or(UseDisposition::Rejected)?;
-    let mut candidates = base
-        .ids()
-        .iter()
-        .zip(base.depths())
-        .filter(|(_, depth)| **depth == 0)
-        .enumerate()
-        .filter_map(|(ordinal, (id, _))| {
-            let ordinal = u8::try_from(ordinal).ok()?;
-            let key = placement_key(at, ordinal)?;
-            let before = map.facts.base_entry(at, ordinal, *id)?;
-            (!map.facts.base_hidden(key)
-                && before.appearance_id == target.from
-                && !before.pickupable)
-                .then_some((key, before))
-        });
-    let (key, restore) = candidates.next().ok_or(UseDisposition::NothingToUse)?;
-    if candidates.next().is_some() {
-        return Err(UseDisposition::Rejected);
-    }
-    let expected = map.facts.object_revision(key);
-    if !map.facts.quest_callback_capacity(key, expected, 0) {
-        return Err(UseDisposition::Exhausted);
-    }
-    let after = map
-        .facts
-        .quest_callback_replacement(key, target.to)
-        .filter(|facts| !facts.pickupable)
-        .ok_or(UseDisposition::Rejected)?;
-    Ok(QuestCallbackProjection::TimedTargetTransform {
-        key,
-        expected,
-        after,
-        restore,
-        due: 0,
-    })
 }

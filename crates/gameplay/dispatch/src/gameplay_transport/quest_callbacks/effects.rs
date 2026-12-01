@@ -1,17 +1,8 @@
 use super::*;
 use crate::map::facts::QuestCallbackProjection;
 use crate::map::view::EntryFacts;
-use oteryn_gameplay_quests::quest::world_callbacks::Facing;
 
-pub(super) fn facing(direction: Facing) -> crate::foundation::MovementFacing {
-    use crate::foundation::MovementFacing as F;
-    match direction {
-        Facing::North => F::North,
-        Facing::East => F::East,
-        Facing::South => F::South,
-        Facing::West => F::West,
-    }
-}
+pub(super) use oteryn_gameplay_dispatch_questcb::effects::facing;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn prepare_quest_projection(
@@ -21,117 +12,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         close: bool,
         after: &mut EntryFacts,
     ) -> Result<Option<QuestCallbackProjection>, UseDisposition> {
-        if let Some(target) = &callback.effects.target_transform {
-            return super::source_transforms::prepare(map, target).map(Some);
-        }
-        if let Some(presence) = &callback.effects.item_presence {
-            let pos = tile(presence.position);
-            let facts = map
-                .facts
-                .movement_item_facts(presence.appearance)
-                .ok_or(UseDisposition::Rejected)?;
-            // Initially admit known walkable ladders; projections cannot mint portable value
-            // or introduce collision without an owning collision catalogue.
-            if map.facts.house_tile(pos)
-                || facts.pickupable
-                || !crate::map::floor::is_ladder_appearance(facts.appearance_id)
-                || map.overlay.base().tile(pos.x, pos.y, pos.floor).is_none()
-            {
-                return Err(UseDisposition::Rejected);
-            }
-            return Ok(Some(QuestCallbackProjection::ItemPresence {
-                position: pos,
-                entry: facts,
-            }));
-        }
-        if callback.effects.scene.is_some() {
-            return self.prepare_quest_scene(map, callback, close);
-        }
-        if let Some(pair) = &callback.effects.portals {
-            let facts = map
-                .facts
-                .movement_item_facts(pair.appearance)
-                .ok_or(UseDisposition::Rejected)?;
-            if facts.pickupable {
-                return Err(UseDisposition::Rejected);
-            }
-            let endpoint = |index: usize| {
-                let portal = &pair.portals[index];
-                let at = tile(portal.position);
-                let to = tile(portal.destination);
-                if map.facts.house_tile(at)
-                    || map.facts.house_tile(to)
-                    || map.overlay.base().tile(at.x, at.y, at.floor).is_none()
-                    || map.overlay.base().tile(to.x, to.y, to.floor).is_none()
-                {
-                    return Err(UseDisposition::Rejected);
-                }
-                Ok((at, to, facts))
-            };
-            let expires = pair
-                .lifetime_us
-                .map(|delay| {
-                    self.owner_now()
-                        .get()
-                        .checked_add(delay)
-                        .ok_or(UseDisposition::Exhausted)
-                })
-                .transpose()?;
-            return Ok(Some(QuestCallbackProjection::Portals {
-                endpoints: [endpoint(0)?, endpoint(1)?],
-                expires,
-            }));
-        }
-        if let Some(cycle) = &callback.effects.item_cycle {
-            let pos = tile(cycle.position);
-            if map.facts.house_tile(pos) {
-                return Err(UseDisposition::Rejected);
-            }
-            let base = map
-                .overlay
-                .base()
-                .tile(pos.x, pos.y, pos.floor)
-                .ok_or(UseDisposition::Rejected)?;
-            let mut candidates = base
-                .ids()
-                .iter()
-                .zip(base.depths())
-                .filter(|(_, d)| **d == 0)
-                .enumerate()
-                .filter_map(|(o, (id, _))| {
-                    let ordinal = u8::try_from(o).ok()?;
-                    let k = placement_key(pos, ordinal)?;
-                    let facts = map.facts.base_entry(pos, ordinal, *id)?;
-                    (facts.appearance_id == cycle.remove && !map.facts.base_hidden(k)).then_some(k)
-                });
-            let remove = candidates.next();
-            if candidates.next().is_some() {
-                return Err(UseDisposition::Rejected);
-            }
-            // Crystal's asymmetric branch never resurrects the removed 1270.
-            // A subsequent use without it creates 1025 without toggling the lever.
-            let create = if close || remove.is_none() {
-                if !close {
-                    after.appearance_id = callback.lever.ok_or(UseDisposition::Rejected)?[0];
-                }
-                Some(
-                    map.facts
-                        .movement_item_facts(cycle.create)
-                        .ok_or(UseDisposition::Rejected)?,
-                )
-            } else {
-                None
-            };
-            if create.is_some_and(|facts| facts.pickupable) {
-                return Err(UseDisposition::Rejected);
-            }
-            return Ok(Some(QuestCallbackProjection::ItemCycle {
-                position: pos,
-                remove: if create.is_none() { remove } else { None },
-                create,
-            }));
-        }
-        Ok(None)
+        oteryn_gameplay_dispatch_questcb::effects::prepare_quest_projection(
+            map,
+            callback,
+            close,
+            after,
+            || self.owner_now().get(),
+        )
     }
 
     pub(super) async fn step_dynamic_quest_portal(

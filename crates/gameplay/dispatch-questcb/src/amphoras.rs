@@ -1,17 +1,17 @@
 //! Ape City mission nine starts a shared five-minute window on the fourth distinct strike.
-use super::*;
 use crate::map::facts::QuestCallbackProjection;
-use crate::map::view::EntryFacts;
+use crate::map::view::{EntryFacts, MapFacts};
+use crate::{BundleMap, Callback, UseDisposition, placement_key, tile};
 
-pub(super) const GATE: &str = "oteryn:quest-callback/ape-city-catacombs-amphora-gate";
+pub const GATE: &str = "oteryn:quest-callback/ape-city-catacombs-amphora-gate";
 
-pub(super) fn is_strike(callback: &Callback) -> bool {
+pub fn is_strike(callback: &Callback) -> bool {
     callback
         .key
         .starts_with("oteryn:quest-callback/ape-city-amphora-")
 }
 
-pub(super) fn prepare(
+pub fn prepare(
     callbacks: &[Callback],
     map: &BundleMap,
     source: u64,

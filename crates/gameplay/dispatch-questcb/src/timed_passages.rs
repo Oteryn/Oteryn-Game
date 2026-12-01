@@ -1,9 +1,10 @@
 //! M07: prepare exact remote snapshots before any durable input reservation.
-use super::*;
 use crate::map::{
     facts::{QuestCallbackProjection, QuestTimedPassage},
-    view::EntryFacts,
+    view::{EntryFacts, MapFacts},
 };
+use crate::{BundleMap, Callback, UseDisposition, placement_key, tile, world_callbacks};
+use oteryn_gameplay_quests::quest::world_callbacks::{Position, Trigger};
 
 // Crystal 201189f8 actions_lions_rock.lua:13-79 handles an already-lit
 // pagoda without consuming its offering or advancing personal state.
@@ -89,7 +90,7 @@ fn lion_busy_source(callback: &Callback) -> Option<Position> {
 
 /// Prove the one exact source-supported busy variant. Unknown/missing/hidden,
 /// House or pickupable remote entries never authorize this no-effect result.
-pub(super) fn lion_is_busy(map: &BundleMap, callback: &Callback) -> bool {
+pub fn lion_is_busy(map: &BundleMap, callback: &Callback) -> bool {
     let Some(position) = lion_busy_source(callback) else {
         return false;
     };
@@ -114,7 +115,7 @@ pub(super) fn lion_is_busy(map: &BundleMap, callback: &Callback) -> bool {
             .is_some_and(|entry| !entry.pickupable && entry.appearance_id == 2075)
 }
 
-pub(super) fn prepare(
+pub fn prepare(
     map: &BundleMap,
     callback: &Callback,
     source: (u64, u64),
@@ -194,7 +195,7 @@ pub(super) fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map::boot::BundleCollisionIndexExt;
+    use crate::map::{boot::BundleCollisionIndexExt, overlay::TilePos};
 
     #[test]
     fn m07_callback_adapter_preflights_real_bundle_before_publishing_remote_reset()

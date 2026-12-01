@@ -1,13 +1,13 @@
 //! Value-free monster plates derive occupancy from the current creature carrier.
-use super::*;
 use crate::map::facts::QuestCallbackProjection;
 use crate::map::view::MapFacts;
+use crate::{
+    BundleMap, Callback, ChannelRuntimeV1, callbacks, matches, native, placement_key, tile,
+    world_callbacks, world_requirements_match,
+};
+use oteryn_gameplay_quests::quest::world_callbacks::Trigger;
 
-pub(in crate::gameplay_transport) fn settle_monster_puzzles(
-    runtime: &ChannelRuntimeV1,
-    map: &BundleMap,
-    registry: &[Callback],
-) {
+pub fn settle_monster_puzzles(runtime: &ChannelRuntimeV1, map: &BundleMap, registry: &[Callback]) {
     // Refuse a partial census. Reconciliation also closes plates after death/despawn.
     let Ok(actors) = runtime.current_live_creature_census() else {
         return;
@@ -101,9 +101,6 @@ pub(in crate::gameplay_transport) fn settle_monster_puzzles(
     }
 }
 
-pub(in crate::gameplay_transport) fn settle_authored_monster_puzzles(
-    runtime: &ChannelRuntimeV1,
-    map: &BundleMap,
-) {
+pub fn settle_authored_monster_puzzles(runtime: &ChannelRuntimeV1, map: &BundleMap) {
     settle_monster_puzzles(runtime, map, callbacks());
 }
