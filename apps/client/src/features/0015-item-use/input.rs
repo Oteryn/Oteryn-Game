@@ -10,7 +10,10 @@ use oteryn_renderer::TileCoord;
 impl PlayLink {
     /// Whether an item is waiting for a use-with target.
     pub fn use_with_armed(&self) -> bool {
-        lock(&self.mailbox).world_context.targeting.is_some()
+        lock(&self.mailbox)
+            .world_context
+            .targeting_action()
+            .is_some()
     }
 
     pub fn inventory_use_rune(&self) -> bool {
@@ -45,8 +48,8 @@ impl PlayLink {
             );
             return false;
         };
-        if let Some(origin) = mailbox.world_context.targeting {
-            if origin == source || rune || mailbox.world_context.rune_targeting {
+        if let Some(action) = mailbox.world_context.targeting_action() {
+            if action == Action::UseOn(source) || rune || mailbox.world_context.rune_targeting {
                 mailbox.world_context.set_feedback(
                     tr!("Use with: choose another target").into(),
                     std::time::Instant::now(),
@@ -56,7 +59,7 @@ impl PlayLink {
             return Self::submit_use_with(
                 &mut mailbox,
                 commands,
-                origin,
+                action,
                 Target::Item(source),
                 None,
             );
@@ -69,14 +72,14 @@ impl PlayLink {
     pub(in crate::play) fn submit_use_with(
         mailbox: &mut Mailbox,
         commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
-        source: oteryn_session::ItemHandle,
+        action: Action,
         target: Target,
         selection: Option<Selection>,
     ) -> bool {
-        mailbox.world_context.targeting = None;
+        mailbox.world_context.clear_targeting();
         let command = Command {
             target,
-            action: Action::UseOn(source),
+            action,
             selection,
         };
         if commands
@@ -132,21 +135,25 @@ impl PlayView {
 
     /// Consume a Battle List activation while item targeting is armed or awaiting its reply.
     #[cfg(bevy_shell)]
-    pub(crate) fn battle_row_use_with(&self, link: &PlayLink, target: oteryn_session::EntityRef) -> bool {
+    pub(crate) fn battle_row_use_with(
+        &self,
+        link: &PlayLink,
+        target: oteryn_session::EntityRef,
+    ) -> bool {
         let mut mailbox = lock(&link.mailbox);
         if mailbox.world_context.pending
-            && (mailbox.use_with_pending || mailbox.world_context.targeting.is_some())
+            && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())
         {
             return true;
         }
-        let Some(source) = mailbox.world_context.targeting else {
+        let Some(action) = mailbox.world_context.targeting_action() else {
             return false;
         };
         if self.context_creature_position(target).is_some() {
             PlayLink::submit_use_with(
                 &mut mailbox,
                 &link.commands,
-                source,
+                action,
                 Target::Creature(target),
                 None,
             );
@@ -161,7 +168,7 @@ impl PlayView {
     pub fn use_with_click(&self, tile: TileCoord, link: &PlayLink) -> bool {
         let mut mailbox = lock(&link.mailbox);
         if mailbox.world_context.pending
-            && (mailbox.use_with_pending || mailbox.world_context.targeting.is_some())
+            && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())
         {
             mailbox.world_context.set_feedback(
                 tr!("Use with: waiting for server").into(),
@@ -169,7 +176,7 @@ impl PlayView {
             );
             return true;
         }
-        let Some(source) = mailbox.world_context.targeting else {
+        let Some(action) = mailbox.world_context.targeting_action() else {
             return false;
         };
         let position = oteryn_session::ActorPosition {
@@ -177,19 +184,48 @@ impl PlayView {
             y: tile.y,
             floor: self.floor,
         };
+        let selected_item = self.scene.item_target_at(tile);
+        let realm_fire = matches!(selected_item, Some(crate::play::GroundItem::Map { item, position, .. })
+            if item.appearance_id == 2124 && (position.x, position.y, position.floor) == (33080, 32583, 3)
+                && matches!(item.origin, oteryn_session::world_map::MapOrigin::BaseOrdinal { ordinal: 1, .. }));
+        let explicitly_selected = self
+            .scene
+            .target()
+            .is_some_and(|entry| entry.tile == tile && entry.item.is_some());
+        let destroy_field = mailbox.world_context.rune_targeting
+            && realm_fire
+            && matches!(action, Action::UseOn(source) if mailbox.inventory.inventory.iter().flat_map(|inventory| {
+                inventory.main_backpack.iter().chain(&inventory.entries)
+                    .chain(inventory.equipment.iter().map(|equipped| &equipped.item))
+            })
+            .chain(mailbox.containers.views.iter()
+                .flat_map(|views| &views.views)
+                .flat_map(|view| &view.entries))
+            .any(|item| item.handle == source
+                && (item.appearance_id == 3148
+                    // Without appearances, forward the explicitly selected fire
+                    // so the server can identify the tool in its active index.
+                    || item.appearance_id == 0 && explicitly_selected)));
+        let prefer_item =
+            destroy_field || !mailbox.world_context.rune_targeting && explicitly_selected;
         let target = oteryn_client_ui::item_use::input::destination(
-            mailbox.world_context.rune_targeting,
-            self.world_context_target(tile),
+            mailbox.world_context.rune_targeting && !destroy_field,
+            self.world_context_target_for(tile, prefer_item),
             position,
         );
-        if target == Target::Item(source) {
+        if matches!(action, Action::UseOn(source) if target == Target::Item(source)) {
             mailbox.world_context.set_feedback(
                 tr!("Use with: choose another target").into(),
                 std::time::Instant::now(),
             );
             return true;
         }
-        let binding = match self.scene.target_at(tile).and_then(|target| target.item) {
+        let binding_item = if prefer_item {
+            selected_item
+        } else {
+            self.scene.target_at(tile).and_then(|target| target.item)
+        };
+        let binding = match binding_item {
             Some(crate::play::GroundItem::Map { header, .. }) => Some((
                 header.content_generation,
                 header.bundle_digest,
@@ -200,7 +236,7 @@ impl PlayView {
         PlayLink::submit_use_with(
             &mut mailbox,
             &link.commands,
-            source,
+            action,
             target,
             Some(Selection { position, binding }),
         );

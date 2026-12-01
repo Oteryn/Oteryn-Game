@@ -339,7 +339,7 @@ fn scenario() -> TestResult {
         // authoritative reach check. Keep the native handle and custody intact.
         let original = corpse.position;
         owner.runtime.lock().await
-            .relocate_bound_corpse(corpse.item.item_instance_id,
+            .relocate_corpse_item(corpse.item.item_instance_id,
                 crate::foundation::MovementLocalPosition { x: original.x + 10, ..original })
             .map_err(debug)?;
         assert!(matches!(owner.take_corpse_entry(
@@ -350,7 +350,7 @@ fn scenario() -> TestResult {
         ).await, Err(crate::gameplay_transport::CorpsePickupError::TooFar)));
         assert_eq!(snapshot(&h).await?, after);
         owner.runtime.lock().await
-            .relocate_bound_corpse(corpse.item.item_instance_id, original)
+            .relocate_corpse_item(corpse.item.item_instance_id, original)
             .map_err(debug)?;
         check_pending_featherweight(&h, &owner, admitted, &corpse, loot).await?;
         owner

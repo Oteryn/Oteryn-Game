@@ -301,6 +301,7 @@ fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult
             completes,
             changes,
             experience: None,
+            hoard_reward: None,
         }));
         revision += 1;
         Ok(())

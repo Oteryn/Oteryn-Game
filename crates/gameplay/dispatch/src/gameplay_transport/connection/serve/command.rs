@@ -50,10 +50,11 @@ where
             .await);
         }
         Ok(envelope) if envelope.message_type() == MessageType::LivenessAck => {
-            match envelope
-                .liveness_ack(session.generation)
-                .and_then(|ack| session.liveness.ack(ack.probe_id))
-            {
+            match envelope.liveness_ack(session.generation).and_then(|ack| {
+                session
+                    .liveness
+                    .ack_applied(authority, &session.admitted, ack)
+            }) {
                 Ok(()) => return Ok(()),
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
@@ -107,6 +108,12 @@ where
         }
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
+    }
+    if command.command_type == COMMAND_TYPE_CHAT_INTENT {
+        session
+            .commands
+            .mark_chat(command.command_id)
+            .ok_or(ServeEnd::Disconnected)?;
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
@@ -228,6 +235,10 @@ where
             )
             .await;
         if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
+            operator_event(&format!(
+                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+                command.command_type, command.command_id,
+            ));
             return Err(ServeEnd::Disconnected);
         }
         session.reconcile_original_bank = false;
@@ -291,6 +302,7 @@ where
             .is_ok())
             || (command.command_type == 11 && decode_attack_target_intent(command.payload).is_ok())
             || (command.command_type == 23 && decode_logout_intent(command.payload).is_ok())
+            || forge_world_open
             || walk_target.is_some())
     {
         session.target_walk = None;

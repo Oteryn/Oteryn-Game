@@ -709,12 +709,13 @@ def apply_trades(declarations, rows, identities, counts):
                         captures[shop][identifier, direction][currency, offer["price"]] += 1
 
     for shop, service in services.items():
+        captured_offers = captures[shop]
         wrap_subtypes = qualified_wraps(service, rows)
         by_row = defaultdict(list)
         for offer in service["offers"]:
             by_row[item_id(offer["item"]), offer["direction"]].append(offer)
         changed = False
-        for (identifier, direction), captured in captures[shop].items():
+        for (identifier, direction), captured in captured_offers.items():
             if identifier in FLUID_CONTAINERS:
                 # The client trade rows supply Item identity and price without
                 # variant evidence. Keep the independently qualified offers.
@@ -871,7 +872,8 @@ def materialize_details(root, reference, declarations):
         shard = tree.load(root / relative)
         for row in shard["records"]:
             key = row["declaration"]["identity"]["key"]
-            row["declaration"] = trades.pop(key)
+            if key.startswith(TRADE_PREFIX):
+                row["declaration"] = trades.pop(key)
         tree.write(relative, shard)
     if trades:
         raise ValueError("Global trade import changed the service identity inventory")

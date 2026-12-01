@@ -51,6 +51,87 @@
       ]
     },
     {
+      "npc": "oteryn:npc.gnomux",
+      "service": "oteryn:service.quest_shop.gnomux",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19203",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 150,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.spike_task",
+              "track": "oteryn:quest-progress/spike/release/progress",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 1
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19205",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 150,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.spike_task",
+              "track": "oteryn:quest-progress/spike/tracking/progress",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 3
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19206",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 500,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.spike_task",
+              "track": "oteryn:quest-progress/spike/temperature/progress",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 1
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19219",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 100,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.spike_task",
+              "track": "oteryn:quest-progress/spike/lower/parcel/progress",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 4
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomux.lua:26-34"
+      ]
+    },
+    {
       "npc": "oteryn:npc.hairycles",
       "service": "oteryn:service.trade.hairycles",
       "offers": [

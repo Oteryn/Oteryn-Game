@@ -55,6 +55,26 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Use(outcome));
     }
+    // A plain spatial USE opens a corpse through the read-only item view.
+    // The carried-item receipt and rune probes have no source for this handle.
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1)
+        && let Some(view) = item_view.as_mut()
+        && let Some(key @ ItemKey::Entity(_)) = view.resolve(*handle)
+    {
+        let Some(observation) = authority.observe_item_target(actor, key).await else {
+            return Some(Dispatch::UseItem(OpenDecision::StaleState, None));
+        };
+        let opened = view.open(key, observation);
+        admitted.continuity.item_view = view.continuity();
+        let (decision, delta) = opened.ok()?;
+        return Some(Dispatch::UseItem(decision, delta));
+    }
     if admitted
         .continuity
         .selected_capabilities
@@ -87,19 +107,24 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         if let Some((ledger, reference)) = receipt {
             ledger.set_use_receipt(reference, Some(transport::session_ingress::UseReceipt::Drome));
         }
-        match tokio::time::timeout(
+        let timed = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_drome_cube(actor, use_command, intent.clone(), source),
         )
-        .await
-        {
-            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
-            Ok(Ok(None)) => {
+        .await;
+        // Drop the cancelled owner future and its guards before reading its gate.
+        let outcome = match timed {
+            Ok(outcome) => outcome,
+            Err(_) => authority.drome_use_after_timeout(actor, use_command).await,
+        };
+        match outcome {
+            Ok(Some(outcome)) => return Some(Dispatch::Use(outcome)),
+            Ok(None) => {
                 if let Some((ledger, reference)) = receipt {
                     ledger.set_use_receipt(reference, None);
                 }
             }
-            Ok(Err(())) | Err(_) => {
+            Err(()) => {
                 transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
                 // The receipt read may have failed before identifying its owner.
                 return None;
@@ -151,8 +176,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             return Some(Dispatch::Use(outcome));
         }
     }
-    // A map handle reaches only its explicit world owner. It never widens the
-    // carried-item or container admissions below; stale handles keep their refusal.
+    // Direct corpse USE reaches the encounter before any container view opens.
+    // Other map items retain their existing item-use capability gate.
     // A ladder timeout can arrive after a movement-triggered quest write was sent.
     if let Ok(UseIntent {
         target: UseTarget::Item(handle),
@@ -160,12 +185,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         use_with_map_item: None,
         use_with_position: None,
     }) = &decoded
-        && admitted
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_ITEM_USE_V1)
-        && let Some(key @ (ItemKey::MapBase { .. } | ItemKey::MapAdded(_))) =
-            item_view.as_ref().and_then(|view| view.resolve(*handle))
+        && let Some(key) = item_view.as_ref().and_then(|view| {
+            match view.resolve(*handle)? {
+                key @ ItemKey::Entity(_) => Some(key),
+                _ => view.table().resolve_on_map(*handle),
+            }
+        })
+        && (matches!(key, ItemKey::Entity(_) | ItemKey::Instance(_))
+            || admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1))
         && let Some(outcome) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_map_item(
@@ -204,9 +231,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .continuity
             .selected_capabilities
             .contains(CAPABILITY_ITEM_USE_V1)
-        && let UseTarget::Item(handle) = intent.target
+        && (matches!(intent.target, UseTarget::Item(_))
+            || (matches!(intent.target, UseTarget::ItemByDefinition(_))
+                && intent.use_with.is_none()))
     {
-        let source = item_view.as_ref().and_then(|view| view.resolve(handle));
+        let source = match intent.target {
+            UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
+            _ => None,
+        };
         // Event-item commits may have been sent before the owner returns an opaque error.
         if let Some(outcome) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -296,6 +328,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     intent.clone(),
                     source,
                     item_target,
+                    item_view.as_ref(),
                 ),
             )
             .await

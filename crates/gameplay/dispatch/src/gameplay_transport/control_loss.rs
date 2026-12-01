@@ -185,6 +185,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(_) => {}
             Err(_) => return ControlLossResult::Unknown,
         }
+        // Ground and tomb USE reservations own the slot needed to mark control loss.
+        if !self
+            .reconcile_reserved_uses_before_control_loss(game_session_id)
+            .await
+        {
+            return ControlLossResult::Unknown;
+        }
         if !self
             .reconcile_spells_before_control_loss(actor, game_session_id)
             .await

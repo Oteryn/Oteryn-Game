@@ -26,6 +26,11 @@ fn player_trade_postgres_frozen_nested_contents_wire_inspection_and_swap() -> Te
 }
 
 #[test]
+fn npc_fish_hand_in_refuses_a_live_player_trade_offer() -> TestResult {
+    super::player_trade_fixtures::run_quest_hand_in_trade()
+}
+
+#[test]
 fn suspended_featherweight_refuses_player_trade() -> TestResult {
     super::player_trade_fixtures::run_suspended_capacity()
 }

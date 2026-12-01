@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Refresh the reviewed Rust key-33 inventory; the Rust test remains the gate.
 
-Use --reader path::function only after reviewing that lock-only reader. The
+Use --reader path::function only after reviewing that lock-only reader, and
+--remove-reader path::function when it no longer has a direct key-33 site. The
 refresh refuses a reader containing a direct key-33 table mutation. It never
 changes lane proofs, delegated callers, SQL pins or test assertions.
 """
@@ -21,7 +22,7 @@ def block(text, name):
     return re.search(r'const ' + name + r':[^=]+?= &\[(.*?)\n\];', text, re.S)
 
 
-def refresh(readers):
+def refresh(readers, removed_readers):
     original = text = PIN.read_text()
     registered = block(text, 'NON_LANE_KEY33_READS')
     non_lane = set(ROW.findall(registered[1]))
@@ -44,6 +45,10 @@ def refresh(readers):
                         raise ValueError(f'{relative}: site outside function')
                     destination.add((relative.as_posix(), functions[-1][1]))
     sites |= writes
+    removed = {tuple(reader.rsplit('::', 1)) for reader in removed_readers}
+    if removed & sites:
+        raise ValueError('removed non-lane readers must no longer contain key-33 sites')
+    non_lane -= removed
     if not non_lane <= sites or non_lane & writes:
         raise ValueError('non-lane readers must be present and contain no key-33 table writes')
     for name, values in [('RUST_KEY33_SITES', sites), ('NON_LANE_KEY33_READS', non_lane)]:
@@ -57,4 +62,6 @@ def refresh(readers):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--reader', action='append', default=[], metavar='PATH::FUNCTION')
-    refresh(parser.parse_args().reader)
+    parser.add_argument('--remove-reader', action='append', default=[], metavar='PATH::FUNCTION')
+    args = parser.parse_args()
+    refresh(args.reader, args.remove_reader)

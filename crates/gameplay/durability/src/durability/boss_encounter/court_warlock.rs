@@ -92,7 +92,12 @@ impl DurabilityRoot {
             }
             for fence in &party {
                 if assert_item_only_fence(&mut tx, fence, &node).await?.is_err() {
-                    return Ok(false);
+                    // A stale party cannot establish that its previous payment is absent.
+                    return if operation == SourceBossAdmission::Reconcile {
+                        Err(DurabilityError::CommitRejected)
+                    } else {
+                        Ok(false)
+                    };
                 }
             }
             let keys = party.iter().map(|fence| {

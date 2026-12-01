@@ -386,6 +386,154 @@ fn floor_replacement_preserves_ground_item_targets_without_extra_glyphs() -> Res
     Ok(())
 }
 
+#[test]
+fn repeated_tile_selection_uses_the_lower_server_ordinal_and_revision() -> Result<(), BatchError> {
+    use oteryn_client_runtime::world_interaction::Target;
+    use oteryn_session::world_map::MapOrigin;
+    let mut view = view()?;
+    let mut map = live_snapshot(101);
+    let tile = &mut map.tiles[0];
+    tile.position.x += 1;
+    let at = TileCoord::new(tile.position.x, tile.position.y);
+    let key = (102_u64 << 32) | (200_u64 << 16);
+    tile.items[0].origin = MapOrigin::BaseOrdinal { ordinal: 1, object_revision: 37 };
+    let mut fire = tile.items[0];
+    fire.appearance_id = 2123;
+    fire.origin = MapOrigin::BaseOrdinal { ordinal: 2, object_revision: 11 };
+    tile.items.push(fire);
+    let digest = map.header.bundle_digest;
+    view.apply_pushed(&Pushed { map: Some(Box::new(map)), ..Pushed::default() })?;
+    for (ordinal, revision) in [(2, 11), (1, 37), (2, 11)] {
+        view.click(at)?;
+        let Some(Target::Object(target)) = view.world_context_target_for(at, true) else {
+            return Err(BatchError::InvalidView);
+        };
+        assert_eq!(target.expected_revision, revision);
+        assert_eq!(target.placement[..32], digest);
+        assert_eq!(target.placement[32..], ((key & !255) | ordinal).to_be_bytes());
+    }
+    Ok(())
+}
+
+#[test]
+fn stack_cycle_passes_identical_display_items_after_a_rebuild() -> Result<(), BatchError> {
+    use oteryn_client_runtime::world_interaction::Target;
+    use oteryn_session::world_map::MapOrigin;
+    let mut view = view()?;
+    let mut map = live_snapshot(101);
+    let tile = &mut map.tiles[0];
+    tile.position.x += 1;
+    let at = TileCoord::new(tile.position.x, tile.position.y);
+    tile.items[0].origin = MapOrigin::BaseOrdinal { ordinal: 1, object_revision: 37 };
+    let mut coin = tile.items[0];
+    coin.origin = MapOrigin::DisplayOnly;
+    tile.items.extend([coin, coin]);
+    view.set_live_map(&map)?;
+    for _ in 0..2 {
+        view.click(at)?;
+        assert!(view.world_context_target_for(at, true).is_none());
+        view.rebuild()?;
+    }
+    view.click(at)?;
+    assert!(matches!(view.world_context_target_for(at, true), Some(Target::Object(target)) if target.expected_revision == 37));
+    Ok(())
+}
+
+#[test]
+fn inventory_rune_uses_selected_realm_fire_below_an_occupied_stack() -> Result<(), Box<dyn std::error::Error>> {
+    for appearances in [false, true] {
+        for equipped in [false, true] {
+            select_realm_fire_with_inventory_snapshot(appearances, equipped)?;
+        }
+    }
+    Ok(())
+}
+
+fn select_realm_fire_with_inventory_snapshot(appearances: bool, equipped: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, EquippedItem, encode_character_inventory_with_appearances, decode_character_inventory_with_appearances};
+    use oteryn_client_runtime::world_interaction::{Action, Target};
+    use oteryn_input_actions::{ButtonState, Modifier, Modifiers, MouseButton, NormalizedInputEvent, PointerCoordinate, PointerDelta, PointerMotion, PointerPosition};
+    use oteryn_session::world_map::MapOrigin;
+
+    let mut world = view()?;
+    let mut map = live_snapshot(33080);
+    map.header.bundle_digest = [0xa5; 32];
+    let position = ActorPosition { x: 33080, y: 32583, floor: 3 };
+    map.header.origin = position;
+    map.header.first_visible_floor = 3;
+    let tile = &mut map.tiles[0];
+    tile.position = position;
+    tile.items[0].appearance_id = 2124;
+    tile.items[0].origin = MapOrigin::BaseOrdinal { ordinal: 1, object_revision: 37 };
+    let mut top = tile.items[0];
+    top.appearance_id = 2123;
+    top.origin = MapOrigin::BaseOrdinal { ordinal: 2, object_revision: 11 };
+    tile.items.push(top);
+    world.set_live_map(&map)?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.world_context_initialize(true, false);
+    outbox.targeting_initialize(true);
+    let keys: serde_json::Value = serde_json::from_slice(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"), "/../../tools/content-schema/native-gameplay/item-keys.json"
+    )))?;
+    let index = keys["records"].as_array().ok_or("Item index")?.iter()
+        .position(|row| row[0] == "oteryn:item.tibia.i3148").ok_or("Destroy Field")?;
+    let rune = oteryn_session::ItemEntry {
+        handle: std::num::NonZeroU64::MIN,
+        item_definition_ref: u32::try_from(index + 1 + usize::from(appearances))?.try_into()?,
+        appearance_id: 3148, count: NonZeroU32::MIN, sub_type: 0,
+    };
+    let inventory = oteryn_session::CharacterInventory {
+        main_backpack: Some(oteryn_session::ItemEntry { handle: 2.try_into()?, appearance_id: 2854, item_definition_ref: NonZeroU32::MIN, ..rune }),
+        entries: if equipped { vec![] } else { vec![rune] },
+        equipment: if equipped {
+            vec![EquippedItem { slot: EquipmentSlot::LeftHand, item: rune }]
+        } else { vec![] },
+    };
+    let snapshot = encode_character_inventory_with_appearances(&inventory, equipped, appearances).map_err(|e| format!("{e:?}"))?;
+    let decoded = decode_character_inventory_with_appearances(&snapshot, equipped, appearances).map_err(|e| format!("{e:?}"))?;
+    let source = if equipped { decoded.equipment[0].item } else { decoded.entries[0] };
+    assert_eq!(source.appearance_id, if appearances { 3148 } else { 0 });
+    outbox.inventory_initialize(Some(decoded), false);
+    let at = TileCoord::new(position.x, position.y);
+    let screen = world.scene().view().tile_to_screen(at);
+    let mut router = crate::input::MouseActions::new()?;
+    let moved = NormalizedInputEvent::PointerMoved {
+        position: PointerPosition::new(PointerCoordinate::new(screen[0] as i32 + 24)?, PointerCoordinate::new(screen[1] as i32 + 24)?),
+        motion: PointerMotion::new(PointerDelta::new(0)?, PointerDelta::new(0)?),
+    };
+    router.route(&[moved]);
+    for _ in 0..2 {
+        let events = [ButtonState::Pressed, ButtonState::Released].map(|state| NormalizedInputEvent::MouseButton {
+            state, button: MouseButton::PRIMARY, modifiers: Modifiers::one(Modifier::Super),
+        });
+        let clicks = router.route(&events);
+        let [click] = clicks.as_slice() else { return Err("stack selection gesture".into()) };
+        assert!(world.modifier_click(world.click_tile(click.x, click.y).ok_or("stack tile")?, &link, click.shortcut.ok_or("stack modifier")?));
+    }
+    map.header.origin.x += 1;
+    world.set_live_map(&map)?;
+    if equipped {
+        let menu = oteryn_client_ui::world_interaction::menu::Menu::new(Target::Item(rune.handle), true, false).with_targeting(true);
+        assert!(world.world_context_choose(&link, &menu, Action::UseRune));
+    } else {
+        assert!(link.inventory_select(rune.handle));
+        assert!(link.inventory_use_rune());
+    }
+    #[cfg(bevy_shell)]
+    assert!(world.direct_click(at, &link, crate::play::MouseScheme::LeftSmart));
+    #[cfg(not(bevy_shell))]
+    world.primary_click(at, &link)?;
+    let crate::combat_input::PlayCommand::WorldContext(command) = commands.try_recv()? else { return Err("rune USE command".into()) };
+    assert_eq!(command.action, Action::UseOn(rune.handle));
+    let Target::Object(object) = command.target else { return Err("observed fire required".into()) };
+    assert_eq!(object.expected_revision, 37);
+    assert_eq!(&object.placement[..32], &map.header.bundle_digest);
+    let key = (33080u64 << 32) | (32583u64 << 16) | (3 << 8) | 1;
+    assert_eq!(object.placement[32..], key.to_be_bytes());
+    Ok(())
+}
+
 // Floor sprite assertions isolate world rendering from the package-5 minimap overlay.
 fn hide_minimap(view: &mut PlayView) -> Result<(), BatchError> {
     let mut preferences = view.preferences().clone();

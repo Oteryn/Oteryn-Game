@@ -139,6 +139,9 @@ pub(super) const MAX_PUSHED_MARKERS: usize = 1024;
 pub(super) struct ConnectionInputs {
     #[cfg(bevy_shell)]
     session_task: Option<tokio::task::AbortHandle>,
+    #[cfg(bevy_shell)]
+    pub(super) analyser_dismissals:
+        Option<std::sync::Weak<dyn AsRef<std::sync::atomic::AtomicU64> + Send + Sync>>,
     pub(super) channel_character: String,
     pub(super) channel_current: Option<[u8; 16]>,
     pub(super) channel_rows: Vec<oteryn_client_ui::channel_switch::ChannelRow>,
@@ -214,6 +217,7 @@ pub(super) struct Mailbox {
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,
     pub(super) inventory_shutdown: bool,
     pub(super) item_movement: oteryn_client_ui::inventory::movement::Movement,
+    pub(super) rune_use_selected: bool,
     pub(super) item_count_selected: bool,
     /// Tibia Global's Manual Sort Mode of this session (capability 510).
     pub(super) container_manual_sort: oteryn_client_ui::container_manual_sort::ManualSort,
@@ -380,6 +384,17 @@ impl Mailbox {
             party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
             ..Default::default()
         };
+        #[cfg(bevy_shell)]
+        self.bind_analyser_dismissals();
+    }
+
+    #[cfg(bevy_shell)]
+    pub(super) fn bind_analyser_dismissals(&mut self) {
+        if let Some(source) = &self.connection.analyser_dismissals {
+            self.analyser
+                .pending_drop_alerts
+                .bind_dismissals(source.clone());
+        }
     }
 
     pub(super) fn reset_server_message_namespace(&mut self) {

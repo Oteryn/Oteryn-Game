@@ -1,4 +1,39 @@
 {
+  "oteryn:npc.a_behemoth": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_dragon_lord": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_drillworm": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_lost_basher": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_lost_husher": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_lost_thrower": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_nightmare_scion": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
   "oteryn:npc.a_seagull": {
     "greet": [
       "Squawk!"
@@ -46,6 +81,16 @@
       {"key": "elves", "triggers": ["elves"], "reply": ["Me not fight them, they not fight me."]},
       {"key": "excalibug", "triggers": ["excalibug"], "reply": ["Me wish I could make weapon like it."]},
       {"key": "cyclops", "triggers": ["cyclops"], "reply": ["Me people not live here much. Most are far away."]}
+    ]
+  },
+  "oteryn:npc.a_vulcongra": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_wyrm": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
     ]
   },
   "oteryn:npc.ajax": {
@@ -1277,18 +1322,18 @@
       {"key": "go", "triggers": ["go"], "reply": ["Where do you want to go? To {Thais}"]}
     ]
   },
+  "oteryn:npc.kepar": {
+    "greet": [
+      "Hi there. Our trophies are off-limits to you, but perhaps you want to access our banking service?"
+    ]
+  },
   "oteryn:npc.king_tibianus": {
     "walkaway": "How rude!",
-    "greetings": [
-      "hail king",
-      "salutations king",
-      "hi",
-      "hello",
-      "hail"
-    ],
-    "greet": [
-      "I greet thee, my loyal subject |PLAYERNAME|."
-    ],
+    "greetings": [],
+    "focus_greet": {
+      "triggers": ["hail king", "hello king", "hail to the beloved king"],
+      "reply": "I greet thee, my loyal subject."
+    },
     "keywords": [
       {"key": "eremo", "triggers": ["eremo"], "reply": ["It is said that he lives on a small island near Edron. Maybe the people there know more about him."]},
       {"key": "baah", "triggers": ["baah"], "reply": ["Baah is awesome dude that rewrote my outfit script."]},

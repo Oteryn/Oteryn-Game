@@ -192,6 +192,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         game_session_id: GameSessionId,
+        continuity: &SessionContinuity,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         if !self.prepare_actor_vitals(actor, game_session_id).await {
             return None;
@@ -225,16 +226,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Creature work belongs to the shared source-owner cycle. A connection's
         // vitals refresh must not census or qualify the world's monster population.
         let _ = self.save_wheel_gift(actor, game_session_id, false).await;
-        self.refresh_attack_weapon(actor, game_session_id).await;
-        self.drain_auto_attacks().await;
-        let _ = self.drain_kill_rewards(game_session_id).await;
+        self.refresh_attack_and_rewards(actor, game_session_id)
+            .await;
         self.apply_soul_kills(actor, game_session_id).await;
         self.drain_source_item_deadlines().await;
         self.drain_source_party_deadlines_bounded().await;
-        // DEATH-2 §4.5: a dead player's cadence tick settles its death and respawns it.
+        // DEATH-2 §4.5: give the current transport the lethal vitals before settlement
+        // can move the actor to the temple and replace them with the respawn vitals.
         let death = {
             let (runtime, states) = self.runtime_with_spell_states().await;
-            states.player_death(&runtime, actor, game_session_id)
+            let death = states.player_death(&runtime, actor, game_session_id);
+            if death.is_some() {
+                if !states.current_cooldown_transport(
+                    actor,
+                    game_session_id,
+                    continuity.connection_generation,
+                ) {
+                    return None;
+                }
+                let lethal =
+                    actor_spell::observe_vitals(&runtime, &states, actor, game_session_id)?;
+                if lethal.0 > continuity.vitals_revision {
+                    return Some(lethal);
+                }
+            }
+            death
         };
         if let Some(death) = death {
             // #2199 Codex P1 4303261095 (FAMILIARS0 §7): the owner's death ends its live
