@@ -4873,7 +4873,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "sqlx",
  "time",
  "tokio",
@@ -4891,7 +4891,7 @@ dependencies = [
  "serde",
  "serde_jcs",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -4899,7 +4899,7 @@ name = "oteryn-architecture-check"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "syn 3.0.10",
 ]
 
@@ -4934,7 +4934,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "tempfile",
  "tokio",
  "tokio-rustls",
@@ -4956,7 +4956,7 @@ dependencies = [
  "prost",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "zstd",
 ]
 
@@ -4994,7 +4994,7 @@ dependencies = [
  "oteryn-input-actions",
  "oteryn-renderer",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "syn 3.0.10",
 ]
 
@@ -5106,7 +5106,7 @@ dependencies = [
  "rustls-webpki",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "sqlx",
  "time",
  "tokio",
@@ -5128,7 +5128,7 @@ name = "oteryn-gameplay-character-recovery-fence"
 version = "0.1.0"
 dependencies = [
  "rustix 1.1.6",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5140,7 +5140,7 @@ dependencies = [
  "prost",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5161,7 +5161,7 @@ dependencies = [
  "oteryn-simulation-determinism",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5175,7 +5175,7 @@ dependencies = [
  "oteryn-test-support",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5192,7 +5192,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "zstd",
 ]
 
@@ -5254,7 +5254,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "sqlx",
  "syn 3.0.10",
  "tokio",
@@ -5269,7 +5269,7 @@ dependencies = [
  "oteryn-test-support",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5303,7 +5303,7 @@ dependencies = [
  "prost",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "sqlx",
  "tokio",
 ]
@@ -5314,7 +5314,7 @@ version = "0.1.0"
 dependencies = [
  "oteryn-gameplay-domain",
  "oteryn-test-support",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5326,7 +5326,7 @@ dependencies = [
  "oteryn-simulation-determinism",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5349,7 +5349,7 @@ dependencies = [
  "oteryn-simulation-determinism",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "tokio",
 ]
 
@@ -5363,7 +5363,7 @@ dependencies = [
  "oteryn-simulation-determinism",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "sqlx",
  "tokio",
 ]
@@ -5379,7 +5379,7 @@ dependencies = [
  "oteryn-simulation-determinism",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5387,7 +5387,7 @@ name = "oteryn-gameplay-housing"
 version = "0.1.0"
 dependencies = [
  "oteryn-gameplay-domain",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5399,7 +5399,7 @@ dependencies = [
  "oteryn-test-support",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5418,7 +5418,7 @@ dependencies = [
  "oteryn-simulation-determinism",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5433,7 +5433,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "tokio",
  "tokio-rustls",
  "toml",
@@ -5475,7 +5475,7 @@ dependencies = [
  "oteryn-test-support",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5484,7 +5484,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5556,7 +5556,7 @@ dependencies = [
  "oteryn-test-support",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "sqlx",
 ]
 
@@ -5579,7 +5579,7 @@ dependencies = [
  "oteryn-protocol-oteryn",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5604,7 +5604,7 @@ dependencies = [
  "oteryn-world-bundle",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "sqlx",
  "tokio",
 ]
@@ -5616,7 +5616,7 @@ dependencies = [
  "oteryn-simulation-determinism",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5626,7 +5626,7 @@ dependencies = [
  "oteryn-diagnostics",
  "oteryn-foundation",
  "oteryn-platform-contracts",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "tokio",
 ]
 
@@ -5668,7 +5668,7 @@ dependencies = [
  "serde",
  "serde_jcs",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "tokio",
  "tough",
  "url",
@@ -5740,7 +5740,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "tokio",
  "tokio-rustls",
 ]
@@ -5768,7 +5768,7 @@ dependencies = [
 name = "oteryn-simulation-determinism"
 version = "0.1.0"
 dependencies = [
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5785,7 +5785,7 @@ version = "0.1.0"
 dependencies = [
  "oteryn-foundation",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -5832,7 +5832,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "zstd",
 ]
 
@@ -5844,7 +5844,7 @@ dependencies = [
  "oteryn-world-bundle",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "zstd",
 ]
 
@@ -6917,9 +6917,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
@@ -7223,7 +7223,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "sha1",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "sqlx-core",
  "thiserror 2.0.20",
  "tracing",
@@ -7254,7 +7254,7 @@ dependencies = [
  "rand",
  "serde",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.1",
  "smallvec",
  "sqlx-core",
  "stringprep",
