@@ -421,6 +421,9 @@ impl ChannelRuntimeV1 {
     ) -> Result<ExactActorRef, NpcPlacementError> {
         let position = cell(placement)?;
         let carrier = &mut self.carrier;
+        if carrier.house_exit_reserves(position, None) {
+            return Err(NpcPlacementError::CellOccupied);
+        }
         let free_head = carrier
             .free_head
             .ok_or(NpcPlacementError::Carrier(CarrierError::CapacityExceeded))?;

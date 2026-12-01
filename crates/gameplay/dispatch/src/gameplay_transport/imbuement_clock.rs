@@ -15,6 +15,23 @@ pub(super) struct ImbuementClock {
     serial: u64,
 }
 
+#[cfg(test)]
+impl ImbuementClock {
+    pub(super) fn fixture(at_ms: u64) -> Self {
+        Self {
+            revision: 1,
+            at_ms,
+            observed: Vec::new(),
+            pending: None,
+            serial: 0,
+        }
+    }
+
+    pub(super) fn sampled_at_ms(&self) -> u64 {
+        self.at_ms
+    }
+}
+
 fn uuid(bytes: &[u8; 16]) -> String {
     let h: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     format!(

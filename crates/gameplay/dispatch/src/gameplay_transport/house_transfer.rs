@@ -55,6 +55,7 @@ pub(super) struct HouseCheckoutBarrier {
     pub(super) ready: tokio::sync::Notify,
     pub(super) attempt: tokio::sync::Notify,
     pub(super) busy: tokio::sync::Notify,
+    pub(super) publication: Option<(tokio::sync::Notify, tokio::sync::Notify)>,
 }
 
 #[cfg(test)]
@@ -259,6 +260,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) && !census
                     .iter()
                     .any(|(_, snapshot, _)| snapshot.position() == cell)
+                    && runtime.house_exit_cell_clear(p) == Ok(true)
             };
             let Some(position) = [
                 position,
@@ -387,9 +389,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let id = runtime.mint_transition_fence().ok()?;
         let transition = crate::foundation::ChannelRuntimeV1::transition_fence(id);
         if intent.exit {
-            runtime
-                .fence_house_player_writes(actor, session, transition)
-                .ok()?;
+            if runtime
+                .reserve_house_exit(actor, session, destination, position, transition)
+                .is_err()
+            {
+                return refuse();
+            }
         } else {
             runtime
                 .fence_player_writes(actor, session, transition)
@@ -472,8 +477,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if ack.selection.as_slice() != capabilities.selected().as_slice() {
             return None;
         }
-        let lane = self.spell_lane_permit().await?;
-        let (mut runtime, mut spells, mut attack) = self.runtime_with_combat_states().await;
+        #[cfg(test)]
+        if let Some((ready, proceed)) = barrier.as_ref().and_then(|b| b.publication.as_ref()) {
+            ready.notify_one();
+            proceed.notified().await;
+        }
+        let timed = &self.states.timed_items;
+        let (lane, mut runtime, mut spells, mut attack, mut clocks) = loop {
+            let lane = self.spell_lane_permit().await?;
+            let (runtime, spells, attack) = self.runtime_with_combat_states().await;
+            if let Ok(clocks) = timed.sessions.try_lock() {
+                break (lane, runtime, spells, attack, clocks);
+            }
+            // The checkpoint owner can be busy. Wait before entering the
+            // publication turn, then obtain fresh runtime and lane guards.
+            drop((attack, spells, runtime, lane));
+            drop(timed.sessions.lock().await);
+        };
         if !spells.current_cooldown_transport(actor, session, fence.connection_generation.get())
             || if let Some(before) = &house_before {
                 runtime.read_house_movement(actor, session).as_ref() != Ok(before)
@@ -484,23 +504,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let lifted = if intent.exit {
-            runtime
-                .lift_house_player_fence(actor, session, transition)
-                .ok()?
+        let views = if intent.exit {
+            spells.prepare_reserved_house_exit_views(
+                &runtime,
+                &attack,
+                actor,
+                session,
+                destination,
+                (position, transition),
+            )?
         } else {
-            runtime.lift_player_fence(actor, session, transition).ok()?
+            if !runtime.lift_player_fence(actor, session, transition).ok()? {
+                return None;
+            }
+            spells.prepare_house_transfer_views(&runtime, &attack, actor, session, destination)?
         };
-        if !lifted {
-            return None;
-        }
-        let views = spells.prepare_house_transfer_views(
-            &runtime,
-            &attack,
-            actor,
-            admitted.game_session_id,
-            destination,
-        )?;
         runtime
             .commit_house_custody(
                 actor,
@@ -518,23 +536,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 intent.exit,
             )
             .ok()?;
+        timed.transfer_house_clocks(&mut clocks, session, destination);
         // Publish the existing actor data only after its native custody commit.
         // The prepared token verifies the real successor lease and new scope;
         // remaining clocks and pending authority are never reset or retargeted.
         spells.commit_house_transfer_views(&runtime, &mut attack, views)?;
-        drop((attack, spells, runtime, lane));
-        // The same worn items keep their sampling timestamps across the exact handoff.
-        let mut clocks = self.states.timed_items.sessions.lock().await;
-        if let Some(clock) = clocks.remove(&admitted.game_session_id) {
-            clocks.insert(destination, clock);
-        }
-        drop(clocks);
-        {
-            let mut imbuements = self.states.timed_items.imbuement_clocks();
-            if let Some(clock) = imbuements.remove(&admitted.game_session_id) {
-                imbuements.insert(destination, clock);
-            }
-        }
+        drop((clocks, attack, spells, runtime, lane));
         let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(destination)
             .await
@@ -1081,6 +1088,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *busy = true;
                 return Err(Unavailable);
             };
+            let timed = &self.states.timed_items;
+            let Ok(mut clocks) = timed.sessions.try_lock() else {
+                *busy = true;
+                return Err(Unavailable);
+            };
             if let Some(previous) = retained_actor {
                 let native = runtime
                     .house_player_for_session(destination)
@@ -1208,6 +1220,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .map_err(|_| Unavailable)?,
             };
+            timed.transfer_house_clocks(&mut clocks, recovered.source, destination);
             if let Some(views) = views {
                 spells
                     .commit_house_transfer_views(&runtime, &mut attack, views)

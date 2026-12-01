@@ -33,6 +33,14 @@ pub(super) struct HouseResident {
     session: GameSessionId,
     position: LocalPosition,
     channel_position: VersionedPosition,
+    exit: Option<HouseExit>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HouseExit {
+    destination: GameSessionId,
+    position: LocalPosition,
+    fence: WriteFenceToken,
 }
 
 /// A borrow-free value observation; a new operation must recheck current custody.
@@ -44,6 +52,19 @@ pub struct HouseActorState {
     pub position: LocalPosition,
     pub lease: CharacterLease,
     pub origin_position: LocalPosition,
+}
+
+impl ChannelActorCarrier {
+    pub(super) fn house_exit_reserves(
+        &self,
+        position: LocalPosition,
+        except: Option<ActorRef>,
+    ) -> bool {
+        self.house_custody.iter().any(|resident| {
+            Some(resident.actor.0) != except
+                && resident.exit.is_some_and(|exit| exit.position == position)
+        })
+    }
 }
 
 impl ChannelRuntimeV1 {
@@ -299,13 +320,23 @@ impl ChannelRuntimeV1 {
                 .try_reserve(1)
                 .map_err(|_| CarrierError::AllocationFailed)?;
         }
+        if house.is_none() && !self.house_exit_cell_clear(position)? {
+            return Err(CarrierError::PlayerReservationMismatch);
+        }
         let reservation = self.reserve_fresh_session(session)?;
         let actor = self.commit_fresh_session(reservation)?;
         let context = self.pinned_position_context();
-        let origin = house.as_ref().map_or(position, |h| h.origin_position);
-        let snapshot =
+        let snapshot = if let Some(state) = &house {
+            self.carrier.initialize_house_origin(
+                &self.continuity,
+                actor.0,
+                context,
+                state.origin_position,
+            )?
+        } else {
             self.carrier
-                .initialize_position(&self.continuity, actor.0, context, origin)?;
+                .initialize_position(&self.continuity, actor.0, context, position)?
+        };
         self.bind_attacker_lease(actor, session, lease)?;
         if let Some(state) = house {
             self.house_owners
@@ -330,6 +361,7 @@ impl ChannelRuntimeV1 {
                 session,
                 position: state.position,
                 channel_position: snapshot.version,
+                exit: None,
             });
         }
         Ok(actor)
@@ -402,6 +434,88 @@ impl ChannelRuntimeV1 {
             }))
     }
 
+    /// Check the physical Channel owner for a usable House exit cell.
+    pub fn house_exit_cell_clear(&self, position: LocalPosition) -> Result<bool, CarrierError> {
+        self.house_exit_cell_clear_except(position, None)
+    }
+
+    fn house_exit_cell_clear_except(
+        &self,
+        position: LocalPosition,
+        except: Option<ExactActorRef>,
+    ) -> Result<bool, CarrierError> {
+        let context = self.pinned_position_context();
+        if self.carrier.slots.iter().any(|slot| {
+            matches!(slot, Slot::Occupied { committed: false, position: Some(held), .. }
+                if held.context == context && held.position == position)
+        }) {
+            return Ok(false);
+        }
+        self.position_occupied_excluding_in_context(
+            except,
+            MovementLocalPosition {
+                x: position.x,
+                y: position.y,
+                floor: position.floor,
+            },
+            context,
+            false,
+        )
+        .map(|occupied| !occupied)
+    }
+
+    /// Freeze the resident and reserve the exact cell that the durable ACK will
+    /// name. The movement owner sees the reservation until custody commits or
+    /// the exact transition fence is lifted after a proven refusal.
+    pub fn reserve_house_exit(
+        &mut self,
+        actor: ExactActorRef,
+        source: GameSessionId,
+        destination: GameSessionId,
+        position: LocalPosition,
+        fence: WriteFenceToken,
+    ) -> Result<(), CarrierError> {
+        let at = self
+            .carrier
+            .house_custody
+            .iter()
+            .position(|resident| {
+                resident.actor == actor && resident.session == source && resident.exit.is_none()
+            })
+            .ok_or(CarrierError::PlayerReservationMismatch)?;
+        if source == destination || !self.house_exit_cell_clear(position)? {
+            return Err(CarrierError::PlayerReservationMismatch);
+        }
+        self.fence_house_player_writes(actor, source, fence)?;
+        self.carrier.house_custody[at].exit = Some(HouseExit {
+            destination,
+            position,
+            fence,
+        });
+        Ok(())
+    }
+
+    /// The ordinary handoff must still own its exact reservation at publication.
+    pub fn holds_house_exit(
+        &self,
+        actor: ExactActorRef,
+        source: GameSessionId,
+        destination: GameSessionId,
+        position: LocalPosition,
+        fence: WriteFenceToken,
+    ) -> bool {
+        self.carrier.house_custody.iter().any(|resident| {
+            resident.actor == actor
+                && resident.session == source
+                && resident.exit
+                    == Some(HouseExit {
+                        destination,
+                        position,
+                        fence,
+                    })
+        })
+    }
+
     /// Apply a durably committed same-node transfer while the composition holds
     /// the runtime lock. The source slot, conditions and combat state are retained.
     #[allow(clippy::too_many_arguments)]
@@ -438,6 +552,13 @@ impl ChannelRuntimeV1 {
                 .position(|r| r.actor == actor)
                 .ok_or(CarrierError::WrongScope)?;
             let resident = &self.carrier.house_custody[at];
+            if resident
+                .exit
+                .is_some_and(|held| held.destination != destination || held.position != position)
+                || !self.house_exit_cell_clear_except(position, Some(actor))?
+            {
+                return Err(CarrierError::PlayerReservationMismatch);
+            }
             let mut restored = resident.channel_position;
             restored.position = position;
             restored.revision = restored
@@ -548,6 +669,7 @@ impl ChannelRuntimeV1 {
                 session: destination,
                 position,
                 channel_position,
+                exit: None,
             });
         }
         Ok(())

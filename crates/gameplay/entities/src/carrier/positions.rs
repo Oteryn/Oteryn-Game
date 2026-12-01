@@ -362,7 +362,17 @@ impl ChannelRuntimeV1 {
                 }
             })
             .transpose()?;
-        if source_index.is_some_and(|index| matches!(&self.carrier.slots[index], Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost))
+        if self.carrier.house_exit_reserves(
+            LocalPosition {
+                x: destination.x,
+                y: destination.y,
+                floor: destination.floor,
+            },
+            actor.map(|actor| actor.0),
+        ) {
+            return Ok(true);
+        }
+        if source_index.is_some_and(|index| matches!(&self.carrier.slots[index], Slot::Occupied { position: Some(_), lifecycle, .. } if lifecycle.staff_ghost))
         {
             return Ok(false);
         }
@@ -872,6 +882,9 @@ impl ChannelActorCarrier {
             ..
         } = &self.slots[index]
         {
+            if self.house_exit_reserves(next, Some(expected.actor_ref)) {
+                return Err(CarrierError::PositionSnapshotMismatch);
+            }
             self.validate_position_context(expected.version.context)?;
             if *generation != expected.actor_ref.actor_local_generation.0
                 || position.actor_local_id != expected.actor_ref.actor_local_id
@@ -935,6 +948,21 @@ impl ChannelActorCarrier {
     /// Private preproduction-only initial binding; existing actor admission
     /// cannot silently invent a position or a Content activation context.
     pub fn initialize_position(
+        &mut self,
+        continuity: &NamespaceContinuityGuard,
+        actor_ref: ActorRef,
+        context: PreProductionPositionContext,
+        position: LocalPosition,
+    ) -> Result<PositionSnapshot, CarrierError> {
+        if self.house_exit_reserves(position, Some(actor_ref)) {
+            return Err(CarrierError::PositionSnapshotMismatch);
+        }
+        self.initialize_house_origin(continuity, actor_ref, context, position)
+    }
+
+    /// House recovery can seed the saved origin before taking House custody
+    /// in the same runtime turn. Its saved origin is not a Channel placement.
+    pub(super) fn initialize_house_origin(
         &mut self,
         continuity: &NamespaceContinuityGuard,
         actor_ref: ActorRef,
@@ -1114,6 +1142,9 @@ impl ChannelActorCarrier {
     ) -> Result<PositionSnapshot, CarrierError> {
         let index = self.validate_ref(continuity, expected.actor_ref)?;
         self.assert_slot_spell_unreserved(index)?;
+        if self.house_exit_reserves(next_position, Some(expected.actor_ref)) {
+            return Err(CarrierError::PositionSnapshotMismatch);
+        }
         // W17: the physical arena boundary prevents carrying a Drome exemption into
         // ordinary combat. Administrative return remains inside its original hall cell.
         if let Slot::Occupied { spell_combat, .. } = &self.slots[index]
