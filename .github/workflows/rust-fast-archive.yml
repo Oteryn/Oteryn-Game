@@ -216,8 +216,10 @@ jobs:
                 status=0
                 (
                   # Only this subshell and its children (the build) enter the capped cgroup.
+                  # Read $BASHPID here: inside the pipeline it would name the echo process.
+                  build_pid=$BASHPID
                   if [[ -n "${OTERYN_BUILD_CGROUP:-}" ]] \
-                    && ! echo "$BASHPID" | sudo tee "$OTERYN_BUILD_CGROUP/cgroup.procs" > /dev/null; then
+                    && ! echo "$build_pid" | sudo tee "$OTERYN_BUILD_CGROUP/cgroup.procs" > /dev/null; then
                     echo "::warning title=Dispatch memory cap unavailable::could not enter $OTERYN_BUILD_CGROUP"
                   fi
                   timeout --kill-after=60s 25m \
