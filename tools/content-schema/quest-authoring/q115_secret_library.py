@@ -79,10 +79,15 @@ def dedoras_reports():
                     topic=0, next_topic=0, take=[], give=None, outfit=None, achievement=None,
                     sources=[source, WIKI])
         track = TRACK + mission + "/questline"
-        rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-start",
-                         minimum_level=250, requires_premium=True, reply=[instruction],
-                         storage=[dict(track=track, minimum=-1, maximum=0, set=1),
-                                  dict(track=TRACK + "questlog", minimum=-1, maximum=1, set=1)]))
+        if mission == "liquid_death":
+            # BLOCKED-RUNTIME: the stage-6 writer and Brokul lever gate are unavailable.
+            # Preserve stage-7 hand-ins and refuse new starts without a progress write.
+            base["failure_reply"] = ["The investigation into the fishmen is currently unavailable."]
+        else:
+            rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-start",
+                             minimum_level=250, requires_premium=True, reply=[instruction],
+                             storage=[dict(track=track, minimum=-1, maximum=0, set=1),
+                                      dict(track=TRACK + "questlog", minimum=-1, maximum=1, set=1)]))
         rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-report",
                          reply=["Thank you. This gives us another lead to the Library."],
                          storage=[dict(track=track, minimum=before, maximum=before, set=before + 1)],
@@ -144,7 +149,8 @@ def documents():
             transition=f"oteryn:quest-transition/secret-library/{name}",
             room=None, define_transition=True,
             effects=[{"track": track, "default": -1,
-                      "from": {"kind": "lt", "value": target}, "set": target}],
+                      "from": {"kind": "eq", "value": 6} if name == "brokul"
+                      else {"kind": "lt", "value": target}, "set": target}],
             sources=[falcon_source],
         ))
 
