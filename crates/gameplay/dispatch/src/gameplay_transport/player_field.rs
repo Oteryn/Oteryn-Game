@@ -635,7 +635,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             use oteryn_gameplay_combat_rules::pvp::{
-                ExpertMode, PvpActor, PvpTarget, check_pvp_legality,
+                ExpertMode, PvpActor, PvpTarget, check_pvp_legality_with_protection_level,
             };
             let (Some(source_tile), Some(target_tile), Some(pair)) =
                 (&source.tile, &captured.target, &source.pair)
@@ -673,7 +673,15 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 on_no_pvp_tile: t.no_pvp_zone(),
                 marked: facts.marked,
             };
-            if check_pvp_legality(facts.world, &pvp_source, &pvp_target, &facts.relation).is_err() {
+            if check_pvp_legality_with_protection_level(
+                facts.world,
+                &pvp_source,
+                &pvp_target,
+                &facts.relation,
+                facts.protection_level,
+            )
+            .is_err()
+            {
                 continue;
             }
             let TickKind::Damage { element, .. } = tick.kind else {

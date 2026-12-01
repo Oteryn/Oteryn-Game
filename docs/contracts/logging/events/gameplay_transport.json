@@ -295,6 +295,16 @@
       "note": "Ordinary respawn owner accepted a same_node_successor. Scope identifies the runtime and the expected and actual fields describe the prior and successor assignments."
     },
     {
+      "event": "house_join_appearance_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "outcome"
+      ],
+      "codes": [],
+      "note": "Join appearance preparation refused with a classified observation outcome."
+    },
+    {
       "event": "hotkey_equip_rejected",
       "level": "info",
       "span": false,
@@ -304,6 +314,16 @@
       ],
       "codes": [],
       "note": "PR3388: hotkey equip (command 348) rejection with the closed rejection stage that produced the existing Rejected reply; wire reply unchanged. Command_id is the client command id. No player identifiers, payloads or raw errors."
+    },
+    {
+      "event": "join_appearance_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "outcome"
+      ],
+      "codes": [],
+      "note": "Join appearance preparation refused with a classified observation outcome."
     },
     {
       "event": "join_preparation_refused",

@@ -495,13 +495,14 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
         tokio::time::Instant::now() + lost.wait + crate::durability::ROOT_RECOVERY_WINDOW;
     // Cancellation may fall between durable handoff and barrier publication.
     // Resolve retained owner work before losing control of an exact successor.
+    let mut lost = lost;
     let settle = async {
         let mut backoff = RECONCILE_BACKOFF;
         loop {
             let settled = connection::join_stage(
                 Some(deadline),
                 Box::pin(async {
-                    let session = match lost.pending_join.as_deref() {
+                    let session = match lost.pending_join.as_deref_mut() {
                         Some(pending) => {
                             authority
                                 .settle_unpublished_join(pending, lost.session)
@@ -546,8 +547,9 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
     let authority = scoped.as_ref().unwrap_or(authority);
     let lifecycle = async {
         let mut wait = lost.wait;
-        // Waiting out the transport grace and reconciling its release share
-        // this deadline. Reconciliation leaves retained owner proofs in place.
+        // Each attempt is bounded. The lifecycle retains the exact transport
+        // until reconciliation produces a definitive result or the node shuts down.
+        let mut deadline = deadline;
         let mut backoff = RECONCILE_BACKOFF;
         let mut previous_result = None;
         loop {
@@ -621,15 +623,11 @@ pub(super) async fn control_loss_lifecycle<A: FreshAdmissionAuthority>(
                     break;
                 }
                 ControlLossResult::Unknown => {
-                    // Do not clear the retained fence or lineage for an
-                    // unresolved acknowledgement when this listener stops.
-                    if tokio::time::Instant::now() >= deadline {
-                        break;
-                    }
-                    tokio::time::sleep_until((tokio::time::Instant::now() + backoff).min(deadline))
-                        .await;
+                    tokio::time::sleep(backoff).await;
                     backoff = backoff.saturating_mul(2).min(EXPIRY_MAX_BACKOFF);
                     wait = Duration::ZERO;
+                    deadline =
+                        tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
                 }
                 ControlLossResult::NotApplicable => {
                     authority.finish_activity_connection_lineage(lost.session);

@@ -35,6 +35,16 @@ fn dawnport_trial_tiles_switch_all_five_vocations_and_back_and_refuse_level_twen
     Ok(())
 }
 
+#[test]
+fn dawnport_trial_retries_unresolved_training_after_committed_step_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("dawnport-training-retry", || {
+        trial_scenario(true)
+    })
+}
+
 /// Ground at x 0..=7; x 2..=6 carry the trial action ids 25008, 25005, 25000, 25006, 25007.
 fn trial_row() -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
@@ -171,7 +181,11 @@ async fn receipts(h: &Harness) -> TestResult<i64> {
 }
 
 fn scenario() -> TestResult {
-    run(async |admin| {
+    trial_scenario(false)
+}
+
+fn trial_scenario(unresolved_training: bool) -> TestResult {
+    run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "dawnport_trial", false, false).await?;
         let request = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -264,6 +278,57 @@ fn scenario() -> TestResult {
             );
         }
         use StepDirection::{East, West};
+        if unresolved_training {
+            use crate::gameplay_transport::{
+                dawnport_trial::TRIAL_TRAINING_UNRESOLVED,
+                paced_movement::STEP_SPITE_RESOLUTION_FAULT,
+            };
+            let (_, durable) = STEP_SPITE_RESOLUTION_FAULT
+                .scope((actor, session, std::cell::Cell::new(false)), async {
+                    let result = step(&mut owner, &h, actor, session, East, 2).await?;
+                    assert!(STEP_SPITE_RESOLUTION_FAULT.with(|(_, _, fired)| fired.get()));
+                    Ok::<_, Box<dyn std::error::Error>>(result)
+                })
+                .await?;
+            let publication = TRIAL_TRAINING_UNRESOLVED
+                .scope(std::cell::Cell::new(true), async {
+                    let result = owner.drain_step_publication(actor, session).await;
+                    assert!(!TRIAL_TRAINING_UNRESOLVED.with(std::cell::Cell::get));
+                    result
+                })
+                .await;
+            assert!(publication.is_none());
+            assert_eq!(durable, "none");
+            assert_eq!(receipts(&h).await?, 0);
+            assert!(
+                owner.states.step_publications.contains(actor, session),
+                "Unknown training must retain the Dawnport callback on the committed STEP"
+            );
+            assert!(
+                owner
+                    .drain_step_publication(actor, session)
+                    .await
+                    .flatten()
+                    .is_some()
+            );
+            assert_eq!(receipts(&h).await?, 1);
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            assert_eq!(
+                states
+                    .get(&runtime, actor, session)
+                    .ok_or("spell state")?
+                    .character_facts()
+                    .vocation,
+                Vocation::Knight
+            );
+            drop(states);
+            drop(runtime);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         // The first step needs no vocation (Crystal tileStep's first-step branch).
         let mut expected = 0;
         for (x, vocation, key) in [

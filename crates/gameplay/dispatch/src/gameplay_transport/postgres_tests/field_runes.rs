@@ -379,6 +379,7 @@ enum Scenario {
     NoPvp,
     PzTick,
     NoPvpTick,
+    WorldProtectionTick,
     Death,
     GiftOfLife(bool),
     RevokedCaster,
@@ -646,6 +647,25 @@ fn field_runes_postgres_zone_tick_suppression() -> TestResult {
                 field_scenario(admin.clone(), 3188, 1, 2118, true, false, false, scenario).await?;
             }
             Ok(())
+        })
+    })
+}
+
+#[test]
+fn field_runes_postgres_delayed_tick_uses_published_world_protection_level() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(
+                admin,
+                3188,
+                1,
+                2118,
+                true,
+                false,
+                false,
+                Scenario::WorldProtectionTick,
+            )
+            .await
         })
     })
 }
@@ -1975,7 +1995,7 @@ async fn field_scenario_inner(
                 let state = states
                     .get(&runtime, target, target_session)
                     .ok_or("player state")?;
-                let started_at = state
+                let field = state
                     .owned_conditions()
                     .instances()
                     .iter()
@@ -1985,8 +2005,11 @@ async fn field_scenario_inner(
                             .source
                             .as_deref()
                             .is_some_and(|source| source.starts_with("player:field:"))
-                    })
-                    .map_or(owner.owner_now().get(), |condition| condition.started_at());
+                    });
+                if scenario == Scenario::WorldProtectionTick {
+                    assert!(field.is_some(), "the initial hit installs a delayed PvP condition");
+                }
+                let started_at = field.map_or(owner.owner_now().get(), |condition| condition.started_at());
                 // Periodic evaluation truncates to milliseconds; round the
                 // application instant up so energy's eleven-second tick is due.
                 let started_at = started_at.div_ceil(1_000) * 1_000;
@@ -2012,6 +2035,23 @@ async fn field_scenario_inner(
             } else {
                 None
             };
+            if scenario == Scenario::WorldProtectionTick {
+                // The fixture rewrites its otherwise immutable policy row to isolate the
+                // threshold change. Production reads the same policy through its World guard.
+                let mut tx = harness.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *tx)
+                    .await?;
+                let changed = sqlx::query(
+                    "UPDATE game_spell_field_world_policies SET protection_level=51 \
+                     WHERE world_id=encode($1,'hex')::uuid AND world_policy_revision='policy-1'",
+                )
+                .bind(id(42).as_slice())
+                .execute(&mut *tx)
+                .await?;
+                assert_eq!(changed.rows_affected(), 1);
+                tx.commit().await?;
+            }
             eprintln!("FIELD-RUNES periodic begin {scenario:?}");
             let tick = owner
                 .tick_spell_periodic_at(target, target_session, periodic_now)
@@ -2061,7 +2101,10 @@ async fn field_scenario_inner(
                 && field_residual_ticks(output) > 0
                 && !matches!(
                     scenario,
-                    Scenario::PzTick | Scenario::NoPvpTick | Scenario::PeriodicPermissionChange
+                    Scenario::PzTick
+                        | Scenario::NoPvpTick
+                        | Scenario::PeriodicPermissionChange
+                        | Scenario::WorldProtectionTick
                 );
             if residual && interrupted.is_none() {
                 assert!(
@@ -2865,7 +2908,7 @@ async fn drive_gift_field_entry(
             .subscribe_cooldowns(&runtime, actor, admitted, book)
             .ok_or("victim cooldown subscription")?
     };
-    let snapshot = feed.take_snapshot().ok_or("current cooldown snapshot")?;
+    let snapshot = feed.take_snapshot().await.ok_or("current cooldown snapshot")?;
     assert_eq!(snapshot.get(&cooldown), Some(&deadline));
 
     owner.root.await_ready().await?;

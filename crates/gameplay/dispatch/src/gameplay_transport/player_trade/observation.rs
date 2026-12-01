@@ -13,11 +13,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<()> {
         let actor = admitted.runtime_actor?;
         let name = self.chat_speaker_name(admitted.game_session_id).await?.0;
-        let runtime = self.runtime.lock().await;
-        runtime
-            .player_control_facts(actor, admitted.game_session_id)
-            .ok()?;
+        let (runtime, states) = self.runtime_with_spell_states().await;
+        runtime.player_control_facts(actor, admitted.game_session_id).ok()?;
+        if !states.current_cooldown_transport(
+            actor, admitted.game_session_id, admitted.continuity.connection_generation,
+        ) {
+            return None;
+        }
         let mut book = self.states.player_trades.0.lock().ok()?;
+        if book.live.get(&admitted.game_session_id).is_some_and(|old|
+            old.admitted.continuity.connection_generation > admitted.continuity.connection_generation
+        ) {
+            return None;
+        }
         if let Some(old) = book.live.get(&admitted.game_session_id)
             && old.admitted.continuity.connection_generation
                 != admitted.continuity.connection_generation
@@ -39,6 +47,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         live.actor = actor;
         live.name = name;
         Some(())
+    }
+
+    pub(in crate::gameplay_transport) fn trade_snapshot(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, State, bool)> {
+        let book = self.states.player_trades.0.lock().ok()?;
+        let live = book.live.get(&admitted.game_session_id)?;
+        (live.admitted.continuity.connection_generation == admitted.continuity.connection_generation)
+            .then(|| (live.revision, live.state.clone(), live.inventory_changed))
     }
 
     pub(super) async fn trade_fences(

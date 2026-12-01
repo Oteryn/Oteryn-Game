@@ -153,10 +153,9 @@ impl State {
         if npc_active {
             // NPC-CMD-1a: reconnect and transfer close the old conversation/window.
             authority
-                .prepare_chat(admitted.game_session_id)
+                .prepare_snapshot_chat(actor, *admitted, false, true)
                 .await
                 .map_err(|_| ServeEnd::Disconnected)?;
-            authority.npc_session_open(admitted.game_session_id).await;
             let conversation_revision = admitted
                 .continuity
                 .npc

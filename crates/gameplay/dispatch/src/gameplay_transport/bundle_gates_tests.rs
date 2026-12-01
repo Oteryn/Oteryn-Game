@@ -88,6 +88,7 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             ("gameplay_transport/composed_admission/combat.rs", 1),
             ("gameplay_transport/player_trade/observation.rs", 1),
+            ("gameplay_transport/player_trade/ports.rs", 1),
         ],
     },
     Entry {
@@ -287,7 +288,7 @@ const INVENTORY: &[Entry] = &[
             // Initial field damage now captures the qualified damage room
             // before it returns the Channel guards for SQL staging.
             ("gameplay_transport/field_step_ingress.rs", 1),
-            ("gameplay_transport/player_field.rs", 1),
+            ("gameplay_transport/player_field.rs", 2),
             ("gameplay_transport/spell_periodic.rs", 1),
         ],
     },

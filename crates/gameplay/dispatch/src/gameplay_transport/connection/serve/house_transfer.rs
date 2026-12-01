@@ -144,7 +144,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &staged,
             services.cooldowns.as_mut(),
             &mut item_domains,
-        )?;
+        )
+        .await?;
         cyclopedia_tracker::snapshot(authority, staged, &mut item_domains).await?;
         let mut domains = vec![DomainSnapshot {
             domain_id: STATE_DOMAIN_HOUSE_SCOPE,
@@ -174,12 +175,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &domains,
         )
         .map_err(|_| ServeEnd::Disconnected)?;
-        for frame in snapshot {
-            write_frame_with_progress(stream, &frame, &mut snapshot_started)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
-        }
-        join_published();
+        let fence = authority
+            .join_snapshot_fence(actor, staged)
+            .await
+            .ok_or(ServeEnd::Disconnected)?;
+        write_join_snapshot(stream, fence, &snapshot, &mut snapshot_started)
+            .await
+            .ok_or(ServeEnd::Disconnected)?
+            .map_err(|_| ServeEnd::Disconnected)?;
         staged.continuity.server_sequence = sequence;
         zones_nologout_transport::delivered(&mut staged);
         let npc_active = item_domains
@@ -297,6 +300,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 received_at,
             } = match event {
                 house_hireling::step::Event::Services => {
+                    authority.retry_house_login_awards(admitted).await;
                     services.tick(stream, authority, &mut admitted).await?;
                     house_hireling::step::services_completed(&mut service_cadence);
                     continue;
@@ -414,7 +418,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 crate::gameplay_transport::within_operation(
                     deadline,
-                    authority.enter_input(admitted.game_session_id),
+                    Box::pin(authority.enter_input(admitted.game_session_id)),
                 )
                 .await
                 .map_err(|_| ServeEnd::Disconnected)?
@@ -422,7 +426,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let guard_deferred = permit.is_some()
                 && !crate::gameplay_transport::within_operation(
                     deadline,
-                    super::command::guards(authority, &mut admitted, command),
+                    Box::pin(super::command::guards(authority, &mut admitted, command)),
                 )
                 .await
                 .map_err(|_| ServeEnd::Disconnected)??;
@@ -490,7 +494,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     } else {
                         let outcome = crate::gameplay_transport::within_operation(
                             deadline,
-                            queue.logout(stream, authority, admitted),
+                            Box::pin(queue.logout(stream, authority, admitted)),
                         )
                         .await
                         .map_err(|_| ServeEnd::Disconnected)??;
@@ -503,7 +507,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 {
                     match crate::gameplay_transport::within_operation(
                         deadline,
-                        services.step(authority, &admitted, command, arrived_while_buffered),
+                        Box::pin(services.step(
+                            authority,
+                            &admitted,
+                            command,
+                            arrived_while_buffered,
+                        )),
                     )
                     .await
                     .map_err(|_| ServeEnd::Disconnected)?
@@ -578,6 +587,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 (None, Vec::new(), CommandStatus::Rejected)
             };
             drop(permit);
+            super::command::check_pending_use_receipt(
+                authority,
+                admitted.game_session_id,
+                command,
+            )?;
             let cooldown_frames = if next.is_none() {
                 super::cooldowns::frames(
                     authority,
@@ -687,7 +701,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             {
                 crate::gameplay_transport::within_operation(
                     deadline,
-                    services.effects(stream, authority, &mut admitted, effects),
+                    Box::pin(services.effects(stream, authority, &mut admitted, effects)),
                 )
                 .await
                 .map_err(|_| ServeEnd::Disconnected)??;

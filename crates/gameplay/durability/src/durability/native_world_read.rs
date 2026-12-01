@@ -196,7 +196,7 @@ async fn initialized_tile_in_transaction<'owner, E>(
         room,
         runtime.binding().runtime_scope(),
         runtime.binding().scope_generation().get(),
-        runtime.content_pin(),
+        runtime.content_pin().into(),
         position,
     )
     .await
@@ -208,7 +208,7 @@ async fn initialized_tile_in_transaction<'owner, E>(
 pub struct PreparedStandingGeometry {
     scope: crate::foundation::RuntimeScopeRefV1,
     generation: u64,
-    pin: crate::content::channel_content_pin::ChannelContentPin,
+    pin: super::native_world_items::TileReadPin,
     position: MovementLocalPosition,
 }
 
@@ -226,7 +226,7 @@ impl PreparedStandingGeometry {
         Ok(Self {
             scope: runtime.binding().runtime_scope(),
             generation: runtime.binding().scope_generation().get(),
-            pin: runtime.content_pin().clone(),
+            pin: runtime.content_pin().into(),
             position,
         })
     }
@@ -246,7 +246,7 @@ impl PreparedStandingGeometry {
             .map_err(NativeWorldReadError::Items)?;
         if standing.fence().runtime_scope != self.scope
             || standing.fence().scope_ownership_generation.get() != self.generation
-            || standing.content_digest() != self.pin.server_artifact_digest()
+            || standing.content_digest() != self.pin.server
         {
             return Err(NativeWorldReadError::AuthorityMismatch);
         }
@@ -255,7 +255,7 @@ impl PreparedStandingGeometry {
             room,
             self.scope,
             self.generation,
-            &self.pin,
+            self.pin,
             self.position,
         )
         .await?
@@ -268,7 +268,7 @@ pub(super) async fn initialized_tile_for_scope<'room, E>(
     room: &'room crate::content::QualifiedNativeEntryRoom,
     scope: crate::foundation::RuntimeScopeRefV1,
     generation: u64,
-    pin: &crate::content::channel_content_pin::ChannelContentPin,
+    pin: super::native_world_items::TileReadPin,
     position: MovementLocalPosition,
 ) -> Result<
     Option<std::borrow::Cow<'room, crate::content::QualifiedSpellTile>>,
@@ -283,7 +283,7 @@ pub(super) async fn initialized_tile_for_scope<'room, E>(
     let world = room
         .source_world()
         .ok_or(NativeWorldReadError::MissingTileMetadata)?;
-    let target = crate::durability::native_world_items::SpellGroundTarget::for_pinned_tile_read(
+    let target = crate::durability::native_world_items::SpellGroundTarget::for_captured_tile_read(
         room, pin, position,
     )
     .map_err(NativeWorldReadError::GroundAddress)?;
@@ -314,7 +314,7 @@ pub(super) async fn initialized_tile_for_scope<'room, E>(
             placement.ordinal()
         );
         let row=sqlx::query("SELECT r.source_binding,r.spatial_position,r.map_revision,r.content_revision,r.placement_context,COALESCE((SELECT MAX(ad.ownership_generation) FROM game_native_map_scope_adoptions ad WHERE ad.source_transaction_id=r.transaction_id),r.scope_generation)::text FROM game_native_map_item_receipts r JOIN game_native_map_item_audit a USING(transaction_id) JOIN game_item_instances i ON i.item_instance_id=r.item_instance_id WHERE r.world_id=encode($1,'hex')::uuid AND r.channel_id=encode($2,'hex')::uuid AND r.content_digest=$3 AND r.placement_key=$4 AND a.envelope=r.source_intent FOR SHARE OF i")
-            .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(pin.server_artifact_digest().as_slice()).bind(key).fetch_optional(&mut **tx).await.map_err(crate::durability::spell_item_transaction::SpellItemError::from).map_err(NativeWorldReadError::Items)?
+            .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(pin.server.as_slice()).bind(key).fetch_optional(&mut **tx).await.map_err(crate::durability::spell_item_transaction::SpellItemError::from).map_err(NativeWorldReadError::Items)?
             .ok_or(NativeWorldReadError::MissingTileMetadata)?;
         let expected = serde_json::to_vec(placement.binding())
             .map_err(|_| NativeWorldReadError::AuthorityMismatch)?;
@@ -490,7 +490,7 @@ pub async fn qualified_combat_tile_in_transaction<'owner, O: NativeWorldObjectRe
 pub struct TradeSightRead {
     scope: crate::foundation::RuntimeScopeRefV1,
     generation: u64,
-    pin: crate::content::channel_content_pin::ChannelContentPin,
+    pin: super::native_world_items::TileReadPin,
     probes: Vec<(MovementLocalPosition, bool)>,
 }
 
@@ -517,7 +517,7 @@ impl TradeSightRead {
         Ok(Self {
             scope: runtime.binding().runtime_scope(),
             generation: runtime.binding().scope_generation().get(),
-            pin: runtime.content_pin().clone(),
+            pin: runtime.content_pin().into(),
             probes,
         })
     }
@@ -546,11 +546,11 @@ impl TradeSightRead {
                 let (sight, root, node, room, fence) = context;
                 let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
                 let authority = storage::assert_locked_spell_item_authority(
-                    &mut tx, root, &record, node, fence, command, sight.pin.server_artifact_digest(),
+                    &mut tx, root, &record, node, fence, command, sight.pin.server,
                 ).await.map_err(trade_sight_storage_error)?;
                 for &(position, exempt) in &sight.probes {
                     let tile = initialized_tile_for_scope::<std::convert::Infallible>(
-                        &mut tx, room, sight.scope, sight.generation, &sight.pin, position,
+                        &mut tx, room, sight.scope, sight.generation, sight.pin, position,
                     ).await.map_err(|error| match error {
                         NativeWorldReadError::Items(error) => trade_sight_storage_error(error),
                         _ => DurabilityError::CommitRejected,
@@ -558,7 +558,7 @@ impl TradeSightRead {
                     let Some(tile) = tile.filter(|tile| tile.ground_present()) else {
                         return Ok(false);
                     };
-                    let target = crate::durability::native_world_items::SpellGroundTarget::for_pinned_tile_read(room, &sight.pin, position)
+                    let target = crate::durability::native_world_items::SpellGroundTarget::for_captured_tile_read(room, sight.pin, position)
                         .map_err(|_| DurabilityError::CommitRejected)?;
                     let actual = storage::read_spell_tile_in_transaction(&mut tx, &authority, &target)
                         .await.map_err(trade_sight_storage_error)?;

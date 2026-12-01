@@ -46,6 +46,7 @@ pub async fn read_expert_pvp_context_in_transaction(
 #[derive(Debug)]
 pub struct LivePvpFacts {
     pub world: WorldPvpType,
+    pub protection_level: u32,
     pub relation: PvpRelation,
     pub actor_black: bool,
     pub target_black: bool,
@@ -162,6 +163,7 @@ pub async fn read_prepared_live_pvp(
         FieldWorldType::PvpEnforced => WorldPvpType::Hardcore,
     };
     let world_id = *policy.world().as_bytes();
+    let protection_level = policy.protection_level();
     // PARTY-1's World serialization also qualifies explicit absence of membership.
     super::world_party::read_world_party_in_transaction(tx, authority).await?;
     let same_party: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid)")
@@ -194,6 +196,7 @@ pub async fn read_prepared_live_pvp(
     let war_between = war_between_in_transaction(tx, &attacker, &target_id).await?;
     Ok(LivePvpFacts {
         world,
+        protection_level,
         relation: PvpRelation {
             war_between,
             same_party_or_guild: Some(group),

@@ -21,6 +21,12 @@ mod imbuement_text;
 #[path = "inspection/sources.rs"]
 mod sources;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TRADE_BEFORE_METADATA:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 macro_rules! authority_methods {
     () => {
         fn inspection_command(
@@ -77,10 +83,13 @@ async fn inspect_with_retry<'r>(
         Request::Item(_) | Request::Player(_) | Request::Trade { .. }
     ) {
         let budget = budget();
-        super::within_operation(budget.deadline, retry_inspection(&budget, attempt))
-            .await
-            .ok()
-            .flatten()
+        super::within_operation(
+            budget.deadline,
+            Box::pin(retry_inspection(&budget, attempt)),
+        )
+        .await
+        .ok()
+        .flatten()
     } else {
         attempt(&mut InspectionRetry::None).await
     }
@@ -123,6 +132,16 @@ fn item_observation<T>(
     result.ok()
 }
 
+fn trade_item_observation<T>(
+    result: Result<T, super::player_trade::CheckError>,
+    retry: &mut InspectionRetry,
+) -> Option<T> {
+    if matches!(result, Err(super::player_trade::CheckError::Unavailable)) {
+        *retry = InspectionRetry::Holder;
+    }
+    result.ok()
+}
+
 async fn inspect_once(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -133,7 +152,10 @@ async fn inspect_once(
 ) -> Option<Reply> {
     let actor = admitted.runtime_actor?;
     {
-        let runtime = owner.runtime.lock().await;
+        let runtime = owner
+            .root
+            .without_holder_reservation(owner.runtime.lock())
+            .await;
         runtime.owner_fence().ok()?;
         if runtime
             .player_control_facts(actor, admitted.game_session_id)
@@ -158,7 +180,7 @@ async fn inspect_once(
                 retry,
             )?;
             let key = views.resolve(handle)?;
-            let metadata = metadata(owner, admitted, key, &definition, count).await?;
+            let metadata = metadata(owner, admitted, key, &definition, count, retry).await?;
             // Unmaterialized map entries have no durable instance attributes. Their
             // first MINT has tier zero and no applied imbuements; this is an actual
             // object inspection rather than a catalogue template. Corpse entities
@@ -208,7 +230,10 @@ async fn inspect_once(
         }
         Request::Catalogue(reference) => {
             let definition = {
-                let runtime = owner.runtime.lock().await;
+                let runtime = owner
+                    .root
+                    .without_holder_reservation(owner.runtime.lock())
+                    .await;
                 super::item_look::typed_definition(
                     pinned_index(&runtime, owner.active_generation)?,
                     std::num::NonZeroU32::new(reference)?,
@@ -224,20 +249,32 @@ async fn inspect_once(
         Request::Trade { counter, index } => {
             // The trade authority only admits Channel assignments.
             owner.spell_lane.runtime_scope().channel_id()?;
-            let (instance, definition, count) = owner
-                .inspection_trade_item(admitted, id, counter, index)
-                .await?;
+            let (instance, definition, count) = trade_item_observation(
+                owner
+                    .inspection_trade_item_once(admitted, id, counter, index)
+                    .await,
+                retry,
+            )?;
+            #[cfg(test)]
+            if let Ok(barrier) = TRADE_BEFORE_METADATA.try_with(std::sync::Arc::clone) {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
             let metadata = metadata(
                 owner,
                 admitted,
                 ItemKey::Instance(instance),
                 &definition,
                 count,
+                retry,
             )
             .await??;
-            let after = owner
-                .inspection_trade_item(admitted, id, counter, index)
-                .await?;
+            let after = trade_item_observation(
+                owner
+                    .inspection_trade_item_once(admitted, id, counter, index)
+                    .await,
+                retry,
+            )?;
             if after != (instance, definition.clone(), count) {
                 return None;
             }
@@ -278,6 +315,7 @@ async fn inspect_once(
                     ItemKey::Instance(item.item_instance_id),
                     &item.definition,
                     item.quantity,
+                    retry,
                 )
                 .await??;
                 items.push(
@@ -292,6 +330,7 @@ async fn inspect_once(
                     ItemKey::Instance(item.item_instance_id),
                     &item.definition,
                     item.quantity,
+                    retry,
                 )
                 .await??;
                 items.push(
@@ -419,15 +458,24 @@ impl InspectionRead {
         tokio::sync::MutexGuard<'owner, ChannelRuntimeV1>,
         Option<SpellLaneObservation>,
     )> {
-        #[cfg(test)]
-        if let Ok(Some((entered, resume))) = PAUSE_PUBLICATION.try_with(std::cell::Cell::take) {
-            entered.notify_one();
-            resume.notified().await;
-        }
         let guards = owner
-            .spell_lane
-            .try_observe_unchanged(&self.0)
-            .and_then(|observation| Some((owner.runtime.try_lock().ok()?, Some(observation))));
+            .root
+            .without_holder_reservation(async {
+                #[cfg(test)]
+                if let Ok(Some((entered, resume))) =
+                    PAUSE_PUBLICATION.try_with(std::cell::Cell::take)
+                {
+                    entered.notify_one();
+                    resume.notified().await;
+                }
+                owner
+                    .spell_lane
+                    .try_observe_unchanged(&self.0)
+                    .and_then(|observation| {
+                        Some((owner.runtime.try_lock().ok()?, Some(observation)))
+                    })
+            })
+            .await;
         if guards.is_none() {
             *retry = InspectionRetry::Changed;
         }
@@ -468,7 +516,10 @@ async fn player(
     crate::foundation::ExactActorRef,
     crate::foundation::GameSessionId,
 )> {
-    let mut runtime = owner.runtime.lock().await;
+    let mut runtime = owner
+        .root
+        .without_holder_reservation(owner.runtime.lock())
+        .await;
     player_for(owner, &mut runtime, actor, target)
 }
 
@@ -496,25 +547,19 @@ async fn metadata(
     key: ItemKey,
     definition: &TypedDefinitionRef,
     count: u32,
+    retry: &mut InspectionRetry,
 ) -> Option<Option<ItemMetadata>> {
     let ItemKey::Instance(instance) = key else {
         return Some(None);
     };
-    let metadata = super::AdmissionRetryBudget::for_command(owner.root)
-        .retry_unavailable(async || {
-            owner
-                .root
-                .read_inspection_metadata(owner.character, admitted.world_id, instance)
-                .await
-                .map_err(|error| match error {
-                    crate::durability::DurabilityError::RootUnavailable => {
-                        super::connection::AdmissionRefusal::Unavailable
-                    }
-                    _ => super::connection::AdmissionRefusal::Rejected,
-                })
-        })
-        .await
-        .ok()??;
+    let metadata = item_observation(
+        owner
+            .root
+            .read_inspection_metadata(owner.character, admitted.world_id, instance)
+            .await
+            .map_err(ItemObservationError::carried_read),
+        retry,
+    )??;
     if &metadata.definition != definition || metadata.quantity != count {
         return None;
     }
@@ -527,7 +572,10 @@ async fn project(
     count: u32,
     metadata: Option<&ItemMetadata>,
 ) -> Option<InspectedItem> {
-    let runtime = owner.runtime.lock().await;
+    let runtime = owner
+        .root
+        .without_holder_reservation(owner.runtime.lock())
+        .await;
     runtime.owner_fence().ok()?;
     let reference = definition_ref(pinned_index(&runtime, owner.active_generation)?, definition)?;
     let policy = owner
@@ -1744,7 +1792,10 @@ async fn own_entity(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
 ) -> Option<EntityRef> {
-    let runtime = owner.runtime.lock().await;
+    let runtime = owner
+        .root
+        .without_holder_reservation(owner.runtime.lock())
+        .await;
     own_entity_for(&runtime, actor)
 }
 fn own_entity_for(

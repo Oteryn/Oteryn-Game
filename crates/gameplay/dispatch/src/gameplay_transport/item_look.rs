@@ -356,13 +356,21 @@ pub(super) async fn observe_item(
 ) -> Result<(TypedDefinitionRef, u32, i32), ItemObservationError> {
     let unavailable = ItemLookRefusal::NotAvailable;
     let key = views.resolve(target).ok_or(unavailable)?;
-    let pin = content_generation(&*admission.runtime.lock().await);
+    let pin = content_generation(
+        &*admission
+            .root
+            .without_holder_reservation(admission.runtime.lock())
+            .await,
+    );
     let corpse_key = views
         .open_corpse_of(&key)
         .or_else(|| matches!(key, ItemKey::Entity(_)).then_some(key));
     let corpse = if let Some(ItemKey::Entity(identity)) = corpse_key {
         Some(corpse_for_look(
-            &mut *admission.runtime.lock().await,
+            &mut *admission
+                .root
+                .without_holder_reservation(admission.runtime.lock())
+                .await,
             actor,
             identity,
             key != ItemKey::Entity(identity),
@@ -434,7 +442,10 @@ pub(super) async fn observe_item(
             observe_map_look(admission, actor, key).await?
         }
     };
-    let mut runtime = admission.runtime.lock().await;
+    let mut runtime = admission
+        .root
+        .without_holder_reservation(admission.runtime.lock())
+        .await;
     if content_generation(&runtime) != pin {
         return Err(unavailable.into());
     }
@@ -473,7 +484,10 @@ async fn observe_look_item(
     let key = views.resolve(target).ok_or(unavailable)?;
     let (definition, count, distance) =
         observe_item(admission, actor, session, fence, views, target).await?;
-    let runtime = admission.runtime.lock().await;
+    let runtime = admission
+        .root
+        .without_holder_reservation(admission.runtime.lock())
+        .await;
     let index = pinned_index(&runtime, admission.active_generation).ok_or(unavailable)?;
     let observed = ObservedLookItem {
         item: ViewItem {
@@ -542,7 +556,10 @@ async fn observe_look_item(
             .await
             .map_err(|_| unavailable)?;
         let current = observe_item(admission, actor, session, fence, views, target).await?;
-        let runtime = admission.runtime.lock().await;
+        let runtime = admission
+            .root
+            .without_holder_reservation(admission.runtime.lock())
+            .await;
         if current != (definition, count, distance)
             || content_generation(&runtime) != pin
             || !owner_is_current(&runtime)

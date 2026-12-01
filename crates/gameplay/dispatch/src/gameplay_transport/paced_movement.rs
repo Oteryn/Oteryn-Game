@@ -70,11 +70,27 @@ fn snowbunny_progress_operation(
 use crate::foundation::MovementPositionSnapshot;
 
 #[derive(Default)]
-pub(super) struct StepPublications(std::sync::Mutex<Vec<PendingStepPublication>>);
+pub(super) struct StepPublications {
+    pending: std::sync::Mutex<Vec<PendingStepPublication>>,
+    active: std::sync::Mutex<Vec<(ExactActorRef, GameSessionId)>>,
+}
+
+struct StepDrain<'a> {
+    publications: &'a StepPublications,
+    key: (ExactActorRef, GameSessionId),
+}
+
+impl Drop for StepDrain<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut active) = self.publications.active.lock() {
+            active.retain(|key| *key != self.key);
+        }
+    }
+}
 
 impl StepPublications {
     pub(super) fn forget_session(&self, session: GameSessionId) {
-        if let Ok(mut pending) = self.0.lock() {
+        if let Ok(mut pending) = self.pending.lock() {
             pending.retain(|step| step.session != session);
         }
     }
@@ -141,7 +157,7 @@ impl StepPublication<'_> {
         let mut pending = owner
             .states
             .step_publications
-            .0
+            .pending
             .lock()
             .map_err(|_| MovementError::NotQualified)?;
         pending.retain(|step| {
@@ -208,7 +224,7 @@ impl StepPublication<'_> {
         owner
             .states
             .step_publications
-            .0
+            .pending
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(step);
@@ -219,7 +235,7 @@ impl StepPublication<'_> {
 #[cfg(test)]
 impl StepPublications {
     pub(super) fn contains(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        self.0.lock().is_ok_and(|pending| {
+        self.pending.lock().is_ok_and(|pending| {
             pending
                 .iter()
                 .any(|step| step.actor == actor && step.session == session)
@@ -349,6 +365,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return (StepOutcome::rejected(), None);
             }
         }
+        let (position, generation) = {
+            let (runtime, states) = self
+                .root
+                .without_holder_reservation(self.runtime_with_spell_states())
+                .await;
+            (
+                runtime.read_actor_position(actor).ok(),
+                states.cooldown_transport_generation(actor, session),
+            )
+        };
         if !source_map_initialized
             || super::loop_move::reconcile_cask_collision(self)
                 .await
@@ -359,7 +385,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=step_rejected_source_map");
             return (StepOutcome::rejected(), None);
         }
-        if !self.refresh_pvp_locks(actor, session).await {
+        if !self
+            .refresh_pvp_locks_for_transport(actor, session, Some(generation))
+            .await
+        {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
             operator_event("event=step_rejected_pvp_locks");
@@ -482,6 +511,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .any(|player| player.actor == target))
                 || runtime.borrow_movement_position().read(target) != Ok(expected)
         }) || states.is_dead(actor)
+            || !states.current_cooldown_transport(actor, session, generation)
+            || position.is_none()
+            || runtime.read_actor_position(actor).ok() != position
             || expected.is_some_and(|expected| {
                 runtime.borrow_movement_position().read(actor) != Ok(expected)
             })
@@ -828,7 +860,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(mut step) = self
             .states
             .step_publications
-            .0
+            .pending
             .lock()
             .ok()?
             .iter()
@@ -837,12 +869,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Some(None);
         };
+        let publications = &self.states.step_publications;
+        let _drain = {
+            let key = (actor, session);
+            let mut active = publications.active.lock().ok()?;
+            if active.contains(&key) {
+                return None;
+            }
+            active.push(key);
+            StepDrain { publications, key }
+        };
         // Normal lane entry resolves the field/spite/cloak receipts first.
-        let permit = self.spell_lane_permit().await?;
         {
-            let mut runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
-            let mut pending = self.states.step_publications.0.lock().ok()?;
+            let _permit = self
+                .root
+                .without_holder_reservation(self.spell_lane_permit())
+                .await?;
+            let (mut runtime, mut states) = self
+                .root
+                .without_holder_reservation(async {
+                    let runtime = self.runtime.lock().await;
+                    let states = self.states.spell_states.lock().await;
+                    (runtime, states)
+                })
+                .await;
+            let mut pending = self.states.step_publications.pending.lock().ok()?;
             let Some(current) = pending.iter_mut().find(|current| current.same_step(&step)) else {
                 return Some(None);
             };
@@ -870,133 +921,180 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return None;
             }
-            step.phase = match step.phase {
-                StepCallback::Local => return None,
-                StepCallback::RottenMovement => {
-                    self.resolve_rotten_movement_callbacks(&permit).await;
-                    StepCallback::SourceWorld
-                }
-                StepCallback::SourceWorld => {
-                    super::soul_war_world::committed_step(
-                        self,
-                        actor,
-                        session,
-                        step.origin,
-                        step.at,
-                        step.now,
-                    )
+            // Writer callbacks acquire their own short lane turn. A guarded
+            // callback that needs a queued retry leaves this phase pending.
+            let guarded = matches!(
+                step.phase,
+                StepCallback::RottenMovement
+                    | StepCallback::Primal
+                    | StepCallback::Rotten
+                    | StepCallback::Snow
+                    | StepCallback::Door
+                    | StepCallback::Soulpit
+                    | StepCallback::Quest
+                    | StepCallback::Grizzly
+                    | StepCallback::Cake
+            );
+            if step.phase == StepCallback::Done {
+                let runtime = self
+                    .root
+                    .without_holder_reservation(self.runtime.lock())
                     .await;
-                    StepCallback::Primal
-                }
-                StepCallback::Primal => {
-                    super::primal_callbacks::step_in(
-                        self, &permit, actor, session, step.at, step.now,
-                    )
-                    .await;
-                    StepCallback::Rotten
-                }
-                StepCallback::Rotten => {
-                    super::rotten_blood_callbacks::step_in(
-                        self, &permit, actor, session, step.at, step.now,
-                    )
-                    .await;
-                    StepCallback::Echo
-                }
-                StepCallback::Echo => {
-                    super::echo_warden::step_in(self, actor, session, step.now / 1000).await;
-                    StepCallback::Snow
-                }
-                StepCallback::Snow => {
-                    if let Some(event) = snowbunny_progress_operation(
-                        step.snow_origin,
-                        actor.placement_identity(),
-                        session,
-                        step.now,
-                    ) && !self.add_snowbunny_progress(&permit, session, event).await
-                    {
-                        operator_event("snowbunny_step_transaction_rolled_back");
+                self.states.chat.close_out_of_range(&runtime, session);
+                publications
+                    .pending
+                    .lock()
+                    .ok()?
+                    .retain(|other| !other.same_step(&step));
+                return Some(Some(step.at));
+            }
+            let callback = Box::pin(async {
+                let phase = match step.phase {
+                    StepCallback::Local | StepCallback::Done => return None,
+                    StepCallback::RottenMovement => {
+                        let permit = self.spell_lane_permit().await?;
+                        self.resolve_rotten_movement_callbacks(&permit).await;
+                        StepCallback::SourceWorld
                     }
-                    StepCallback::Door
-                }
-                StepCallback::Door => {
-                    if let Some(origin) = step.origin {
-                        self.close_departed_door(
-                            &permit,
+                    StepCallback::SourceWorld => {
+                        super::soul_war_world::committed_step(
+                            self,
                             actor,
                             session,
-                            origin.position(),
-                            step.translated.revision(),
+                            step.origin,
+                            step.at,
+                            step.now,
                         )
                         .await;
+                        StepCallback::Primal
                     }
-                    StepCallback::Citizen
-                }
-                StepCallback::Citizen => {
-                    if let Some(origin) = step.origin {
-                        step.at = self
-                            .citizen_step(actor, session, step.direction, origin, step.at)
+                    StepCallback::Primal => {
+                        let permit = self.spell_lane_permit().await?;
+                        super::primal_callbacks::step_in(
+                            self, &permit, actor, session, step.at, step.now,
+                        )
+                        .await;
+                        StepCallback::Rotten
+                    }
+                    StepCallback::Rotten => {
+                        let permit = self.spell_lane_permit().await?;
+                        super::rotten_blood_callbacks::step_in(
+                            self, &permit, actor, session, step.at, step.now,
+                        )
+                        .await;
+                        StepCallback::Echo
+                    }
+                    StepCallback::Echo => {
+                        super::echo_warden::step_in(self, actor, session, step.now / 1000).await;
+                        StepCallback::Snow
+                    }
+                    StepCallback::Snow => {
+                        let permit = self.spell_lane_permit().await?;
+                        if let Some(event) = snowbunny_progress_operation(
+                            step.snow_origin,
+                            actor.placement_identity(),
+                            session,
+                            step.now,
+                        ) && !self.add_snowbunny_progress(&permit, session, event).await
+                        {
+                            operator_event("snowbunny_step_transaction_rolled_back");
+                        }
+                        StepCallback::Door
+                    }
+                    StepCallback::Door => {
+                        let permit = self.spell_lane_permit().await?;
+                        if let Some(origin) = step.origin {
+                            self.close_departed_door(
+                                &permit,
+                                actor,
+                                session,
+                                origin.position(),
+                                step.translated.revision(),
+                            )
                             .await;
+                        }
+                        StepCallback::Citizen
                     }
-                    StepCallback::Soulpit
-                }
-                StepCallback::Soulpit => {
-                    if step.origin.is_some() {
-                        step.at = self
-                            .soulpit_lobby_step(&permit, actor, session, step.at)
-                            .await;
+                    StepCallback::Citizen => {
+                        if let Some(origin) = step.origin {
+                            step.at = self
+                                .citizen_step(actor, session, step.direction, origin, step.at)
+                                .await;
+                        }
+                        StepCallback::Soulpit
                     }
-                    StepCallback::Quest
-                }
-                StepCallback::Quest => {
-                    if let Some(origin) = step.origin {
-                        step.at = self
-                            .step_quest_callback(&permit, actor, session, origin, step.at)
-                            .await;
+                    StepCallback::Soulpit => {
+                        let permit = self.spell_lane_permit().await?;
+                        if step.origin.is_some() {
+                            step.at = self
+                                .soulpit_lobby_step(&permit, actor, session, step.at)
+                                .await;
+                        }
+                        StepCallback::Quest
                     }
-                    StepCallback::Grizzly
-                }
-                StepCallback::Grizzly => {
-                    if let Some(origin) = step.origin {
-                        step.at = self
-                            .step_grizzly_boss(&permit, actor, session, origin, step.at)
-                            .await;
+                    StepCallback::Quest => {
+                        let permit = self.spell_lane_permit().await?;
+                        if let Some(origin) = step.origin {
+                            step.at = self
+                                .step_quest_callback(&permit, actor, session, origin, step.at)
+                                .await;
+                        }
+                        StepCallback::Grizzly
                     }
-                    StepCallback::Dawnport
-                }
-                StepCallback::Dawnport => {
-                    if step.origin.is_some() {
-                        self.dawnport_trial_step(actor, session, step.at).await;
+                    StepCallback::Grizzly => {
+                        let permit = self.spell_lane_permit().await?;
+                        if let Some(origin) = step.origin {
+                            step.at = self
+                                .step_grizzly_boss(&permit, actor, session, origin, step.at)
+                                .await;
+                        }
+                        StepCallback::Dawnport
                     }
-                    StepCallback::Cake
-                }
-                StepCallback::Cake => {
-                    if step.origin.is_some() {
-                        self.cake_errand_step(&permit, actor, session, step.at)
-                            .await;
+                    StepCallback::Dawnport => {
+                        if step.origin.is_some() {
+                            self.dawnport_trial_step(actor, session, step.at).await?;
+                        }
+                        StepCallback::Cake
                     }
-                    StepCallback::Cyclopedia
+                    StepCallback::Cake => {
+                        let permit = self.spell_lane_permit().await?;
+                        if step.origin.is_some() {
+                            self.cake_errand_step(&permit, actor, session, step.at)
+                                .await;
+                        }
+                        StepCallback::Cyclopedia
+                    }
+                    StepCallback::Cyclopedia => {
+                        self.cyclopedia_step(actor, session, step.at).await;
+                        StepCallback::Speed
+                    }
+                    StepCallback::Speed => {
+                        self.refresh_cyclopedia_speed(actor, session).await;
+                        StepCallback::Done
+                    }
+                };
+                Some(phase)
+            });
+            let next = if guarded {
+                let (phase, blocked) = self
+                    .root
+                    .without_holder_reservation(super::NO_HOLDER_WAIT.scope(
+                        std::cell::Cell::new(false),
+                        async {
+                            let phase = callback.await;
+                            (phase, super::NO_HOLDER_WAIT.with(std::cell::Cell::get))
+                        },
+                    ))
+                    .await;
+                if blocked {
+                    return None;
                 }
-                StepCallback::Cyclopedia => {
-                    self.cyclopedia_step(actor, session, step.at).await;
-                    StepCallback::Speed
-                }
-                StepCallback::Speed => {
-                    self.refresh_cyclopedia_speed(actor, session).await;
-                    StepCallback::Done
-                }
-                StepCallback::Done => {
-                    let runtime = self.runtime.lock().await;
-                    self.states.chat.close_out_of_range(&runtime, session);
-                    self.states
-                        .step_publications
-                        .0
-                        .lock()
-                        .ok()?
-                        .retain(|other| !other.same_step(&step));
-                    return Some(Some(step.at));
-                }
+                phase
+            } else {
+                callback.await
             };
-            let mut pending = self.states.step_publications.0.lock().ok()?;
+            step.phase = next?;
+            let mut pending = self.states.step_publications.pending.lock().ok()?;
             *pending.iter_mut().find(|other| other.same_step(&step))? = step;
         }
     }

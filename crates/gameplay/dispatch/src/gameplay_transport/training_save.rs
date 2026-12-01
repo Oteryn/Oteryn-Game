@@ -316,6 +316,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 formula,
             )
             .await;
+        // The write consumed the revision slot. Readback revalidates the exact occurrence.
         if matches!(outcome, Err(CharacterProgressionError::RespawnPending)) {
             return TrainingSave::FencedOut;
         }

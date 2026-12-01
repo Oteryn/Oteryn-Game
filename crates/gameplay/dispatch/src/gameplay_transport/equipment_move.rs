@@ -237,7 +237,10 @@ pub(super) async fn read_current_equipment(
     }
     let fence = super::item_fence_of(current)?;
     let digest = {
-        let runtime = admission.runtime.lock().await;
+        let runtime = admission
+            .root
+            .without_holder_reservation(admission.runtime.lock())
+            .await;
         if fence.runtime_scope != runtime.binding().runtime_scope()
             || fence.scope_ownership_generation != runtime.binding().scope_generation()
         {

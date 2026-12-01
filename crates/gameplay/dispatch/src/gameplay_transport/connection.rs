@@ -56,7 +56,7 @@ pub(super) async fn test_use_frame(
 }
 
 mod serve;
-use crate::combat_pickup::GroundPickupError;
+use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step;
@@ -1876,6 +1876,11 @@ async fn optional_reconnect_proof(
     .then_some(None)
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static STALL_OPTIONAL_JOIN_STAGE: ();
+}
+
 /// Reserve the greater part of the remaining shared budget for required
 /// admission work. A ready optional observation still gets an immediate poll.
 pub(super) async fn join_optional_stage<T>(stage: impl Future<Output = T>) -> Option<T> {
@@ -1885,6 +1890,10 @@ pub(super) async fn join_optional_stage<T>(stage: impl Future<Output = T>) -> Op
     let now = tokio::time::Instant::now();
     let allowance =
         (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
+    #[cfg(test)]
+    if STALL_OPTIONAL_JOIN_STAGE.try_with(|()| ()).is_ok() {
+        return join_stage(Some(now + allowance), std::future::pending()).await;
+    }
     join_stage(Some(now + allowance), stage).await
 }
 

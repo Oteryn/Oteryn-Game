@@ -116,6 +116,33 @@ fn level_zone_and_no_pvp_tile_refuse_in_order() {
 }
 
 #[test]
+fn world_protection_level_controls_both_sides_of_field_harm() {
+    let actor = PvpActor {
+        level: 7,
+        ..actor()
+    };
+    let target = target();
+    let relation = relation();
+    let world = WorldPvpType::Open;
+    for (threshold, result) in [(7, Ok(())), (8, Err(PvpRefusal::Level))] {
+        assert_eq!(
+            check_pvp_legality_with_protection_level(world, &actor, &target, &relation, threshold),
+            result
+        );
+    }
+    assert_eq!(
+        check_pvp_legality_with_protection_level(
+            world,
+            &PvpActor { level: 51, ..actor },
+            &target,
+            &relation,
+            51,
+        ),
+        Err(PvpRefusal::Level)
+    );
+}
+
+#[test]
 fn post_login_immunity_blocks_aggression_but_not_answering() {
     let fresh = PvpActor {
         post_login_immune: true,

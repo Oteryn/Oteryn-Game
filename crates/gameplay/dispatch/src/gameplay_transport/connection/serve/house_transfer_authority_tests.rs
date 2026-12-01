@@ -685,3 +685,208 @@ fn committed_house_step_publishes_while_entity_names_are_pending() -> Result<(),
         Ok(())
     })
 }
+
+#[derive(Default)]
+struct PendingRotationAuthority {
+    commands: crate::gameplay_transport::session_ingress::SessionCommands,
+    calls: Cell<u32>,
+}
+
+impl FreshAdmissionAuthority for PendingRotationAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        Ok(Some((1, vec![1])))
+    }
+
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        Some(&self.commands)
+    }
+
+    async fn house_rotation(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        request: oteryn_protocol_oteryn::house_rotation::Request,
+    ) -> Option<oteryn_protocol_oteryn::house_rotation::Reply> {
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::session_ingress::{
+            ItemMutationReceipt, RotationReply, UseReceipt,
+        };
+        use oteryn_protocol_oteryn::house_rotation as wire;
+        let wire::Request::Rotate(wire::Target::Base(_)) = &request else {
+            return None;
+        };
+        self.calls.set(self.calls.get() + 1);
+        let reference = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
+        let house = crate::durability::house_scope_handoff::HouseId::new(
+            admitted.world_id,
+            "oteryn:content.house.house_1",
+        )?;
+        let mut intent = wire::COMMAND.to_be_bytes().to_vec();
+        intent.extend(request.encode()?);
+        self.commands.set_use_receipt(
+            reference,
+            Some(UseReceipt::ItemMutation(std::sync::Arc::new(
+                ItemMutationReceipt::HouseBaseDecoration {
+                    house,
+                    bundle: [1; 32],
+                    intent,
+                    reply: RotationReply::House,
+                },
+            ))),
+        );
+        self.commands.wait_for_use_receipt(reference);
+        Some(wire::Reply::Applied(wire::UseDisposition::Rejected))
+    }
+}
+
+#[test]
+fn house_base_rotation_replays_commit_after_lost_acknowledgement() -> Result<(), String> {
+    run_command_test(|| async {
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::session_ingress::RotationReply;
+        use oteryn_protocol_oteryn::{
+            ClientCommandValue, decode_command_result, encode_client_command,
+            house_rotation as wire,
+        };
+        use tokio::io::AsyncWriteExt;
+
+        tokio::time::pause();
+        let (mut admitted, _) = command_fixture(&[wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1])?;
+        let authority = PendingRotationAuthority::default();
+        let reference = CommandRef::new(
+            admitted.game_session_id,
+            CommandId::new(1).map_err(|e| format!("{e:?}"))?,
+        );
+        let payload = wire::Request::Rotate(wire::Target::Base(
+            oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+                placement: [&[1; 32][..], &1_u64.to_be_bytes()].concat(),
+                expected_revision: 0,
+            },
+        ))
+        .encode()
+        .ok_or("base rotation request")?;
+
+        for generation in [1, 2] {
+            admitted.continuity.connection_generation = generation;
+            let (mut server, mut client) = tokio::io::duplex(1 << 16);
+            let serving = async {
+                let end = serve(
+                    &mut server,
+                    admitted,
+                    &authority,
+                    &authority,
+                    &mut None,
+                    Join {
+                        policy: IDLE_LIVENESS,
+                        integrity: &mut integrity::Integrity::default(),
+                        require_session_binding: false,
+                        deadline: None,
+                        repaired_io: None,
+                    },
+                )
+                .await;
+                drop(server);
+                end
+            };
+            let driving = async {
+                loop {
+                    let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                    let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                    if envelope.message_type() == MessageType::SnapshotCommit {
+                        break;
+                    }
+                }
+                let frame = encode_client_command(
+                    generation,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: wire::COMMAND,
+                        payload: &payload,
+                    },
+                )
+                .map_err(|e| format!("{e:?}"))?;
+                write_frame(&mut client, &frame)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                client.shutdown().await.map_err(|e| e.to_string())?;
+                let mut replies = Vec::new();
+                while let Ok(frame) = read_frame(&mut client).await {
+                    let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                    if envelope.message_type() == MessageType::CommandResult {
+                        let reply = decode_command_result(envelope.payload())
+                            .map_err(|e| format!("{e:?}"))?;
+                        assert_eq!(reply.command_id, 1);
+                        replies.push((reply.status, wire::Reply::decode(reply.payload)));
+                    }
+                }
+                Ok::<_, String>(replies)
+            };
+            let (end, replies) = tokio::time::timeout(Duration::from_secs(3), async {
+                tokio::join!(serving, driving)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            let Err(end) = end else {
+                return Err("expected a disconnected House stream".into());
+            };
+            let ConnectionEnd::AdmittedThenDisconnected(mut lost) = *end else {
+                return Err("House snapshot was never published".into());
+            };
+            let replies = replies?;
+            assert_eq!(
+                authority.calls.get(),
+                1,
+                "replay must never re-enter the owner"
+            );
+            if generation == 1 {
+                assert!(
+                    replies.is_empty(),
+                    "the House must withhold the unproven refusal: {replies:?}"
+                );
+                assert!(authority.commands.pending_reconciliation(reference));
+                assert!(!authority.commands.resumable(&lost));
+                assert!(
+                    authority
+                        .commands
+                        .pending_use_receipt(lost.game_session_id)
+                        .flatten()
+                        .is_some()
+                );
+
+                // Supply the committed verdict as the durable recovery owner would.
+                authority
+                    .commands
+                    .complete_rotation(
+                        reference,
+                        wire::UseDisposition::Committed,
+                        RotationReply::House,
+                    )
+                    .ok_or("settle the original rotation reservation")?;
+                authority
+                    .commands
+                    .recover_trade_continuity(&mut lost)
+                    .ok_or("restore House continuity")?;
+                assert!(authority.commands.resumable(&lost));
+                admitted = lost;
+            } else {
+                assert_eq!(
+                    replies,
+                    [(
+                        CommandStatus::DuplicateReplay,
+                        Some(wire::Reply::Applied(wire::UseDisposition::Committed))
+                    )]
+                );
+            }
+        }
+        Ok(())
+    })
+}

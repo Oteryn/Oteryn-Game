@@ -21,6 +21,7 @@ mod command;
 mod observation;
 #[path = "player_trade/ports.rs"]
 mod ports;
+#[cfg(test)]
 #[path = "player_trade/preflight.rs"]
 pub(super) mod preflight;
 
@@ -51,6 +52,7 @@ impl From<crate::durability::DurabilityError> for CheckError {
             error => Self::Caused(CommandOutcome {
                 code: ResultCode::Rejected,
                 cause: format!("durability_{error}").replace(' ', "_"),
+                holder_unavailable: false,
             }),
         }
     }
@@ -69,16 +71,21 @@ impl From<CheckError> for ResultCode {
 pub(super) struct CommandOutcome {
     code: ResultCode,
     cause: String,
+    holder_unavailable: bool,
 }
 impl CommandOutcome {
     fn rejected(cause: &str) -> Self {
         Self {
             code: ResultCode::Rejected,
             cause: cause.to_owned(),
+            holder_unavailable: false,
         }
     }
     fn budget_exhausted() -> Self {
-        Self::rejected("retry_budget_exhausted")
+        Self {
+            holder_unavailable: true,
+            ..Self::rejected("retry_budget_exhausted")
+        }
     }
 }
 impl From<ResultCode> for CommandOutcome {
@@ -86,6 +93,7 @@ impl From<ResultCode> for CommandOutcome {
         Self {
             code,
             cause: "other".to_owned(),
+            holder_unavailable: false,
         }
     }
 }
@@ -99,6 +107,7 @@ impl From<Refusal> for CommandOutcome {
                 _ => "other",
             }
             .to_owned(),
+            holder_unavailable: false,
         }
     }
 }

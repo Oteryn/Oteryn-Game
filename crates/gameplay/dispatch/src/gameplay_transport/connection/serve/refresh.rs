@@ -518,7 +518,7 @@ where
     );
     crate::gameplay_transport::within_operation(
         deadline,
-        chase_with_deadline(stream, authority, session),
+        Box::pin(chase_with_deadline(stream, authority, session)),
     )
     .await
     .map_err(|_| ServeEnd::Disconnected)?
@@ -624,11 +624,14 @@ where
     A: FreshAdmissionAuthority,
 {
     let mut step = "sounds";
-    let deadline = crate::gameplay_transport::operation_deadline(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-    );
-    let result = crate::gameplay_transport::within_operation(
-        deadline,
+    // Storage owners budget their own reads. Give the ordered wire turn the
+    // transport's liveness window so a slow refresh can finish before due probes.
+    let liveness_window = session
+        .policy
+        .interval
+        .saturating_mul(session.policy.missed_limit.max(1));
+    let result = tokio::time::timeout(
+        liveness_window,
         crate::durability::DurabilityRoot::with_background_holder(authority.background_operation(
             Box::pin(visibility_inner(stream, authority, session, &mut step)),
         )),

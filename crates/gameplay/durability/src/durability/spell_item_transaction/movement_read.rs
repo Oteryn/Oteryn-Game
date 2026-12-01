@@ -104,7 +104,7 @@ impl PlayerStepRead {
             return Err(SpellItemError::Rejected("step combat tile mismatch"));
         }
         crate::durability::native_world_read::initialized_tile_for_scope::<std::convert::Infallible>(
-            tx, room, self.scope, self.generation.get(), &self.pin, position,
+            tx, room, self.scope, self.generation.get(), (&self.pin).into(), position,
         ).await
             .map_err(|_| SpellItemError::Rejected("step combat tile"))?
             .ok_or(SpellItemError::Rejected("step missing combat tile"))

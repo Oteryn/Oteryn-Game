@@ -21,9 +21,50 @@ async fn ready_root(database_url: &str) -> Result<super::DurabilityRoot, Box<dyn
 }
 
 #[test]
-fn postgres_transaction_timeout_reestablishes_the_single_holder() -> TestResult {
+fn postgres_transaction_timeout_classifies_as_retryable_statement() -> TestResult {
     run_postgres_test(async {
         let (database, url) = migrated_database("holder_transaction_timeout").await?;
+        let root = ready_root(&url).await?;
+        let result = root
+            .try_issue_semantic_pass()?
+            .run(|holder, _| {
+                Box::pin(async move {
+                    // PostgreSQL starts the timer at BEGIN. The normal semantic
+                    // opener sets a different budget, so open this transaction directly.
+                    sqlx::query("SET statement_timeout = 0")
+                        .execute(&mut **holder)
+                        .await?;
+                    sqlx::query("SET transaction_timeout = '100ms'")
+                        .execute(&mut **holder)
+                        .await?;
+                    let mut tx = sqlx::Connection::begin(&mut **holder).await?;
+                    let result = sqlx::query("SELECT pg_sleep(1)").execute(&mut *tx).await;
+                    assert!(
+                        matches!(&result, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("25P04")),
+                        "the transaction timer must terminate the PostgreSQL connection"
+                    );
+                    result?;
+                    Ok(())
+                })
+            })
+            .await;
+        assert!(
+            matches!(
+                result,
+                Err(crate::durability::DurabilityError::Database(
+                    crate::durability::SqlxFailureClass::RetryableStatement
+                ))
+            ),
+            "expected PostgreSQL transaction_timeout classification, got {result:?}"
+        );
+        database.cleanup().await
+    })
+}
+
+#[test]
+fn postgres_backend_termination_reestablishes_the_single_holder() -> TestResult {
+    run_postgres_test(async {
+        let (database, url) = migrated_database("holder_backend_termination").await?;
         let root = ready_root(&url).await?;
         let mut killer = PgConnection::connect(&url).await?;
         let mut killed_pid = None;

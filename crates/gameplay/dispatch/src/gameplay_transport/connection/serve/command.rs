@@ -43,12 +43,12 @@ where
         let deadline = input.received_at + budget;
         return crate::gameplay_transport::within_operation(
             deadline,
-            execute_inner(stream, authority, session, input),
+            Box::pin(execute_inner(stream, authority, session, input)),
         )
         .await
         .map_err(|_| ServeEnd::Disconnected)?;
     }
-    execute_inner(stream, authority, session, input).await
+    Box::pin(execute_inner(stream, authority, session, input)).await
 }
 
 async fn execute_inner<S, A>(
@@ -152,11 +152,14 @@ where
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
-    if forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none() {
+    if forge_world_open
+        && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
+            || ForgeWorldOpenRequest::decode(command.payload).is_none())
+    {
         // Ingress already handled retained and pending IDs. This refusal consumes the
         // first new ID on resume, so the Bank lookup must not move to its successor.
         session.reconcile_original_bank = false;
-        return reject_malformed_forge(stream, authority, session, command).await;
+        return refuse_forge_before_input(stream, authority, session, command).await;
     }
     let selected_hotkey = command.command_type
         == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
@@ -205,15 +208,9 @@ where
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
     .await?;
-    let forge_unavailable = forge_world_open
-        && !forge_world_open_selected(&session.admitted.continuity.selected_capabilities);
-    let mut input_permit = if forge_unavailable {
-        None
-    } else {
-        authority
-            .enter_input(session.admitted.game_session_id)
-            .await
-    };
+    let mut input_permit = authority
+        .enter_input(session.admitted.game_session_id)
+        .await;
     let guard_deferred =
         input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
@@ -455,22 +452,7 @@ where
             autowalk::WalkOutcome::NoPath => no_path = true,
         }
     }
-    // These routes use a typed refusal internally to stop legacy fallback.
-    // An in-doubt mutation keeps its reservation for receipt recovery.
-    if matches!(
-        command.command_type,
-        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-            | oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
-            | oteryn_protocol_oteryn::house_rotation::COMMAND
-    ) && let Some(ledger) = authority.session_commands()
-        && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
-        && ledger.awaiting_use_receipt(crate::foundation::CommandRef::new(
-            session.admitted.game_session_id,
-            id,
-        ))
-    {
-        return Err(ServeEnd::Disconnected);
-    }
+    check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
     if before_use.is_some()
         && matches!(&dispatch, Dispatch::Use(outcome) if outcome.disposition == UseDisposition::Committed)
     {
@@ -574,7 +556,7 @@ where
     Ok(())
 }
 
-async fn reject_malformed_forge(
+async fn refuse_forge_before_input(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     authority: &impl FreshAdmissionAuthority,
     session: &mut ServeState,
@@ -640,6 +622,27 @@ where
             other => other,
         },
     )
+}
+
+pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
+    authority: &A,
+    session: GameSessionId,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Result<(), ServeEnd> {
+    // These routes use a typed refusal internally to stop legacy fallback.
+    // An in-doubt mutation keeps its reservation for receipt recovery.
+    if matches!(
+        command.command_type,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            | oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+            | oteryn_protocol_oteryn::house_rotation::COMMAND
+    ) && let Some(ledger) = authority.session_commands()
+        && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
+        && ledger.awaiting_use_receipt(crate::foundation::CommandRef::new(session, id))
+    {
+        return Err(ServeEnd::Disconnected);
+    }
+    Ok(())
 }
 
 /// Keep holder contention distinct from lost authority in both command loops.

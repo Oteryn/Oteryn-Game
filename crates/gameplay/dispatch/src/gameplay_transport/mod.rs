@@ -279,6 +279,7 @@ pub use coin_market::reconcile_coin_market;
 #[doc(hidden)]
 pub use connection::join_recovery::UnpublishedJoin;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
+pub use item_move::CorpsePickupError;
 pub use last_position::LastPositionFlush;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
@@ -1579,6 +1580,11 @@ async fn within_operation<F: std::future::Future>(
         .await
 }
 
+tokio::task_local! {
+    /// Guarded writer phases must return to their owner before waiting on FIFO.
+    static NO_HOLDER_WAIT: std::cell::Cell<bool>;
+}
+
 #[cfg(test)]
 tokio::task_local! {
     static HOLDER_TICKET_REGISTERED: std::sync::Arc<tokio::sync::Notify>;
@@ -1688,6 +1694,11 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// (NODEBOOT-1). Any other retry after a return starts no earlier than
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
+        if refusal == AdmissionRefusal::Unavailable
+            && NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true)).is_ok()
+        {
+            return false;
+        }
         let now = tokio::time::Instant::now();
         let join_budget = crate::durability::holder_deadline().is_some();
         if !self.retry_holder

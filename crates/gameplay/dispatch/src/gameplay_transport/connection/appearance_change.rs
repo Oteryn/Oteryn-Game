@@ -179,6 +179,7 @@ impl SessionAppearance {
                 false,
             );
             let deadline = tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW;
+            let projected = Box::pin(projected);
             let projected = super::super::within_operation(deadline, projected)
                 .await
                 .unwrap_or(Err(ObservationError::Unavailable));
