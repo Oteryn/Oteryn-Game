@@ -513,24 +513,55 @@ def test_released_rattica_equipment():
     )
     assert hashlib.sha256(canonical.encode()).hexdigest() == release["snapshot_sha256"]
     assert release["schema"] == "OTERYN_ITEM_WIKI_STATS_SNAPSHOT/v1"
-    item_ids = {55433, 55494, 55495, 55496, 55497, 55498, 55504, 55505, 55506}
+    # Weight in centi-ounces, vocation, defense, and imbuement slots.
+    quiver_ids = (55494, 55495, 55496, 55497, 55498)
+    expected = {
+        55433: (6400, "MONK", 16, 2),
+        **dict.fromkeys(quiver_ids, (1750, "PALADIN", None, None)),
+        55504: (6200, "KNIGHT", 50, 1),
+        55505: (1800, "DRUID", 30, 1),
+        55506: (1800, "SORCERER", 30, 1),
+    }
+    item_ids = set(expected)
     assert set(records) == {str(item_id) for item_id in item_ids}
     assert all(record["item_id"] == int(key) for key, record in records.items())
-    # Canonical Item admission is independent of these wiki observations.
-    assert lower.build(release, set())[0] == []
-    rows, _, counts = lower.build(release, item_ids)
-    assert counts["equipment.patterns"] == counts["physical.weight"] == len(item_ids)
+    # Scope the live catalog to this sample so unrelated production holds are excluded.
+    admitted_ids = item_ids & lower.content_item_ids()
+    assert lower.build(release, admitted_ids)[0] == []
+    rows, report, counts = lower.build(release, item_ids)
+    assert counts == {
+        "equipment.patterns": len(item_ids),
+        "physical.weight": len(item_ids),
+        "weapon.defense": 4,
+        "imbuement.slot_count": 4,
+        "weapon.attack": 1,
+        "weapon.weapon_type": 1,
+    }
+    assert not report["conflict"] and not report["malformed"], report
     values = rows_by(rows)
-    for item_id in item_ids:
-        (pattern,) = values[lower.ITEM_KEY.format(item_id), "equipment.patterns"][
-            "value"
-        ]
+    for item_id, (weight, vocation, defense, slots) in expected.items():
+        key = lower.ITEM_KEY.format(item_id)
+        (pattern,) = values[key, "equipment.patterns"]["value"]
         assert pattern["level"]["value"] == 150
+        assert pattern["vocations"]["value"] == [vocation]
+        assert values[key, "physical.weight"]["value"] == weight
+        if defense is not None:
+            assert values[key, "weapon.defense"]["value"] == defense
+            assert values[key, "imbuement.slot_count"]["value"] == slots
     assert values[lower.ITEM_KEY.format(55433), "weapon.attack"]["value"] == 40
-    assert values[lower.ITEM_KEY.format(55504), "weapon.defense"]["value"] == 50
-    for book in ("55505", "55506"):
+    assert values[lower.ITEM_KEY.format(55433), "weapon.weapon_type"]["value"] == "FIST"
+
+    for item_id, bonus in zip(quiver_ids, (None, 4, 8, 12, 20), strict=True):
+        (observation,) = records[str(item_id)]["observations"]
+        fields = observation["fields"]
+        assert fields["volume"] == "8"
+        modifier = None if bonus is None else f"Ethereal Spear - Base Damage +{bonus}%"
+        assert fields.get("resist") == modifier
+    for book, spell in (("55505", "Forked Thorns"), ("55506", "Death Echo")):
         (observation,) = records[book]["observations"]
-        assert "+5% critical extra damage" in observation["fields"]["augments"]
+        assert (
+            observation["fields"]["augments"] == f"{spell} -> +5% critical extra damage"
+        )
 
 
 def main():
