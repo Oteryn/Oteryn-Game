@@ -19,6 +19,7 @@ pub(super) struct GroundSceneArrival {
         crate::foundation::ScopeOwnershipGeneration,
     ),
     destination: Position,
+    scripted_teleport: bool,
     effect: Option<u16>,
     optional_pvp: Option<bool>,
 }
@@ -284,6 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 session,
                 scope: (fence.runtime_scope, fence.scope_ownership_generation),
                 destination,
+                scripted_teleport: callback.effects.scripted_teleport,
                 effect: callback.effects.teleport_effect,
                 optional_pvp,
             });
@@ -345,6 +347,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             session,
             scope,
             destination,
+            scripted_teleport,
             effect,
             optional_pvp,
         } = arrival;
@@ -361,14 +364,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(before);
         }
         let doors = crate::map::floor::BundleDoors(&map.facts);
-        let proof = crate::map::floor::prepare_quest_encounter_ejection(
+        let proof = crate::map::floor::prepare_scripted_quest_teleport_facing(
             &runtime,
             self.movement_cells(),
             actor,
             session,
             before,
             local(destination),
+            false,
             &doors,
+            None,
+            scripted_teleport,
         )
         .ok()?;
         let after = runtime.commit_source_step(proof).ok()?;

@@ -114,7 +114,7 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         pin,
         room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        7,
+        16,
     )?;
     if through_disassembly {
         deps.combat_room = Some(deps.room.clone());
