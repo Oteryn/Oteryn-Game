@@ -8,6 +8,7 @@ use super::{
 use crate::bosses::source_callbacks::oberon_think::OBERON_KEY;
 use oteryn_gameplay_entities::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
+    OwnerDamageCommand,
 };
 
 const GHULOSH: &str = "oteryn:creature.ghulosh";
@@ -30,9 +31,6 @@ const GHULOSH_ROLES: &[Role] = &[role(GHULOSH)];
 const THRESHOLDS: [u8; 3] = [75, 50, 25];
 const BOOK_RESPAWN_US: u64 = 12_000_000;
 const KNOWLEDGE_CLEAR_US: u64 = 1_000_000;
-const BEAM_INTERVAL_US: u64 = 2_000_000;
-const REFLECTED_BEAM_DAMAGE: u64 = 6000;
-const BEAM_RANGE: u32 = 7;
 
 const fn role(creature: &'static str) -> Role {
     Role { creature, after: 0 }
@@ -53,16 +51,28 @@ struct Ghulosh {
     book_home: MovementLocalPosition,
     threshold: usize,
     deathgaze: bool,
-    next_beam: u64,
-    reflected_damage_left: u64,
+    reflections: u8,
+    last_beam: Option<[u8; 32]>,
+    wrath_pending: bool,
 }
 
 #[derive(Debug)]
 struct TomePortal {
     at: MovementLocalPosition,
-    destination: MovementLocalPosition,
     until: u64,
 }
+
+#[derive(Clone, Copy, Debug)]
+struct SideRoomVisit {
+    actor: ExactActorRef,
+    session: GameSessionId,
+    until: u64,
+}
+
+pub const TOME_PORTAL: u16 = 1949;
+pub const VORTEX: u16 = 28673;
+pub const VORTEX_ACTION: u16 = 4951;
+pub const TOME_ACTION: u16 = 4952;
 
 #[derive(Debug)]
 struct Gorzindel {
@@ -72,6 +82,7 @@ struct Gorzindel {
     tome: Option<ExactActorRef>,
     destination: [MovementLocalPosition; 5],
     portal: Option<TomePortal>,
+    visits: [Option<SideRoomVisit>; 5],
     return_pos: MovementLocalPosition,
 }
 
@@ -80,7 +91,7 @@ enum Mechanic {
     Finale(Finale),
     Forms(FormFight),
     Ghulosh(Ghulosh),
-    Gorzindel(Gorzindel),
+    Gorzindel(Box<Gorzindel>),
     Oberon(Oberon),
 }
 
@@ -145,8 +156,9 @@ impl LibraryEncounter {
                     book_home,
                     threshold: 0,
                     deathgaze: false,
-                    next_beam: 0,
-                    reflected_damage_left: 0,
+                    reflections: 0,
+                    last_beam: None,
+                    wrath_pending: false,
                 }),
             )
         } else if runtime.matches_live_creature_identity(boss, OBERON_KEY.as_bytes()) {
@@ -156,7 +168,7 @@ impl LibraryEncounter {
             .into_iter()
             .any(|key| runtime.matches_live_creature_identity(boss, key.as_bytes()))
         {
-            let (phase, fight) = FormFight::bind(runtime, boss, players, now)?;
+            let (phase, fight) = FormFight::bind(runtime, boss, players, now, actors)?;
             (phase, Mechanic::Forms(fight))
         } else {
             let mut phase = NativePhaseOwner::bind(
@@ -187,19 +199,20 @@ impl LibraryEncounter {
             )?;
             (
                 phase,
-                Mechanic::Gorzindel(Gorzindel {
+                Mechanic::Gorzindel(Box::new(Gorzindel {
                     boss,
                     minion,
                     unlock: None,
                     tome: Some(tome),
                     destination,
                     portal: None,
+                    visits: [None; 5],
                     return_pos: MovementLocalPosition {
                         x: 32687,
                         y: 32719,
                         floor: 10,
                     },
-                }),
+                })),
             )
         };
         Ok(Self {
@@ -218,11 +231,14 @@ impl LibraryEncounter {
         self.phase.actors.contains(&Some(actor))
             || match &self.mechanic {
                 Mechanic::Ghulosh(fight) => {
-                    matches!(fight.book, BookCycle::Book(book) | BookCycle::Concentrated(book) if book == actor)
+                    fight.boss == actor
+                        || matches!(fight.book, BookCycle::Book(book) | BookCycle::Concentrated(book) if book == actor)
                 }
                 Mechanic::Gorzindel(fight) => fight.tome == Some(actor),
                 Mechanic::Finale(_) | Mechanic::Oberon(_) => false,
-                Mechanic::Forms(fight) => fight.knowledge() == Some(actor),
+                Mechanic::Forms(fight) => {
+                    fight.knowledge() == Some(actor) || fight.tracks_wild_knowledge(actor)
+                }
             }
     }
 
@@ -265,19 +281,20 @@ impl LibraryEncounter {
                 .projected_death_at_ms(actor)?
                 .map(|ms| ms.saturating_mul(1_000).saturating_add(TOME_RESPAWN_US))
                 .unwrap_or(0);
-            if let Some((i, _)) = fight
-                .destination
-                .iter()
-                .enumerate()
-                .find(|(i, _)| self.phase.progress.dead() & (1 << i) == 0)
-            {
-                fight.portal = Some(TomePortal {
-                    at,
-                    destination: fight.destination[i],
-                    until,
-                });
-                fight.tome = None;
-            }
+            fight.portal = Some(TomePortal { at, until });
+            fight.tome = None;
+            return Ok(true);
+        }
+        if let Mechanic::Forms(fight) = &mut self.mechanic
+            && fight.tracks_wild_knowledge(actor)
+        {
+            let death = runtime.borrow_combat_death();
+            let (_, at) = death.projected_death(actor)?;
+            let now = death
+                .projected_death_at_ms(actor)?
+                .unwrap_or_default()
+                .saturating_mul(1000);
+            fight.note_wild_knowledge_death(actor, at, now);
             return Ok(true);
         }
         if let Mechanic::Forms(fight) = &mut self.mechanic
@@ -291,10 +308,108 @@ impl LibraryEncounter {
     }
 
     pub fn take_speech(&mut self) -> Option<(ExactActorRef, &'static str)> {
-        let Mechanic::Oberon(fight) = &mut self.mechanic else {
-            return None;
+        match &mut self.mechanic {
+            Mechanic::Oberon(fight) => fight.take_cue(),
+            Mechanic::Ghulosh(fight) => {
+                std::mem::take(&mut fight.wrath_pending).then_some((fight.boss, "FEEL MY WRATH!!"))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn owns_deathgaze(&self, runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> bool {
+        self.is_current(runtime)
+            && matches!(&self.mechanic, Mechanic::Ghulosh(fight) if fight.deathgaze && fight.boss == actor)
+    }
+
+    pub fn commit_deathgaze_beam(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        issuer: ExactActorRef,
+        occurrence: &str,
+        tiles: &[MovementLocalPosition],
+        damage: u32,
+        now: u64,
+    ) -> Result<(), CarrierError> {
+        use oteryn_simulation_determinism::{
+            DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
         };
-        fight.take_cue()
+        use sha2::{Digest, Sha256};
+        self.phase.current(runtime)?;
+        let Mechanic::Ghulosh(fight) = &mut self.mechanic else {
+            return Err(CarrierError::PlanConflict);
+        };
+        if !fight.deathgaze || fight.boss != issuer {
+            return Err(CarrierError::PlanConflict);
+        }
+        let digest: [u8; 32] = Sha256::digest(occurrence.as_bytes()).into();
+        if fight.last_beam == Some(digest) {
+            return Ok(());
+        }
+        if let BookCycle::Concentrated(concentrated) = fight.book
+            && runtime.contains_live_creature(concentrated)
+            && tiles.contains(&runtime.read_actor_position(concentrated)?.position())
+        {
+            let mut seed = [0; 16];
+            seed.copy_from_slice(&digest[..16]);
+            let draw = deterministic_decision_u64(
+                &GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest()),
+                DecisionOccurrenceId::from_bytes(seed),
+                "ghulosh_reflection",
+                0,
+            )
+            .map_err(|_| CarrierError::PlanConflict)?;
+            let reflected =
+                oteryn_gameplay_domain::domain::uniform_draw::uniform_draw(draw, 6_000, 8_600);
+            let original = runtime.encounter_parts().0.clone();
+            let apply = (|| {
+                let mut binding = occurrence.as_bytes().to_vec();
+                binding.push(0);
+                binding.extend_from_slice(&digest);
+                let hit = runtime.borrow_exact_actor_commit_at_us(now).commit_damage(
+                    concentrated,
+                    OwnerDamageCommand {
+                        target: CONCENTRATED.as_bytes(),
+                        occurrence: occurrence.as_bytes(),
+                        binding: &binding,
+                        damage: i64::from(damage),
+                    },
+                )?;
+                if !hit.applied {
+                    return Ok(None);
+                }
+                let max_health = runtime.companion_policy(DEATHGAZE)?.maximum_health;
+                let health = runtime.companion_snapshot(issuer)?.health;
+                if health > 1 {
+                    runtime.set_encounter_damage_floor(issuer, Some(1))?;
+                    runtime.borrow_exact_actor_commit_at_us(now).commit_damage(
+                        issuer,
+                        OwnerDamageCommand {
+                            target: DEATHGAZE.as_bytes(),
+                            occurrence: occurrence.as_bytes(),
+                            binding: &binding,
+                            damage: reflected.min(health - 1),
+                        },
+                    )?;
+                    runtime.set_encounter_damage_floor(issuer, Some(max_health))?;
+                }
+                Ok::<_, CarrierError>(Some(hit.health_after == 0))
+            })();
+            let lethal = match apply {
+                Ok(Some(lethal)) => lethal,
+                Ok(None) => return Ok(()),
+                Err(error) => {
+                    *runtime.encounter_parts_mut().0 = original;
+                    return Err(error);
+                }
+            };
+            if lethal {
+                fight.book = BookCycle::Respawn(Some(now.saturating_add(BOOK_RESPAWN_US)));
+            }
+            fight.reflections = fight.reflections.saturating_add(1);
+        }
+        fight.last_beam = Some(digest);
+        Ok(())
     }
 
     pub fn answer_oberon(
@@ -363,26 +478,125 @@ impl LibraryEncounter {
         MovementLocalPosition { x, y, floor }
     }
 
-    pub fn portal(&self, now: u64) -> Option<(MovementLocalPosition, MovementLocalPosition, u64)> {
-        let Mechanic::Gorzindel(fight) = &self.mechanic else {
-            return None;
-        };
-        let portal = fight.portal.as_ref().filter(|portal| now < portal.until)?;
-        Some((portal.at, portal.destination, portal.until))
+    pub fn scene_items(&self, now: u64) -> Vec<(MovementLocalPosition, u16, u16, bool)> {
+        match &self.mechanic {
+            Mechanic::Gorzindel(fight) => fight
+                .portal
+                .iter()
+                .map(|p| {
+                    (
+                        p.at,
+                        TOME_PORTAL,
+                        TOME_ACTION,
+                        p.until == 0 || now < p.until,
+                    )
+                })
+                .collect(),
+            Mechanic::Forms(fight) => fight
+                .vortexes
+                .iter()
+                .map(|&(at, until)| (at, VORTEX, VORTEX_ACTION, now < until))
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
-    pub fn expired_portal_return(
+    pub fn discard_expired_vortexes(&mut self, now: u64) {
+        if let Mechanic::Forms(fight) = &mut self.mechanic {
+            fight.vortexes.retain(|&(_, until)| now < until);
+        }
+    }
+
+    pub fn admitted_step(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        self.is_current(runtime)
+            && self.phase.participants.contains(&(actor, session))
+            && runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+    }
+
+    pub fn free_side_room(
         &self,
         now: u64,
-    ) -> Option<(MovementLocalPosition, MovementLocalPosition)> {
+        source: MovementLocalPosition,
+        actor: ExactActorRef,
+    ) -> Option<(usize, MovementLocalPosition)> {
         let Mechanic::Gorzindel(fight) = &self.mechanic else {
             return None;
         };
-        let portal = fight
+        fight
             .portal
             .as_ref()
-            .filter(|portal| portal.until != 0 && now >= portal.until)?;
-        Some((portal.destination, fight.return_pos))
+            .filter(|portal| portal.at == source && now < portal.until)?;
+        if fight
+            .visits
+            .iter()
+            .flatten()
+            .any(|visit| visit.actor == actor)
+        {
+            return None;
+        }
+        fight
+            .visits
+            .iter()
+            .position(Option::is_none)
+            .map(|index| (index, fight.destination[index]))
+    }
+
+    pub fn enter_side_room(
+        &mut self,
+        slot: usize,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: u64,
+    ) {
+        if let Mechanic::Gorzindel(fight) = &mut self.mechanic
+            && let Some(visit) = fight.visits.get_mut(slot)
+        {
+            *visit = Some(SideRoomVisit {
+                actor,
+                session,
+                until: now.saturating_add(TOME_RESPAWN_US),
+            });
+        }
+    }
+
+    pub fn due_return(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: u64,
+    ) -> Option<MovementLocalPosition> {
+        let Mechanic::Gorzindel(fight) = &self.mechanic else {
+            return None;
+        };
+        fight
+            .visits
+            .iter()
+            .flatten()
+            .any(|visit| visit.actor == actor && visit.session == session && now >= visit.until)
+            .then_some(fight.return_pos)
+    }
+
+    pub fn finish_return(&mut self, actor: ExactActorRef, session: GameSessionId) {
+        if let Mechanic::Gorzindel(fight) = &mut self.mechanic {
+            for visit in &mut fight.visits {
+                if visit.is_some_and(|visit| visit.actor == actor && visit.session == session) {
+                    *visit = None;
+                }
+            }
+        }
+    }
+
+    pub fn consume_vortex(&mut self, at: MovementLocalPosition) {
+        if let Mechanic::Forms(fight) = &mut self.mechanic {
+            fight.vortexes.retain(|&(position, _)| position != at);
+        }
     }
 
     pub fn victors(
@@ -444,6 +658,15 @@ impl LibraryEncounter {
             Mechanic::Forms(fight) => fight.advance(&mut self.phase, runtime, now, map_admits),
             Mechanic::Oberon(fight) => fight.advance(runtime, draw, map_admits),
             Mechanic::Gorzindel(fight) => {
+                for visit in &mut fight.visits {
+                    if visit.is_some_and(|visit| {
+                        runtime
+                            .player_control_facts(visit.actor, visit.session)
+                            .is_err()
+                    }) {
+                        *visit = None;
+                    }
+                }
                 if let Some(portal) = &mut fight.portal {
                     if portal.until == 0 {
                         portal.until = now.saturating_add(TOME_RESPAWN_US);
@@ -503,29 +726,18 @@ impl Ghulosh {
                 self.boss =
                     phase.replace_form(runtime, self.boss, DEATHGAZE, Some(100), map_admits)?;
                 self.deathgaze = true;
-                self.reflected_damage_left = if self.threshold + 1 == THRESHOLDS.len() {
-                    health
-                } else {
-                    1
-                };
-                self.next_beam = now.saturating_add(BEAM_INTERVAL_US);
+                self.reflections = 0;
+                self.last_beam = None;
+                self.wrath_pending = true;
             }
             return Ok(());
         }
-        let BookCycle::Concentrated(concentrated) = self.book else {
-            return Ok(());
+        let required = if self.threshold + 1 == THRESHOLDS.len() {
+            3
+        } else {
+            1
         };
-        if now < self.next_beam || !runtime.contains_live_creature(concentrated) {
-            return Ok(());
-        }
-        let from = runtime.read_actor_position(self.boss)?.position();
-        let to = runtime.read_actor_position(concentrated)?.position();
-        if !beam_hits(from, to) {
-            return Ok(());
-        }
-        if self.reflected_damage_left > REFLECTED_BEAM_DAMAGE {
-            self.reflected_damage_left -= REFLECTED_BEAM_DAMAGE;
-            self.next_beam = now.saturating_add(BEAM_INTERVAL_US);
+        if self.reflections < required {
             return Ok(());
         }
         let next = self.threshold + 1;
@@ -543,14 +755,6 @@ impl Ghulosh {
         }
         Ok(())
     }
-}
-
-fn beam_hits(from: MovementLocalPosition, to: MovementLocalPosition) -> bool {
-    let dx = from.x.abs_diff(to.x);
-    let dy = from.y.abs_diff(to.y);
-    from.floor == to.floor
-        && ((dx == 0 && (1..=BEAM_RANGE).contains(&dy))
-            || (dy == 0 && (1..=BEAM_RANGE).contains(&dx)))
 }
 
 pub(super) fn spawn(

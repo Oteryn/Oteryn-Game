@@ -151,58 +151,74 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(pos) = native(entered.position()) else {
             return entered;
         };
+        let now = self.owner_now().get();
+        let library_step = self
+            .states
+            .spell_states
+            .lock()
+            .await
+            .encounter_phases
+            .library_step_surface(entered.position(), now);
         let zelos_gate = entered.position()
             == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::GATE;
         let dynamic_to = map.facts.quest_portal_step(pos, self.owner_now().get());
         let zelos_legacy_exit = entered.position()
             == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::LEGACY_EXIT;
-        if !zelos_gate && !zelos_legacy_exit && dynamic_to.is_none() {
+        if !library_step && !zelos_gate && !zelos_legacy_exit && dynamic_to.is_none() {
             return entered;
         }
-        self.commit_portal_destination(permit, actor, session, entered, pos, |runtime, states| {
-            if zelos_gate {
-                let destination = states.encounter_phases.zelos_gate_destination(
-                    runtime,
-                    actor,
-                    session,
-                    entered.position(),
-                    self.owner_now().get() / 1000,
-                );
-                if destination.is_none() {
-                    self.states.chat.push_quest_feedback(
+        self.commit_portal_destination(
+            permit,
+            actor,
+            session,
+            entered,
+            pos,
+            library_step,
+            |runtime, states| {
+                if zelos_gate {
+                    let destination = states.encounter_phases.zelos_gate_destination(
+                        runtime,
+                        actor,
                         session,
-                        "Defeat all four Lich Knights to break the ritual.",
+                        entered.position(),
+                        self.owner_now().get() / 1000,
                     );
+                    if destination.is_none() {
+                        self.states.chat.push_quest_feedback(
+                            session,
+                            "Defeat all four Lich Knights to break the ritual.",
+                        );
+                    }
+                    Some((destination.unwrap_or(origin.position()), None))
+                } else if zelos_legacy_exit
+                    && !states.encounter_phases.zelos_active(runtime)
+                    && self.zelos_eligible(session)
+                {
+                    // A save parked inside the former guardian room can still reach the new lever.
+                    let staging = self
+                        .callback_content()
+                        .iter()
+                        .find(|callback| {
+                            callback.key == "oteryn:quest-callback/questpc7-grave-knight-passage-4"
+                        })
+                        .and_then(|callback| callback.teleport)?;
+                    Some((local(staging), None))
+                } else {
+                    let portal = dynamic_to.filter(|portal| {
+                        map.facts.quest_portal_step(pos, self.owner_now().get()) == Some(*portal)
+                    })?;
+                    let to = portal.destination;
+                    Some((
+                        local(Position {
+                            x: to.x,
+                            y: to.y,
+                            floor: to.floor,
+                        }),
+                        portal.arrival_effect,
+                    ))
                 }
-                Some((destination.unwrap_or(origin.position()), None))
-            } else if zelos_legacy_exit
-                && !states.encounter_phases.zelos_active(runtime)
-                && self.zelos_eligible(session)
-            {
-                // A save parked inside the former guardian room can still reach the new lever.
-                let staging = self
-                    .callback_content()
-                    .iter()
-                    .find(|callback| {
-                        callback.key == "oteryn:quest-callback/questpc7-grave-knight-passage-4"
-                    })
-                    .and_then(|callback| callback.teleport)?;
-                Some((local(staging), None))
-            } else {
-                let portal = dynamic_to.filter(|portal| {
-                    map.facts.quest_portal_step(pos, self.owner_now().get()) == Some(*portal)
-                })?;
-                let to = portal.destination;
-                Some((
-                    local(Position {
-                        x: to.x,
-                        y: to.y,
-                        floor: to.floor,
-                    }),
-                    portal.arrival_effect,
-                ))
-            }
-        })
+            },
+        )
         .await
     }
 
@@ -215,7 +231,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         (pos, to): (TilePos, TilePos),
         still_admitted: impl FnOnce() -> bool + Send,
     ) -> MovementPositionSnapshot {
-        self.commit_portal_destination(permit, actor, session, entered, pos, |_, _| {
+        self.commit_portal_destination(permit, actor, session, entered, pos, false, |_, _| {
             still_admitted().then(|| {
                 (
                     local(Position {
@@ -230,6 +246,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the live movement and route evidence are explicit"
+    )]
     async fn commit_portal_destination(
         &self,
         permit: &SpellLanePermit,
@@ -237,6 +257,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         entered: MovementPositionSnapshot,
         pos: TilePos,
+        library_step: bool,
         destination: impl FnOnce(
             &ChannelRuntimeV1,
             &ChannelSpellStates,
@@ -270,26 +291,97 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return entered;
         }
-        let Some((to, arrival_effect)) = destination(&runtime, &states) else {
-            return entered;
-        };
-        let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
-        let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
-            &runtime,
-            &self.movement_cells,
-            actor,
-            session,
-            entered,
-            to,
-            blocked,
-            &closed,
-        ) else {
-            return entered;
+        let (snapshot, arrival_effect) = if library_step {
+            let now = self.owner_now().get();
+            let mut outfit = None;
+            let next = states.encounter_phases.library_step(
+                entered.position(),
+                now,
+                |key, fight, appearance, action| {
+                    use oteryn_gameplay_encounters::bosses::phase_controller::secret_library::{
+                        TOME_ACTION, VORTEX_ACTION,
+                    };
+                    if !fight.admitted_step(&runtime, actor, session)
+                        || !map
+                            .facts
+                            .encounter_step_item_present(key, pos, appearance, action)
+                    {
+                        return None;
+                    }
+                    match action {
+                        TOME_ACTION => {
+                            let (slot, to) =
+                                fight.free_side_room(now, entered.position(), actor)?;
+                            let closed = crate::map::floor::BundleDoors(&map.facts);
+                            let proof = crate::map::floor::prepare_quest_callback_teleport(
+                                &runtime,
+                                &self.movement_cells,
+                                actor,
+                                session,
+                                entered,
+                                to,
+                                blocked,
+                                &closed,
+                            )
+                            .ok()?;
+                            let snapshot = runtime.commit_source_step(proof).ok()?;
+                            fight.enter_side_room(slot, actor, session, now);
+                            Some(snapshot)
+                        }
+                        VORTEX_ACTION => {
+                            let player = states.get(&runtime, actor, session)?;
+                            let next = library_vortex_outfit(self, player, actor, key, now)?;
+                            if !map
+                                .facts
+                                .project_encounter_step_item(key, pos, appearance, action, true)
+                            {
+                                return None;
+                            }
+                            fight.consume_vortex(entered.position());
+                            outfit = Some(next);
+                            Some(entered)
+                        }
+                        _ => None,
+                    }
+                },
+            );
+            if let Some(outfit) = outfit {
+                if states.commit(&runtime, actor, session, outfit) {
+                    self.states
+                        .chat
+                        .push_quest_feedback(session, "The remains deporalize you temporarily.");
+                    map.facts.emit_movement_effect(pos, 12);
+                }
+                return entered;
+            }
+            let Some(snapshot) = next else {
+                return entered;
+            };
+            (snapshot, None)
+        } else {
+            let Some((to, arrival_effect)) = destination(&runtime, &states) else {
+                return entered;
+            };
+            let closed = crate::map::floor::BundleDoors(&map.facts);
+            let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
+                &runtime,
+                &self.movement_cells,
+                actor,
+                session,
+                entered,
+                to,
+                blocked,
+                &closed,
+            ) else {
+                return entered;
+            };
+            let Ok(snapshot) = runtime.commit_source_step(proof) else {
+                return entered;
+            };
+            (snapshot, arrival_effect)
         };
-        let Ok(snapshot) = runtime.commit_source_step(proof) else {
-            return entered;
-        };
+        let to = snapshot.position();
         if let Some(effect) = arrival_effect
             && let Some(destination) = native(to)
         {
@@ -320,4 +412,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         snapshot
     }
+}
+
+fn library_vortex_outfit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    player: &crate::spell::cast::PlayerSpellState,
+    actor: ExactActorRef,
+    phase_key: u64,
+    now: u64,
+) -> Option<crate::spell::cast::PlayerSpellState> {
+    use crate::foundation::{
+        ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionValues,
+    };
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+    const LOOK_TYPE: u32 = 1065;
+    let native = owner.active_generation?.native_gameplay()?;
+    let appearance = native.spell_appearances()?.for_look_type(LOOK_TYPE)?;
+    let definition = ConditionDefinition::new(
+        "library.mazzinor-vortex",
+        1,
+        ConditionValues::Outfit {
+            look_type: LOOK_TYPE,
+            duration_ms: 30_000,
+        },
+    )?
+    .with_appearance(appearance.selection())?;
+    let mut occurrence = [0; 16];
+    occurrence[..8].copy_from_slice(&phase_key.to_be_bytes());
+    occurrence[8..].copy_from_slice(&actor.placement_identity()[..8]);
+    let root = GameplayDecisionRoot::from_bytes(native.source_digest());
+    let mut next = player.clone();
+    next.conditions
+        .apply(
+            &definition,
+            Some("source:mazzinor-vortex".to_owned()),
+            ConditionSourceKind::Field,
+            &[],
+            &ApplicationFacts {
+                now,
+                base_speed: u16::try_from(player.owned_base_speed()).ok()?,
+                mana_shield_capacity: 0,
+                target_reentry_protected: false,
+                source_reentry_protected: false,
+                target_is_player: true,
+                decision_root: &root,
+                occurrence: DecisionOccurrenceId::from_bytes(occurrence),
+            },
+        )
+        .ok()?;
+    next.source_set_batch_revision(player.revision().checked_add(1)?);
+    Some(next)
 }

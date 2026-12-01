@@ -652,6 +652,66 @@ impl Registry {
         })
     }
 
+    pub(super) fn library_step_surface(&self, at: MovementLocalPosition, now: u64) -> bool {
+        self.active.lock().is_ok_and(|phases| {
+            phases.iter().any(|phase| {
+                matches!(&phase.fight, Fight::SecretLibrary(fight)
+                if fight.scene_items(now).iter().any(|&(pos, _, _, live)| live && pos == at))
+            })
+        })
+    }
+
+    pub(super) fn library_step<T>(
+        &self,
+        at: MovementLocalPosition,
+        now: u64,
+        step: impl FnOnce(u64, &mut LibraryEncounter, u16, u16) -> Option<T>,
+    ) -> Option<T> {
+        let mut active = self.active.lock().ok()?;
+        let (key, fight, appearance, action) = active.iter_mut().find_map(|phase| {
+            let Fight::SecretLibrary(fight) = &mut phase.fight else {
+                return None;
+            };
+            let (_, appearance, action, _) = fight
+                .scene_items(now)
+                .into_iter()
+                .find(|&(pos, _, _, live)| live && pos == at)?;
+            Some((phase.key, fight, appearance, action))
+        })?;
+        step(key, fight, appearance, action)
+    }
+
+    pub(super) fn owns_library_deathgaze(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+    ) -> bool {
+        self.active.lock().is_ok_and(|phases| phases.iter().any(|phase| {
+            matches!(&phase.fight, Fight::SecretLibrary(fight) if fight.owns_deathgaze(runtime, actor))
+        }))
+    }
+
+    pub(super) fn commit_library_deathgaze_beam(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        issuer: ExactActorRef,
+        occurrence: &str,
+        tiles: &[MovementLocalPosition],
+        damage: u32,
+        now: u64,
+    ) -> Result<bool, CarrierError> {
+        let mut phases = self.active.lock().map_err(|_| CarrierError::PlanConflict)?;
+        for phase in phases.iter_mut() {
+            if let Fight::SecretLibrary(fight) = &mut phase.fight
+                && fight.owns_deathgaze(runtime, issuer)
+            {
+                fight.commit_deathgaze_beam(runtime, issuer, occurrence, tiles, damage, now)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn library_terminal_roster(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -1988,48 +2048,56 @@ fn tick_library(
         })
         .peekable();
     let done = room_players.peek().is_none() || fight.exit_due(runtime, now_us, expired)?;
-    let expired_portal_return = fight.expired_portal_return(now_us);
-    if done || expired_portal_return.is_some() {
-        let closed = crate::map::floor::BundleDoors(&map.facts);
-        let mut proofs = Vec::new();
-        for &(actor, at, session) in room_players {
-            let destination = if done {
-                fight.exit_position()
-            } else if let Some((side, center)) = expired_portal_return {
-                let pos = at.position();
-                if pos.floor != side.floor
-                    || pos.x.abs_diff(side.x) > 3
-                    || pos.y.abs_diff(side.y) > 3
-                {
-                    continue;
-                }
-                center
-            } else {
-                continue;
-            };
-            proofs.push(
-                crate::map::floor::prepare_quest_encounter_ejection(
-                    runtime,
-                    cells,
-                    actor,
-                    session.ok_or(CarrierError::PlanConflict)?,
-                    at,
-                    destination,
-                    &closed,
-                )
-                .map_err(|_| CarrierError::PlanConflict)?,
-            );
+    let closed = crate::map::floor::BundleDoors(&map.facts);
+    let mut exits = Vec::new();
+    for &(actor, at, session) in room_players {
+        let session = session.ok_or(CarrierError::PlanConflict)?;
+        let destination = if done {
+            fight.exit_position()
+        } else if let Some(center) = fight.due_return(actor, session, now_us) {
+            center
+        } else {
+            continue;
+        };
+        let proof = crate::map::floor::prepare_quest_encounter_ejection(
+            runtime,
+            cells,
+            actor,
+            session,
+            at,
+            destination,
+            &closed,
+        );
+        if done {
+            exits.push(proof.map_err(|_| CarrierError::PlanConflict)?);
+        } else if let Ok(proof) = proof
+            && runtime.commit_source_step(proof).is_ok()
+        {
+            fight.finish_return(actor, session);
         }
-        if !proofs.is_empty() {
-            runtime.commit_quest_relocation(proofs, || true)?;
-        }
-        if !map.facts.project_encounter_portal(key, None) {
+    }
+    if !exits.is_empty() {
+        runtime.commit_quest_relocation(exits, || true)?;
+    }
+    let tile = |p: MovementLocalPosition| -> Result<TilePos, CarrierError> {
+        Ok(TilePos {
+            x: u16::try_from(p.x).map_err(|_| CarrierError::PlanConflict)?,
+            y: u16::try_from(p.y).map_err(|_| CarrierError::PlanConflict)?,
+            floor: i8::try_from(-p.floor).map_err(|_| CarrierError::PlanConflict)?,
+        })
+    };
+    for (at, appearance, action, live) in fight.scene_items(now_us) {
+        if !map
+            .facts
+            .project_encounter_step_item(key, tile(at)?, appearance, action, done || !live)
+        {
             return Err(CarrierError::PlanConflict);
         }
-        if done {
-            fight.retire(runtime)?;
-            return Ok(false);
-        }
+    }
+    fight.discard_expired_vortexes(now_us);
+    if done {
+        fight.retire(runtime)?;
+        return Ok(false);
     }
 
     use oteryn_simulation_determinism::{
@@ -2054,22 +2122,6 @@ fn tick_library(
             crate::map::facts::MovementSpeech::capture_monster(runtime, speaker, 36, text)
     {
         map.facts.emit_movement_speech(line);
-    }
-    if let Some((from, to, until)) = fight.portal(now_us) {
-        let tile = |p: MovementLocalPosition| -> Result<TilePos, CarrierError> {
-            Ok(TilePos {
-                x: u16::try_from(p.x).map_err(|_| CarrierError::PlanConflict)?,
-                y: u16::try_from(p.y).map_err(|_| CarrierError::PlanConflict)?,
-                floor: i8::try_from(-p.floor).map_err(|_| CarrierError::PlanConflict)?,
-            })
-        };
-        if !placement(cells, runtime, to)
-            || !map
-                .facts
-                .project_encounter_portal(key, Some((tile(from)?, tile(to)?, 1949, until)))
-        {
-            return Err(CarrierError::PlanConflict);
-        }
     }
     Ok(true)
 }

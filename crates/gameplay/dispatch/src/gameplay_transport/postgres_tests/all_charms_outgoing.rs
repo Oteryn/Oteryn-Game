@@ -17,6 +17,11 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 use oteryn_protocol_oteryn::actor_spell;
 
 #[test]
+fn first_dragon_spell_dispatch_publishes_the_entire_essence_health_pool_postgres() -> TestResult {
+    scenario(true, "linked_dragon_essence", 3)
+}
+
+#[test]
 fn all_charms_outgoing_ordinary_cripple_real_cast() -> TestResult {
     scenario(false, "cripple", 3)
 }
@@ -176,7 +181,10 @@ async fn scenario_with_harness(
     charm: &str,
     stage: u8,
 ) -> TestResult {
+    const ESSENCE: &str = "oteryn:creature.dragon_essence";
+    let mut essences = Vec::new();
     let race = match charm {
+        "linked_dragon_essence" => ESSENCE,
         "immune" | "cripple_immune" => "oteryn:creature.dragon",
         "fatal_hold" => "oteryn:creature.orc_spearman",
         _ => "oteryn:creature.cyclops",
@@ -330,29 +338,48 @@ async fn scenario_with_harness(
                 .companion_policy(race)
                 .map_err(debug)?
                 .maximum_health;
-            runtime
-                .realize_activation_spawns(vec![(
-                    if charm == "carnage" {
-                        vec![
-                            (position.x, position.y, position.floor),
-                            (position.x, position.y + 1, position.floor),
-                            (position.x, position.y + 2, position.floor),
-                            (position.x - 1, position.y + 1, position.floor),
-                        ]
-                    } else if native_path {
-                        vec![
-                            (position.x, position.y, position.floor),
-                            (position.x + 1, position.y + 1, position.floor),
-                        ]
-                    } else {
-                        vec![(position.x, position.y, position.floor)]
-                    },
-                    60_000,
-                    5_000,
-                    race.into(),
-                    u64::try_from(health)?,
-                )])
-                .map_err(debug)?;
+            if race == ESSENCE {
+                // The player aims east. The rest of the exact roster is behind the caster.
+                let monsters =
+                    [(1, 0), (-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1)].map(|(dx, dy)| {
+                        (
+                            race,
+                            health,
+                            crate::foundation::MovementLocalPosition {
+                                x: p.x + dx,
+                                y: p.y + dy,
+                                floor: p.floor,
+                            },
+                        )
+                    });
+                essences = runtime
+                    .commit_quest_creature_wave(&monsters, None, true, || true)
+                    .map_err(debug)?;
+            } else {
+                runtime
+                    .realize_activation_spawns(vec![(
+                        if charm == "carnage" {
+                            vec![
+                                (position.x, position.y, position.floor),
+                                (position.x, position.y + 1, position.floor),
+                                (position.x, position.y + 2, position.floor),
+                                (position.x - 1, position.y + 1, position.floor),
+                            ]
+                        } else if native_path {
+                            vec![
+                                (position.x, position.y, position.floor),
+                                (position.x + 1, position.y + 1, position.floor),
+                            ]
+                        } else {
+                            vec![(position.x, position.y, position.floor)]
+                        },
+                        60_000,
+                        5_000,
+                        race.into(),
+                        u64::try_from(health)?,
+                    )])
+                    .map_err(debug)?;
+            }
             let target = runtime
                 .visible_entities()
                 .creatures
@@ -435,6 +462,54 @@ async fn scenario_with_harness(
             .ok_or("install equipment effects")?;
     }
     let (target, position) = augment_target.ok_or("target")?;
+    let spell = (1..=deps.spells.source_len())
+        .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
+        .find(|i| {
+            deps.spells.indexed(*i).is_some_and(|s| {
+                s.name
+                    == if native_path {
+                        "Strong Ice Wave"
+                    } else {
+                        "Energy Strike"
+                    }
+            })
+        })
+        .ok_or("spell")?;
+    let intent = actor_spell::SpellCastIntent {
+        spell,
+        target: actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
+            x: position.x,
+            y: position.y,
+            floor: position.floor,
+        }),
+        aim_at_target: native_path,
+    };
+    if race == ESSENCE {
+        let before = deps
+            .runtime
+            .lock()
+            .await
+            .live_creature_health(target)
+            .ok_or("Essence health")?;
+        let outcome = owner
+            .cast_spell_dispatch(actor, session, 1, intent)
+            .await
+            .ok_or("Essence cast")?;
+        assert_eq!(outcome.disposition, actor_spell::SpellCastDisposition::Cast);
+        let runtime = deps.runtime.lock().await;
+        let after = runtime
+            .live_creature_health(target)
+            .ok_or("surviving Essence")?;
+        assert!(after < before, "the selected Essence took spell damage");
+        for essence in essences {
+            assert_eq!(
+                runtime.live_creature_health(essence),
+                Some(after),
+                "exact linked HP"
+            );
+        }
+        return Ok(());
+    }
     let key =
         crate::domain::charm::CharmKey::new(format!("oteryn:charm.{charm_key}")).map_err(debug)?;
     let state = crate::durability::charm_state::CombatCharmState::new(
@@ -514,28 +589,6 @@ async fn scenario_with_harness(
         };
         assert!(states.install_charm_state(&runtime, actor, session, selected));
     }
-    let spell = (1..=deps.spells.source_len())
-        .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
-        .find(|i| {
-            deps.spells.indexed(*i).is_some_and(|s| {
-                s.name
-                    == if native_path {
-                        "Strong Ice Wave"
-                    } else {
-                        "Energy Strike"
-                    }
-            })
-        })
-        .ok_or("spell")?;
-    let intent = actor_spell::SpellCastIntent {
-        spell,
-        target: actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
-            x: position.x,
-            y: position.y,
-            floor: position.floor,
-        }),
-        aim_at_target: native_path,
-    };
     if charm == "cripple_refusal" {
         // Current Premium is an independent admission transition, not spell cost.
         // Install it through its real owner before measuring this refused cast;

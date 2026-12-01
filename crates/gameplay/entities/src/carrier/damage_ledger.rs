@@ -991,48 +991,18 @@ impl ChannelActorCarrier {
         // Resolve Crystal's onHealthChange callback after replay, from the real HP slot.
         // The receipt retains the original request: retrying at a new HP fraction cannot
         // change the already committed hit or its damage attribution.
-        let (effective_damage, arbaziloth_shields, encounter_damage_rule) = match &self.slots[index]
-        {
-            Slot::CreatureOccupied { spell_combat, .. } => {
-                let damage = if health_change_resolved {
-                    // Periodic owner turns have already resolved each tick against its current HP.
-                    damage
-                } else {
-                    match spell_combat.soulpit {
-                        Some(tag) => tag.incoming_health_change(
-                            damage,
-                            *health,
-                            spell_combat.maximum_health,
-                        )?,
-                        None => damage,
-                    }
-                };
-                let mut shields = spell_combat.arbaziloth_shields;
-                let damage = match shields.as_mut() {
-                    Some(shield) => {
-                        shield.limit_damage(*health, spell_combat.maximum_health, damage, now_ms)?
-                    }
-                    None => damage,
-                };
-                let mut phase = spell_combat.encounter_damage_rule;
-                let damage = phase.as_mut().map_or(damage, |rule| {
-                    rule.resolve(*health, spell_combat.maximum_health, damage)
-                });
-                let damage = spell_combat.encounter_damage_floor.map_or(damage, |floor| {
-                    damage.min(health.saturating_sub(floor).max(0))
-                });
-                (damage, shields, phase)
-            }
-            _ => return Err(CarrierError::NotCreature),
-        };
-        let minimum_health = spell_combat
-            .encounter_vulnerability_ms
-            .as_ref()
-            .map_or(0, |(_, minimum_health)| *minimum_health);
-        let effective_damage = if minimum_health > 0 {
-            effective_damage.min(health.saturating_sub(minimum_health).max(0))
+        let mut encounter_damage = super::encounter_damage::EncounterDamage::capture(spell_combat);
+        let effective_damage = if health_change_resolved {
+            // The periodic owner resolves every tick against its current HP.
+            damage
         } else {
-            effective_damage
+            let damage = match spell_combat.soulpit {
+                Some(tag) => {
+                    tag.incoming_health_change(damage, *health, spell_combat.maximum_health)?
+                }
+                None => damage,
+            };
+            encounter_damage.resolve(*health, damage, now_ms)?
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;
@@ -1155,7 +1125,7 @@ impl ChannelActorCarrier {
             }
         }
         let mut encounter_rebirth = None;
-        if let Slot::CreatureOccupied { spell_combat, .. } = &self.slots[index]
+        if !health_change_resolved
             && let Some(mut guard) = spell_combat.encounter_rebirth.clone()
             && let Some(health) = guard.intercept(
                 self,
@@ -1175,7 +1145,7 @@ impl ChannelActorCarrier {
             Slot::CreatureOccupied { spell_combat, .. } => spell_combat.activity_boss_forms.clone(),
             _ => return Err(CarrierError::NotCreature),
         };
-        if let Some(forms) = &mut activity_boss_forms {
+        if !health_change_resolved && let Some(forms) = &mut activity_boss_forms {
             actual_damage =
                 forms.limit_damage(damage_phase_health, actual_damage, now_ms.unwrap_or(0));
         }
@@ -1299,11 +1269,11 @@ impl ChannelActorCarrier {
             spell_combat.encounter_hits = spell_combat.encounter_hits.saturating_add(1);
         }
         spell_combat.activity_boss_forms = activity_boss_forms;
-        spell_combat.arbaziloth_shields = arbaziloth_shields;
+        spell_combat.arbaziloth_shields = encounter_damage.shields;
         if encounter_rebirth.is_some() {
             spell_combat.encounter_rebirth = encounter_rebirth;
         }
-        spell_combat.encounter_damage_rule = encounter_damage_rule;
+        spell_combat.encounter_damage_rule = encounter_damage.rule;
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }

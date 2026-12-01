@@ -360,6 +360,12 @@ fn qualified_soul_war_callback(record: &SpellAppearanceRecord) -> bool {
         .as_ref()
         .is_some_and(|records| records.contains(record))
 }
+// Exact Crystal step-in literal, with pinned defaults and asset membership.
+fn qualified_library_vortex(record: &SpellAppearanceRecord) -> bool {
+    record.qualification_sha256
+        == "73ce11440a7101b84e38043735a76551a91990adc86b0f8a4b7a06fd34128c6c"
+}
+
 pub fn compile(
     bytes: &[u8],
     outer_content_digest: [u8; 32],
@@ -395,12 +401,14 @@ pub fn compile(
         let cached_canary = qualified_cached_canary_record(record);
         let project_illusionable = qualified_project_illusionable_record(record);
         let soul_war_callback = qualified_soul_war_callback(record);
+        let library_vortex = qualified_library_vortex(record);
         let canary = record.source.revision == PIN && record.source.default_source.is_none();
         if (!canary
             && !crystal_stag
             && !cached_canary
             && !project_illusionable
-            && !soul_war_callback)
+            && !soul_war_callback
+            && !library_vortex)
             || ((canary || cached_canary)
                 && record.outfit_key
                     != format!("oteryn:outfit.source.canary.look{}", record.look_type))
@@ -439,6 +447,7 @@ pub fn compile(
             }
         } else if !fixed.insert(record.look_type)
             || (!soul_war_callback
+                && !library_vortex
                 && !record
                     .source
                     .path
@@ -772,7 +781,8 @@ mod cached_canary_admission_regression_tests {
             document
                 .records
                 .iter()
-                .filter(|record| !qualified_soul_war_callback(record))
+                .filter(|record| !qualified_soul_war_callback(record)
+                    && !qualified_library_vortex(record))
                 .count(),
             334
         );
@@ -863,7 +873,8 @@ mod project_illusionable_admission_regression_tests {
             document
                 .records
                 .iter()
-                .filter(|record| !qualified_soul_war_callback(record))
+                .filter(|record| !qualified_soul_war_callback(record)
+                    && !qualified_library_vortex(record))
                 .count(),
             334
         );
@@ -1033,4 +1044,24 @@ mod soul_war_callback_tests {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn library_vortex_resolves_the_pinned_temporary_look() -> Result<(), ContentError> {
+    let compiled = compile(
+        include_bytes!("../../../../../content/presentations/bindings/spell-appearances.json"),
+        [1; 32],
+    )?;
+    let vortex = compiled
+        .for_look_type(1065)
+        .ok_or(ContentError::InvalidArtifact(
+            "missing Mazzinor vortex outfit",
+        ))?;
+    assert_eq!(
+        vortex.selection().outfit_key,
+        "oteryn:outfit.source.crystal.mazzinor.look1065"
+    );
+    assert!(compiled.for_selection(1065, &vortex.selection()).is_some());
+    Ok(())
 }

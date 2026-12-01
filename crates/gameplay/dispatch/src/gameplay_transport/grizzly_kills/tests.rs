@@ -333,8 +333,7 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
     let capture = |position: Option<[i32; 3]>| {
         freeze_at(
             Some(party(1, &[], false)),
-            id(1),
-            true,
+            Some(id(1)),
             "oteryn:creature.werewolf",
             position.map(|[x, y, floor]| crate::foundation::MovementLocalPosition {
                 x,
@@ -391,8 +390,7 @@ fn iceberg_raid_counter_captures_only_a_raid_actor_identity() -> Result<(), Stri
     let capture = |raid| {
         freeze_at(
             Some(party(1, &[], false)),
-            id(1),
-            true,
+            Some(id(1)),
             "oteryn:creature.chakoya_windcaller",
             None,
             raid,

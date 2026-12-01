@@ -35,10 +35,30 @@ def generate(source: bytes) -> dict:
     }
 
 
+def validate_membership(document):
+    def position(at):
+        x, y, z = at
+        return 0 <= x <= 65535 and 0 <= y <= 65535 and 0 <= z <= 15
+
+    for key in ("normal", "burning"):
+        homes = document[key]
+        if (not 1 <= len(homes) < 64 or len({tuple(at) for at, _, _ in homes}) != len(homes)
+                or not all(position(at) and creature.startswith("oteryn:creature.")
+                           and 17 <= len(creature.encode()) <= 512
+                           and 1000 <= ms <= 86400000 for at, creature, ms in homes)):
+            raise ValueError(f"invalid Thornfire {key} homes")
+    stations = document["stations"]
+    if (document["extinguishing_goal"] <= 0 or not 1 <= len(stations) <= 1024
+            or not all(position(at) and 1 <= appearance <= 65535 for at, appearance in stations)
+            or not all(a < b for a, b in zip(stations, stations[1:]))):
+        raise ValueError("invalid Thornfire stations or extinguishing goal")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path)
     source = generate(parser.parse_args().snapshot.read_bytes())
+    validate_membership(source)
     rows = ["{"]
     for name, value in source.items():
         if isinstance(value, list):

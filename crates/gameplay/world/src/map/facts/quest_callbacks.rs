@@ -1723,6 +1723,60 @@ impl BundleFacts {
         solid: bool,
         remove: bool,
     ) -> bool {
+        self.project_encounter_scene_item(owner, position, appearance, solid, remove, None)
+    }
+
+    pub fn project_encounter_step_item(
+        &self,
+        owner: u64,
+        position: TilePos,
+        appearance: u16,
+        action: u16,
+        remove: bool,
+    ) -> bool {
+        action != 0
+            && self.project_encounter_scene_item(
+                owner,
+                position,
+                appearance,
+                false,
+                remove,
+                Some(action),
+            )
+    }
+
+    pub fn encounter_step_item_present(
+        &self,
+        owner: u64,
+        position: TilePos,
+        appearance: u16,
+        action: u16,
+    ) -> bool {
+        self.callbacks.lock().is_ok_and(|state| {
+            state
+                .scene_items
+                .get(&(position, owner, appearance))
+                .is_some_and(|(id, passable)| {
+                    *passable
+                        && !state.hidden.contains(&id.get())
+                        && state.actions.get(&id.get()) == Some(&Some(action))
+                })
+        })
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "explicit scoped scene identity and item flags"
+    )]
+    fn project_encounter_scene_item(
+        &self,
+        owner: u64,
+        position: TilePos,
+        appearance: u16,
+        solid: bool,
+        remove: bool,
+        action: Option<u16>,
+    ) -> bool {
         let Ok(mut current) = self.callbacks.lock() else {
             return false;
         };
@@ -1736,9 +1790,13 @@ impl BundleFacts {
                 allow_missing: true,
             }
         } else {
-            let Some(facts) = self.movement_item_facts(appearance) else {
+            let Some(mut facts) = self.movement_item_facts(appearance) else {
                 return false;
             };
+            if action.is_some() {
+                facts.bound = true;
+                facts.pickupable = false;
+            }
             if !current.has_capacity(2) {
                 return false;
             }
@@ -1754,6 +1812,13 @@ impl BundleFacts {
         let mut staged = Arc::clone(&current);
         if !project_scene(Arc::make_mut(&mut staged), owner, &[edit], false) {
             return false;
+        }
+        if !remove && let Some(action) = action {
+            let state = Arc::make_mut(&mut staged);
+            let Some(&(id, _)) = state.scene_items.get(&(position, owner, appearance)) else {
+                return false;
+            };
+            state.actions.insert(id.get(), Some(action));
         }
         *current = staged;
         true
@@ -3776,6 +3841,7 @@ fn project_scene(
                     states.portals.remove(position);
                 }
                 states.changed.remove(&id.get());
+                states.actions.remove(&id.get());
                 states
                     .paid_scene_items
                     .retain(|_, scene| *scene != identity);

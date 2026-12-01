@@ -2,11 +2,13 @@
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{
-    ChannelRuntimeV1, ExactActorRef, MovementLocalPosition, OwnerDamageCommand,
+    ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, MovementLocalPosition,
+    OwnerDamageCommand,
 };
 use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
+use crate::gameplay_transport::{ComposedFreshAdmission, encounter_phases};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -57,8 +59,10 @@ fn scenario(name: &'static str, health_percent: i64) -> TestResult {
                     })
                 })
                 .collect();
-            let world = super::quest_world_callbacks_fixtures::world_with_cells(
-                &callback, trigger, &arena,
+            let world = super::quest_world_callbacks_fixtures::world_cells(
+                &callback, trigger, callback.selector.appearance.ok_or("Library lever look")?,
+                1, &[], &[oteryn_gameplay_encounters::bosses::phase_controller::secret_library::TOME_PORTAL],
+                None, &arena,
             )?;
             let mut deps = Dependencies::new()?;
             let (controller, activated) =
@@ -247,12 +251,231 @@ fn scenario(name: &'static str, health_percent: i64) -> TestResult {
                 .map_err(debug)?;
             assert_eq!(damage.health_after, (health * health_percent / 100).max(1));
             drop(runtime);
+            match name {
+                "ghulosh" => advance_ghulosh(&owner, &admitted, boss).await?,
+                "gorzindel" => advance_gorzindel(&owner, &admitted, boss, encounter).await?,
+                _ => return Err("unknown Library boss".into()),
+            }
+            assert_eq!(
+                owner.drain_kill_rewards(admitted.game_session_id).await,
+                crate::gameplay_transport::kill_reward::DrainOutcome::Drained
+            );
+            let credit: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
+            )
+            .bind(format!("oteryn:quest-transition/secret-library/{name}"))
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(credit, 1);
+            eprintln!("POSTGRES_CASE_COMPLETED q115_secret_library {name}");
             drop(owner);
             drop(authority);
             drop(seal);
             h.cleanup().await
         })
     })
+}
+
+fn live_actor(runtime: &ChannelRuntimeV1, creature: &str) -> TestResult<ExactActorRef> {
+    runtime
+        .positioned_melee_census()
+        .map_err(debug)?
+        .into_iter()
+        .find(|(actor, _, _)| runtime.matches_live_creature_identity(*actor, creature.as_bytes()))
+        .map(|(actor, _, _)| actor)
+        .ok_or_else(|| format!("missing live {creature}").into())
+}
+
+async fn room_turn(owner: &ComposedFreshAdmission<'_, '_, '_>, now: u64) {
+    let mut runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    encounter_phases::tick(&mut runtime, &states, now);
+}
+
+async fn advance_ghulosh(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    boss: &str,
+) -> TestResult {
+    let now = owner.owner_now().get();
+    defeat(owner, admitted, "oteryn:creature.the_book_of_death", 20).await?;
+    for stage in 0..3 {
+        room_turn(owner, now + stage * 100_000).await;
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let gaze = live_actor(&runtime, "oteryn:creature.ghulosh_deathgaze")?;
+            let helper = live_actor(&runtime, "oteryn:creature.concentrated_death")?;
+            let at = runtime
+                .read_actor_position(helper)
+                .map_err(debug)?
+                .position();
+            let hits = if stage == 2 { 3 } else { 1 };
+            for hit in 0..hits {
+                assert!(
+                    states
+                        .encounter_phases
+                        .commit_library_deathgaze_beam(
+                            &mut runtime,
+                            gaze,
+                            &format!("q115-library-beam/{stage}/{hit}"),
+                            &[at],
+                            1_200,
+                            now + stage * 100_000 + hit,
+                        )
+                        .map_err(debug)?
+                );
+            }
+        }
+        room_turn(owner, now + stage * 100_000 + 10).await;
+        if stage != 2 {
+            let mut runtime = owner.runtime.lock().await;
+            let target = live_actor(&runtime, boss)?;
+            let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+            let occurrence = format!("library-gate/{stage}");
+            let binding = format!("{occurrence}\0player-hit");
+            let outcome = runtime
+                .borrow_exact_actor_commit()
+                .commit_damage(
+                    target,
+                    OwnerDamageCommand {
+                        target: boss.as_bytes(),
+                        occurrence: occurrence.as_bytes(),
+                        binding: binding.as_bytes(),
+                        damage: health,
+                    },
+                )
+                .map_err(debug)?;
+            assert!(outcome.health_after > 0 && outcome.health_after < health);
+        }
+    }
+    defeat(owner, admitted, boss, 21).await
+}
+
+async fn advance_gorzindel(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    boss: &str,
+    encounter: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
+) -> TestResult {
+    const TOME: &str = "oteryn:creature.stolen_tome_of_portals";
+    let actor = admitted.runtime_actor.ok_or("Library participant")?;
+    let session = admitted.game_session_id;
+    let (origin, source) = {
+        let runtime = owner.runtime.lock().await;
+        let origin = runtime.read_actor_position(actor).map_err(debug)?;
+        let tome = live_actor(&runtime, TOME)?;
+        let source = runtime.read_actor_position(tome).map_err(debug)?.position();
+        (origin, source)
+    };
+    defeat(owner, admitted, TOME, 20).await?;
+    room_turn(owner, owner.owner_now().get()).await;
+    let entered = {
+        let map = owner.bundle_map().ok_or("Library map")?;
+        let closed = crate::map::floor::BundleDoors(&map.facts);
+        let mut runtime = owner.runtime.lock().await;
+        let proof = crate::map::floor::prepare_quest_encounter_ejection(
+            &runtime,
+            &owner.movement_cells,
+            actor,
+            session,
+            origin,
+            source,
+            &closed,
+        )
+        .map_err(debug)?;
+        runtime.commit_source_step(proof).map_err(debug)?
+    };
+    let permit = owner.spell_lane_permit().await.ok_or("Library step lane")?;
+    let side = owner
+        .step_quest_callback(&permit, actor, session, origin, entered)
+        .await;
+    drop(permit);
+    assert_ne!(side.position(), entered.position());
+    room_turn(owner, owner.owner_now().get().saturating_add(10_000_000)).await;
+    let center = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    assert_ne!(
+        center,
+        side.position(),
+        "independent side room timer returned the entrant"
+    );
+    for (i, knowledge) in encounter
+        .monsters
+        .iter()
+        .filter(|monster| {
+            monster
+                .creature
+                .starts_with("oteryn:creature.stolen_knowledge_of_")
+        })
+        .enumerate()
+    {
+        defeat(owner, admitted, &knowledge.creature, 21 + u64::try_from(i)?).await?;
+    }
+    let now = owner.owner_now().get().saturating_add(10_000_000);
+    room_turn(owner, now).await;
+    room_turn(owner, now + 1_000_000).await;
+    defeat(owner, admitted, boss, 30).await
+}
+
+async fn defeat(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    creature: &str,
+    command: u64,
+) -> TestResult {
+    let queue = owner.states.attack.lock().await.kills().clone();
+    let mut runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let actor = admitted.runtime_actor.ok_or("Library actor")?;
+    let session = admitted.game_session_id;
+    let lease = runtime
+        .bound_attacker_lease(actor, session)
+        .map_err(debug)?;
+    let target = live_actor(&runtime, creature)?;
+    let health = runtime.companion_snapshot(target).map_err(debug)?.health;
+    let now = owner.owner_now();
+    let result = runtime
+        .borrow_exact_actor_commit_at_us(now.get())
+        .commit_damage_for_bound_attacker(
+            target,
+            actor,
+            CommandRef::new(session, CommandId::new(command).map_err(debug)?),
+            0,
+            OwnerDamageCommand {
+                target: creature.as_bytes(),
+                occurrence: b"q115-library",
+                binding: b"q115-library-kill",
+                damage: health,
+            },
+        )
+        .map_err(debug)?;
+    assert_eq!(result.health_after, 0, "lethal hit on {creature}");
+    crate::gameplay_transport::kill_reward::record_creature_kill(
+        &mut runtime,
+        crate::gameplay_transport::kill_reward::KillSink {
+            prey: Some(&states),
+            activity: &[],
+            queue: &queue,
+            rewards: owner.reward_table(),
+            charms: None,
+        },
+        target,
+        crate::combat::CapturedRewardPrincipal {
+            character: lease.character_id(),
+            lease_generation: lease.generation(),
+            session,
+            actor,
+        },
+        now.get() / 1000,
+        Some(now),
+    );
+    Ok(())
 }
 
 async fn use_lever(

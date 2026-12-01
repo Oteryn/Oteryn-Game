@@ -93,6 +93,7 @@ const TURN_US: u64 = 2_000_000;
 pub(super) struct ProtectedBoss {
     boss: ExactActorRef,
     actors: Vec<ExactActorRef>,
+    sapling_policy: Arc<oteryn_gameplay_content::content::creature_policy::CompiledCreaturePolicy>,
     next_damage: Option<u64>,
 }
 
@@ -106,26 +107,7 @@ impl ChannelRuntimeV1 {
         boss: ExactActorRef,
         positions: &[oteryn_gameplay_content::content::LogicalCell],
     ) -> Result<(), CarrierError> {
-        let mut policy = self
-            .companion_policy(
-                oteryn_gameplay_content::content::bosses::activity_template::SAPLING_PROFILE,
-            )?
-            .as_ref()
-            .clone();
-        policy.definition_key = SAPLING.into();
-        policy.display_name = "Megasylvan Sapling".into();
-        policy.maximum_health = SAPLING_HEALTH;
-        policy.base_speed = 0;
-        policy.summonable = false;
-        policy.convinceable = false;
-        policy.flags.illusionable = false;
-        policy.defense = None;
-        policy.armor = None;
-        policy.mitigation = None;
-        policy.damage_immunities.clear();
-        policy.resistances.clear();
-        policy.condition_immunities.clear();
-        let policy = Arc::new(policy);
+        let policy = Arc::new(self.projected_sapling_policy()?);
         let context = self.pinned_position_context();
         let mut actors = Vec::with_capacity(positions.len());
         let result = (|| {
@@ -162,9 +144,54 @@ impl ChannelRuntimeV1 {
         self.protected_boss = Some(ProtectedBoss {
             boss,
             actors,
+            sapling_policy: policy,
             next_damage: None,
         });
         Ok(())
+    }
+
+    fn projected_sapling_policy(
+        &self,
+    ) -> Result<
+        oteryn_gameplay_content::content::creature_policy::CompiledCreaturePolicy,
+        CarrierError,
+    > {
+        let mut policy = self
+            .companion_policy(
+                oteryn_gameplay_content::content::bosses::activity_template::SAPLING_PROFILE,
+            )?
+            .as_ref()
+            .clone();
+        policy.definition_key = SAPLING.into();
+        policy.display_name = "Megasylvan Sapling".into();
+        policy.maximum_health = SAPLING_HEALTH;
+        policy.base_speed = 0;
+        policy.summonable = false;
+        policy.convinceable = false;
+        policy.flags.illusionable = false;
+        policy.defense = None;
+        policy.armor = None;
+        policy.mitigation = None;
+        policy.damage_immunities.clear();
+        policy.resistances.clear();
+        policy.condition_immunities.clear();
+        Ok(policy)
+    }
+
+    pub(super) fn accepts_projected_sapling(
+        &self,
+        current: &super::runtime_actor_companion::CompanionSnapshot,
+    ) -> bool {
+        current.state.master.is_none()
+            && self.protected_boss.as_ref().is_some_and(|room| {
+                room.actors.contains(&current.actor) && room.sapling_policy == current.state.policy
+            })
+    }
+
+    pub(super) fn protected_boss_has_barrier(&self, actor: ExactActorRef) -> bool {
+        self.protected_boss
+            .as_ref()
+            .is_some_and(|room| room.boss == actor && room.next_damage.is_none())
     }
 
     fn set_protected_boss_attackable(

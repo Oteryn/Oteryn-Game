@@ -734,7 +734,8 @@ pub(super) fn variant_spawns(
         .flat_map(|variant| &variant.spawns)
     {
         let (x, y, z) = spawn.position;
-        if !world.enterable(super::overlay::TilePos { x, y, floor: -z }) {
+        let floor = z.checked_neg()?;
+        if !world.enterable(super::overlay::TilePos { x, y, floor }) {
             continue;
         }
         let (health, blockable) = profile(&spawn.creature)?;

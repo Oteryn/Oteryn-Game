@@ -229,15 +229,20 @@ impl ChannelRuntimeV1 {
             if !touched.contains(&index) {
                 touched.push(index);
             }
+            let hook_members = next
+                .encounter_hooks
+                .as_ref()
+                .and_then(|hooks| hooks.linked_members(effect.target));
+            let linked = self
+                .carrier
+                .linked_encounter_roster(effect.target)
+                .or_else(|| hook_members.as_ref().map(|members| members.as_slice()));
             if matches!(
                 effect.change,
                 OwnerCombatChange::Damage { .. }
                     | OwnerCombatChange::DamageWithHealing { .. }
                     | OwnerCombatChange::Heal { .. }
-            ) && let Some(members) = next
-                .encounter_hooks
-                .as_ref()
-                .and_then(|hooks| hooks.linked_members(effect.target))
+            ) && let Some(members) = linked
             {
                 // A previous effect in this same cast can have killed the whole pool.
                 // Its linked lethal remains staged while later shard targets do no work.
@@ -254,7 +259,7 @@ impl ChannelRuntimeV1 {
                     });
                     continue;
                 }
-                for actor in members.into_iter().filter(|actor| *actor != effect.target) {
+                for &actor in members.iter().filter(|actor| **actor != effect.target) {
                     let sibling = self.carrier.validate_ref(&self.continuity, actor.0)?;
                     let original = state(&self.carrier.slots[sibling])?;
                     if original.pending_source.is_some()
@@ -344,30 +349,19 @@ impl ChannelRuntimeV1 {
                 }
                 player_effects.push(effect.clone());
             } else {
-                health_receipt =
-                    self.stage_creature_effect(batch, effect, index, next, &digest, deferred)?;
+                health_receipt = self
+                    .stage_creature_effect(batch, effect, index, next, &digest, deferred, linked)?;
                 if matches!(effect.change, OwnerCombatChange::Heal { .. })
                     && let Some(result) = health_receipt
-                    && let Some(members) = next
-                        .encounter_hooks
-                        .as_ref()
-                        .and_then(|hooks| hooks.linked_members(effect.target))
+                    && let Some(members) = linked
                 {
-                    for actor in members.into_iter().filter(|actor| *actor != effect.target) {
-                        let sibling = next.validate_ref(&self.continuity, actor.0)?;
-                        let Slot::CreatureOccupied {
-                            generation, health, ..
-                        } = &mut next.slots[sibling]
-                        else {
-                            return Err(Error::InvalidBatch);
-                        };
-                        if *generation != actor.actor_local_generation()
-                            || *health != result.health_before
-                        {
-                            return Err(Error::SnapshotChanged);
-                        }
-                        *health = result.health_after;
-                    }
+                    self.stage_linked_spell_heal(
+                        next,
+                        members,
+                        effect.target,
+                        result.health_before,
+                        result.health_after,
+                    )?;
                 }
             }
             effect_receipts.push(EffectReceipt {
@@ -397,6 +391,40 @@ impl ChannelRuntimeV1 {
         Ok(())
     }
 
+    fn stage_linked_spell_heal(
+        &self,
+        next: &mut ChannelActorCarrier,
+        members: &[ExactActorRef],
+        target: ExactActorRef,
+        before: i64,
+        after: i64,
+    ) -> Result<(), Error> {
+        for &actor in members.iter().filter(|actor| **actor != target) {
+            let sibling = next.validate_ref(&self.continuity, actor.0)?;
+            let Slot::CreatureOccupied {
+                generation,
+                health,
+                spell_combat,
+                ..
+            } = &mut next.slots[sibling]
+            else {
+                return Err(Error::InvalidBatch);
+            };
+            if *generation != actor.actor_local_generation()
+                || *health != before
+                || spell_combat.maximum_health < after
+            {
+                return Err(Error::SnapshotChanged);
+            }
+            *health = after;
+        }
+        Ok(())
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "explicit spell and linked roster inputs"
+    )]
     fn stage_creature_effect(
         &self,
         batch: &OwnerCombatBatch,
@@ -405,6 +433,7 @@ impl ChannelRuntimeV1 {
         next: &mut ChannelActorCarrier,
         digest: &[u8; 32],
         deferred: bool,
+        linked: Option<&[ExactActorRef]>,
     ) -> Result<Option<OwnerDamageResult>, Error> {
         let mut health_receipt = None;
         let health_source = || {
@@ -553,6 +582,7 @@ impl ChannelRuntimeV1 {
                     return Err(Error::InvalidMagnitude);
                 }
                 let before_health;
+                let healed_health;
                 {
                     let Slot::CreatureOccupied {
                         target_identity,
@@ -572,9 +602,19 @@ impl ChannelRuntimeV1 {
                     // The absorbed-heal component has a NULL attacker. The
                     // positive residual below owns the sole Player health event.
                     before_health = *health;
-                    *health = health
+                    healed_health = health
                         .saturating_add(*healing)
                         .min(spell_combat.maximum_health);
+                    *health = healed_health;
+                }
+                if let Some(members) = linked {
+                    self.stage_linked_spell_heal(
+                        next,
+                        members,
+                        effect.target,
+                        before_health,
+                        healed_health,
+                    )?;
                 }
                 if *damage > 0 {
                     let mut hit_binding = digest.to_vec();

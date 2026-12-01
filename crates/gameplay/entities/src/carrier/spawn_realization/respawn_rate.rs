@@ -2,7 +2,6 @@ use super::{CarrierError, ChannelRuntimeV1, SpawnPointDefinition};
 use oteryn_gameplay_foundation::scheduled_events::{
     NEUTRAL_RATE, current_rates, scale_respawn_delay_micros,
 };
-use std::time::Instant;
 
 // TibiaWiki: Cyclopedia § Improved Respawn Rate and Boosted Creature.
 const AREA_FACTOR: u32 = 2;
@@ -11,7 +10,7 @@ const BOOSTED_CREATURE_RATE: u32 = 2 * NEUTRAL_RATE;
 impl ChannelRuntimeV1 {
     pub fn install_competitive_respawn(
         &mut self,
-        modifier: Option<(u32, Instant)>,
+        modifier: Option<(u32, u64)>,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
         self.competitive_respawn = modifier;
@@ -22,11 +21,11 @@ impl ChannelRuntimeV1 {
         rate.saturating_mul(u32::from(self.seasonal_respawn_multiplier))
     }
 
-    pub(super) fn home_spawn_delay(&self, point: &SpawnPointDefinition) -> u64 {
+    pub(super) fn home_spawn_delay(&self, point: &SpawnPointDefinition, now_micros: u64) -> u64 {
         let event_rate = current_rates().spawn;
         let trial_rate = self
             .competitive_respawn
-            .filter(|(_, until)| Instant::now() < *until)
+            .filter(|(_, until)| now_micros < *until)
             .map_or(NEUTRAL_RATE, |(rate, _)| rate);
         // Bundle bosses and raids have separate owners. A World change can
         // also project a reward boss onto an existing home point.

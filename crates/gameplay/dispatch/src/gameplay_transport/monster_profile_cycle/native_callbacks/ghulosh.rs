@@ -103,23 +103,10 @@ impl NativeCallbacks {
         let Some(activity) = &owner.ghulosh else {
             return Ok(false);
         };
-        if issuer != activity.boss
-            || spell.creature_key != library::DEATHGAZE
-            || spell.element.as_deref() != Some("death")
-            || spell.minimum != 1200
-            || spell.maximum != 1800
-            || spell.needs_target
-        {
+        if issuer != activity.boss {
             return Err(());
         }
-        // Crystal ghulosh'_deathgaze.lua:66 carries the intended length as
-        // the misspelled "lenght". Use the same native area calculator as other beams.
-        spell.needs_direction = true;
-        spell.area = Some(ProjectV2AbilityArea::Beam {
-            length_tiles: 7,
-            spread_tiles: 0,
-        });
-        Ok(true)
+        qualify_deathgaze_source(spell)
     }
 
     #[allow(
@@ -151,6 +138,26 @@ impl NativeCallbacks {
     }
 }
 
+pub(in crate::gameplay_transport) fn qualify_deathgaze_source(
+    spell: &mut crate::creature_damage_spell::SpellSource,
+) -> Result<bool, ()> {
+    if spell.creature_key != library::DEATHGAZE
+        || spell.element.as_deref() != Some("death")
+        || spell.minimum != 1200
+        || spell.maximum != 1800
+        || spell.needs_target
+    {
+        return Err(());
+    }
+    // Crystal ghulosh'_deathgaze.lua:66 carries the intended length as
+    // the misspelled "lenght". Use the same native area calculator as other beams.
+    spell.needs_direction = true;
+    spell.area = Some(ProjectV2AbilityArea::Beam {
+        length_tiles: 7,
+        spread_tiles: 0,
+    });
+    Ok(true)
+}
 impl GhuloshActivity {
     pub(super) fn think(
         &mut self,

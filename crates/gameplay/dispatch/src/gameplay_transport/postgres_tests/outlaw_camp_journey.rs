@@ -541,6 +541,7 @@ async fn power_switches(
         x: origin.x + 1,
         ..origin
     };
+    let key = placement_key(origin, 1).ok_or("barrel placement")?;
     position_actor(owner, admitted, adjacent).await?;
     let map = owner.bundle_map().ok_or("native World")?;
     let actor = admitted.runtime_actor.ok_or("journey actor")?;

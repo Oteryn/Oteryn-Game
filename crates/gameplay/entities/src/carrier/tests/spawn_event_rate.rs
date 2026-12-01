@@ -185,21 +185,28 @@ fn rapid_respawn_excludes_a_world_change_boss_on_a_home_point() {
 #[test]
 fn competitive_trial_bonus_changes_the_real_home_respawn_only_until_expiry() {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
-    use std::time::{Duration, Instant};
 
     let _clock = test_clock::set(Schedule::default(), 0);
-    let expires = Instant::now();
-    let active = expires + Duration::from_secs(60);
-    for (deadline, expected_delay) in [(active, SPAWN_DELAY * 4 / 5), (expires, SPAWN_DELAY)] {
+    let deadline_us = 60_000_000;
+    for (now, expected_delay) in [
+        (deadline_us - 1, SPAWN_DELAY * 4 / 5),
+        (deadline_us, SPAWN_DELAY),
+        (deadline_us + 1, SPAWN_DELAY),
+    ] {
         let mut runtime = spawned_runtime(den_definition());
         runtime
-            .install_competitive_respawn(Some((125, deadline)))
+            .install_competitive_respawn(Some((125, deadline_us)))
             .expect("current owner");
         let dead = den_creature(&runtime).expect("live rat");
         kill_creature(&mut runtime, dead);
-        runtime.drive_spawn_respawns(0, reference_view).expect("drive");
+        runtime
+            .drive_spawn_respawns(now, reference_view)
+            .expect("drive");
         let point = runtime.spawn_point_creatures()[0].0;
-        assert_eq!(runtime.pending_respawn(point).map(|p| p.due_micros), Some(expected_delay));
+        assert_eq!(
+            runtime.pending_respawn(point).map(|p| p.due_micros),
+            Some(now + expected_delay)
+        );
     }
 }
 

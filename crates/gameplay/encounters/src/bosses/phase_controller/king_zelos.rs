@@ -5,10 +5,17 @@ use oteryn_gameplay_entities::{
     OwnerDamageCommand,
 };
 
+use oteryn_simulation_determinism::{
+    DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+};
+
 pub const ATTEMPT_US: u64 = 24 * 60 * 1_000_000;
 pub const EXIT: MovementLocalPosition = at(32172, 31918, 8);
 const RITUAL_MS: u64 = 6 * 60 * 1_000;
 const RESURRECTION_MS: u64 = 30_000;
+const ADD_TICK_MS: u64 = 10_000;
+const FETTER_WAVE_MS: u64 = 20_000;
+const FETTER_CAP: usize = 6;
 const MAGNOR: &str = "oteryn:creature.magnor_mournbringer";
 const NARGOL: &str = "oteryn:creature.nargol_the_impaler";
 const REWAR: &str = "oteryn:creature.rewar_the_bloody";
@@ -97,10 +104,9 @@ pub struct KingZelosEncounter {
     fetters: Vec<ExactActorRef>,
     blood: Vec<ExactActorRef>,
     soldiers: Vec<ExactActorRef>,
-    next_fetters_ms: u64,
+    next_fetters_ms: Option<u64>,
     rewar_shielded: bool,
-    next_blood_ms: u64,
-    next_soldier_ms: u64,
+    next_adds_ms: u64,
     shard_explosions: Vec<(ExactActorRef, MovementLocalPosition)>,
 }
 
@@ -153,10 +159,9 @@ impl KingZelosEncounter {
             fetters: Vec::new(),
             blood: Vec::new(),
             soldiers,
-            next_fetters_ms: now_ms,
+            next_fetters_ms: None,
             rewar_shielded: false,
-            next_blood_ms: now_ms.saturating_add(10_000),
-            next_soldier_ms: now_ms.saturating_add(15_000),
+            next_adds_ms: now_ms.saturating_add(ADD_TICK_MS),
             shard_explosions: Vec::new(),
         })
     }
@@ -377,21 +382,24 @@ impl KingZelosEncounter {
         now_ms: u64,
         map_admits: &impl Fn(&ChannelRuntimeV1, MovementLocalPosition) -> bool,
     ) -> Result<(), CarrierError> {
+        let add_tick = (now_ms >= self.next_adds_ms).then_some(self.next_adds_ms);
         if let Some(red) =
             self.owner.actors[RED_ROLE].filter(|a| runtime.contains_live_creature(*a))
         {
-            let at = runtime.read_actor_position(red)?.position();
+            let red_position = runtime.read_actor_position(red)?.position();
             for &blood in &self.blood {
                 let Ok((_, death_at)) = runtime.borrow_combat_death().projected_death(blood) else {
                     continue;
                 };
-                if near(at, death_at, 1) {
+                if near(red_position, death_at, 1) {
                     let occurrence = format!(
                         "grave-blood:{:x?}:{}",
                         blood.placement_identity(),
                         blood.actor_local_generation()
                     );
                     let binding = format!("{occurrence}\0drowning");
+                    let draw = occurrence_draw(runtime, blood, "king-zelos-drowning", 0)?;
+                    let damage = 20_000 + (draw % 5_001) as i64;
                     gates::release(runtime, red, 100)?;
                     let result = runtime
                         .borrow_exact_actor_commit_at_us(now_ms.saturating_mul(1000))
@@ -401,7 +409,7 @@ impl KingZelosEncounter {
                                 target: RED.as_bytes(),
                                 occurrence: occurrence.as_bytes(),
                                 binding: binding.as_bytes(),
-                                damage: 22_500,
+                                damage,
                             },
                         );
                     if runtime.contains_live_creature(red) {
@@ -415,12 +423,19 @@ impl KingZelosEncounter {
                 }
             }
             self.blood.retain(|a| runtime.contains_live_creature(*a));
-            if now_ms >= self.next_blood_ms && self.blood.len() < 3 {
-                let spot = nearby_cells(runtime, RED_POST, 4, map_admits).next();
-                if let Some(spot) = spot {
+            if let Some(tick) = add_tick
+                && self.blood.len() < 3
+                && runtime.contains_live_creature(red)
+            {
+                let draw = occurrence_draw(runtime, red, "king-zelos-blood-position", tick)?;
+                let spot = at(
+                    RED_POST.x + (draw % 9) as i32 - 4,
+                    RED_POST.y + (draw / 9 % 9) as i32 - 4,
+                    RED_POST.floor,
+                );
+                if map_admits(runtime, spot) && runtime.native_summon_cell_free(spot) {
                     self.blood.push(spawn(runtime, BLOOD, spot, map_admits)?);
                 }
-                self.next_blood_ms = now_ms.saturating_add(10_000);
             }
         }
         if let Some(rewar) =
@@ -428,7 +443,7 @@ impl KingZelosEncounter {
         {
             self.fetters.retain(|a| runtime.contains_live_creature(*a));
             self.update_rewar_shield(runtime, rewar, map_admits)?;
-            if now_ms >= self.next_fetters_ms
+            if self.next_fetters_ms.is_none()
                 && self.owner.participants.iter().any(|(a, s)| {
                     runtime.player_control_facts(*a, *s).is_ok()
                         && runtime
@@ -436,26 +451,32 @@ impl KingZelosEncounter {
                             .is_ok_and(|p| near(p.position(), REWAR_POST, 8))
                 })
             {
-                let spots = [
+                self.next_fetters_ms = Some(now_ms);
+            }
+            if let Some(due) = self.next_fetters_ms.filter(|due| now_ms >= *due) {
+                let mut spots = [
                     at(33461, 31562, 13),
                     at(33465, 31562, 13),
                     at(33463, 31560, 13),
                     at(33463, 31564, 13),
                 ];
+                let draw = occurrence_draw(runtime, rewar, "king-zelos-fetter-wave", due)?;
+                spots.rotate_left((draw % 4) as usize);
+                let want = FETTER_CAP.saturating_sub(self.fetters.len()).min(2);
                 for spot in spots
                     .into_iter()
                     .filter(|p| map_admits(runtime, *p) && runtime.native_summon_cell_free(*p))
-                    .take(2)
+                    .take(want)
                     .collect::<Vec<_>>()
                 {
                     self.fetters.push(spawn(runtime, FETTER, spot, map_admits)?);
                     self.update_rewar_shield(runtime, rewar, map_admits)?;
                 }
-                self.next_fetters_ms = now_ms.saturating_add(20_000);
+                self.next_fetters_ms = Some(now_ms.saturating_add(FETTER_WAVE_MS));
             }
         }
         self.soldiers.retain(|a| runtime.contains_live_creature(*a));
-        if now_ms >= self.next_soldier_ms
+        if add_tick.is_some()
             && self
                 .soldiers
                 .iter()
@@ -472,7 +493,9 @@ impl KingZelosEncounter {
                 self.soldiers
                     .push(spawn(runtime, SOLDIER, spot, map_admits)?);
             }
-            self.next_soldier_ms = now_ms.saturating_add(15_000);
+        }
+        if add_tick.is_some() {
+            self.next_adds_ms = now_ms.saturating_add(ADD_TICK_MS);
         }
         Ok(())
     }
@@ -561,6 +584,24 @@ impl KingZelosEncounter {
         }
         Ok(())
     }
+}
+
+fn occurrence_draw(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    purpose: &str,
+    ordinal: u64,
+) -> Result<u64, CarrierError> {
+    let mut occurrence = [0; 16];
+    occurrence[..8].copy_from_slice(&actor.placement_identity()[..8]);
+    occurrence[8..].copy_from_slice(&actor.actor_local_generation().to_be_bytes());
+    deterministic_decision_u64(
+        &GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest()),
+        DecisionOccurrenceId::from_bytes(occurrence),
+        purpose,
+        ordinal,
+    )
+    .map_err(|_| CarrierError::PlanConflict)
 }
 
 fn ritual_damage_percent(start_ms: u64, completion_ms: u64) -> u8 {

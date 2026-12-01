@@ -37,13 +37,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(snapshot) = runtime.companion_snapshot(visible.actor) else {
                 continue;
             };
-            // The periodic owner refuses an encounter-hooked actor and one reserved
-            // by a pending spell batch. Leave both untouched for this pass instead
-            // of failing it for every other creature.
+            // This protection is local to one exact actor and this turn.
             if runtime.actor_spell_reserved(visible.actor)
                 || runtime
-                    .encounter_hooks()
-                    .is_some_and(|hooks| hooks.contains(visible.actor))
+                    .creature_periodic_protected(visible.actor, now)
+                    .map_err(|_| DurabilityError::Unavailable)?
             {
                 continue;
             }

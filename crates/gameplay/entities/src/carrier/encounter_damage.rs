@@ -33,6 +33,52 @@ impl EncounterDamageRule {
     }
 }
 
+/// Mutable damage rules are staged and published with the same HP successor.
+#[derive(Debug)]
+pub(super) struct EncounterDamage {
+    pub(super) rule: Option<EncounterDamageRule>,
+    pub(super) shields: Option<super::arbaziloth::ShieldSequence>,
+    maximum: i64,
+    minimum: i64,
+}
+
+impl EncounterDamage {
+    pub(super) fn capture(combat: &super::runtime_actor_spell::ActorCombatState) -> Self {
+        Self {
+            rule: combat.encounter_damage_rule,
+            shields: combat.arbaziloth_shields,
+            maximum: combat.maximum_health,
+            minimum: combat.encounter_damage_floor.unwrap_or_default().max(
+                combat
+                    .encounter_vulnerability_ms
+                    .as_ref()
+                    .map_or(0, |(_, minimum)| *minimum),
+            ),
+        }
+    }
+
+    pub(super) fn resolve(
+        &mut self,
+        health: i64,
+        damage: i64,
+        now_ms: Option<u64>,
+    ) -> Result<i64, CarrierError> {
+        let damage = match self.shields.as_mut() {
+            Some(shield) => shield.limit_damage(health, self.maximum, damage, now_ms)?,
+            None => damage,
+        };
+        let damage = self
+            .rule
+            .as_mut()
+            .map_or(damage, |rule| rule.resolve(health, self.maximum, damage));
+        Ok(if self.minimum > 0 {
+            damage.min(health.saturating_sub(self.minimum).max(0))
+        } else {
+            damage
+        })
+    }
+}
+
 impl ChannelRuntimeV1 {
     pub fn set_encounter_damage_rule(
         &mut self,

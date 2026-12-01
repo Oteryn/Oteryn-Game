@@ -156,8 +156,7 @@ impl NativeBindings {
             if kind != crate::counter::CounterKind::Nimmersatt
                 && (roshamuul || kind != crate::counter::CounterKind::Roshamuul)
                 && crate::owner::counter_admitted(kind)
-                && (kind != crate::counter::CounterKind::PoacherCaves || day.poacher_caves)
-                && (kind != crate::counter::CounterKind::Thornfire || day.thornfire_stage != 0)
+                && day.counter_policy_selected(kind)
             {
                 result.bindings.push(Binding::CounterPolicy {
                     key: kind.key().into(),

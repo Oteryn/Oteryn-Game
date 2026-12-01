@@ -748,7 +748,7 @@ impl ChannelRuntimeV1 {
                 && spawn.definition.points[cell].enabled
                 && self.spawn_schedule.pending(point).is_none()
             {
-                let timing = self.spawn_timing(point)?;
+                let timing = self.spawn_timing(point, now_micros)?;
                 let due_micros = self
                     .spawn_schedule
                     .creature_gone(point, timing, now_micros)
@@ -898,12 +898,13 @@ impl ChannelRuntimeV1 {
     pub(super) fn spawn_timing(
         &self,
         point: spawn::SpawnPoint,
+        now_micros: u64,
     ) -> Result<spawn::PointTiming, CarrierError> {
         let definition = &self.spawn_realization(point)?.definition;
         let ordinal = usize::from(point.ordinal);
         let mut timing = definition.timing(ordinal)?;
         let point = &definition.points[ordinal];
-        timing.respawn_delay_micros = self.home_spawn_delay(point);
+        timing.respawn_delay_micros = self.home_spawn_delay(point, now_micros);
         Ok(timing)
     }
     pub(super) fn spawn_cell(
@@ -1456,19 +1457,25 @@ mod daily_boost_tests {
             runtime.install_daily_boost(choice.clone())?;
             assert_eq!(
                 runtime
-                    .spawn_timing(spawn::SpawnPoint {
-                        source: 0,
-                        ordinal: 0
-                    })?
+                    .spawn_timing(
+                        spawn::SpawnPoint {
+                            source: 0,
+                            ordinal: 0
+                        },
+                        0
+                    )?
                     .respawn_delay_micros,
                 30_000_000
             );
             assert_eq!(
                 runtime
-                    .spawn_timing(spawn::SpawnPoint {
-                        source: 1,
-                        ordinal: 0
-                    })?
+                    .spawn_timing(
+                        spawn::SpawnPoint {
+                            source: 1,
+                            ordinal: 0
+                        },
+                        0
+                    )?
                     .respawn_delay_micros,
                 60_000_000
             );
@@ -1478,10 +1485,13 @@ mod daily_boost_tests {
         runtime.carrier.spawns[0].definition.points[0].respawn_delay_micros = 1_000_000;
         assert_eq!(
             runtime
-                .spawn_timing(spawn::SpawnPoint {
-                    source: 0,
-                    ordinal: 0
-                })?
+                .spawn_timing(
+                    spawn::SpawnPoint {
+                        source: 0,
+                        ordinal: 0
+                    },
+                    0
+                )?
                 .respawn_delay_micros,
             1_000_000
         );
@@ -1489,19 +1499,25 @@ mod daily_boost_tests {
         runtime.apply_cyclopedia_respawn(|_, _| true)?;
         assert_eq!(
             runtime
-                .spawn_timing(spawn::SpawnPoint {
-                    source: 0,
-                    ordinal: 0
-                })?
+                .spawn_timing(
+                    spawn::SpawnPoint {
+                        source: 0,
+                        ordinal: 0
+                    },
+                    0
+                )?
                 .respawn_delay_micros,
             15_000_000
         );
         assert_eq!(
             runtime
-                .spawn_timing(spawn::SpawnPoint {
-                    source: 1,
-                    ordinal: 0
-                })?
+                .spawn_timing(
+                    spawn::SpawnPoint {
+                        source: 1,
+                        ordinal: 0
+                    },
+                    0
+                )?
                 .respawn_delay_micros,
             30_000_000
         );

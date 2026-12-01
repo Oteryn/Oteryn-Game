@@ -121,6 +121,24 @@ def generate():
     return source, rows
 
 
+def validate_placements(document):
+    def positions(rows):
+        places = {tuple(row["position"]) for row in rows}
+        return (1 <= len(rows) <= 256 and len(places) == len(rows)
+                and all(0 <= x <= 65535 and 0 <= y <= 65535 and 0 <= z <= 15
+                        for x, y, z in places))
+
+    tile_sets = [document["inactive_tiles"], *(v["tiles"] for v in document["variants"])]
+    spawn_sets = [document["replaced_spawns"], *(v["spawns"] for v in document["variants"])]
+    if (not all(positions(rows) and all(1 <= len(row["entries"]) <= 64 for row in rows)
+                for rows in tile_sets)
+            or not all(positions(rows) and all(
+                row["creature"].startswith("oteryn:creature.")
+                and 17 <= len(row["creature"].encode()) <= 512
+                and 1000 <= row["respawn_ms"] <= 86400000 for row in rows) for rows in spawn_sets)):
+        raise ValueError("invalid Nomad camp placements")
+
+
 def layer_text(document):
     # Keep related placement coordinates and stack facts on the same line.
     rendered = json.dumps(document, indent=2)
@@ -141,6 +159,7 @@ if __name__ == "__main__":
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     document, rows = generate()
+    validate_placements(document)
     write(ROOT / "content/encounters/world-changes/nomads-camps.json", layer_text(document), args.check)
     path = ROOT / "content/quests/authored-world-callbacks.json"
     callbacks = json.loads(path.read_text())

@@ -416,30 +416,55 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
 
 #[test]
 fn creature_field_pass_completes_beside_a_hooked_guardian_postgres() -> TestResult {
+    encounter_field_scenario(FieldEncounter::Hooked)
+}
+
+#[test]
+fn creature_field_pass_completes_beside_a_closed_damage_window_postgres() -> TestResult {
+    encounter_field_scenario(FieldEncounter::Timed)
+}
+
+#[test]
+fn creature_field_turn_respects_floor_and_publishes_threshold_latch_postgres() -> TestResult {
+    encounter_field_scenario(FieldEncounter::Rules)
+}
+
+#[derive(Clone, Copy)]
+enum FieldEncounter {
+    Hooked,
+    Timed,
+    Rules,
+}
+
+fn encounter_field_scenario(encounter: FieldEncounter) -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| hooked_scenario().map_err(|error| error.to_string()))?
+        .spawn(move || {
+            run(async move |admin| {
+                let harness = Harness::create_with_admission_seed(
+                    admin,
+                    "creature_field_encounter",
+                    false,
+                    false,
+                )
+                .await?;
+                let result = exercise_encounter_field(&harness, encounter).await;
+                let cleanup = harness.cleanup().await;
+                result?;
+                cleanup
+            })
+            .map_err(|error| error.to_string())
+        })?
         .join()
-        .map_err(|_| "hooked guardian field scenario panicked")?
+        .map_err(|_| "encounter field scenario panicked")?
         .map_err(Into::into)
 }
 
-fn hooked_scenario() -> TestResult {
-    run(async |admin| {
-        let harness =
-            Harness::create_with_admission_seed(admin, "creature_field_hooked", false, false)
-                .await?;
-        let result = exercise_hooked(&harness).await;
-        let cleanup = harness.cleanup().await;
-        result?;
-        cleanup
-    })
-}
-
-/// A Cults stop form is protected by the encounter damage gates, so the periodic
-/// owner refuses its turn. The field pass still completes for every other creature,
-/// including the one census-ordered after the hooked guardian.
-async fn exercise_hooked(harness: &Harness) -> TestResult {
+async fn exercise_encounter_field(harness: &Harness, encounter: FieldEncounter) -> TestResult {
+    use oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule;
     prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -459,9 +484,14 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = deps.room.movement_cells().into();
     let permit = owner.spell_lane_permit().await.ok_or("field lane")?;
-    let health_names = owner.read_native_health_names(&permit).await.map_err(debug)?;
+    let health_names = owner
+        .read_native_health_names(&permit)
+        .await
+        .map_err(debug)?;
     let mut runtime = deps.runtime.lock().await;
-    let native_health_names = owner.seal_native_health_names(&runtime, health_names).map_err(debug)?;
+    let native_health_names = owner
+        .seal_native_health_names(&runtime, health_names)
+        .map_err(debug)?;
     let objects = deps.door.lock().await;
     let states = owner.states.spell_states.lock().await;
     let field = CreatureFieldEntry {
@@ -485,13 +515,43 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
     runtime
         .commit_creature_field_entry(rat, 0, Some(&field))
         .map_err(debug)?;
-    oteryn_gameplay_encounters::bosses::phase_controller::gates::protect(&mut runtime, &[guardian])
-        .map_err(debug)?;
-    assert!(
-        runtime
-            .encounter_hooks()
-            .is_some_and(|hooks| hooks.contains(guardian))
-    );
+    match encounter {
+        FieldEncounter::Hooked => {
+            oteryn_gameplay_encounters::bosses::phase_controller::gates::protect(
+                &mut runtime,
+                &[guardian],
+            )
+            .map_err(debug)?;
+            assert!(
+                runtime
+                    .encounter_hooks()
+                    .is_some_and(|hooks| hooks.contains(guardian))
+            );
+        }
+        FieldEncounter::Timed => {
+            runtime
+                .set_encounter_vulnerability(guardian, 0..1_000)
+                .map_err(debug)?;
+        }
+        FieldEncounter::Rules => {
+            let rat_health = runtime.companion_snapshot(rat).map_err(debug)?.health;
+            runtime
+                .set_encounter_health_floor(rat, rat_health - 1)
+                .map_err(debug)?;
+            runtime
+                .set_encounter_damage_rule(
+                    guardian,
+                    EncounterDamageRule::Threshold {
+                        percent: 100,
+                        reached: false,
+                    },
+                )
+                .map_err(debug)?;
+            runtime
+                .commit_creature_field_entry(guardian, 0, Some(&field))
+                .map_err(debug)?;
+        }
+    }
     let mut context = (
         &owner,
         &mut *runtime,
@@ -504,10 +564,19 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
         &native_health_names,
     );
     let pass = owner.root.try_issue_semantic_pass().map_err(debug)?;
-    pass.run_with_context(&mut context, |holder, deadline, context| {
+    pass.run_with_context(&mut context, move |holder, deadline, context| {
         Box::pin(async move {
-            let (owner, runtime, states, room, objects, native, permit, actors, native_health_names) =
-                context;
+            let (
+                owner,
+                runtime,
+                states,
+                room,
+                objects,
+                native,
+                permit,
+                actors,
+                native_health_names,
+            ) = context;
             let (rat, guardian) = *actors;
             let mut tx = crate::durability::spell_item_transaction::begin_spell_owner_transaction(
                 holder, deadline,
@@ -536,15 +605,39 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
             let mut map =
                 CurrentMonsterMap::new(&mut tx, &authority, runtime, room, objects, native);
             let pass = owner
-                .tick_creature_fields(&mut map, runtime, states, native, 1_000_000, native_health_names)
+                .tick_creature_fields(
+                    &mut map,
+                    runtime,
+                    states,
+                    native,
+                    1_000_000,
+                    native_health_names,
+                )
                 .await;
-            assert!(pass.is_ok(), "a hooked guardian aborted the field pass: {pass:?}");
+            assert!(
+                pass.is_ok(),
+                "a protected guardian aborted the field pass: {pass:?}"
+            );
             assert!(map.validate_transaction(runtime).await);
             drop(map);
             let after = runtime
                 .companion_snapshot(rat)
                 .map_err(|_| DurabilityError::Unavailable)?;
-            assert!(after.health < rat_before, "the ordinary creature still ticks");
+            if matches!(encounter, FieldEncounter::Rules) {
+                assert_eq!(after.health, rat_before - 1);
+                assert_eq!(
+                    runtime.encounter_damage_rule(guardian),
+                    Some(EncounterDamageRule::Threshold {
+                        percent: 100,
+                        reached: true,
+                    })
+                );
+            } else {
+                assert!(
+                    after.health < rat_before,
+                    "the ordinary creature still ticks"
+                );
+            }
             assert_eq!(after.state.conditions.instances()[0].remaining_total(), 5);
             assert_eq!(health(runtime, guardian)?, guardian_before);
             tx.rollback().await?;

@@ -16,19 +16,28 @@ const JUNKAR: &str = "oteryn:npc.junkar_thais";
 
 #[test]
 fn steamship_coal_debit_replay_next_save_and_paid_arrival_postgres() -> TestResult {
+    run_route("kazordoon")
+}
+
+#[test]
+fn steamship_funds_robsons_isle_without_awash_postgres() -> TestResult {
+    run_route("robsons_isle")
+}
+
+fn run_route(route: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(move || scenario(route).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Steamship PostgreSQL thread")??;
     Ok(())
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+fn scenario(route_key: &str) -> TestResult {
+    run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "steamship_world_change", true, false).await?;
         prepare_current_session(&h).await?;
@@ -45,8 +54,8 @@ fn scenario() -> TestResult {
         let model = catalogue.service_model_for_project().map_err(debug)?;
         let book = Arc::new(NpcTalkBook::from_model(&model));
         let entry = book.get(JUNKAR).ok_or("Junkar talk entry")?;
-        let route = entry.travel_routes.iter().find(|route| route.route.key == "kazordoon")
-            .ok_or("Kazordoon route")?;
+        let route = entry.travel_routes.iter().find(|route| route.route.key == route_key)
+            .ok_or("funded route")?;
         let arrival = &route.route.destination;
         let bundle = travel_world(world, &[(arrival.x.try_into()?, arrival.y.try_into()?, -i8::try_from(arrival.floor)?)])?;
         let cells = bundle.movement_cells(pin.qualified_room().movement_cells()).map_err(debug)?;
@@ -91,6 +100,17 @@ fn scenario() -> TestResult {
             sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,$2,$3,'steamship-fixture-map',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2030-02-20 06:00 Europe/Berlin'+$2*interval '1 day','2030-02')")
                 .bind(world.as_bytes().as_slice()).bind(epoch).bind(pin.identity().server_artifact_digest().as_slice())
                 .execute(&h.pool).await?;
+            if route_key == "robsons_isle" {
+                // The route regression also runs against a World whose days
+                // were saved before the counter projection was admitted.
+                let mut day = oteryn_gameplay_world_change::daily::DailyWorldChanges::roll(
+                    u64::try_from(epoch)?, 2, 20, |_| u64::MAX,
+                );
+                day.world_counters = false;
+                sqlx::query("INSERT INTO game_world_change_days(world_id,reset_epoch,decision) VALUES(encode($1,'hex')::uuid,$2,$3)")
+                    .bind(world.as_bytes().as_slice()).bind(epoch).bind(serde_json::to_value(day)?)
+                    .execute(&h.pool).await?;
+            }
         }
         sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
             .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
@@ -98,10 +118,10 @@ fn scenario() -> TestResult {
         let goal = i64::from(binding.goal.get());
         super::item_look_fixtures::seed_main_backpack(
             &h, &[(binding.item.as_str(), goal / 2), (binding.item.as_str(), goal / 2), (binding.item.as_str(), 1),
-                ("oteryn:item.tibia.i3035", i64::try_from(route.route.price / 100)?)],
+                ("oteryn:item.tibia.i3031", i64::try_from(route.route.price)?)],
         ).await?;
         talk(&owner, &deps, npc, 1, "hi").await?;
-        assert!(line(&talk(&owner, &deps, npc, 2, "kazordoon").await?).contains("don't sail"));
+        assert!(line(&talk(&owner, &deps, npc, 2, &route.keyword).await?).contains("don't sail"));
         for command in [3, 4, 5] {
             owner.clock_origin -= std::time::Duration::from_secs(1);
             let result = talk(&owner, &deps, npc, command, &binding.keyword).await?;
@@ -112,15 +132,15 @@ fn scenario() -> TestResult {
             "SELECT (SELECT tally::text FROM game_world_change_tallies WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=1 AND resource='coal'), (SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$2), (SELECT count(*) FROM game_world_change_contributions WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=1 AND resource='coal')",
         ).bind(world.as_bytes().as_slice()).bind(&binding.item).fetch_one(&h.pool).await?;
         assert_eq!((tally, coal, receipts), (goal.to_string(), 1, 2));
-        assert!(line(&talk(&owner, &deps, npc, 6, "kazordoon").await?).contains("don't sail"));
+        assert!(line(&talk(&owner, &deps, npc, 6, &route.keyword).await?).contains("don't sail"));
         assert!(!h.root.world_change_active(world, "steamship").await?);
 
         advance(&h, world, 2).await?;
         owner.clock_origin -= std::time::Duration::from_secs(1);
         owner.reset_epoch = 2;
         assert!(h.root.world_change_active(world, "steamship").await?);
-        assert!(line(&talk(&owner, &deps, npc, 7, "robson's isle").await?).contains("don't sail"));
-        assert!(line(&talk(&owner, &deps, npc, 8, "kazordoon").await?).contains(&format!("{} gold", route.route.price)));
+        assert!(!h.root.world_change_active(world, "awash").await?);
+        assert!(line(&talk(&owner, &deps, npc, 8, &route.keyword).await?).contains(&format!("{} gold", route.route.price)));
         let sailed = talk(&owner, &deps, npc, 9, "yes").await?;
         assert!(sailed.inventory_changed, "{}", line(&sailed));
         let at = deps.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position();

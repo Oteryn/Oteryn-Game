@@ -219,6 +219,9 @@ pub struct DailyWorldChanges {
     /// Admitted by a server save. Legacy immutable decisions omit this field.
     #[serde(default, skip_serializing_if = "is_false")]
     pub poacher_caves: bool,
+    /// New reset decisions seal the Roshamuul counter policy in their binding document.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub roshamuul: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub river_flowing: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -255,9 +258,17 @@ const fn thornfire_inactive(stage: &u8) -> bool {
 
 impl DailyWorldChanges {
     pub fn counter_enabled(&self, kind: crate::counter::CounterKind) -> bool {
-        self.world_counters
-            && (kind != crate::counter::CounterKind::PoacherCaves || self.poacher_caves)
-            && (kind != crate::counter::CounterKind::Thornfire || self.thornfire_stage != 0)
+        self.world_counters && self.counter_policy_selected(kind)
+    }
+
+    pub(crate) fn counter_policy_selected(&self, kind: crate::counter::CounterKind) -> bool {
+        use crate::counter::CounterKind;
+        match kind {
+            CounterKind::PoacherCaves => self.poacher_caves,
+            CounterKind::Roshamuul => self.roshamuul,
+            CounterKind::Thornfire => self.thornfire_stage != 0,
+            _ => true,
+        }
     }
 
     /// Rolls the day after the reset `reset_epoch`, on the UTC calendar `month` and `day`.
@@ -355,6 +366,7 @@ impl DailyWorldChanges {
             thornfire_stage: 0,
             swamp_fever: None,
             poacher_caves: true,
+            roshamuul: reset_epoch != 0,
             counter_stages: [
                 1,
                 3,
@@ -396,7 +408,7 @@ impl DailyWorldChanges {
         use crate::counter::CounterKind;
         CounterKind::ALL
             .into_iter()
-            .filter(|kind| *kind != CounterKind::Thornfire || self.thornfire_stage != 0)
+            .filter(|kind| self.counter_policy_selected(*kind))
             .map(|kind| (kind.key(), self.counter_generations[kind.index()]))
     }
 
@@ -586,34 +598,34 @@ mod tests {
 
     #[test]
     fn w05b_the_day_takes_each_roll_from_its_own_draw() {
-        let roll = |draws: [u64; DRAW_PURPOSES.len()], month, day| {
+        let draws: [(&str, u64); DRAW_PURPOSES.len()] = [
+            ("thawing", 0),
+            ("their-masters-voice", 0),
+            ("oriental-trader", 0),
+            ("oriental-trader-town", at(2, 3)),
+            ("stampede", 0),
+            ("fire-from-the-earth", u64::MAX),
+            ("fury-gates-active", 0),
+            ("fury-gates-town", 0),
+            ("nightmare-isles", 0),
+            ("river-runs-deep", u64::MAX),
+            ("nomads-active", u64::MAX),
+            ("nomads-camp", 0),
+            ("spirit-grounds-gate", u64::MAX),
+            ("spirit-grounds-population", u64::MAX),
+            ("noodles", 0),
+            ("noodles-location", 0),
+        ];
+        assert_eq!(draws.map(|(purpose, _)| purpose), DRAW_PURPOSES);
+        let roll = |month, day| {
             DailyWorldChanges::roll(9, month, day, |purpose| {
-                let index = DRAW_PURPOSES.iter().position(|p| *p == purpose);
-                index
-                    .and_then(|i| draws.get(i))
-                    .copied()
-                    .unwrap_or(u64::MAX)
+                draws
+                    .iter()
+                    .find(|(name, _)| *name == purpose)
+                    .map_or(u64::MAX, |(_, draw)| *draw)
             })
         };
-        let draws = [
-            0,
-            0,
-            0,
-            at(2, 3),
-            0,
-            u64::MAX,
-            0,
-            0,
-            0,
-            u64::MAX,
-            u64::MAX,
-            0,
-            u64::MAX,
-            u64::MAX,
-            0,
-            0,
-        ];
-        let all = roll(draws, 6, 13);
+        let all = roll(6, 13);
         assert_eq!(
             all,
             DailyWorldChanges {
@@ -645,6 +657,7 @@ mod tests {
                 thornfire_stage: 0,
                 swamp_fever: None,
                 poacher_caves: true,
+                roshamuul: true,
                 counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 0, 1, 0, 1],
                 counter_generations: [1; crate::counter::COUNTER_COUNT],
                 counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
@@ -654,7 +667,7 @@ mod tests {
                 lightbearer_reward_until_ms: 0,
             }
         );
-        let none = roll([u64::MAX; DRAW_PURPOSES.len()], 5, 12);
+        let none = DailyWorldChanges::roll(9, 5, 12, |_| u64::MAX);
         assert_eq!(none.fury_gates, None);
         assert_eq!(none.exit_layers(), ["fury_gates/venore"]);
         assert_eq!(
@@ -668,7 +681,7 @@ mod tests {
             (false, false, None, false, false)
         );
         // The same epoch and draws roll the same day again.
-        assert_eq!(roll(draws, 6, 13), all);
+        assert_eq!(roll(6, 13), all);
     }
 
     #[test]
