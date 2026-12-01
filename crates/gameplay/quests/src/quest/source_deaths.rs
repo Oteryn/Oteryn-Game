@@ -20,7 +20,7 @@ pub struct Effect {
     #[serde(default)]
     pub add: Option<i64>,
     #[serde(default)]
-    raise_to: Option<i64>,
+    pub raise_to: Option<i64>,
 }
 #[derive(Debug, Clone, Deserialize)]
 pub struct Comparison {
