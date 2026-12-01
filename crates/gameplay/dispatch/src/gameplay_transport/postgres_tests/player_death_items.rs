@@ -17,6 +17,7 @@ struct Case {
     blessings: u8,
     interrupt: bool,
     exempt: bool,
+    report: bool,
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -37,6 +38,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         blessings,
         interrupt,
         exempt,
+        report,
     } = case;
     let h = Harness::create_with_admission_seed(admin, "dispatch_death_items", true, false).await?;
     prepare_current_session(&h).await?;
@@ -291,6 +293,9 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         .await
         .map_err(debug)?
         .ok_or("pending respawn lost")?;
+    if report {
+        check_death_outcome(&h, &restarted, &owner, current, &committed).await?;
+    }
     eprintln!(
         "C20b_POSTGRES_EXECUTED: amulet={amulet} skull={skull} ground={ground} records={records}; replay and respawn durable"
     );
@@ -366,4 +371,167 @@ fn player_death_dispatch_one_blessing_uses_canonical_draw() -> TestResult {
         blessings: 1,
         ..Case::default()
     })
+}
+
+#[test]
+fn player_death_dispatch_reports_retained_magic_loss_and_committed_backpack() -> TestResult {
+    scenario(Case {
+        report: true,
+        ..Case::default()
+    })
+}
+
+#[test]
+fn player_death_dispatch_reports_empty_losses_for_no_loss_death() -> TestResult {
+    scenario(Case {
+        exempt: true,
+        report: true,
+        ..Case::default()
+    })
+}
+
+async fn check_death_outcome(
+    h: &Harness,
+    deps: &Dependencies,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    current: crate::durability::character_progression::CurrentCharacterGameplayFence,
+    death: &crate::durability::character_death::CommittedCharacterDeath,
+) -> TestResult {
+    use super::cyclopedia_fixtures::support::exchange;
+    use crate::domain::character_build::{BuildFormula, MIN_SKILL_LEVEL};
+    use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
+    use crate::gameplay_transport::connection::FirstEntryOutcome;
+    use oteryn_protocol_oteryn::{CommandStatus, death_protection::DeathReportReply};
+
+    deps.runtime
+        .lock()
+        .await
+        .initialize_first_entry_position(deps.actor)
+        .map_err(debug)?;
+    deps.initialize(owner).await;
+    let mut admitted = deps.admitted;
+    admitted.item_fence = Some(current.item_fence());
+    admitted.continuity.connection_generation = current.connection_generation.get();
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    let offer = |id, requires| OfferedCapability { id, requires };
+    let offers = [
+        offer(199, &[]),
+        offer(382, &[]),
+        offer(503, &[199]),
+        offer(584, &[382, 503]),
+        offer(692, &[584]),
+    ];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&offers, &[199, 382, 503, 584]).ok_or("legacy selection")?;
+    let (status, legacy) = exchange(owner, &mut admitted, 1, 6331, &[]).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let report = DeathReportReply::decode(&legacy)
+        .and_then(|reply| reply.0)
+        .ok_or("legacy report")?;
+    assert_eq!(report.protection.occurrence, *death.occurrence.as_bytes());
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&offers, &[199, 382, 503, 584, 692])
+            .ok_or("outcome selection")?;
+    let selection = death.items.as_ref().ok_or("committed item selection")?;
+    if selection.lost.is_empty() && selection.amulet.is_none() {
+        let (status, bytes) = exchange(owner, &mut admitted, 2, 6331, &[]).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(bytes, [legacy.as_slice(), &[0, 0, 0]].concat());
+        eprintln!("DEATH_OUTCOME_POSTGRES_EXECUTED: empty skill and item losses");
+        return Ok(());
+    }
+
+    let (controller, _) = super::death_ml_loss_composed::production_generation_with_pin(
+        deps.admitted.world_id,
+        "content-1",
+    )?;
+    let active = controller.active().ok_or("active generation")?;
+    let formula = active
+        .native_gameplay()
+        .and_then(|native| native.training_formula())
+        .ok_or("training formula")?;
+    let required = formula
+        .required("druid", 0, 2)
+        .ok_or("druid magic level two")?;
+    let mana_spent = required / 4;
+    assert_eq!(mana_spent * 4, required);
+
+    // Current deaths preserve skills. Load the shape a historical writer
+    // stored for magic level 1 -> 0. The item audit came from the real writer.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    let updated = sqlx::query(
+        "UPDATE game_character_death_receipts d
+         SET vocation='druid', magic_level_before=1, mana_spent_before=$2,
+             magic_level_after=0, mana_spent_after=0,
+             fist_level_before=$3, club_level_before=$3, sword_level_before=$3,
+             axe_level_before=$3, distance_level_before=$3, shielding_level_before=$3,
+             fishing_level_before=$3, fist_tries_before=0, club_tries_before=0,
+             sword_tries_before=0, axe_tries_before=0, distance_tries_before=0,
+             shielding_tries_before=0, fishing_tries_before=0,
+             fist_level_after=$3, club_level_after=$3, sword_level_after=$3,
+             axe_level_after=$3, distance_level_after=$3, shielding_level_after=$3,
+             fishing_level_after=$3, fist_tries_after=0, club_tries_after=0,
+             sword_tries_after=0, axe_tries_after=0, distance_tries_after=0,
+             shielding_tries_after=0, fishing_tries_after=0,
+             stamina_minutes_before=b.stamina_minutes, stamina_minutes_after=b.stamina_minutes,
+             offline_pool_s_before=b.offline_pool_s, offline_pool_s_after=b.offline_pool_s,
+             offline_skill_before=b.offline_skill, offline_skill_after=b.offline_skill,
+             command_binding=decode('02','hex') || $4 || substring(d.command_binding from 2)
+         FROM game_character_build_state b
+         WHERE d.death_occurrence_id=encode($1,'hex')::uuid AND b.character_id=d.character_id",
+    )
+    .bind(death.occurrence.as_bytes().as_slice())
+    .bind(i64::try_from(mana_spent)?)
+    .bind(i32::from(MIN_SKILL_LEVEL))
+    .bind(formula.digest().as_slice())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(updated.rows_affected(), 1);
+    // Simulate a later definition and quantity change to prove the report
+    // reads the immutable death-time item state.
+    let (item_type, count): (String, i64) = sqlx::query_as(
+        "SELECT definition_production_key,quantity FROM game_item_instances
+         WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(70).as_slice())
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE game_item_instances SET definition_production_key='oteryn:item.tibia.i3031',
+         quantity=2 WHERE item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(70).as_slice())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let (status, bytes) = exchange(owner, &mut admitted, 2, 6331, &[]).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let percent_at = legacy.len() + 4; // Skill count, family and level.
+    let mut expected = legacy;
+    expected.extend_from_slice(&[1, 0, 1, 0]);
+    expected.extend_from_slice(&i16::MIN.to_le_bytes());
+    expected.extend_from_slice(&1_u16.to_le_bytes());
+    expected.extend_from_slice(&id(70));
+    expected.extend_from_slice(&[u8::try_from(count)?, 1]);
+    expected.extend_from_slice(&u16::try_from(item_type.len())?.to_le_bytes());
+    expected.extend_from_slice(item_type.as_bytes());
+    assert_eq!(
+        bytes, expected,
+        "historical formula is absent from the admission owner"
+    );
+
+    // Use the original pinned formula for the same historical receipt.
+    let mut original_formula_owner = deps.owner_from(owner.root, owner.holder, owner.character);
+    original_formula_owner.active_generation = Some(active);
+    deps.initialize(&original_formula_owner).await;
+    let (status, bytes) = exchange(&original_formula_owner, &mut admitted, 3, 6331, &[]).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    expected[percent_at..percent_at + 2].copy_from_slice(&2_500_i16.to_le_bytes());
+    assert_eq!(bytes, expected);
+    eprintln!("DEATH_OUTCOME_POSTGRES_EXECUTED: retained magic loss and committed backpack");
+    Ok(())
 }
