@@ -247,6 +247,9 @@ impl ChannelRuntimeV1 {
             }
             let actor = resident.actor;
             let before = self.house_actor_state(actor, source)?;
+            if resident.exit.is_none() && !self.house_exit_cell_clear(position)? {
+                return Err(CarrierError::PlayerReservationMismatch);
+            }
             self.commit_house_custody(
                 actor,
                 source,
@@ -434,36 +437,6 @@ impl ChannelRuntimeV1 {
             }))
     }
 
-    /// Check the physical Channel owner for a usable House exit cell.
-    pub fn house_exit_cell_clear(&self, position: LocalPosition) -> Result<bool, CarrierError> {
-        self.house_exit_cell_clear_except(position, None)
-    }
-
-    fn house_exit_cell_clear_except(
-        &self,
-        position: LocalPosition,
-        except: Option<ExactActorRef>,
-    ) -> Result<bool, CarrierError> {
-        let context = self.pinned_position_context();
-        if self.carrier.slots.iter().any(|slot| {
-            matches!(slot, Slot::Occupied { committed: false, position: Some(held), .. }
-                if held.context == context && held.position == position)
-        }) {
-            return Ok(false);
-        }
-        self.position_occupied_excluding_in_context(
-            except,
-            MovementLocalPosition {
-                x: position.x,
-                y: position.y,
-                floor: position.floor,
-            },
-            context,
-            false,
-        )
-        .map(|occupied| !occupied)
-    }
-
     /// Freeze the resident and reserve the exact cell that the durable ACK will
     /// name. The movement owner sees the reservation until custody commits or
     /// the exact transition fence is lifted after a proven refusal.
@@ -552,11 +525,17 @@ impl ChannelRuntimeV1 {
                 .position(|r| r.actor == actor)
                 .ok_or(CarrierError::WrongScope)?;
             let resident = &self.carrier.house_custody[at];
-            if resident
-                .exit
-                .is_some_and(|held| held.destination != destination || held.position != position)
-                || !self.house_exit_cell_clear_except(position, Some(actor))?
-            {
+            // Live exits must consume their exact reservation. Direct custody
+            // application can replay an unreserved committed placement.
+            let clear = match resident.exit {
+                Some(held) => {
+                    held.destination == destination
+                        && held.position == position
+                        && self.house_exit_cell_clear_except(position, Some(actor))?
+                }
+                None => !self.carrier.house_exit_reserves(position, None),
+            };
+            if !clear {
                 return Err(CarrierError::PlayerReservationMismatch);
             }
             let mut restored = resident.channel_position;

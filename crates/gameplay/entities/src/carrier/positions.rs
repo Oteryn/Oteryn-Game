@@ -315,6 +315,7 @@ impl ChannelRuntimeV1 {
             self.pinned_position_context(),
             true,
             Some(&can_walk_through),
+            Some(actor),
         )
     }
 
@@ -337,7 +338,48 @@ impl ChannelRuntimeV1 {
         context: PreProductionPositionContext,
         require_position: bool,
     ) -> Result<bool, CarrierError> {
-        self.position_occupied_with_walkthrough(actor, destination, context, require_position, None)
+        self.position_occupied_with_walkthrough(
+            actor,
+            destination,
+            context,
+            require_position,
+            None,
+            actor,
+        )
+    }
+
+    /// Check the physical Channel owner for a usable House exit cell.
+    pub fn house_exit_cell_clear(&self, position: LocalPosition) -> Result<bool, CarrierError> {
+        self.house_exit_cell_clear_except(position, None)
+    }
+
+    pub(super) fn house_exit_cell_clear_except(
+        &self,
+        position: LocalPosition,
+        reserved_by: Option<ExactActorRef>,
+    ) -> Result<bool, CarrierError> {
+        let context = self.pinned_position_context();
+        if self.carrier.slots.iter().any(|slot| {
+            matches!(slot, Slot::Occupied { committed: false, position: Some(held), .. }
+                if held.context == context && held.position == position)
+        }) {
+            return Ok(false);
+        }
+        // A House resident has no Channel position to exclude. Ignore only
+        // its own exit reservation while rechecking this Channel cell.
+        self.position_occupied_with_walkthrough(
+            None,
+            MovementLocalPosition {
+                x: position.x,
+                y: position.y,
+                floor: position.floor,
+            },
+            context,
+            false,
+            None,
+            reserved_by,
+        )
+        .map(|occupied| !occupied)
     }
 
     fn position_occupied_with_walkthrough(
@@ -347,6 +389,7 @@ impl ChannelRuntimeV1 {
         context: PreProductionPositionContext,
         require_position: bool,
         can_walk_through: Option<&dyn Fn(ExactActorRef, Option<GameSessionId>) -> bool>,
+        except_house_exit: Option<ExactActorRef>,
     ) -> Result<bool, CarrierError> {
         let source_index = actor
             .map(|actor| {
@@ -368,7 +411,7 @@ impl ChannelRuntimeV1 {
                 y: destination.y,
                 floor: destination.floor,
             },
-            actor.map(|actor| actor.0),
+            except_house_exit.map(|actor| actor.0),
         ) {
             return Ok(true);
         }
