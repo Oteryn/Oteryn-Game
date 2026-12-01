@@ -71,6 +71,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         lives: &[Live; 2],
         command: CommandRef,
     ) -> Result<(), CheckError> {
+        if lives
+            .iter()
+            .any(|live| self.source_boss_publishing(live.admitted.game_session_id))
+        {
+            return Err(ResultCode::PartnerBusy.into());
+        }
         let states = self.states.spell_states.lock().await;
         for live in lives {
             let facts = runtime

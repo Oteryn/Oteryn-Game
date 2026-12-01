@@ -40,6 +40,18 @@ impl WheelItemWeights<'_> {
             .collect();
         self
     }
+    pub(in crate::gameplay_transport) fn matches_pending_imbuements(
+        &self,
+        pending: Option<&ImbuementCheckpoint>,
+    ) -> bool {
+        self.suspended_imbuements
+            .iter()
+            .map(String::as_str)
+            .eq(pending
+                .into_iter()
+                .flat_map(|checkpoint| &checkpoint.changes)
+                .map(|change| change.occurrence.as_str()))
+    }
 }
 
 impl<'a> NativeItemWeights<'a> {

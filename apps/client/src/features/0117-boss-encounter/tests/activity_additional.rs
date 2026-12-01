@@ -300,6 +300,13 @@ fn endgame_native_selection_submits_each_source_boss_and_browses_rewards() -> Re
                             assert!(select_chain(&link, chain));
                             let key = format!("oteryn:creature.{boss}");
                             assert_eq!(link.boss_encounter_panel().fields[0], key);
+                            let lever_key = match (chain, boss) {
+                                (EndgameChain::SoulWar, "goshnar_s_megalomania_purple") => {
+                                    "oteryn:boss.goshnar_s_megalomania".into()
+                                }
+                                (EndgameChain::SoulWar, boss) => format!("oteryn:boss.{boss}"),
+                                (EndgameChain::RottenBlood, _) => key.clone(),
+                            };
                             let reply = wire::encode_boss_activity_reply(
                                 &wire::BossActivityReply::Refused(
                                     wire::BossActivityRefusal::ContentUnavailable,
@@ -311,7 +318,7 @@ fn endgame_native_selection_submits_each_source_boss_and_browses_rewards() -> Re
                                 &exchanges,
                                 Intent::Enter,
                                 178,
-                                wire::encode_boss_key(&key).checked()?,
+                                wire::encode_boss_key(&lever_key).checked()?,
                                 CommandStatus::Rejected,
                                 reply,
                             )

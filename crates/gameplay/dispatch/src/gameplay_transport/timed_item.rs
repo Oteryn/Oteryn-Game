@@ -136,6 +136,14 @@ impl TimedRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    pub(super) fn try_imbuement_clocks(
+        &self,
+    ) -> Option<
+        std::sync::MutexGuard<'_, HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
+    > {
+        self.imbuements.try_lock().ok()
+    }
+
     #[cfg(test)]
     pub(super) fn imbuement_clocks_available(&self) -> bool {
         self.imbuements.try_lock().is_ok()

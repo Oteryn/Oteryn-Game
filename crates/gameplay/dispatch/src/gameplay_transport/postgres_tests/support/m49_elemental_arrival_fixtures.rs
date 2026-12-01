@@ -206,17 +206,10 @@ pub(super) async fn exercise(
         content_revision: physical_content,
         native_room_placement_context: frame,
     };
+    let field_race = name.ends_with("-fields-race");
     if name.contains("-fields") {
-        seed_fields(
-            owner,
-            h,
-            admitted,
-            actor,
-            r,
-            &source,
-            name.ends_with("missing"),
-        )
-        .await?;
+        let initial = if field_race || name.ends_with("missing") { 7 } else { 8 };
+        seed_fields(owner, h, admitted, actor, r, &source, 0..initial).await?;
     }
     if name.contains("-fields") {
         let p = r.positions[0];
@@ -455,10 +448,24 @@ pub(super) async fn exercise(
     } else {
         None
     };
-    let result = crate::gameplay_transport::item_move::item_move(
+    let moving = crate::gameplay_transport::item_move::item_move(
         owner, actor, command, &payload, selection, false, &mut view,
-    )
-    .await;
+    );
+    let result = if field_race {
+        use crate::gameplay_transport::loop_move::GROUND_MOVE_READ;
+        let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        let moving = GROUND_MOVE_READ.scope((barrier.clone(), Default::default()), moving);
+        tokio::pin!(moving);
+        tokio::select! {
+            result = &mut moving => return Err(format!("move ended before revalidation: {result:?}").into()),
+            () = barrier.0.notified() => {}
+        }
+        seed_fields(owner, h, admitted, actor, r, &source, 7..8).await?;
+        barrier.1.notify_one();
+        moving.await
+    } else {
+        moving.await
+    };
     assert!(
         matches!(
             result,
@@ -798,7 +805,7 @@ async fn seed_fields(
     actor: crate::foundation::ExactActorRef,
     rule: &SummonRule,
     at: &crate::durability::item_mint::GroundPlacement,
-    missing: bool,
+    ordinals: std::ops::Range<usize>,
 ) -> TestResult {
     use crate::durability::spell_item_transaction::{
         apply_spell_items_in_transaction, assert_spell_item_authority_in_transaction,
@@ -833,15 +840,14 @@ async fn seed_fields(
             .current_session_at(admitted.game_session_id)
             .await?;
     let fence = crate::gameplay_transport::item_fence_of(current).ok_or("field fence")?;
+    let part = u8::try_from(ordinals.start)?;
     let command = CommandRef::new(
         admitted.game_session_id,
-        CommandId::new(4900).map_err(debug)?,
+        CommandId::new(4900 - u64::from(part)).map_err(debug)?,
     );
     let mut operations = Vec::new();
-    for (ordinal, p) in rule.positions.iter().enumerate() {
-        if missing && ordinal == 7 {
-            continue;
-        }
+    for ordinal in ordinals {
+        let p = rule.positions.get(ordinal).ok_or("energy field position")?;
         let mut placement = at.clone();
         placement.spatial_position = [
             i32::from(p.x).to_be_bytes().as_slice(),
@@ -869,8 +875,8 @@ async fn seed_fields(
             revision_ref: "definition-r1".into(),
         },
         catalog_digest: native.source_digest(),
-        transaction_id: id(188),
-        event_id: id(189),
+        transaction_id: id(188 - part),
+        event_id: id(189 + part),
         cost: CastCostBinding {
             vitals_revision_before: 1,
             vitals_revision_after: 2,
@@ -917,5 +923,6 @@ async fn seed_fields(
     .map_err(debug)?;
     assert!(matches!(outcome, SpellItemTransactionOutcome::Applied(_)));
     tx.commit().await?;
+    owner.states.loop_ground.invalidate();
     Ok(())
 }
