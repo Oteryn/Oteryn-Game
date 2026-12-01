@@ -114,12 +114,10 @@ existing balances and definition pins are preserved. A reward exceeding a bound
 records arithmetic-overflow refusal atomically and returns that refusal on replay.
 
 The reroll balance uses uint64 on the wire and the existing nonnegative BIGINT
-durable owner, through `i64::MAX`. Daily Reward and completed bounties retain
-their existing token grants. The Winter Update 2026 client stores at most 10
+durable owner, through `i64::MAX`. The daily Bounty Task Board claim and completed bounties grant tokens. The Winter Update 2026 client stores at most 10
 tokens: every credit (daily claim or completed bounty) adds `min(requested, 10 - balance)`.
 A completed bounty claimed at 10 or more pays its XP and points and grants 0 tokens (the
-receipt's `reroll_tokens_granted` is 0). A Daily Reward claim at the cap writes a zero
-ledger entry. A historical balance above 10 is kept and only spending lowers it (migration 2760).
+receipt's `reroll_tokens_granted` is 0). Historical Daily Reward credits remain in the ledger. A historical balance above 10 is kept and only spending lowers it (migration 2760).
 Every bounty offer reroll consumes exactly one
 token; a zero balance is refusal 4 (insufficient resources), regardless of elapsed time.
 The retired free-reroll deadline in saved board JSON is ignored when loading old boards.
@@ -227,8 +225,7 @@ calendar follows the World reset owner's 06:00 Europe/Berlin boundary,
 including daylight saving time. The durable board, command receipt, and token
 ledger update in the same fenced transaction. A capped balance yields refusal 6
 and leaves the day's claim available if the player spends a token. Replaying
-the same command returns its original response. This claim is separate from
-Daily Reward's existing token credit.
+the same command returns its original response. The November 25 release adjustment makes this the sole daily token claim. The Daily Reward wall does not issue tokens or consume board eligibility.
 
 For clients selecting 578, `daily_reroll_at` is a Unix timestamp in seconds.
 It gives the start of the current committed reset day when the daily claim

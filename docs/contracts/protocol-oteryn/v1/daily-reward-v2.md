@@ -76,7 +76,8 @@ node, character, scope, session and connection-generation fences apply to the re
 Bounded binary `DRD1`: four magic bytes; current reset epoch u64 LE; thirty days,
 each Free then Premium tier (six u8 values: cosmetic tokens, prey wildcards,
 temple scrolls, XP percent, XP minutes, bounty tokens; since WU26-07 only days 1..7
-carry the cycle and days 8..30 are all zero); history count u8 (0..30);
+carry the cycle and days 8..30 are all zero; the bounty token field is zero following
+the November 25 release adjustment); history count u8 (0..30);
 then each receipt: epoch u64 LE, reset day i64 LE, lane day u8, streak u32 LE,
 jokers spent u8, own-character boolean u8. Records are newest first. No trailing
 bytes. Maximum 1104 bytes.

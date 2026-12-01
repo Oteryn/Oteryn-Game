@@ -127,7 +127,7 @@ fn taskboard_daily_claim_cap() -> Result<(), &'static str> {
     assert!(rows.iter().any(|r| r.text.contains("10 / 10")));
     assert!(
         rows.iter()
-            .any(|r| r.text.contains("Daily Reward Wall") && r.action.is_none())
+            .any(|r| r.text.contains("Daily token claim unavailable") && r.action.is_none())
     );
     Ok(())
 }

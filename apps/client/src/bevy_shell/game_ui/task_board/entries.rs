@@ -22,7 +22,7 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
             if panel.daily_bounty_selected {
                 claim_daily(&mut rows);
             } else {
-                entry(&mut rows, "Daily tokens: claim at the Daily Reward Wall", None);
+                entry(&mut rows, "Daily token claim unavailable in this session", None);
             }
             if unopened(b) {
                 entry(&mut rows, "Open bounty", Some(Kind::OpenBounty));

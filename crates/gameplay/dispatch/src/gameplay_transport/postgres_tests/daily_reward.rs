@@ -601,15 +601,14 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         );
         let balance: (i16,i64) = sqlx::query_as("SELECT balance,(SELECT count(*) FROM game_account_prey_wildcard_entries) FROM game_account_prey_wildcards").fetch_one(&harness.pool).await?;
         assert_eq!(balance, (if premium { 18 } else { 9 }, 9));
-        let tokens: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),(SELECT balance FROM game_character_bounty_reroll_tokens),(SELECT count(*) FROM game_character_bounty_reroll_token_entries)").fetch_one(&harness.pool).await?;
+        let tokens: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),coalesce((SELECT balance FROM game_character_bounty_reroll_tokens),0),(SELECT count(*) FROM game_character_bounty_reroll_token_entries)").fetch_one(&harness.pool).await?;
         let total = (1..=30)
             .map(oteryn_gameplay_progression::daily_reward::cycle_day)
             .filter_map(|d| oteryn_gameplay_progression::daily_reward::reward_for_day(d, premium))
             .map(|r| i64::from(r.cosmetic_tokens))
             .sum::<i64>();
-        // WU26-02: thirty one-token daily credits stop at the 10-token cap; the
-        // capped claims still record a zero entry.
-        assert_eq!(tokens, (total, 10, 30));
+        // Only the Bounty Task Board issues the daily reroll token.
+        assert_eq!(tokens, (total, 0, 0));
         let flags: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_character_daily_reward_claims WHERE premium=$1",
         )
@@ -819,6 +818,12 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         assert!(details.history.iter().flatten().all(|r| r.own_character));
         assert_eq!(details.days[0].free.cosmetic_tokens, 2);
         assert_eq!(details.days[0].premium.cosmetic_tokens, 4);
+        assert!(
+            details
+                .days
+                .iter()
+                .all(|day| day.free.bounty_tokens == 0 && day.premium.bounty_tokens == 0)
+        );
         // WU26-07: the seven-day cycle fills days 1..7; the remaining DRD1 slots stay zero.
         assert!(
             details.days[7..]
@@ -853,6 +858,6 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
 }
 
 async fn ledger_snapshot(h: &Harness) -> TestResult<(i64, i64, i64, i64, i64, i64)> {
-    Ok(sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),(SELECT balance FROM game_character_bounty_reroll_tokens),(SELECT balance::bigint FROM game_account_prey_wildcards),(SELECT count(*) FROM game_character_cosmetic_token_entries),(SELECT count(*) FROM game_character_bounty_reroll_token_entries),(SELECT count(*) FROM game_account_prey_wildcard_entries)")
+    Ok(sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),coalesce((SELECT balance FROM game_character_bounty_reroll_tokens),0),(SELECT balance::bigint FROM game_account_prey_wildcards),(SELECT count(*) FROM game_character_cosmetic_token_entries),(SELECT count(*) FROM game_character_bounty_reroll_token_entries),(SELECT count(*) FROM game_account_prey_wildcard_entries)")
         .fetch_one(&h.pool).await?)
 }
