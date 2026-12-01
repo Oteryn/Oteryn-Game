@@ -289,6 +289,19 @@ jobs:
           cargo +1.100.0 build --locked -p oteryn-synthetic-client-harness
           cargo +1.100.0 build --locked -p oteryn-game-server --bin oteryn-game-server
 
+      # Match shared_dispatch_archive.py's selected test graph, including its dev-dependencies.
+      # The trim keeps the reusable units and drops Dispatch, whose build script selects a shard.
+      - name: Warm Dispatch archive dependencies
+        env:
+          LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
+          CARGO_INCREMENTAL: "0"
+          OTERYN_DISPATCH_TEST_ARCHIVE: dedicated
+          OTERYN_DISPATCH_PG_SHARD: "1/3"
+        run: |
+          cargo +1.100.0 test --locked --workspace --features oteryn-gameplay-dispatch/test-support \
+            --config profile.dev.package.oteryn-gameplay-dispatch.debug=0 --test oteryn-gameplay-dispatch \
+            --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/dispatch-cache-units.jsonl"
+
       # Only protected-main source may produce the shared compilation cache.
       # A cache hit never substitutes for exact-candidate MQ qualification.
       - name: Bound the Cargo cache and record its source snapshot
@@ -298,6 +311,7 @@ jobs:
           set -euo pipefail
           python3 tools/repository/trim_cargo_cache.py --workspace . --target target \
             --cargo-home "$HOME/.cargo" --max-bytes 4294967296 \
+            --archive-messages "$RUNNER_TEMP/dispatch-cache-units.jsonl" \
             --metrics "$RUNNER_TEMP/cargo-cache-trim.json"
           python3 tools/repository/normalize_cargo_mtimes.py --record
           python3 tools/repository/trim_cargo_cache.py --workspace . --target target \
