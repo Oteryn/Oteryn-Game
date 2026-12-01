@@ -119,19 +119,30 @@ impl Reentry {
         self.request_entry(true)
     }
 
+    pub(crate) fn prepare_attempt(
+        mut config: crate::NativeLoginConfig,
+        require_character_picker: bool,
+    ) -> crate::NativeLoginConfig {
+        // Explicit character IDs must be validated by the selector before ticket issuance.
+        config.require_character_picker = require_character_picker
+            || (!config.character_id.is_empty() && config.channel_switch.is_none());
+        if require_character_picker {
+            config.training_queue.clear();
+        }
+        config
+    }
+
     fn request_entry(&mut self, require_character_picker: bool) -> bool {
         if !self.state.begin() {
             return false;
         }
         let (sender, receiver) = mpsc::channel();
         self.pending = Some(receiver);
-        let mut config = self.client.native_login.clone();
-        if let Some(config) = &mut config {
-            config.require_character_picker = require_character_picker;
-            if require_character_picker {
-                config.training_queue.clear();
-            }
-        }
+        let mut config = self
+            .client
+            .native_login
+            .clone()
+            .map(|config| Self::prepare_attempt(config, require_character_picker));
         let cancellation = self.client.runtime.cancellation();
         let attempt_cancellation = CancellationToken::new();
         self.attempt_cancellation = Some(attempt_cancellation.clone());
