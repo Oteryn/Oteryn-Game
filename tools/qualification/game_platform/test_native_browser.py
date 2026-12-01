@@ -51,6 +51,13 @@ class NativeBrowserTests(unittest.TestCase):
                 [(step["name"], step["args"]["accountId"]) for step in plan["steps"] if step["entity"] == "account"],
                 list(zip(("accountA", "accountB", "accountC"), accounts)),
             )
+            channel, route, replay, directory_seed = plan["steps"][-4:]
+            self.assertEqual([step["name"] for step in (channel, route, replay)],
+                             ["channel", "route", "routeReplay"])
+            self.assertEqual(directory_seed, {
+                "name": "channelDirectory", "entity": "channel-directory",
+                "args": {**channel["args"], "name": "Entry", "pvpType": "OPTIONAL_PVP", "region": "local"},
+            })
             identity = json.loads((work / "identity.json").read_text())
             self.assertEqual([account["accountId"] for account in identity["accounts"]], accounts)
 

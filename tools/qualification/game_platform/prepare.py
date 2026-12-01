@@ -35,7 +35,8 @@ def main():
         {"accountId": account_b, "email": f"gpe2e-b-{suffix}@example.invalid", "password": secrets.token_urlsafe(48)},
     ]
     extra_accounts = sys.argv[10:]
-    expected = (1,) if os.environ.get("NODE_BOOT_LIFECYCLE") == "game_platform" else (0, 2)
+    native_entry = os.environ.get("NODE_BOOT_LIFECYCLE") == "game_platform"
+    expected = (1,) if native_entry else (0, 2)
     if len(extra_accounts) not in expected:
         raise ValueError("reference_accounts_missing")
     for label, account in zip(("c", "d"), extra_accounts):
@@ -51,6 +52,11 @@ def main():
     ]
     steps.append({"name": "routeReplay", "entity": "route", "args": steps[-1]["args"].copy()})
     (work / "route-input.json").write_text(json.dumps(steps[-1]["args"]))
+    if native_entry:
+        steps.append({"name": "channelDirectory", "entity": "channel-directory", "args": {
+            "worldId": world, "channelId": channel, "name": "Entry",
+            "pvpType": "OPTIONAL_PVP", "region": "local",
+        }})
     (work / "seed-plan.json").write_text(json.dumps({"steps": steps}))
     (work / "identity.json").write_text(json.dumps({"accounts": accounts, "callback": callback, "client": client,
         "native_origin": f"https://127.0.0.1:{native_port}", "portal_binary": str(binary)}))

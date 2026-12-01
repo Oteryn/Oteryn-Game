@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Validate the upstream JSON report. Logs are never used as service discovery."""
+import argparse
 import json
 import re
 import sys
@@ -57,9 +58,26 @@ def validate(report, work):
         raise ValueError("route_replay_changed")
 
 
+def validate_directory_seed(report, work):
+    plan = json.loads((work / "seed-plan.json").read_text())
+    expected, = (
+        step["args"] for step in plan["steps"]
+        if step["name"] == "channelDirectory" and step["entity"] == "channel-directory"
+    )
+    if report["seed"].get("channelDirectory") != {"entity": "channelDirectory", **expected}:
+        raise ValueError("channel_directory_seed_mismatch")
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report", type=Path)
+    parser.add_argument("work", type=Path)
+    parser.add_argument("--directory-seed", action="store_true")
+    args = parser.parse_args()
     try:
-        validate(json.loads(Path(sys.argv[1]).read_text()), Path(sys.argv[2]))
+        report = json.loads(args.report.read_text())
+        check = validate_directory_seed if args.directory_seed else validate
+        check(report, args.work)
     except (OSError, ValueError, KeyError, TypeError):
         sys.exit(1)
 

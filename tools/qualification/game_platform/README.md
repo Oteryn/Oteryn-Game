@@ -116,12 +116,12 @@ an empty diff. On drift, the evidence attributes the assertion to
 `relogin/inventory-currency-drift` and prints the before and after entries.
 Later journeys can compare the same snapshots against an exact expected delta.
 
-Before native entry, the lane adds display metadata to the exact World and
-Channel row produced by Platform's channel seed. The seed checks that it
-updated one row. Platform's migration owns the metadata constraints and
-directory epoch. The upstream `test.env` enables the directory with
-`PORTAL_GAME_TICKETS_ENABLED=true` and `OTERYN_ENV=testing`. Native entry sends
-its `game:ticket` bearer so the directory includes the owner's Characters.
+The Platform seed plan calls `channel-directory` for the seeded World and
+Channel. Before native entry, the lane checks the returned World, Channel,
+name, PvP type and region against the plan. The upstream `test.env` enables
+the directory with `PORTAL_GAME_TICKETS_ENABLED=true` and `OTERYN_ENV=testing`.
+Native entry sends its `game:ticket` bearer so the directory includes the
+owner's Characters.
 The native stages emit `GAME_PLATFORM_EVIDENCE flow=native_entry step=…`
 with `result=PASS|FAIL cause=… root=…`.
 

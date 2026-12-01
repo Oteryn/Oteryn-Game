@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from report import CLIENTS, validate
+from report import CLIENTS, validate, validate_directory_seed
 
 
 class PlatformReportTests(unittest.TestCase):
@@ -61,3 +61,22 @@ class PlatformReportTests(unittest.TestCase):
         clients["journal-items"]["san"] = clients["native-evidence"]["san"]
         with self.assertRaisesRegex(ValueError, "overlapping_client_identities"):
             validate(self.report, self.work)
+
+    def test_directory_seed_requires_the_exact_platform_receipt(self):
+        expected = {"worldId": "world", "channelId": "channel", "name": "Entry",
+                    "pvpType": "OPTIONAL_PVP", "region": "local"}
+        (self.work / "seed-plan.json").write_text(json.dumps({"steps": [{
+            "name": "channelDirectory", "entity": "channel-directory", "args": expected,
+        }]}))
+        receipts = self.report["seed"]
+        with self.assertRaisesRegex(ValueError, "channel_directory_seed_mismatch"):
+            validate_directory_seed(self.report, self.work)
+
+        receipts["channelDirectory"] = {"entity": "channelDirectory", **expected}
+        validate_directory_seed(self.report, self.work)
+        for field, value in receipts["channelDirectory"].items():
+            with self.subTest(field=field):
+                receipts["channelDirectory"][field] = "wrong"
+                with self.assertRaisesRegex(ValueError, "channel_directory_seed_mismatch"):
+                    validate_directory_seed(self.report, self.work)
+                receipts["channelDirectory"][field] = value
