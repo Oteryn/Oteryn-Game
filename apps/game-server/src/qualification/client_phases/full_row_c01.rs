@@ -201,7 +201,19 @@ async fn chase_or_stand(
     let here = tile(client.world_spatial().actor_position)?;
     let target = at(client)?;
     let away = route(world, here, |tile| gap(tile, target) >= 3).ok_or("step=chase observed=no-route-away-from-target")?;
-    walk(client, world, &away).await.map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step=chase observed=step-away:{error}"), error) })?;
+    walk_with_landing_budget(
+        client,
+        &away,
+        |at, direction| destination(world, at, direction),
+        None,
+        None,
+        |event| armor_block.observe(event),
+    )
+    .await
+    .map_err(|error| {
+        verdict::record_error(verdict::IndexedError::as_error(&error));
+        verdict::context(format!("step=chase observed=step-away:{error}"), error)
+    })?;
     let left = tile(client.world_spatial().actor_position)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     let mut moved = false;
@@ -271,20 +283,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             client.service_liveness(Duration::from_millis(25)).await?;
         }
     }
-    let mut armor_block = false;
     for (name, fight) in [("offensive", FightMode::Offensive), ("balanced", FightMode::Balanced), ("defensive", FightMode::Defensive)] {
         for (suffix, chase) in [("stand", ChaseMode::Stand), ("chase", ChaseMode::Chase)] {
             travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await
                 .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step={name}-{suffix} observed={error} need=walk-to-live-rat"), error) })?;
             let (incoming, blocked) = mode_attack(&mut client, world, FightModes { fight_mode: fight, chase, secure: true }).await?;
-            armor_block |= blocked;
+            if blocked {
+                row.pass("armor-defence", "server-attributed-full-armor-block");
+            }
             let case = CASES.iter().copied().find(|case| *case == format!("{name}-{suffix}")).ok_or("mode case registry")?;
             row.pass(case, format!("accepted-state-and-target-hp-delta incoming={incoming}"));
         }
     }
-    if armor_block {
-        row.pass("armor-defence", "server-attributed-full-armor-block");
-    } else {
+    if !row.passed.contains("armor-defence") {
         row.armor_gap = Some(ARMOR_GAP);
     }
     let me = own(&client)?;
@@ -349,6 +360,162 @@ pub(super) fn admission_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn armor_notice_before_successful_step_result_is_observed() -> TestResult {
+        use super::super::full_e2ef7::logout_cleanup_tests::{
+            FIRST_COMMAND_ID, JOIN_SEQUENCE, connect_peer_from, expect_command, run_transport, send,
+        };
+        use crate::map::boot::{
+            boot,
+            tests::{floor_bundle, floor_items, floor_pins},
+        };
+        use oteryn_protocol_oteryn::{
+            self as wire, world_spatial as movement, world_spatial_entities as spatial,
+            zones_nologout::{STATE_DOMAIN_SERVER_MESSAGES, encode_server_message},
+        };
+
+        fn position_delta(
+            sequence: u64,
+            base: u64,
+            player: spatial::WorldSpatialEntity,
+        ) -> TestResult<Vec<u8>> {
+            let payload =
+                spatial::encode_world_spatial_entities_delta(&spatial::WorldSpatialEntitiesDelta {
+                    content_generation: [0x11; 32],
+                    actor_position: player.position,
+                    enter: vec![],
+                    update: vec![player],
+                    leave: vec![],
+                })
+                .map_err(|error| format!("{error:?}"))?;
+            Ok(wire::encode_state_delta(
+                1,
+                sequence,
+                movement::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                base,
+                base + 1,
+                spatial::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                &payload,
+            )?)
+        }
+
+        run_transport(|| async {
+            let (bytes, pins) = floor_bundle();
+            let world = boot(
+                &bytes,
+                &floor_pins(pins),
+                WorldId::decode(&v7(2, 2))?,
+                ChannelId::decode(&v7(3, 3))?,
+                floor_items,
+            )?;
+            let position = |x| ActorPosition { x, y: 0, floor: 8 };
+            let actor = move |entity, kind, x| spatial::WorldSpatialEntity {
+                entity,
+                kind,
+                position: position(x),
+                motion: None,
+                display_name: None,
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::East,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            };
+            let attacker = EntityRef {
+                identity: v7(5, 5),
+                generation: 2,
+            };
+            let target = EntityRef {
+                identity: v7(4, 4),
+                generation: 1,
+            };
+            let mut observation = ArmorObservation::new(attacker, target);
+            let status = ServerMessage::StatusText(observation.expected.clone());
+            let (close, keep_open) = tokio::sync::oneshot::channel();
+            let (mut client, peer) = connect_peer_from(
+                position(3),
+                Some(actor(attacker, EntityKind::Creature, 2)),
+                move |mut stream| async move {
+                    let mut sequence = JOIN_SEQUENCE;
+                    for (offset, x) in [(0, 4), (1, 5)] {
+                        let command_id = FIRST_COMMAND_ID + offset;
+                        expect_command(
+                            &mut stream,
+                            command_id,
+                            movement::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                            &movement::encode_step_intent(StepDirection::East),
+                        )
+                        .await?;
+                        if offset == 0 {
+                            sequence += 1;
+                            send(
+                                &mut stream,
+                                &wire::encode_state_delta(
+                                    1,
+                                    sequence,
+                                    STATE_DOMAIN_SERVER_MESSAGES,
+                                    0,
+                                    1,
+                                    1,
+                                    &encode_server_message(&status)
+                                        .map_err(|error| format!("{error:?}"))?,
+                                )?,
+                            )
+                            .await?;
+                        }
+                        sequence += 1;
+                        send(
+                            &mut stream,
+                            &wire::encode_command_result(
+                                1,
+                                sequence,
+                                command_id,
+                                CommandStatus::Accepted,
+                                &movement::encode_step_result(StepDisposition::Moved),
+                            )?,
+                        )
+                        .await?;
+                        sequence += 1;
+                        send(
+                            &mut stream,
+                            &position_delta(
+                                sequence,
+                                offset,
+                                actor(target, EntityKind::Player, x),
+                            )?,
+                        )
+                        .await?;
+                    }
+                    sequence += 1;
+                    send(
+                        &mut stream,
+                        &position_delta(sequence, 2, actor(target, EntityKind::Player, 3))?,
+                    )
+                    .await?;
+                    keep_open.await?;
+                    Ok(())
+                },
+            )
+            .await?;
+            chase_or_stand(
+                &mut client,
+                &world,
+                attacker,
+                ChaseMode::Chase,
+                &mut observation,
+            )
+            .await?;
+            let _ = close.send(());
+            peer.await??;
+            assert!(
+                observation.seen,
+                "walk dropped the armor notice received before the step result"
+            );
+            Ok(())
+        })
+    }
+
     #[test]
     fn armor_evidence_requires_both_exact_actors() {
         let attacker = EntityRef { identity: [1; 16], generation: 2 };

@@ -154,7 +154,12 @@ async fn rat_armor_block(harness: &Harness) -> TestResult {
     initialize_player(&owner, deps.actor, session, initial_health).await?;
     {
         let runtime = deps.runtime.lock().await;
-        owner.states.spell_states.lock().await.get_mut(&runtime, deps.actor, session)
+        owner
+            .states
+            .spell_states
+            .try_lock()
+            .map_err(debug)?
+            .get_mut(&runtime, deps.actor, session)
             .ok_or("committed player")?
             .install_equipped_armor(2 * maximum_source_damage(active, AttackCase::Rat)?);
     }
