@@ -58,7 +58,7 @@ fn scenario(name: &'static str, use_pole: bool) -> TestResult {
                 .into_iter()
                 .find(|c| c.key == format!("oteryn:quest-callback/dream-courts/{name}"))
                 .ok_or("phase callback")?;
-            let selector = callback.selector.native.ok_or("native lever")?;
+            let selector = callback.selector.native.as_ref().ok_or("native lever")?;
             let room = callback.effects.encounter.as_ref().ok_or("encounter")?;
             let Some(EncounterPhase::TimedInteraction(config)) = &room.phase else {
                 return Err("timed phase missing".into());
