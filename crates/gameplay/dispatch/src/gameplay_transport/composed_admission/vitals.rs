@@ -36,7 +36,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         admitted: AdmittedSession,
-    ) -> bool {
+    ) -> Option<tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>> {
         let session = admitted.game_session_id;
         let generation = admitted.continuity.connection_generation;
         loop {
@@ -48,12 +48,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || (runtime.player_control_facts(actor, session).is_err()
                         && runtime.house_actor_state(actor, session).is_err())
                 {
-                    return false;
+                    return None;
                 }
-                states.transport_view_pause(actor, session, generation)
-            };
-            let Some(decision) = decision else {
-                return true;
+                let Some(decision) = states.transport_view_pause(actor, session, generation) else {
+                    return Some(states);
+                };
+                decision
             };
             decision.await;
         }
@@ -68,7 +68,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let session = admitted.game_session_id;
         let generation = admitted.continuity.connection_generation;
         loop {
-            if !self.await_current_join_transport(actor, admitted).await {
+            if self
+                .await_current_join_transport(actor, admitted)
+                .await
+                .is_none()
+            {
                 return (None, None);
             }
             let ready = house

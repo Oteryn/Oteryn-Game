@@ -6,7 +6,9 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::spell::{Cooldowns, SpellBook, cast::PlayerSpellState};
 use oteryn_protocol_oteryn::presentation as wire;
 use std::collections::BTreeMap;
+use std::future::{Future, poll_fn};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::task::Poll;
 use tokio::sync::{Notify, futures::OwnedNotified};
 
 type Key = (wire::ActorCooldownKind, u32);
@@ -27,22 +29,68 @@ pub struct CooldownFeed {
 /// covers only local checks and updates, so a database wait is session-local.
 #[derive(Debug, Default)]
 pub(super) struct RecoveringTransportViews {
-    paused: Mutex<Vec<Arc<PausedTransportViews>>>,
+    state: Mutex<TransportViewState>,
     changed: Arc<Notify>,
 }
 
+#[derive(Debug, Default)]
+struct TransportViewState {
+    paused: Vec<Arc<PausedTransportViews>>,
+    generation_floor: u64,
+    retired: bool,
+}
+
 impl RecoveringTransportViews {
-    fn paused(&self) -> std::sync::MutexGuard<'_, Vec<Arc<PausedTransportViews>>> {
-        self.paused.lock().unwrap_or_else(|e| e.into_inner())
+    fn state(&self) -> std::sync::MutexGuard<'_, TransportViewState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn retire(&self) {
+        self.state().retired = true;
+        self.changed.notify_waiters();
     }
 
     fn wait_for_decision(&self, generation: u64) -> Option<OwnedNotified> {
         // Register under the same lock used to clear a pause so rollback cannot
         // race the waiter between its check and registration.
-        self.paused()
+        self.state()
+            .paused
             .iter()
             .any(|paused| paused.0 == generation)
             .then(|| self.changed.clone().notified_owned())
+    }
+}
+
+/// A snapshot may keep its partially written frame across a refused recovery.
+#[derive(Default)]
+pub struct JoinSnapshotFence(Option<(Arc<RecoveringTransportViews>, u64)>);
+
+impl JoinSnapshotFence {
+    pub(super) async fn publish<T>(&self, write: impl Future<Output = T>) -> Option<T> {
+        let Some((recovery, generation)) = &self.0 else {
+            return Some(write.await);
+        };
+        let mut write = std::pin::pin!(write);
+        loop {
+            let changed = recovery.changed.notified();
+            let step = poll_fn(|cx| {
+                // Serialize each socket poll with the recovery pause and replacement.
+                // A pending write releases the lock, but cannot resume after replacement.
+                let state = recovery.state();
+                if state.retired || state.generation_floor > *generation {
+                    Poll::Ready(None)
+                } else if state.paused.iter().any(|pause| pause.0 == *generation) {
+                    Poll::Pending
+                } else {
+                    write.as_mut().poll(cx).map(Some)
+                }
+            });
+            tokio::select! {
+                biased;
+                () = changed => {}
+                result = step => return result,
+            }
+        }
     }
 }
 
@@ -68,10 +116,11 @@ impl CooldownFeed {
     pub(super) async fn take_snapshot(&mut self) -> Option<BTreeMap<Key, u64>> {
         loop {
             let decision = {
-                let recovery = self.recovery.paused();
+                let recovery = self.recovery.state();
                 let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
                 pending.as_ref()?;
                 if !recovery
+                    .paused
                     .iter()
                     .any(|paused| paused.0 == self.connection_generation)
                 {
@@ -91,8 +140,9 @@ impl CooldownFeed {
         if self.connection_generation != connection_generation {
             return None;
         }
-        let recovery = self.recovery.paused();
+        let recovery = self.recovery.state();
         if recovery
+            .paused
             .iter()
             .any(|paused| paused.0 == connection_generation)
         {
@@ -201,10 +251,20 @@ impl ChannelSpellStates {
             .entry(session)
             .or_insert_with(|| (actor, Arc::default()));
         if *held_actor != actor {
+            recovery.retire();
             *held_actor = actor;
             *recovery = Arc::default();
         }
         recovery.clone()
+    }
+
+    pub(super) fn join_snapshot_fence(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+    ) -> JoinSnapshotFence {
+        JoinSnapshotFence(Some((self.transport_recovery(actor, session), generation)))
     }
 
     pub(super) fn pause_transport_views(
@@ -215,9 +275,9 @@ impl ChannelSpellStates {
         let paused = Arc::new(PausedTransportViews(
             self.cooldown_transport_generation(actor, session),
         ));
-        self.transport_recovery(actor, session)
-            .paused()
-            .push(paused.clone());
+        let recovery = self.transport_recovery(actor, session);
+        recovery.state().paused.push(paused.clone());
+        recovery.changed.notify_waiters();
         paused
     }
 
@@ -236,7 +296,7 @@ impl ChannelSpellStates {
         if let Some((held_actor, recovery)) = self.recovering_transports.get(&session)
             && *held_actor == actor
         {
-            recovery.paused().retain(|paused| {
+            recovery.state().paused.retain(|paused| {
                 !Arc::ptr_eq(paused, resolved)
                     && generation.is_none_or(|current| paused.0 >= current)
             });
@@ -261,15 +321,18 @@ impl ChannelSpellStates {
             // A durable recovery receipt can replay for the same transport.
             return;
         }
+        if let Some((held_actor, recovery)) = self.recovering_transports.get(&session) {
+            if *held_actor == actor {
+                recovery.state().generation_floor = generation;
+                recovery.changed.notify_waiters();
+            } else {
+                recovery.retire();
+            }
+        }
         self.cooldown_generations
             .insert(key, (actor, session, generation));
         if let Some(subscriber) = self.cooldown_subscribers.remove(&key) {
             subscriber.invalidate();
-        }
-        if let Some((held_actor, recovery)) = self.recovering_transports.get(&session)
-            && *held_actor == actor
-        {
-            recovery.changed.notify_waiters();
         }
     }
 
@@ -286,7 +349,8 @@ impl ChannelSpellStates {
                 .is_some_and(|(held_actor, recovery)| {
                     *held_actor == actor
                         && recovery
-                            .paused()
+                            .state()
+                            .paused
                             .iter()
                             .any(|paused| paused.0 == generation)
                 })
@@ -530,10 +594,12 @@ impl TestReceipt {
     }
 
     pub(super) fn set_paused(&self, generation: u64, paused: bool) {
-        let mut recovery = self.recovery.paused();
-        recovery.clear();
+        let mut recovery = self.recovery.state();
+        recovery.paused.clear();
         if paused {
-            recovery.push(Arc::new(PausedTransportViews(generation)));
+            recovery
+                .paused
+                .push(Arc::new(PausedTransportViews(generation)));
         }
         self.recovery.changed.notify_waiters();
     }

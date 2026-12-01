@@ -175,15 +175,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             &domains,
         )
         .map_err(|_| ServeEnd::Disconnected)?;
-        if !authority.join_transport_current(actor, staged).await {
-            return Err(ServeEnd::Disconnected);
-        }
-        for frame in snapshot {
-            write_frame_with_progress(stream, &frame, &mut snapshot_started)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
-        }
-        join_published();
+        let fence = authority
+            .join_snapshot_fence(actor, staged)
+            .await
+            .ok_or(ServeEnd::Disconnected)?;
+        write_join_snapshot(stream, fence, &snapshot, &mut snapshot_started)
+            .await
+            .ok_or(ServeEnd::Disconnected)?
+            .map_err(|_| ServeEnd::Disconnected)?;
         staged.continuity.server_sequence = sequence;
         zones_nologout_transport::delivered(&mut staged);
         // A retained idle owner survives a House handoff or transport retry.

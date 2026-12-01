@@ -1689,13 +1689,13 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// Wait for any recovery decision and confirm the snapshot still belongs
-    /// to this transport before publishing it.
-    fn join_transport_current(
+    /// to this transport. Hold the resulting fence throughout publication.
+    fn join_snapshot_fence(
         &self,
         _actor: ExactActorRef,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = bool> {
-        async { true }
+    ) -> impl Future<Output = Option<super::super::spell_cooldowns::JoinSnapshotFence>> {
+        async { Some(Default::default()) }
     }
 
     fn cooldown_clock_us(&self) -> u64 {

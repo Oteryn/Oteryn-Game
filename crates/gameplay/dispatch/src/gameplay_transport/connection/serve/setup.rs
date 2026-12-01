@@ -266,22 +266,16 @@ where
             "snapshot_encode",
         ));
     };
-    if !authority.join_transport_current(actor, *admitted).await {
-        return Err(JoinFailure::Unprepared(
-            ServeEnd::Disconnected,
-            "transport_generation",
-        ));
-    }
+    let superseded = || JoinFailure::Unprepared(ServeEnd::Disconnected, "transport_generation");
+    let fence = authority
+        .join_snapshot_fence(actor, *admitted)
+        .await
+        .ok_or_else(superseded)?;
     record_join_progress("snapshot_write", admitted.first_entry);
-    for frame in &snapshot {
-        if write_frame_with_progress(stream, frame, snapshot_started)
-            .await
-            .is_err()
-        {
-            return Err(JoinFailure::Transport);
-        }
-    }
-    join_published();
+    write_join_snapshot(stream, fence, &snapshot, snapshot_started)
+        .await
+        .ok_or_else(superseded)?
+        .map_err(|_| JoinFailure::Transport)?;
     record_join_progress("snapshot_flushed", admitted.first_entry);
     zones_nologout_transport::delivered(admitted);
     if let Some(trade) = payloads

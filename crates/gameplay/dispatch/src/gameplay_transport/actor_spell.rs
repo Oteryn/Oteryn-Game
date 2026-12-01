@@ -708,10 +708,15 @@ impl ChannelSpellStates {
             runtime.player_control_facts(*actor, *session).is_ok()
                 || runtime.house_player_control_facts(*actor, *session).is_ok()
         });
-        self.recovering_transports.retain(|session, (actor, _)| {
-            runtime.player_control_facts(*actor, *session).is_ok()
-                || runtime.house_player_control_facts(*actor, *session).is_ok()
-        });
+        self.recovering_transports
+            .retain(|session, (actor, recovery)| {
+                let retained = runtime.player_control_facts(*actor, *session).is_ok()
+                    || runtime.house_player_control_facts(*actor, *session).is_ok();
+                if !retained {
+                    recovery.retire();
+                }
+                retained
+            });
         self.gourmet_checkpoints.retain(|(present, session, _, _)| {
             runtime.player_control_facts(*present, *session).is_ok()
                 || runtime

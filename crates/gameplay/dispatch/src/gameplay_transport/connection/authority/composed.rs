@@ -1781,12 +1781,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_join(actor, admitted, house).await
     }
 
-    async fn join_transport_current(
+    async fn join_snapshot_fence(
         &self,
         actor: ExactActorRef,
         admitted: AdmittedSession,
-    ) -> bool {
-        self.await_current_join_transport(actor, admitted).await
+    ) -> Option<crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence> {
+        let mut states = self.await_current_join_transport(actor, admitted).await?;
+        Some(states.join_snapshot_fence(
+            actor,
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ))
     }
 
     fn cooldown_clock_us(&self) -> u64 {

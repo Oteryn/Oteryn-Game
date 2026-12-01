@@ -475,30 +475,42 @@ impl FreshAdmissionAuthority for HandoffBootstrap {
         (current.then_some((1, SERENE_VITALS)), None)
     }
 
-    async fn join_transport_current(
+    async fn join_snapshot_fence(
         &self,
         actor: ExactActorRef,
         admitted: AdmittedSession,
-    ) -> bool {
-        self.spells.lock().await.current_cooldown_transport(
-            actor,
-            admitted.game_session_id,
-            admitted.continuity.connection_generation,
-        )
+    ) -> Option<crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence> {
+        let mut states = self.spells.lock().await;
+        let session = admitted.game_session_id;
+        let generation = admitted.continuity.connection_generation;
+        states.current_cooldown_transport(actor, session, generation)
+            .then(|| states.join_snapshot_fence(actor, session, generation))
     }
 }
 
 #[test]
 fn in_band_house_handoff_bootstrap_times_out_in_both_directions() -> Result<(), String> {
-    check_handoff_bootstrap(false)
+    check_handoff_bootstrap(HandoffBootstrapCase::Timeout)
 }
 
 #[test]
 fn replaced_house_handoff_cannot_publish_without_presentation() -> Result<(), String> {
-    check_handoff_bootstrap(true)
+    check_handoff_bootstrap(HandoffBootstrapCase::ReplaceBeforeWrite)
 }
 
-fn check_handoff_bootstrap(replace: bool) -> Result<(), String> {
+#[test]
+fn replaced_house_handoff_cannot_finish_writing_snapshot_commit() -> Result<(), String> {
+    check_handoff_bootstrap(HandoffBootstrapCase::ReplaceDuringWrite)
+}
+
+#[derive(Clone, Copy)]
+enum HandoffBootstrapCase {
+    Timeout,
+    ReplaceBeforeWrite,
+    ReplaceDuringWrite,
+}
+
+fn check_handoff_bootstrap(case: HandoffBootstrapCase) -> Result<(), String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -554,12 +566,14 @@ fn check_handoff_bootstrap(replace: bool) -> Result<(), String> {
                         spells: Default::default(),
                     };
                     let destination = authority.destination.game_session_id;
+                    let during_write = matches!(case, HandoffBootstrapCase::ReplaceDuringWrite);
                     let pause = {
                         let mut states = authority.spells.lock().await;
                         states.replace_cooldown_transport(actor, destination, 2);
-                        states.pause_transport_views(actor, destination)
+                        (!during_write).then(|| states.pause_transport_views(actor, destination))
                     };
-                    let (mut server, mut client) = tokio::io::duplex(1 << 16);
+                    let (mut server, mut client) =
+                        tokio::io::duplex(if during_write { 1 } else { 1 << 16 });
                     let serving = async {
                         let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(1);
                         let end = join_recovery::JOIN_RECOVERY
@@ -603,13 +617,46 @@ fn check_handoff_bootstrap(replace: bool) -> Result<(), String> {
                             oteryn_protocol_oteryn::decode_command_result(result.payload())?.status,
                             CommandStatus::Accepted
                         );
+                        if during_write {
+                            let frame = super::super::tcp_tls::read_frame(&mut client).await?;
+                            let begin = decode_wire_envelope(&frame)?;
+                            assert_eq!(begin.connection_generation(), 2);
+                            assert_eq!(begin.message_type(), MessageType::SnapshotBegin);
+                            let begin = oteryn_protocol_oteryn::decode_snapshot_begin(begin.payload())?;
+                            for _ in 0..begin.chunk_count {
+                                let frame = super::super::tcp_tls::read_frame(&mut client).await?;
+                                let chunk = decode_wire_envelope(&frame)?;
+                                assert_eq!(chunk.connection_generation(), 2);
+                                assert_eq!(chunk.message_type(), MessageType::SnapshotChunk);
+                            }
+                            // Only one byte fits in the socket. The writer has passed its
+                            // generation check and started SnapshotCommit, but it cannot finish.
+                            let mut first_byte = [0];
+                            client.read_exact(&mut first_byte).await?;
+                            let replaced_at = tokio::time::Instant::now();
+                            {
+                                let mut states = authority.spells.lock().await;
+                                let pause = states.pause_transport_views(actor, destination);
+                                states.resolve_transport_views(actor, destination, &pause, Some(3));
+                            }
+                            let mut commit = first_byte.as_slice().chain(&mut client);
+                            let frame = super::super::tcp_tls::read_frame(&mut commit).await;
+                            assert_eq!(
+                                frame.err().map(|error| error.kind()),
+                                Some(std::io::ErrorKind::UnexpectedEof),
+                                "superseded destination finished SnapshotCommit: exit={exit}",
+                            );
+                            assert_eq!(tokio::time::Instant::now(), replaced_at);
+                            return Ok(());
+                        }
                         authority.reached.notified().await;
 
-                        if replace {
+                        if matches!(case, HandoffBootstrapCase::ReplaceBeforeWrite) {
+                            let pause = pause.as_ref().ok_or("missing recovery pause")?;
                             authority.spells.lock().await.resolve_transport_views(
                                 actor,
                                 destination,
-                                &pause,
+                                pause,
                                 Some(3),
                             );
                         }
