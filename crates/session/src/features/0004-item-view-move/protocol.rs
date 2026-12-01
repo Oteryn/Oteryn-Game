@@ -45,7 +45,7 @@ fn encode(request: MoveRequest, selected: &[u32]) -> Result<Vec<u8>, SessionErro
     }
     Ok(payload)
 }
-fn selection(selected: &[u32]) -> wire::ItemMoveSelection {
+pub(crate) fn selection(selected: &[u32]) -> wire::ItemMoveSelection {
     wire::ItemMoveSelection {
         equip_drop: selected.contains(&12),
         container_tree: selected.contains(&14),

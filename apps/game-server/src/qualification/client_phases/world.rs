@@ -3858,3 +3858,47 @@ fn qualification_town_route_detours_around_live_wolf() -> TestResult {
     assert!(route_around_occupant(from, from, wolf, &VecDeque::new(), |_| true, landing).is_none());
     Ok(())
 }
+
+fn qualification_npc_trade_window(
+    payload: &[u8],
+    selected: &[u32],
+) -> Result<
+    oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
+    oteryn_protocol_oteryn::npc_service::NpcServiceWireError,
+> {
+    oteryn_protocol_oteryn::npc_service::decode_npc_trade_window_for(
+        payload,
+        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1),
+    )
+}
+
+#[test]
+fn node_boot_codec_npc_window_decodes_negotiated_quotes() -> TestResult {
+    use oteryn_protocol_oteryn::{npc_service as wire, trade_details};
+    let window = wire::NpcTradeWindow {
+        open: Some((
+            oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            },
+            1,
+        )),
+        offers: vec![wire::NpcOffer {
+            item_definition_ref: 3412,
+            side: wire::NpcTradeSide::Buy,
+            count: 1,
+            unit_price: 20,
+        }],
+        details: vec![trade_details::NpcQuoteDetails {
+            name: "Shield".to_owned(),
+            maximum_quantity: 1,
+        }],
+    };
+    let payload = wire::encode_npc_trade_window_for(&window, true).map_err(|e| format!("{e:?}"))?;
+    assert!(qualification_npc_trade_window(&payload, &[]).is_err());
+    assert_eq!(
+        qualification_npc_trade_window(&payload, &[trade_details::CAPABILITY_TRADE_DETAILS_V1]),
+        Ok(window)
+    );
+    Ok(())
+}
