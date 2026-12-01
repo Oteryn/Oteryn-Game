@@ -558,6 +558,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 (None, Vec::new(), CommandStatus::Rejected)
             };
             drop(permit);
+            super::command::check_pending_use_receipt(
+                authority,
+                admitted.game_session_id,
+                command,
+            )?;
             let cooldown_frames = if next.is_none() {
                 super::cooldowns::frames(
                     authority,
