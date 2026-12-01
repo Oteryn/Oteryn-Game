@@ -9,3 +9,5 @@ pub mod gameplay_transport;
 pub mod observability;
 
 include!("dispatch.rs");
+
+// Timing experiment marker (draft PR #3641, never merged).
