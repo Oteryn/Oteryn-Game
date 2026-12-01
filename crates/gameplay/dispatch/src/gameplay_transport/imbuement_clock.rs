@@ -7,14 +7,127 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use sha2::{Digest, Sha256};
 
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use oteryn_gameplay_items::imbuement::{IMBUEMENT_CHECKPOINT_INTERVAL_MS, consumes_elapsed};
+
+const CHECKPOINT_US: u64 = IMBUEMENT_CHECKPOINT_INTERVAL_MS * 1_000;
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum FightSource {
+    Pve,
+    Pvp,
+}
+
+#[derive(Debug, Default)]
+struct FightTime {
+    at: u64,
+    covered: u64,
+    deadlines: [u64; 2],
+    dead: bool,
+}
+
+impl FightTime {
+    fn through(&self, now: u64) -> u64 {
+        let end = self.deadlines[0].max(self.deadlines[1]).min(now);
+        self.covered.saturating_add(end.saturating_sub(self.at))
+    }
+
+    fn transition(&mut self, now: u64, source: FightSource, until: u64) {
+        // A delayed owner pass may supply an older action timestamp. Only extend
+        // the still-unsettled window for such an action.
+        let now = now.max(self.at);
+        self.covered = self.through(now);
+        self.at = now;
+        self.deadlines[source as usize] = if self.dead { 0 } else { until };
+    }
+}
+
+#[derive(Debug)]
+struct Availability {
+    occurrence: [u8; 16],
+    utility: bool,
+    /// Absolute cutoff on this occurrence's elapsed-time axis. None is suspended.
+    until: Option<u64>,
+}
+
+impl Availability {
+    fn active(&self, now: u64, fight: u64) -> bool {
+        let elapsed = if self.utility { now } else { fight };
+        self.until.is_some_and(|until| elapsed < until)
+    }
+}
+
+#[derive(Debug, Default)]
+struct LiveState {
+    fight: FightTime,
+    availability: Vec<Availability>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct LiveImbuements(Mutex<LiveState>);
+
+impl LiveImbuements {
+    pub(super) fn transition(&self, now: u64, source: FightSource, until: u64) {
+        self.state().fight.transition(now, source, until);
+    }
+
+    pub(super) fn set_alive(&self, now: u64, alive: bool) {
+        let mut state = self.state();
+        let fight = &mut state.fight;
+        if !alive {
+            fight.transition(now, FightSource::Pve, 0);
+            fight.transition(now, FightSource::Pvp, 0);
+        }
+        fight.dead = !alive;
+    }
+
+    fn state(&self) -> MutexGuard<'_, LiveState> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn retain_available(&self, now: u64, worn: &mut Vec<EquippedImbuement>) {
+        let state = self.state();
+        let fight = state.fight.through(now);
+        worn.retain(|row| {
+            state
+                .availability
+                .iter()
+                .any(|entry| entry.occurrence == row.occurrence && entry.active(now, fight))
+        });
+    }
+}
+
+struct WornOccurrence {
+    row: EquippedImbuement,
+    id: String,
+    used_us: u64,
+}
+
+impl WornOccurrence {
+    fn utility(&self) -> bool {
+        consumes_elapsed(self.row.category, false)
+    }
+
+    fn available_us(&self) -> u64 {
+        let remaining = u64::from(self.row.remaining_ms) * 1_000;
+        remaining.min(CHECKPOINT_US).saturating_sub(self.used_us)
+    }
+}
+
 pub(super) struct ImbuementClock {
     pub(super) revision: u64,
-    at_ms: u64,
-    observed: Vec<EquippedImbuement>,
-    // Sampled debits awaiting their own immutable receipt.
-    accrued: Vec<ImbuementElapsed>,
+    at_us: u64,
+    fight_us: u64,
+    worn: Vec<WornOccurrence>,
+    worn_known: bool,
+    pub(super) refresh_equipment: bool,
     pub(super) pending: Option<ImbuementCheckpoint>,
+    write_failed: bool,
     serial: u64,
+    pub(super) live: Arc<LiveImbuements>,
 }
 
 fn uuid(bytes: &[u8; 16]) -> String {
@@ -30,74 +143,215 @@ fn uuid(bytes: &[u8; 16]) -> String {
 }
 
 impl ImbuementClock {
-    pub(super) fn suspended_occurrences(&self) -> impl Iterator<Item = &str> {
-        self.pending
-            .iter()
+    pub(super) fn new(now: u64, revision: u64) -> Self {
+        Self {
+            revision,
+            at_us: now,
+            fight_us: 0,
+            worn: Vec::new(),
+            worn_known: false,
+            refresh_equipment: false,
+            pending: None,
+            write_failed: false,
+            serial: 0,
+            live: Arc::default(),
+        }
+    }
+
+    fn suspended_request(&self) -> Option<&ImbuementCheckpoint> {
+        self.pending.as_ref().filter(|_| self.write_failed)
+    }
+
+    fn suspended_request_occurrences(&self) -> impl Iterator<Item = &str> {
+        self.suspended_request()
+            .into_iter()
             .flat_map(|pending| &pending.changes)
-            .chain(self.accrued.iter().filter(|change| change.after_ms == 0))
             .map(|change| change.occurrence.as_str())
     }
 
-    pub(super) fn retain_available_imbuements(&self, worn: &mut Vec<EquippedImbuement>) {
-        if self.pending.is_none() && self.accrued.is_empty() {
-            return;
-        }
-        // Occurrences identify individual applications, including reused slots.
-        worn.retain(|imbuement| {
-            let occurrence = uuid(&imbuement.occurrence);
-            !self.suspended_occurrences().any(|id| id == occurrence)
+    pub(super) fn suspended_occurrences(&self, now: u64) -> Vec<String> {
+        let state = self.live.state();
+        let fight = state.fight.through(now);
+        self.suspended_request_occurrences()
+            .map(str::to_owned)
+            .chain(
+                state
+                    .availability
+                    .iter()
+                    .filter(|entry| entry.until.is_some() && !entry.active(now, fight))
+                    .map(|entry| uuid(&entry.occurrence)),
+            )
+            .collect()
+    }
+
+    pub(super) fn retain_available_imbuements(&self, now: u64, worn: &mut Vec<EquippedImbuement>) {
+        // This read may include a newly equipped lifetime the clock has yet to observe.
+        let state = self.live.state();
+        let fight = state.fight.through(now);
+        worn.retain(|row| {
+            if let Some(entry) = state
+                .availability
+                .iter()
+                .find(|entry| entry.occurrence == row.occurrence)
+            {
+                return entry.active(now, fight);
+            }
+            let occurrence = uuid(&row.occurrence);
+            !self
+                .suspended_request_occurrences()
+                .any(|id| id == occurrence)
         });
     }
 
-    fn sample(&mut self, now: u64, in_fight: bool, observed: Vec<EquippedImbuement>) {
-        use oteryn_gameplay_items::imbuement::{IMBUEMENT_DURATION_MS, consumes_elapsed};
+    fn worn_snapshot(&self) -> Vec<EquippedImbuement> {
+        self.worn.iter().map(|entry| entry.row.clone()).collect()
+    }
 
-        let elapsed = now.saturating_sub(self.at_ms).min(IMBUEMENT_DURATION_MS);
-        self.accrued = observed
+    fn fallback_worn(&self) -> Option<Vec<EquippedImbuement>> {
+        self.worn_known.then(|| self.worn_snapshot())
+    }
+
+    fn finish_refresh(
+        refreshed: bool,
+        clock: Option<&Self>,
+    ) -> Result<(), Option<Vec<EquippedImbuement>>> {
+        refreshed
+            .then_some(())
+            .ok_or_else(|| clock.and_then(Self::fallback_worn))
+    }
+
+    fn publish_availability(&self) {
+        let availability = self
+            .worn
             .iter()
-            .filter_map(|b| {
-                let previous = self
-                    .observed
-                    .iter()
-                    .find(|old| old.item == b.item && old.occurrence == b.occurrence)?;
-                // A new lifetime or an externally committed remainder starts a fresh baseline.
-                let before_ms = b.remaining_ms;
-                if previous.remaining_ms != before_ms {
-                    return None;
+            .map(|entry| {
+                let utility = entry.utility();
+                let elapsed = if utility { self.at_us } else { self.fight_us };
+                let pending = self
+                    .suspended_request_occurrences()
+                    .any(|id| id == entry.id);
+                Availability {
+                    occurrence: entry.row.occurrence,
+                    utility,
+                    until: (!pending).then(|| elapsed.saturating_add(entry.available_us())),
                 }
-                let debit = if consumes_elapsed(b.category, in_fight) {
-                    u32::try_from(elapsed).ok()?
-                } else {
-                    0
-                };
-                if before_ms != 0 && debit == 0 && self.accrued.is_empty() {
-                    return None;
-                }
-                let occurrence = uuid(&b.occurrence);
-                if self.pending.as_ref().is_some_and(|pending| {
-                    pending
-                        .changes
-                        .iter()
-                        .any(|change| change.occurrence == occurrence)
-                }) {
-                    return None;
-                }
-                let after_ms = self
-                    .accrued
-                    .iter()
-                    .find(|change| change.occurrence == occurrence)
-                    .map_or(before_ms, |change| change.after_ms)
-                    .saturating_sub(debit);
-                (after_ms != before_ms || before_ms == 0).then(|| ImbuementElapsed {
-                    item: uuid(&b.item),
-                    occurrence,
-                    before_ms,
-                    after_ms,
-                })
             })
             .collect();
-        self.at_ms = now;
-        self.observed = observed;
+        self.live.state().availability = availability;
+    }
+
+    fn settle(&mut self, now: u64) {
+        let now = now.max(self.at_us);
+        let fight = self.live.state().fight.through(now).max(self.fight_us);
+        let wall_delta = now - self.at_us;
+        let fight_delta = fight.saturating_sub(self.fight_us);
+        let pending = self.pending.as_ref().filter(|_| self.write_failed);
+        for entry in &mut self.worn {
+            if pending.is_some_and(|pending| {
+                pending
+                    .changes
+                    .iter()
+                    .any(|change| change.occurrence == entry.id)
+            }) {
+                continue;
+            }
+            let elapsed = if entry.utility() {
+                wall_delta
+            } else {
+                fight_delta
+            };
+            entry.used_us += elapsed.min(entry.available_us());
+        }
+        self.at_us = now;
+        self.fight_us = fight;
+    }
+
+    pub(super) fn observe(&mut self, now: u64, observed: Option<Vec<EquippedImbuement>>) {
+        self.settle(now);
+        let Some(observed) = observed else {
+            return;
+        };
+        self.worn_known = true;
+        // A budget-only checkpoint updates the shared gate. Equipment only needs a
+        // fresh projection when its contributing occurrences change.
+        self.refresh_equipment |= self
+            .worn
+            .iter()
+            .map(|entry| &entry.row)
+            .filter(|row| row.category != 8)
+            .map(|row| (row.item, row.occurrence, row.category, row.tier))
+            .ne(observed
+                .iter()
+                .filter(|row| row.category != 8)
+                .map(|row| (row.item, row.occurrence, row.category, row.tier)));
+        let pending = self.pending.as_ref();
+        self.worn = observed
+            .into_iter()
+            .map(|row| {
+                let previous = self.worn.iter().find(|entry| {
+                    entry.row.item == row.item && entry.row.occurrence == row.occurrence
+                });
+                if let Some(previous) = previous {
+                    // A read may already see this unresolved commit. Its receipt still
+                    // owns the change to the confirmed remainder and the captured debt.
+                    let unresolved = pending.is_some_and(|pending| {
+                        pending
+                            .changes
+                            .iter()
+                            .any(|change| change.occurrence == previous.id)
+                    });
+                    let mut row = row;
+                    if unresolved {
+                        row.remaining_ms = previous.row.remaining_ms;
+                    }
+                    WornOccurrence {
+                        row,
+                        id: previous.id.clone(),
+                        used_us: previous.used_us,
+                    }
+                } else {
+                    let id = uuid(&row.occurrence);
+                    WornOccurrence {
+                        row,
+                        id,
+                        used_us: 0,
+                    }
+                }
+            })
+            .collect();
+        self.publish_availability();
+    }
+
+    fn fail_write(&mut self, now: u64) {
+        self.settle(now);
+        self.write_failed = true;
+        self.publish_availability();
+    }
+
+    fn confirm(&mut self, now: u64, request: &ImbuementCheckpoint) {
+        // Settle through acknowledgement with the old suspension still in force.
+        // This also preserves time accrued by occurrences outside the request.
+        self.settle(now);
+        self.worn.retain_mut(|entry| {
+            let Some(change) = request
+                .changes
+                .iter()
+                .find(|change| change.occurrence == entry.id)
+            else {
+                return true;
+            };
+            if change.after_ms == 0 && entry.row.category != 8 {
+                self.refresh_equipment = true;
+            }
+            entry.row.remaining_ms = change.after_ms;
+            entry.used_us = entry
+                .used_us
+                .saturating_sub(u64::from(change.before_ms - change.after_ms) * 1_000);
+            change.after_ms > 0
+        });
+        self.pending = None;
+        self.write_failed = false;
+        self.publish_availability();
     }
 
     fn stage_checkpoint(
@@ -107,26 +361,47 @@ impl ImbuementClock {
         connection_generation: u64,
         now: u64,
     ) -> Result<Option<ImbuementCheckpoint>, ()> {
-        if self.pending.is_none() && !self.accrued.is_empty() {
-            self.serial = self.serial.checked_add(1).ok_or(())?;
-            let digest: [u8; 32] = Sha256::new()
-                .chain_update(b"oteryn:imbuement-checkpoint:v2")
-                .chain_update(session.as_bytes())
-                .chain_update(registration_revision.to_be_bytes())
-                .chain_update(connection_generation.to_be_bytes())
-                .chain_update(now.to_be_bytes())
-                .chain_update(self.serial.to_be_bytes())
-                .finalize()
-                .into();
-            let mut transaction_id = [0; 16];
-            transaction_id.copy_from_slice(&digest[..16]);
-            transaction_id[6] = (transaction_id[6] & 15) | 0x70;
-            transaction_id[8] = (transaction_id[8] & 63) | 0x80;
-            self.pending = Some(ImbuementCheckpoint {
-                transaction_id,
-                changes: std::mem::take(&mut self.accrued),
-            });
+        if self.pending.is_some() {
+            // The previous attempt did not confirm, including a cancelled await.
+            self.fail_write(now);
+            return Ok(self.pending.clone());
         }
+        let changes = self
+            .worn
+            .iter()
+            .filter_map(|entry| {
+                let before_ms = entry.row.remaining_ms;
+                let elapsed_ms = u32::try_from(entry.used_us / 1_000).ok()?;
+                (elapsed_ms != 0 || before_ms == 0).then(|| ImbuementElapsed {
+                    item: uuid(&entry.row.item),
+                    occurrence: entry.id.clone(),
+                    before_ms,
+                    after_ms: before_ms.saturating_sub(elapsed_ms),
+                })
+            })
+            .collect::<Vec<_>>();
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        self.serial = self.serial.checked_add(1).ok_or(())?;
+        let digest: [u8; 32] = Sha256::new()
+            .chain_update(b"oteryn:imbuement-checkpoint:v2")
+            .chain_update(session.as_bytes())
+            .chain_update(registration_revision.to_be_bytes())
+            .chain_update(connection_generation.to_be_bytes())
+            .chain_update(now.to_be_bytes())
+            .chain_update(self.serial.to_be_bytes())
+            .finalize()
+            .into();
+        let mut transaction_id = [0; 16];
+        transaction_id.copy_from_slice(&digest[..16]);
+        transaction_id[6] = (transaction_id[6] & 15) | 0x70;
+        transaction_id[8] = (transaction_id[8] & 63) | 0x80;
+        self.pending = Some(ImbuementCheckpoint {
+            transaction_id,
+            changes,
+        });
+        self.publish_availability();
         Ok(self.pending.clone())
     }
 }
@@ -157,16 +432,12 @@ fn failed_checkpoint_suspends_only_pending_imbuement_occurrences() {
             after_ms: 3_000,
         }],
     };
-    let mut clock = ImbuementClock {
-        revision: 0,
-        at_ms: 0,
-        observed: vec![featherweight.clone(), slash.clone()],
-        accrued: Vec::new(),
-        pending: Some(pending),
-        serial: 1,
-    };
-    let mut worn = clock.observed.clone();
-    clock.retain_available_imbuements(&mut worn);
+    let mut clock = ImbuementClock::new(0, 0);
+    clock.observe(0, Some(vec![featherweight.clone(), slash.clone()]));
+    clock.pending = Some(pending);
+    clock.fail_write(0);
+    let mut worn = clock.worn_snapshot();
+    clock.retain_available_imbuements(0, &mut worn);
     assert_eq!(worn.as_slice(), std::slice::from_ref(&slash));
 
     let replacement = EquippedImbuement {
@@ -174,16 +445,201 @@ fn failed_checkpoint_suspends_only_pending_imbuement_occurrences() {
         ..featherweight
     };
     let mut worn = vec![replacement.clone()];
-    clock.retain_available_imbuements(&mut worn);
+    clock.retain_available_imbuements(0, &mut worn);
     assert_eq!(worn, [replacement]);
 
     let mut worn = vec![slash];
-    clock.sample(5_000, true, worn.clone());
-    clock.retain_available_imbuements(&mut worn);
+    clock.live.transition(0, FightSource::Pve, 60_000_000);
+    clock.settle(5_000_000);
+    clock.retain_available_imbuements(5_000_000, &mut worn);
     assert!(
         worn.is_empty(),
         "effects stop at zero even during another receipt's replay"
     );
+}
+
+#[cfg(test)]
+#[test]
+fn monster_hit_after_read_timeouts_charges_only_fight_overlap() {
+    let (mut clock, _) = pending_featherweight_and_snake_skin();
+    clock.observe(89_000_000, None); // Worn read timed out.
+    clock
+        .live
+        .transition(90_000_000, FightSource::Pve, 140_000_000);
+    clock.settle(90_100_000);
+    assert_eq!(clock.worn[1].used_us, 100_000);
+    // A PvP window overlaps the PvE window and extends the union.
+    clock
+        .live
+        .transition(120_000_000, FightSource::Pvp, 150_000_000);
+    clock.settle(151_000_000);
+    assert_eq!(clock.worn[1].used_us, 60_000_000);
+}
+
+#[cfg(test)]
+#[test]
+fn unconfirmed_imbuement_debt_stops_effect_at_one_interval() -> Result<(), ()> {
+    let (mut clock, mut worn) = pending_featherweight_and_snake_skin();
+    clock.live.transition(0, FightSource::Pve, 60_000_000);
+    clock
+        .live
+        .transition(45_000_000, FightSource::Pve, 105_000_000);
+    // Even when the periodic pass is late, the effect read enforces its cutoff.
+    clock.live.retain_available(90_000_000, &mut worn);
+    assert!(
+        worn.is_empty(),
+        "unconfirmed Snake Skin must stop at 60 seconds"
+    );
+    clock.settle(90_000_000);
+    let featherweight = clock.pending.clone().ok_or(())?;
+    clock.confirm(90_000_000, &featherweight);
+    let session = session_for_clock_test().map_err(|_| ())?;
+    let confirming = clock
+        .stage_checkpoint(session, 1, 1, 90_000_000)?
+        .ok_or(())?;
+    assert_eq!(confirming.changes[0].after_ms, 60_000);
+    // The next periodic pass retries the suspended occurrence without a command.
+    clock.fail_write(90_000_000);
+    clock.settle(91_000_000);
+    let retry = clock
+        .stage_checkpoint(session, 1, 1, 91_000_000)?
+        .ok_or(())?;
+    assert_eq!(retry.transaction_id, confirming.transaction_id);
+    assert_eq!(retry.changes[0].after_ms, confirming.changes[0].after_ms);
+    clock.confirm(91_000_000, &retry);
+    let mut restored = clock.worn_snapshot();
+    clock.live.retain_available(91_000_000, &mut restored);
+    assert!(restored.iter().any(|row| row.occurrence == [4; 16]));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn committed_imbuement_expiry_removes_protection_when_refresh_times_out() -> Result<(), ()> {
+    let (mut clock, _) = pending_featherweight_and_snake_skin();
+    let mut worn = clock.worn_snapshot();
+    worn[1].remaining_ms = 500;
+    clock.observe(0, Some(worn.clone()));
+    clock.live.transition(0, FightSource::Pve, 60_000_000);
+    clock.settle(500_000);
+    let session = session_for_clock_test().map_err(|_| ())?;
+    let featherweight = clock.pending.clone().ok_or(())?;
+    clock.confirm(500_000, &featherweight);
+    let expiry = clock.stage_checkpoint(session, 1, 1, 500_000)?.ok_or(())?;
+    assert_eq!(expiry.changes[0].after_ms, 0);
+    clock.confirm(500_000, &expiry);
+    let Err(Some(fallback)) = ImbuementClock::finish_refresh(false, Some(&clock)) else {
+        return Err(());
+    };
+    assert_eq!(fallback.len(), 1);
+    assert_eq!(fallback[0].occurrence, [2; 16]);
+    clock.live.retain_available(500_000, &mut worn);
+    assert_eq!(
+        worn.len(),
+        1,
+        "the old live projection loses the deleted occurrence"
+    );
+    assert_eq!(worn[0].occurrence, [2; 16]);
+    Ok(())
+}
+
+#[cfg(test)]
+fn pending_featherweight_and_snake_skin() -> (ImbuementClock, Vec<EquippedImbuement>) {
+    let worn = vec![
+        EquippedImbuement {
+            item: [1; 16],
+            slot: 0,
+            category: 8,
+            tier: 1,
+            remaining_ms: 120_000,
+            occurrence: [2; 16],
+        },
+        EquippedImbuement {
+            item: [3; 16],
+            slot: 0,
+            category: 3,
+            tier: 1,
+            remaining_ms: 120_000,
+            occurrence: [4; 16],
+        },
+    ];
+    let mut clock = ImbuementClock::new(0, 0);
+    clock.observe(0, Some(worn.clone()));
+    clock.pending = Some(ImbuementCheckpoint {
+        transaction_id: [5; 16],
+        changes: vec![ImbuementElapsed {
+            item: uuid(&[1; 16]),
+            occurrence: uuid(&[2; 16]),
+            before_ms: 120_000,
+            after_ms: 119_000,
+        }],
+    });
+    clock.serial = 1;
+    clock.fail_write(0);
+    (clock, worn)
+}
+
+#[cfg(test)]
+fn session_for_clock_test() -> Result<GameSessionId, &'static str> {
+    let mut id = [8; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    GameSessionId::decode(&id).map_err(|_| "clock test session")
+}
+
+#[cfg(test)]
+#[test]
+fn pending_featherweight_replay_charges_snake_skin_combat_once() -> Result<(), &'static str> {
+    let (mut clock, worn) = pending_featherweight_and_snake_skin();
+    let session = session_for_clock_test()?;
+    clock.observe(10_000_000, Some(worn.clone()));
+    clock
+        .live
+        .transition(10_000_000, FightSource::Pve, 70_000_000);
+    clock.observe(10_200_000, Some(worn.clone()));
+    let featherweight = clock
+        .stage_checkpoint(session, 1, 1, 10_200_000)
+        .map_err(|_| "replay transaction")?
+        .ok_or("replay batch")?;
+    clock.observe(10_400_000, Some(worn));
+    clock.confirm(10_400_000, &featherweight);
+    let combat = clock
+        .stage_checkpoint(session, 1, 1, 10_400_000)
+        .map_err(|_| "combat transaction")?
+        .ok_or("combat batch")?;
+    assert_eq!(combat.changes.len(), 1);
+    assert_eq!(combat.changes[0].occurrence, uuid(&[4; 16]));
+    assert_eq!(combat.changes[0].after_ms, 119_600);
+    clock.confirm(10_400_000, &combat);
+    assert!(
+        clock
+            .stage_checkpoint(session, 1, 1, 10_400_000)
+            .map_err(|_| "checkpoint")?
+            .is_none()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn worn_read_timeout_keeps_last_known_imbuements() {
+    let mut unknown = ImbuementClock::new(0, 0);
+    unknown.observe(1_000, None);
+    assert!(
+        unknown.fallback_worn().is_none(),
+        "first read must establish worn state"
+    );
+
+    let (mut clock, _) = pending_featherweight_and_snake_skin();
+    let mut worn = clock.worn_snapshot();
+    clock.observe(1_000, None);
+    assert_eq!(clock.worn_snapshot(), worn);
+    clock.live.retain_available(1_000, &mut worn);
+    assert_eq!(worn.len(), 1);
+    assert_eq!(worn[0].occurrence, [4; 16]);
+
+    clock.observe(2_000, Some(Vec::new()));
+    assert_eq!(clock.fallback_worn(), Some(Vec::new()));
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -249,10 +705,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterGameplayFence,
     ) -> Result<(), Option<Vec<EquippedImbuement>>> {
         'sample: loop {
-            let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
-            let Some(combat) = self.observe_actor_combat_state(actor, session).await else {
-                return Err(None);
-            };
             if fence.game_session_id != session {
                 return Err(None);
             }
@@ -285,20 +737,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                 }
             };
-            let Ok(observed) = observed else {
-                return Err(None);
-            };
+            let read_failed = observed.is_err();
             let stage = |clock: &mut ImbuementClock| {
                 clock
                     .stage_checkpoint(
                         session,
                         self.holder.fact().registration_revision(),
                         fence.connection_generation.get(),
-                        now,
+                        self.owner_now().get(),
                     )
                     .map_err(|()| None)
             };
-            let (mut pending, mut revision, has_equipment_effects) = {
+            let (mut pending, mut revision) = {
                 let runtime = self.runtime.lock().await;
                 if self
                     .imbuement_fence_scope(&runtime, actor, item_fence)
@@ -311,25 +761,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if clocks.get(&session).map(|clock| clock.revision) != revision {
                     continue;
                 }
+                let now = self.owner_now().get();
                 let revision = timed.next_imbuement_revision();
-                let has_equipment_effects = observed
-                    .iter()
-                    .chain(clocks.get(&session).into_iter().flat_map(|c| &c.observed))
-                    .any(|b| matches!(b.category, 0 | 2..=7 | 9..=25));
-                let clock = clocks.entry(session).or_insert_with(|| ImbuementClock {
-                    at_ms: now,
-                    observed: observed.clone(),
-                    accrued: Vec::new(),
-                    pending: None,
-                    serial: 0,
-                    revision,
-                });
-                // Advance the sample even during replay. Only occurrences in the
-                // unchanged request are paused, so every other eligible interval accrues once.
-                clock.sample(now, combat.in_fight, observed);
+                let clock = clocks
+                    .entry(session)
+                    .or_insert_with(|| ImbuementClock::new(now, revision));
+                clock.observe(now, observed.ok());
                 clock.revision = revision;
-                (stage(clock)?, revision, has_equipment_effects)
+                (stage(clock)?, revision)
             };
+            // At most the original batch and one batch of independently accrued use.
+            // Further use during either write belongs to the next owner pass.
+            let mut attempts = 0;
             while let Some(request) = pending {
                 let write = self
                     .root
@@ -357,27 +800,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue 'sample;
                 };
                 if write.is_err() {
-                    return Err(Some(clock.observed.clone()));
+                    clock.fail_write(self.owner_now().get());
+                    return Err(clock.fallback_worn());
                 }
-                for b in &mut clock.observed {
-                    if let Some(change) = request
-                        .changes
-                        .iter()
-                        .find(|d| d.occurrence == uuid(&b.occurrence))
-                    {
-                        b.remaining_ms = change.after_ms;
-                    }
-                }
-                clock.pending = None;
+                clock.confirm(self.owner_now().get(), &request);
                 revision = timed.next_imbuement_revision();
                 clock.revision = revision;
-                // Settle elapsed accrued by other occurrences with its own immutable receipt.
-                pending = stage(clock)?;
+                attempts += 1;
+                pending = if attempts == 1 { stage(clock)? } else { None };
             }
-            if !has_equipment_effects {
-                return Ok(());
+            if read_failed {
+                return Err(None);
             }
-            return self
+            {
+                let clocks = timed.imbuement_clocks();
+                let Some(clock) = clocks
+                    .get(&session)
+                    .filter(|clock| clock.revision == revision)
+                else {
+                    continue 'sample;
+                };
+                if !clock.refresh_equipment {
+                    return Ok(());
+                }
+            }
+            let refreshed = self
                 .refresh_clock_equipment_effects(
                     actor,
                     session,
@@ -385,9 +832,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     house_origin.is_some(),
                 )
                 .await
-                .is_ok_and(|installed| installed || house_origin.is_some())
-                .then_some(())
-                .ok_or(None);
+                .is_ok_and(|installed| installed || house_origin.is_some());
+            // A committed delete has already removed the occurrence from live
+            // reads. Publish the same confirmed worn rows if the refresh failed.
+            let clocks = timed.imbuement_clocks();
+            return ImbuementClock::finish_refresh(
+                refreshed,
+                clocks
+                    .get(&session)
+                    .filter(|clock| clock.revision == revision),
+            );
         }
     }
 }
@@ -401,16 +855,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) {
         let timed = &self.states.timed_items;
         let mut clocks = timed.imbuement_clocks();
-        clocks.insert(
-            session,
-            ImbuementClock {
-                revision: timed.next_imbuement_revision(),
-                at_ms: 0,
-                observed: Vec::new(),
-                accrued: Vec::new(),
-                pending: Some(pending),
-                serial: 1,
-            },
-        );
+        let mut clock = ImbuementClock::new(0, timed.next_imbuement_revision());
+        clock.pending = Some(pending);
+        clock.fail_write(0);
+        clocks.insert(session, clock);
     }
 }

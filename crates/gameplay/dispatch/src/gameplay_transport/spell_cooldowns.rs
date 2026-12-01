@@ -260,6 +260,7 @@ impl ChannelSpellStates {
         before: &PlayerSpellState,
         after: &PlayerSpellState,
     ) {
+        after.sync_timed_equipment_life(before);
         let activation = after.wheel_gift_activation();
         let rescued = activation
             .filter(|value| Some(*value) != before.wheel_gift_activation())

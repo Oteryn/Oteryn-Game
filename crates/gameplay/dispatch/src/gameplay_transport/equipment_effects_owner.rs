@@ -16,6 +16,82 @@ use oteryn_gameplay_items::equipment_effects::{
 };
 use oteryn_gameplay_items::imbuement::{ImbuementBonus, imbuement_bonus};
 
+use std::sync::{Arc, Mutex};
+
+use super::super::imbuement_clock::{FightSource, ImbuementClock, LiveImbuements};
+use crate::durability::imbuement::EquippedImbuement;
+use crate::spell::cast::{TimedEquipment, TimedEquipmentSource, TimedEquipmentValues};
+
+struct ImbuementProjection {
+    live: Arc<LiveImbuements>,
+    equipment: EquipmentSnapshot,
+    content: Arc<NativeGameplayState>,
+    worn: Vec<EquippedImbuement>,
+    origin: std::time::Instant,
+    #[cfg(test)]
+    test_owner_time: Arc<std::sync::atomic::AtomicU64>,
+    base: Arc<TimedEquipmentValues>,
+    cached: Mutex<(Vec<EquippedImbuement>, Arc<TimedEquipmentValues>)>,
+}
+
+impl std::fmt::Debug for ImbuementProjection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ImbuementProjection")
+            .finish_non_exhaustive()
+    }
+}
+
+impl ImbuementProjection {
+    fn now(&self) -> u64 {
+        super::super::monk_save::owner_time(
+            self.origin,
+            #[cfg(test)]
+            &self.test_owner_time,
+        )
+        .get()
+    }
+}
+
+impl TimedEquipmentSource for ImbuementProjection {
+    fn values(&self) -> Arc<TimedEquipmentValues> {
+        let mut worn = self.worn.clone();
+        self.live.retain_available(self.now(), &mut worn);
+        let mut cached = self
+            .cached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cached.0 != worn {
+            let values = equipment_effects_inner(&self.equipment, &self.content, false, &worn)
+                .zip(equipped_offence_inner(
+                    &self.equipment,
+                    &self.content,
+                    &worn,
+                ))
+                .map(|(effects, offence)| Arc::new(timed_values(effects, offence)));
+            *cached = (worn, values.unwrap_or_else(|| self.base.clone()));
+        }
+        cached.1.clone()
+    }
+
+    fn record_pvp_fight(&self, at_us: u64, until_us: u64) {
+        self.live.transition(at_us, FightSource::Pvp, until_us);
+    }
+
+    fn set_alive(&self, alive: bool) {
+        self.live.set_alive(self.now(), alive);
+    }
+}
+
+fn timed_values(effects: EquipmentEffects, offence: EquippedOffence) -> TimedEquipmentValues {
+    TimedEquipmentValues {
+        skills: effects.imbuement_skills,
+        speed: effects.imbuement_speed,
+        protections: effects.protections,
+        offence,
+    }
+}
+
 /// Durable slot codes are neither wire discriminants nor death draw indexes.
 fn canonical_slot(slot: u8) -> Option<(EquipmentSlot, ReferenceEquipmentSlot)> {
     Some(match slot {
@@ -696,6 +772,7 @@ pub(in crate::gameplay_transport) type AdmissionEffects = (
     bool,
     EquippedOffence,
     EquipmentSnapshot,
+    Vec<EquippedImbuement>,
 );
 
 /// EQUIP-0 §4: read under the caller's spell lane, before its runtime lock.
@@ -862,17 +939,69 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         equipment: EquipmentSnapshot,
         native: &NativeGameplayState,
-        mut imbuements: Vec<crate::durability::imbuement::EquippedImbuement>,
+        imbuements: Vec<EquippedImbuement>,
     ) -> Result<AdmissionEffects, ()> {
+        let mut available = imbuements.clone();
         if let Some(clock) = self.states.timed_items.imbuement_clocks().get(&session) {
-            clock.retain_available_imbuements(&mut imbuements);
+            clock.retain_available_imbuements(self.owner_now().get(), &mut available);
         }
-        let effects = equipment_effects_inner(&equipment, native, false, &imbuements).ok_or(())?;
+        let effects = equipment_effects_inner(&equipment, native, false, &available).ok_or(())?;
         let armor = equipped_armor(&equipment, native).ok_or(())?;
         let defence = equipped_defence(&equipment, native).ok_or(())?;
         let mana_shield = equipped_mana_shield(&equipment, native).ok_or(())?;
-        let offence = equipped_offence_inner(&equipment, native, &imbuements).ok_or(())?;
-        Ok((effects, armor, defence, mana_shield, offence, equipment))
+        let offence = equipped_offence_inner(&equipment, native, &available).ok_or(())?;
+        Ok((
+            effects,
+            armor,
+            defence,
+            mana_shield,
+            offence,
+            equipment,
+            imbuements,
+        ))
+    }
+
+    fn prepare_live_imbuements(
+        &self,
+        session: crate::foundation::GameSessionId,
+        equipment: &EquipmentSnapshot,
+        worn: Vec<EquippedImbuement>,
+    ) -> Option<(TimedEquipment, Arc<LiveImbuements>)> {
+        let now = self.owner_now().get();
+        let timed = &self.states.timed_items;
+        let live = {
+            let mut clocks = timed.imbuement_clocks();
+            if worn.is_empty() && !clocks.contains_key(&session) {
+                return None;
+            }
+            let revision = timed.next_imbuement_revision();
+            let clock = clocks
+                .entry(session)
+                .or_insert_with(|| ImbuementClock::new(now, revision));
+            clock.observe(now, Some(worn.clone()));
+            clock.refresh_equipment = false;
+            clock.revision = revision;
+            clock.live.clone()
+        };
+        if worn.iter().all(|row| row.category == 8) {
+            return None;
+        }
+        let content = self.active_generation?.shared_native_gameplay()?;
+        let effects = equipment_effects(equipment, &content)?;
+        let offence = equipped_offence(equipment, &content)?;
+        let base = Arc::new(timed_values(effects, offence));
+        let projection = ImbuementProjection {
+            live: live.clone(),
+            worn,
+            equipment: equipment.clone(),
+            content,
+            origin: self.clock_origin,
+            #[cfg(test)]
+            test_owner_time: self.states.test_owner_time.clone(),
+            cached: Mutex::new((Vec::new(), base.clone())),
+            base,
+        };
+        Some((TimedEquipment(Arc::new(projection)), live))
     }
 
     /// The caller holds the spell lane and runtime; publish equipment before its effects.
@@ -883,7 +1012,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         effects: Option<AdmissionEffects>,
     ) -> Option<()> {
-        if let Some((effects, armor, defence, mana_shield, offence, equipment)) = effects {
+        if let Some((effects, armor, defence, mana_shield, offence, equipment, imbuements)) =
+            effects
+        {
             self.install_proficiency_equipment(runtime, actor, session, &equipment)
                 .await?;
             let mantra = equipped_mantra(&equipment, self.active_generation?.native_gameplay()?)?;
@@ -896,13 +1027,28 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let (proficiency_weapon, proficiency_defense, proficiency_shield_modifier) =
                 self.equipped_proficiency_defense(session, &equipment)?;
             let mut states = self.states.spell_states.lock().await;
+            let until = super::super::pvp_live::logout_deadline(&states, actor, session);
             let state = states.get_mut(runtime, actor, session)?;
+            let timed = self.prepare_live_imbuements(session, &equipment, imbuements);
+            if let Some((_, live)) = &timed {
+                let now = self.owner_now();
+                live.set_alive(now.get(), state.vitals().health > 0);
+                self.states
+                    .attack
+                    .lock()
+                    .await
+                    .bind_imbuement_fight(runtime, actor, session, now, live);
+                if let Some(until) = until {
+                    live.transition(now.get(), FightSource::Pvp, until.get());
+                }
+            }
             state.install_wheel_equipment(wheel_hands);
             state.install_wheel_proficiency(
                 proficiency_weapon.as_deref(),
                 proficiency_defense,
                 proficiency_shield_modifier,
             );
+            state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
             state.install_equipped_regeneration(regeneration);
             state.install_equipped_invisibility(invisible);
@@ -919,7 +1065,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         effects: Option<AdmissionEffects>,
     ) -> Option<()> {
-        if let Some((effects, armor, defence, mana_shield, offence, equipment)) = effects {
+        if let Some((effects, armor, defence, mana_shield, offence, equipment, imbuements)) =
+            effects
+        {
             self.install_house_proficiency_equipment(runtime, actor, session, fence, &equipment)
                 .await?;
             let mantra = equipped_mantra(&equipment, self.active_generation?.native_gameplay()?)?;
@@ -933,12 +1081,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 self.equipped_proficiency_defense(session, &equipment)?;
             let mut states = self.states.spell_states.lock().await;
             let state = states.house_equipment_state_mut(runtime, actor, session, fence)?;
+            let timed = self.prepare_live_imbuements(session, &equipment, imbuements);
             state.install_wheel_equipment(wheel_hands);
             state.install_wheel_proficiency(
                 proficiency_weapon.as_deref(),
                 proficiency_defense,
                 proficiency_shield_modifier,
             );
+            state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
             state.install_equipped_regeneration(regeneration);
             state.install_equipped_invisibility(invisible);

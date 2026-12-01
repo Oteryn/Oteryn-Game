@@ -143,6 +143,8 @@ async fn capacity_frame(
 pub(in super::super) enum Case {
     Replay,
     WornRead,
+    BlockedCheckpoint,
+    ExpiryRefreshTimeout,
     DeathProtection,
 }
 
@@ -216,6 +218,14 @@ pub(super) async fn exercise(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
+    let snake_initial = if matches!(case, Case::BlockedCheckpoint) {
+        let remaining = 120_000_i64;
+        sqlx::query("UPDATE game_item_imbuements SET remaining_ms=$2 WHERE item_instance_id=encode($1,'hex')::uuid AND slot=0")
+            .bind(id(71).as_slice()).bind(remaining).execute(&mut *tx).await?;
+        remaining
+    } else {
+        1_000
+    };
     // Featherweight lives on the main backpack, which is owned separately from hand slots.
     sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
         .bind(id(70).as_slice()).execute(&mut *tx).await?;
@@ -245,7 +255,7 @@ pub(super) async fn exercise(
     owner.tick_timed_items().await;
     assert_eq!(
         budget(h, 71).await?,
-        Some(1000),
+        Some(snake_initial),
         "inventory pauses combat budget"
     );
     assert!(
@@ -257,7 +267,7 @@ pub(super) async fn exercise(
     owner.tick_timed_items().await;
     assert_eq!(
         budget(h, 71).await?,
-        Some(1000),
+        Some(snake_initial),
         "equipped but out of fight pauses"
     );
     {
@@ -291,9 +301,11 @@ pub(super) async fn exercise(
                 .await?;
             let settled = owner
                 .root
-                .with_periodic_lock_budget(
-                    owner.checkpoint_timed_equipment(actor, admitted.game_session_id, true),
-                )
+                .with_periodic_lock_budget(owner.checkpoint_timed_equipment(
+                    actor,
+                    admitted.game_session_id,
+                    true,
+                ))
                 .await;
             lock.rollback().await?;
             assert!(!settled, "worn read timed out");
@@ -316,6 +328,87 @@ pub(super) async fn exercise(
             let expired: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid AND category=2)")
                 .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
             assert!(expired, "expiry frees the Lich Shroud slot");
+            return Ok(());
+        }
+        Case::BlockedCheckpoint => {
+            use std::sync::atomic::Ordering::Relaxed;
+            let time = &owner.states.test_owner_time;
+            time.store(owner.owner_now().get() + 1, Relaxed);
+            let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let mut lock = h.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_item_imbuement_checkpoints IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *lock)
+                .await?;
+            let checkpoint = || {
+                owner
+                    .root
+                    .with_periodic_lock_budget(owner.checkpoint_timed_equipment(
+                        actor,
+                        admitted.game_session_id,
+                        true,
+                    ))
+            };
+            time.fetch_add(2_000_000, Relaxed);
+            assert!(!checkpoint().await, "Featherweight checkpoint blocked");
+            assert!(
+                !owner
+                    .root
+                    .read_worn_imbuements(owner.character, owner.holder, f)
+                    .await
+                    .map_err(debug)?
+                    .is_empty()
+            );
+            enter_combat(owner, admitted, actor).await;
+            time.fetch_add(45_000_000, Relaxed);
+            assert!(
+                !checkpoint().await,
+                "the Featherweight receipt remains pending"
+            );
+            assert_eq!(
+                protection(owner, admitted, actor, Kind::Earth).await?,
+                Some(15)
+            );
+            enter_combat(owner, admitted, actor).await;
+            time.fetch_add(14_999_999, Relaxed);
+            assert_eq!(
+                protection(owner, admitted, actor, Kind::Earth).await?,
+                Some(15)
+            );
+            time.fetch_add(1, Relaxed);
+            assert_eq!(protection(owner, admitted, actor, Kind::Earth).await?, None);
+            time.fetch_add(30_000_000, Relaxed);
+            assert!(!checkpoint().await);
+            let saved = budget(h, 71).await?.ok_or("Snake Skin durable budget")?;
+            assert_eq!(saved, snake_initial);
+            lock.rollback().await?;
+
+            // Simulate the volatile owner being lost before any blocked receipt commits.
+            owner.states.timed_items.imbuement_clocks().clear();
+            assert!(checkpoint().await, "reload from the durable remainder");
+            let restored = budget(h, 71).await?.ok_or("Snake Skin restored")?;
+            let bound =
+                i64::try_from(oteryn_gameplay_items::imbuement::IMBUEMENT_CHECKPOINT_INTERVAL_MS)?;
+            assert!(restored - (snake_initial - bound) <= bound);
+            assert_eq!(
+                protection(owner, admitted, actor, Kind::Earth).await?,
+                Some(15)
+            );
+            return Ok(());
+        }
+        Case::ExpiryRefreshTimeout => {
+            use crate::gameplay_transport::timed_item_clock::FAIL_CLOCK_EFFECTS_REFRESH;
+            enter_combat(owner, admitted, actor).await;
+            owner.clock_origin -= Duration::from_secs(2);
+            let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let settled = FAIL_CLOCK_EFFECTS_REFRESH
+                .scope(
+                    (),
+                    owner.checkpoint_timed_equipment(actor, admitted.game_session_id, true),
+                )
+                .await;
+            assert!(!settled, "post-delete refresh failed");
+            assert_eq!(budget(h, 71).await?, None, "expiry committed");
+            assert_eq!(protection(owner, admitted, actor, Kind::Earth).await?, None);
             return Ok(());
         }
         Case::Replay => {}
@@ -422,11 +515,14 @@ pub(super) async fn exercise(
             .ok_or("suspended state")?;
         assert_eq!(
             (
-                state.owned_skill_adjustments(owner.owner_now().get())
+                state
+                    .owned_skill_adjustments(owner.owner_now().get())
                     .map_err(debug)?
                     .adjust_skill(10, 2),
                 effects.0.imbuement_skills[2],
-                state.equipped_element_protection(Kind::Earth).map(|p| p.numerator),
+                state
+                    .equipped_element_protection(Kind::Earth)
+                    .map(|p| p.numerator),
                 effects.0.protections.get(&Kind::Earth).map(|p| p.numerator),
             ),
             (Some(14), 4, Some(15), Some(15)),

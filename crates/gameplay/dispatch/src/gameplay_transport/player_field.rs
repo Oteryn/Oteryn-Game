@@ -838,8 +838,11 @@ impl PendingPlayerField {
             let lock = crate::gameplay_transport::pvp_live::lock_mut(states, actor, session);
             lock.on_pvp_hit(now);
             if aggression {
-                lock.on_aggression(now)
+                lock.on_aggression(now);
             }
+            crate::gameplay_transport::pvp_live::publish_imbuement_fight(
+                states, actor, session, now,
+            );
         }
         if let Some(death) = self.death {
             states.deaths.push((self.actor, self.session, death));

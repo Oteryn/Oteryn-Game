@@ -288,7 +288,10 @@ impl<'a> NativeInboxItemWeights<'a> {
         Self {
             native,
             premium: owner.premium_coordinator,
-            suspended_imbuements: owner.states.timed_items.suspended_imbuements(),
+            suspended_imbuements: owner
+                .states
+                .timed_items
+                .suspended_imbuements(owner.owner_now().get()),
         }
     }
 }

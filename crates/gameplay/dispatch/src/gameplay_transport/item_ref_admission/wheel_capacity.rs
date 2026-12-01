@@ -32,25 +32,20 @@ impl WheelItemWeights<'_> {
     pub(in crate::gameplay_transport) fn with_imbuement_clock(
         mut self,
         clock: Option<&ImbuementClock>,
+        now: u64,
     ) -> Self {
-        self.suspended_imbuements = clock
-            .into_iter()
-            .flat_map(ImbuementClock::suspended_occurrences)
-            .map(str::to_owned)
-            .collect();
+        self.suspended_imbuements =
+            clock.map_or_else(Vec::new, |clock| clock.suspended_occurrences(now));
         self
     }
-    pub(in crate::gameplay_transport) fn matches_pending_imbuements(
+
+    pub(in crate::gameplay_transport) fn matches_suspended_imbuements(
         &self,
-        pending: Option<&ImbuementCheckpoint>,
+        clock: Option<&ImbuementClock>,
+        now: u64,
     ) -> bool {
         self.suspended_imbuements
-            .iter()
-            .map(String::as_str)
-            .eq(pending
-                .into_iter()
-                .flat_map(|checkpoint| &checkpoint.changes)
-                .map(|change| change.occurrence.as_str()))
+            == clock.map_or_else(Vec::new, |clock| clock.suspended_occurrences(now))
     }
 }
 
@@ -63,7 +58,7 @@ impl<'a> NativeItemWeights<'a> {
     ) -> WheelItemWeights<'a> {
         let clocks = owner.states.timed_items.imbuement_clocks();
         self.with_wheel(owner.premium_coordinator)
-            .with_imbuement_clock(clocks.get(&session))
+            .with_imbuement_clock(clocks.get(&session), owner.owner_now().get())
     }
 
     /// Collect the pending occurrences for all recipients. A trade uses the
@@ -85,7 +80,10 @@ impl<'a> NativeItemWeights<'a> {
         premium: Option<&'a SpellPremiumCoordinator>,
     ) -> WheelItemWeights<'a> {
         let mut weights = self.with_wheel(premium);
-        weights.suspended_imbuements = owner.states.timed_items.suspended_imbuements();
+        weights.suspended_imbuements = owner
+            .states
+            .timed_items
+            .suspended_imbuements(owner.owner_now().get());
         weights
     }
 }

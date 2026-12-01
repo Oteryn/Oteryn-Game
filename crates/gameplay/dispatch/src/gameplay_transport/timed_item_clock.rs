@@ -13,6 +13,7 @@ tokio::task_local! {
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
     );
+    pub(super) static FAIL_CLOCK_EFFECTS_REFRESH: ();
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
@@ -238,22 +239,31 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         // A retained actor keeps its item clock during reconnect grace. The item reader
         // proves the current active/reconnectable fence independently of a client view.
         let item_fence = fence.item_fence();
+        // Pending imbuement receipts are retried even when the separate equipment
+        // snapshot is unavailable. Live effects consult the clock directly.
+        let imbuements = self
+            .checkpoint_imbuement_equipment_with_snapshot(actor, session, fence)
+            .await;
         let Some(equipment) = self
             .read_clock_equipment(actor, item_fence, native.source_digest(), house)
             .await
         else {
             return false;
         };
-        if let Err(snapshot) = self
-            .checkpoint_imbuement_equipment_with_snapshot(actor, session, fence)
-            .await
-        {
+        if let Err(snapshot) = imbuements {
             // An unavailable worn read leaves the installed effects in place.
             if let Some(imbuements) = snapshot
                 && let Ok(projection) =
                     self.project_equipment_effects(session, equipment, native, imbuements)
             {
                 let runtime = self.runtime.lock().await;
+                if self
+                    .imbuement_fence_scope(&runtime, actor, item_fence)
+                    .await
+                    != Some(house)
+                {
+                    return false;
+                }
                 if house {
                     let _ = self
                         .install_house_admission_suppressions(
@@ -573,6 +583,10 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         house: bool,
     ) -> Result<bool, ()> {
+        #[cfg(test)]
+        if FAIL_CLOCK_EFFECTS_REFRESH.try_with(|()| ()).is_ok() {
+            return Err(());
+        }
         let effects = if house {
             self.read_house_equipment_effects(actor, session, fence, true)
                 .await?

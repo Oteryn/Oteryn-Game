@@ -1747,7 +1747,11 @@ pub fn movement_speed_with(
             .conditions
             .speed_delta_at(now)
             .saturating_add(other_delta),
-        equipment_speed.saturating_add(i64::from(state.imbuement_speed)),
+        equipment_speed.saturating_add(i64::from(
+            state
+                .timed_equipment_values()
+                .map_or(state.imbuement_speed, |values| values.speed),
+        )),
     )
 }
 
@@ -1871,7 +1875,9 @@ impl PlayerSpellState {
             .ok_or(SpellCastDisposition::Rejected)?;
         let wheel = self.wheel_effects_at(now_us);
         Ok(OwnedSkillAdjustments {
-            imbuement_skills: self.imbuement_skills,
+            imbuement_skills: self
+                .timed_equipment_values()
+                .map_or(self.imbuement_skills, |values| values.skills),
             wheel_skills: std::array::from_fn(|index| {
                 wheel.map_or(0, |effects| effects.skill_bonus(index))
             }),

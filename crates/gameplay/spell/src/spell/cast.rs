@@ -173,6 +173,7 @@ pub struct PlayerSpellState {
     /// PARITY-EQUIP-MODIFIERS-1: the critical hit and leech of the last committed equipment read.
     pub(super) equipped_offence:
         oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence,
+    pub(super) timed_equipment: Option<equipped_armor::TimedEquipment>,
     pub(super) training: Option<super::mana_training::LiveManaTraining>,
     pub(super) training_checkpoint: Option<Box<super::mana_training::RetainedTrainingCheckpoint>>,
     pub(super) training_payment: Option<super::mana_training::TrainingPaymentWitness>,
@@ -258,6 +259,7 @@ impl PlayerSpellState {
                 equipped_holy_protection: None,
                 equipped_element_protections: Default::default(),
                 equipped_offence: Default::default(),
+                timed_equipment: None,
                 training: None,
                 training_payment: None,
                 field_attack_history: super::field_history::FieldAttackHistory::default(),
@@ -268,6 +270,7 @@ impl PlayerSpellState {
 
 mod drome;
 mod equipped_armor;
+pub use equipped_armor::{TimedEquipment, TimedEquipmentSource, TimedEquipmentValues};
 mod equipped_invisibility;
 mod equipped_regeneration;
 mod gate;

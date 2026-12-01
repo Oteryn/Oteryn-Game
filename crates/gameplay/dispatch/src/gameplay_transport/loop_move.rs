@@ -1460,11 +1460,9 @@ async fn move_loop_item_attempt(
             ) else {
                 return Err(DurabilityError::RootUnavailable);
             };
-            let pending = imbuements
-                .get(&fence.game_session_id)
-                .and_then(|clock| clock.pending.as_ref());
+            let clock = imbuements.get(&fence.game_session_id);
             if admission.source_boss_publishing(fence.game_session_id)
-                || !weights.matches_pending_imbuements(pending)
+                || !weights.matches_suspended_imbuements(clock, admission.owner_now().get())
             {
                 return Err(DurabilityError::RootUnavailable);
             }

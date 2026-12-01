@@ -58,7 +58,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let clock = clocks.get(&fence.game_session_id);
             let weights = NativeItemWeights(native)
                 .with_wheel(self.premium_coordinator)
-                .with_imbuement_clock(clock);
+                .with_imbuement_clock(clock, self.owner_now().get());
             (house, clock.map(|clock| clock.revision), weights)
         };
         let house_origin = house.then(|| *admitted.channel_id.as_bytes());
@@ -76,6 +76,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .get(&fence.game_session_id)
             .map(|clock| clock.revision)
             != revision
+            || !weights.matches_suspended_imbuements(
+                clocks.get(&fence.game_session_id),
+                self.owner_now().get(),
+            )
         {
             return None;
         }

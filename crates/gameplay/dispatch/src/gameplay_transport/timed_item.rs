@@ -149,11 +149,10 @@ impl TimedRuntime {
         self.imbuements.try_lock().is_ok()
     }
 
-    pub(super) fn suspended_imbuements(&self) -> Vec<String> {
+    pub(super) fn suspended_imbuements(&self, now: u64) -> Vec<String> {
         self.imbuement_clocks()
             .values()
-            .flat_map(super::imbuement_clock::ImbuementClock::suspended_occurrences)
-            .map(str::to_owned)
+            .flat_map(|clock| clock.suspended_occurrences(now))
             .collect()
     }
 

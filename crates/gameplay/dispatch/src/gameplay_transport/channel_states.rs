@@ -126,7 +126,7 @@ pub struct ChannelSessionStates {
     pub(super) task_board_catalogue: std::sync::Mutex<Option<super::task_board::CachedCatalogue>>,
     /// Per-owner simulation clock control for native timer scenarios, never SQL time.
     #[cfg(test)]
-    pub(super) test_owner_time: std::sync::atomic::AtomicU64,
+    pub(super) test_owner_time: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// Advance the test clock once STEP has sampled its preflight time.
     #[cfg(test)]
     pub(super) test_step_commit_time: std::sync::atomic::AtomicU64,
