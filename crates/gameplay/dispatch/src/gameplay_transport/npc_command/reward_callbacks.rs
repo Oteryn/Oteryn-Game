@@ -2,113 +2,29 @@
 use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use super::quest_dialogue::{self, Choice, Step, Topic};
 use super::*;
+use oteryn_gameplay_quests::quest::reward_callbacks;
 use oteryn_gameplay_quests::quest::world_callbacks::Storage;
-use oteryn_gameplay_quests::quest::{dark_trails::message_contains, reward_callbacks};
-use serde::Deserialize;
 
 #[cfg(test)]
-mod any_topic_tests;
-#[cfg(test)]
 mod fixture_offers;
-mod offer_match;
 mod offer_topic;
 mod offers;
 mod selection_facts;
 mod storkus;
 pub(super) use selection_facts::needs_facts;
 
-pub fn validate_quest_reward_offers() -> bool {
-    offers::embedded().is_some()
-}
+#[cfg(test)]
+use oteryn_gameplay_dispatch_npccmd::reward_offers::Offers;
+#[cfg(any(test, feature = "test-support"))]
+use oteryn_gameplay_dispatch_npccmd::reward_offers::offer_match;
+pub(super) use oteryn_gameplay_dispatch_npccmd::reward_offers::{Offer, crystal_keyword};
+use oteryn_gameplay_dispatch_npccmd::reward_offers::{RewardOrder, matches_reward_keyword};
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Offers {
-    schema: u32,
-    offers: Vec<Offer>,
-}
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OfferCooldown {
-    track: String,
-    seconds: u32,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Offer {
-    npc: String,
-    #[serde(default)]
-    shared_with: Option<String>,
-    #[serde(default)]
-    shared_travora_ticket_dialogue: bool,
-    keywords: Vec<String>,
-    #[serde(default)]
-    msg_contains: bool,
-    #[serde(default)]
-    exclude_keywords: Vec<String>,
-    topic: u16,
-    #[serde(default)]
-    any_topic: bool,
-    #[serde(default)]
-    crystal_keyword: bool,
-    #[serde(default)]
-    exclude_topic: Option<u16>,
-    #[serde(default)]
-    preserve_topic: bool,
-    #[serde(default)]
-    open_shop: bool,
-    #[serde(default)]
-    source_dialogue: bool,
-    #[serde(default)]
-    reward_order: Option<RewardOrder>,
-    #[serde(default)]
-    cooldown: Option<OfferCooldown>,
-    next_topic: u16,
-    // A dialogue alias can select the NPC's existing fenced reward callback.
-    #[serde(default)]
-    transition: Option<String>,
-    storage: Vec<Storage>,
-    #[serde(default)]
-    requires: Vec<reward_callbacks::TrackRequirement>,
-    #[serde(default)]
-    inventory: Vec<reward_callbacks::InventoryRequirement>,
-    reply: Vec<String>,
-    #[serde(default)]
-    minimum_level: Option<u32>,
-    #[serde(default, alias = "premium")]
-    requires_premium: Option<bool>,
-    #[serde(default)]
-    elapsed_at_least: Option<ElapsedRequirement>,
-    #[serde(default)]
-    maximum_level: Option<u32>,
-    #[serde(default)]
-    failure_reply: Vec<String>,
-    #[serde(default)]
-    failure_topic: Option<u16>,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ElapsedRequirement {
-    track: String,
-    seconds: u32,
-}
-
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum RewardOrder {
-    Before,
-    Alongside,
-}
-
-impl Offer {
-    fn choice(&self) -> Choice {
-        Choice {
-            transition: None,
-            next_topic: (!self.preserve_topic).then(|| Topic::from(self.next_topic)),
-            reply: self.reply.clone(),
-        }
+fn offer_choice(offer: &Offer) -> Choice {
+    Choice {
+        transition: None,
+        next_topic: (!offer.preserve_topic).then(|| Topic::from(offer.next_topic)),
+        reply: offer.reply.clone(),
     }
 }
 
@@ -594,7 +510,7 @@ pub(super) fn prepare(
                     }
                     if offer.reward_order == Some(RewardOrder::Before) {
                         open_shop = offer.open_shop;
-                        return Some(offer.choice());
+                        return Some(offer_choice(offer));
                     }
                 }
                 let amulet = context.2 == offer_topic::CYCLOPS && text == "amulet";
@@ -791,7 +707,7 @@ pub(super) fn prepare(
                         choice.reply.splice(..0, offer.reply.iter().cloned());
                         failure_reply.splice(..0, offer.reply.iter().cloned());
                     } else {
-                        choice = Some(offer.choice());
+                        choice = Some(offer_choice(offer));
                     }
                 }
                 if choice.is_some() || !spike_commission {
@@ -880,7 +796,7 @@ pub(super) fn prepare(
                     failure_reply = offer.failure_reply.clone();
                     failure_topic = offer.failure_topic.or(failure_topic);
                 }
-                let mut choice = offer.choice();
+                let mut choice = offer_choice(offer);
                 choice.transition.clone_from(&offer.transition);
                 if context.2 == storkus::NPC
                     && text == "mission"
@@ -1017,198 +933,6 @@ pub(super) fn prepare(
     })
 }
 
-#[cfg(test)]
-#[test]
-fn sterling_marker_offer_and_refusal_follow_the_source_topics() -> Result<(), serde_json::Error> {
-    let offers: Offers = serde_json::from_str(include_str!(
-        "../../../../../../content/quests/npc-offers/m16-targuna-marker.json"
-    ))?;
-    assert_eq!(offers.offers.len(), 2);
-    let offer = &offers.offers[0];
-    assert_eq!(offer.npc, "oteryn:npc.sterling");
-    assert_eq!((offer.topic, offer.next_topic), (0, 2));
-    assert!(
-        offer.requires.is_empty(),
-        "the mission question precedes the Morla check"
-    );
-    let refusal = &offers.offers[1];
-    assert_eq!(refusal.npc, offer.npc);
-    assert_eq!((refusal.topic, refusal.next_topic), (2, 0));
-    assert!(
-        refusal
-            .storage
-            .iter()
-            .any(|r| r.track.ends_with("/morla_done")
-                && r.minimum == 0
-                && r.maximum == 0
-                && r.preserve)
-    );
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn cwdoor_key_dialogue_follows_native_offer_topics()
--> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let offers = offers::embedded().ok_or("embedded quest reward offers")?;
-    let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-        .map_err(|error| format!("{error:?}"))?;
-    let tracks = std::collections::BTreeMap::new();
-    for (npc, routes) in [
-        (
-            "oteryn:npc.a_prisoner",
-            &[
-                (0, "key", 0),
-                (4, "riddle", 1),
-                (1, "pd-d-ks-p-pd", 2),
-                (3, "yes", 4),
-                (4, "yes", 5),
-            ][..],
-        ),
-        ("oteryn:npc.shirith", &[(1, "key", 1), (1, "a key", 1)]),
-        (
-            "oteryn:npc.skjaar",
-            &[
-                (6, "key", 1),
-                (1, "yes", 2),
-                (3, "redips", 4),
-                (4, "7", 5),
-                (4, "7 fingers", 5),
-                (5, "black", 6),
-                (0, "i need a key", 1),
-                (1, "yes please", 2),
-                (3, "his name was redips", 4),
-                (4, "he had 7 fingers", 5),
-                (5, "black demons", 6),
-            ],
-        ),
-    ] {
-        for &(topic, text, next) in routes {
-            let choice = offers
-                .offers
-                .iter()
-                .find(|offer| offer.admits(npc, topic, text, state.catalogue(), &tracks, None));
-            assert_eq!(
-                choice.map(|offer| offer.next_topic),
-                Some(next),
-                "{npc} {text}"
-            );
-        }
-    }
-    let callbacks = reward_callbacks::load()?;
-    for key in [
-        "oteryn:quest-reward/shirith-key-3033",
-        "oteryn:quest-reward/skjaar-quiz-donation",
-        "oteryn:quest-reward/skjaar-key-3142",
-        "oteryn:quest-reward/l6-mad-mage-prisoner-apples",
-        "oteryn:quest-reward/l6-mad-mage-prisoner-key",
-    ] {
-        let callback = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
-        assert!(matches_reward_keyword(callback, "yes please"), "{key}");
-        assert!(!matches_reward_keyword(callback, "eyes"), "{key}");
-    }
-    let npc = "oteryn:npc.a_prisoner";
-    let mut tracks = std::collections::BTreeMap::from([(
-        "oteryn:quest-progress/l6/mad-mage/prisoner/payments".to_owned(),
-        1,
-    )]);
-    for text in ["key", "riddle"] {
-        let offer = offers
-            .offers
-            .iter()
-            .find(|offer| offer.admits(npc, 0, text, state.catalogue(), &tracks, None));
-        assert_eq!(offer.map(|offer| offer.next_topic), Some(3), "{text}");
-    }
-    tracks.insert("oteryn:quest-progress/l6/mad-mage/prisoner".to_owned(), 1);
-    for text in ["key", "riddle"] {
-        assert!(offers.offers.iter().all(|offer| {
-            offer.next_topic == 0 || !offer.admits(npc, 0, text, state.catalogue(), &tracks, None)
-        }));
-    }
-    let callbacks = reward_callbacks::load()?;
-    for topic in [2, 6] {
-        let callback = callbacks
-            .iter()
-            .find(|callback| callback.npc == "oteryn:npc.skjaar" && callback.topic == topic)
-            .ok_or("Skjaar confirmation")?;
-        assert!(matches_reward_keyword(callback, "oh yes please"));
-        assert!(!matches_reward_keyword(callback, "eyes"));
-        assert!(!matches_reward_keyword(callback, "yes i need a key"));
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn regional_hunt_dialogue_earlier_offers_admit_mixed_keywords() -> Result<(), String> {
-    let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("hunt-offers")
-        .map_err(|error| format!("{error:?}"))?;
-    let offers: Offers = serde_json::from_str(include_str!(
-        "../../../../../../content/quests/shared-reward-offers.json"
-    ))
-    .map_err(|error| error.to_string())?;
-    let mut missed = Vec::new();
-    for npc in ["oteryn:npc.lugri", "oteryn:npc.gabel", "oteryn:npc.malor"] {
-        let mut matching = offers
-            .offers
-            .iter()
-            .filter(|offer| offer.npc == npc && offer.topic == 0)
-            .peekable();
-        assert!(matching.peek().is_some(), "missing offers for {npc}");
-        for offer in matching {
-            let tracks = offer
-                .storage
-                .iter()
-                .map(|s| (s.track.clone(), s.minimum))
-                .chain(offer.requires.iter().map(|r| (r.track.clone(), r.minimum)))
-                .collect();
-            for keyword in &offer.keywords {
-                let message = format!("{keyword} task");
-                if !offer.admits(npc, 0, &message, loaded.catalogue(), &tracks, None) {
-                    missed.push((npc, message));
-                }
-            }
-        }
-    }
-    assert!(missed.is_empty(), "earlier offers missed: {missed:?}");
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn supplies_offers_require_premium_and_wait_for_the_daily_reset() -> Result<(), String> {
-    let loaded =
-        oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("supplies-offers")
-            .map_err(|error| format!("{error:?}"))?;
-    let offers = offers::embedded().ok_or("embedded offers")?;
-    let now = 1_000_000;
-    let last_report = "oteryn:quest-progress/wrath-city/last-report";
-    for npc in ["oteryn:npc.zalamon", "oteryn:npc.chartan"] {
-        for topic in [41, 42, 43, 44] {
-            let offer = offers
-                .offers
-                .iter()
-                .find(|offer| offer.npc == npc && offer.next_topic == topic)
-                .ok_or_else(|| format!("missing supplies topic {topic} for {npc}"))?;
-            assert_eq!(offer.requires_premium, Some(true));
-            if topic == 44 {
-                let mut tracks = offer
-                    .requires
-                    .iter()
-                    .map(|r| (r.track.clone(), r.minimum))
-                    .collect::<std::collections::BTreeMap<_, _>>();
-                tracks.insert(last_report.into(), now);
-                assert!(!offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks, Some(now)));
-                tracks.insert(last_report.into(), now - 86_399);
-                assert!(!offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks, Some(now)));
-                tracks.insert(last_report.into(), now - 86_400);
-                assert!(offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks, Some(now)));
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::gameplay_transport) fn fixture_rafzan_resume(
     npc: &str,
@@ -1287,228 +1011,6 @@ pub(super) fn unhandled_confirmation(
                 && matches_reward_keyword(callback, &text)
         })
     })
-}
-
-/// Crystal MsgContains rejects a keyword if any occurrence follows a Lua %w byte.
-pub(super) fn crystal_keyword(text: &str, word: &str) -> bool {
-    let mut matches = text.match_indices(word);
-    let allowed = |(index, _): (usize, &str)| {
-        index == 0 || !text.as_bytes()[index - 1].is_ascii_alphanumeric()
-    };
-    matches.next().is_some_and(allowed) && matches.all(allowed)
-}
-
-const JORGE: &str = "oteryn:npc.jorge";
-
-fn matches_menu_or_exact_keyword(npc: &str, keywords: &[String], text: &str) -> bool {
-    if npc == "oteryn:npc.skjaar" {
-        // The key prompt can restart the quiz at any topic, including a paid confirmation.
-        if crystal_keyword(text, "key") {
-            return keywords.iter().any(|word| word == "key");
-        }
-        return keywords.iter().any(|word| crystal_keyword(text, word));
-    }
-    keywords.iter().any(|word| {
-        word == text
-            || (matches!(
-                (npc, word.as_str()),
-                (
-                    "oteryn:npc.gnomargery",
-                    "deliver" | "delivery" | "temperature" | "report"
-                ) | ("oteryn:npc.gnomilly", "track" | "tracking" | "report")
-            ) && message_contains(text, word))
-            || (npc == JORGE && word == "souvenir" && message_contains(text, word))
-    })
-}
-
-fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &str) -> bool {
-    if matches!(
-        callback.key.as_str(),
-        "oteryn:quest-reward/shirith-key-3033"
-            | "oteryn:quest-reward/l6-mad-mage-prisoner-apples"
-            | "oteryn:quest-reward/l6-mad-mage-prisoner-key"
-    ) {
-        return callback
-            .keywords
-            .iter()
-            .any(|word| crystal_keyword(text, word));
-    }
-    if callback.npc == "oteryn:npc.skjaar" {
-        return matches_menu_or_exact_keyword(&callback.npc, &callback.keywords, text);
-    }
-    if callback.quest == "oteryn:quest.spike_task"
-        && matches!(
-            callback.npc.as_str(),
-            "oteryn:npc.gnomilly" | "oteryn:npc.gnombold" | "oteryn:npc.gnomargery"
-        )
-    {
-        return callback
-            .keywords
-            .iter()
-            .any(|word| crystal_keyword(text, word));
-    }
-    if callback.keywords.iter().any(|word| {
-        let donor_keyword = match callback.npc.as_str() {
-            "oteryn:npc.cael" => {
-                word == "yes"
-                    && callback
-                        .key
-                        .starts_with("oteryn:quest-reward/l2-cael-tome-")
-            }
-            "oteryn:npc.gnommander" => {
-                word == "yes"
-                    && callback
-                        .key
-                        .starts_with("oteryn:quest-reward/l12-cave-explorer-")
-            }
-            "oteryn:npc.chavis" => matches!(word.as_str(), "food" | "yes"),
-            "oteryn:npc.curos" => word == "mission",
-            "oteryn:npc.zalamon" => {
-                callback.quest == "oteryn:quest.children_of_the_revolution_quest"
-                    && text != "wrath mission"
-                    && matches!(word.as_str(), "mission" | "yes")
-            }
-            _ => false,
-        };
-        donor_keyword && crystal_keyword(text, word)
-    }) {
-        return true;
-    }
-    if callback.npc == "oteryn:npc.gnome_trooper"
-        && callback
-            .key
-            .starts_with("oteryn:quest-reward/l12-spike-parcel-")
-    {
-        return callback
-            .keywords
-            .iter()
-            .any(|word| message_contains(text, word));
-    }
-    if callback.npc == JORGE
-        && callback.quest == "oteryn:quest.hunting_for_tokens"
-        && matches!(callback.topic, 1 | 101)
-        && callback.give.is_some()
-    {
-        // Jorge opens the menu before checking item names, even at the purchase topic.
-        return !message_contains(text, "souvenir")
-            && callback
-                .keywords
-                .iter()
-                .any(|word| message_contains(text, word));
-    }
-    callback.matches_keyword(text)
-        || (callback.npc == JORGE
-            && callback.exclude_keywords.is_empty()
-            && matches_menu_or_exact_keyword(&callback.npc, &callback.keywords, text))
-}
-
-#[cfg(test)]
-#[test]
-fn donor_mission_and_root_keywords_match_in_speech() -> Result<(), String> {
-    let callbacks = reward_callbacks::load()?;
-    for (suffix, speech, unrelated) in [
-        ("/native-roots-start", "i brought food", "seafood"),
-        ("/native-roots-report-food", "yes please", "eyes"),
-        ("/l2-cael-tome-1", "yes please", "eyes"),
-        ("/l2-cael-tome-13", "yes please", "eyes"),
-        ("/l12-cave-explorer-base", "yes please", "eyes"),
-        ("/l2-alliance-start", "my mission", "permission"),
-        ("/l2-zalamon-symbols", "yes please", "eyes"),
-        ("/l2-zalamon-poison-report", "my mission", "wrath mission"),
-    ] {
-        let row = callbacks
-            .iter()
-            .find(|row| row.key.ends_with(suffix))
-            .ok_or(suffix)?;
-        assert!(matches_reward_keyword(row, speech), "{suffix}");
-        assert!(!matches_reward_keyword(row, unrelated), "{suffix}");
-    }
-    let offers = offers::embedded().ok_or("source offers")?;
-    for (npc, topic, next, speech, unrelated) in [
-        ("oteryn:npc.zalamon", 0, 1, "my mission", "wrath mission"),
-        ("oteryn:npc.zalamon", 1, 2, "yes please", "eyes"),
-        ("oteryn:npc.cael", 0, 1, "i found a tome", "customer"),
-        ("oteryn:npc.gnommander", 20, 22, "first addon", "headfirst"),
-    ] {
-        let offer = offers
-            .offers
-            .iter()
-            .find(|o| o.npc == npc && o.topic == topic && o.next_topic == next)
-            .ok_or(npc)?;
-        assert!(offer.matches_keyword(speech));
-        assert!(!offer.matches_keyword(unrelated));
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn fifth_outpost_accepts_a_delivery_sentence() -> Result<(), String> {
-    let callbacks = reward_callbacks::load()?;
-    let outpost = callbacks
-        .iter()
-        .find(|c| c.key.ends_with("l12-spike-parcel-32157-32521-15"))
-        .ok_or("fifth outpost")?;
-    assert!(matches_reward_keyword(
-        outpost,
-        "i have something to deliver"
-    ));
-    assert!(!matches_reward_keyword(outpost, "handsomething"));
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn jorge_matches_souvenir_and_all_replica_names_in_messages() -> Result<(), String> {
-    let callbacks = reward_callbacks::load()?;
-    let jorge = callbacks.iter().filter(|callback| callback.npc == JORGE);
-    let menu = jorge
-        .clone()
-        .find(|callback| callback.key.ends_with("/questpc7-tokens-replica-rewards"))
-        .ok_or("Jorge's initial menu")?;
-    let repeat_menu = offers::embedded()
-        .and_then(|document| document.offers.iter().find(|offer| offer.npc == JORGE))
-        .ok_or("Jorge's repeat menu")?;
-    let menu_message = "What souvenirs do you have?";
-    assert!(matches_reward_keyword(menu, menu_message));
-    assert!(repeat_menu.matches_keyword(menu_message));
-    assert!(!matches_reward_keyword(menu, "xSouvenir souvenir"));
-    assert!(!repeat_menu.matches_keyword("xSouvenir souvenir"));
-
-    let exchanges = jorge.filter(|callback| callback.give.is_some());
-    assert_eq!(
-        exchanges
-            .clone()
-            .filter(|callback| callback.topic == 1)
-            .count(),
-        78
-    );
-    assert_eq!(
-        exchanges
-            .clone()
-            .filter(|callback| callback.topic == 101)
-            .count(),
-        39
-    );
-    assert_eq!(exchanges.clone().count(), 117);
-    for callback in exchanges {
-        for word in &callback.keywords {
-            assert!(
-                matches_reward_keyword(
-                    callback,
-                    &format!("I'd like {}, please", word.to_ascii_uppercase())
-                ),
-                "{} must accept {word} in a message",
-                callback.key
-            );
-            assert!(!matches_reward_keyword(callback, &format!("x{word}")));
-            assert!(!matches_reward_keyword(
-                callback,
-                &format!("souvenir {word}")
-            ));
-        }
-    }
-    Ok(())
 }
 
 fn callback_keyword(

@@ -1,8 +1,8 @@
 use std::fmt::Write as _;
 
-use super::{NpcConversations, NpcTalkIntent, NpcTalkOutcome};
+use super::{NpcTalkIntent, NpcTalkOutcome};
 
-pub(super) fn reply(intent: &NpcTalkIntent, balance: u64, reserved: u64) -> NpcTalkOutcome {
+pub fn reply(intent: &NpcTalkIntent, balance: u64, reserved: u64) -> NpcTalkOutcome {
     // Inclusive cutoffs from Crystal 201189f8, data/npclib/npc_system/bank_system.lua:48-94.
     let prefix = match balance {
         100_000_000.. => "Few customers have saved as much as you. ",
@@ -18,7 +18,7 @@ pub(super) fn reply(intent: &NpcTalkIntent, balance: u64, reserved: u64) -> NpcT
             " {reserved} gold is reserved for your house bid and first rent."
         );
     }
-    NpcConversations::bank_reply(intent, line)
+    super::bank_reply(intent, line)
 }
 
 #[cfg(test)]

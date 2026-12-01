@@ -3,7 +3,7 @@
 
 const NPC: &str = "oteryn:npc.mordecai";
 
-pub(super) struct Category {
+pub struct Category {
     name: &'static str,
     items: &'static [u32],
 }
@@ -35,7 +35,7 @@ const CATEGORIES: [Category; 4] = [
 ];
 
 impl Category {
-    pub(super) fn for_message(npc: &str, text: &str) -> Option<&'static Self> {
+    pub fn for_message(npc: &str, text: &str) -> Option<&'static Self> {
         (npc == NPC)
             .then(|| {
                 CATEGORIES
@@ -45,14 +45,14 @@ impl Category {
             .flatten()
     }
 
-    pub(super) fn includes(&self, item_key: &str) -> bool {
+    pub fn includes(&self, item_key: &str) -> bool {
         item_key
             .strip_prefix("oteryn:item.tibia.i")
             .and_then(|id| id.parse::<u32>().ok())
             .is_some_and(|id| self.items.contains(&id))
     }
 
-    pub(super) fn reply(&self) -> String {
+    pub fn reply(&self) -> String {
         let alternatives = CATEGORIES
             .iter()
             .filter(|category| category.name != self.name)

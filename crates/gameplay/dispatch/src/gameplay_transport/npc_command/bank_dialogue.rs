@@ -1,17 +1,8 @@
-use super::{BankDialogueContext, GameSessionId, NpcConversations, NpcTalkIntent, NpcTalkOutcome};
-use crate::gameplay_transport::bank_npc::{self, BankNpcError, BankNpcIntent};
-use oteryn_gameplay_npc::bank_npc::BankAmountKind;
-use oteryn_protocol_oteryn::npc_service::{
-    MAX_TALK_TEXT_BYTES, TRAVEL_CONFIRMATION_TIMEOUT_SECONDS,
-};
+use super::{GameSessionId, NpcConversations, NpcTalkIntent, NpcTalkOutcome};
 
-#[derive(Debug, PartialEq)]
-pub(super) struct AmountPrompt {
-    pub kind: BankAmountKind,
-    pub context: BankDialogueContext,
-    pub catalogue_revision: u64,
-    pub opened_ms: u64,
-}
+pub(super) use oteryn_gameplay_dispatch_npccmd::bank_dialogue::{
+    AmountPrompt, inline_coin_amount_kind, input,
+};
 
 impl NpcConversations {
     pub(super) fn ask_bank_amount(
@@ -19,14 +10,11 @@ impl NpcConversations {
         intent: &NpcTalkIntent,
         prompt: AmountPrompt,
     ) -> NpcTalkOutcome {
-        let line = match prompt.kind {
-            BankAmountKind::Deposit => "How much gold would you like to deposit?",
-            BankAmountKind::Withdraw => "How much gold would you like to withdraw?",
-        };
         let Ok(mut sessions) = self.sessions.lock() else {
             return NpcTalkOutcome::only(super::NpcIntentDisposition::Rejected);
         };
         let session = prompt.context.session;
+        let line = prompt.reply_line();
         sessions.entry(session).or_default().bank_amount = Some(prompt);
         Self::bank_reply(intent, line.into())
     }
@@ -41,56 +29,12 @@ impl NpcConversations {
     }
 }
 
-// The parser has already identified an amount error. Its verb selects the refusal.
-pub(super) fn inline_coin_amount_kind(text: &str) -> Option<BankAmountKind> {
-    let (verb, _) = text.trim_start_matches(' ').split_once(' ')?;
-    if verb.eq_ignore_ascii_case("deposit") {
-        Some(BankAmountKind::Deposit)
-    } else if verb.eq_ignore_ascii_case("withdraw") {
-        Some(BankAmountKind::Withdraw)
-    } else {
-        None
-    }
-}
-
-pub(super) fn input(
-    intent: &NpcTalkIntent,
-    context: &BankDialogueContext,
-    catalogue_revision: u64,
-    now_ms: u64,
-    amount_prompt: Option<AmountPrompt>,
-) -> Result<BankNpcIntent, (BankNpcError, Option<AmountPrompt>)> {
-    // An explicit bank command supersedes the amount prompt. Keep its typed error.
-    bank_npc::parse(&intent.text).or_else(|error| {
-        if error != BankNpcError::InvalidInput {
-            return Err((error, None));
-        }
-        let prompt = amount_prompt.ok_or((error, None))?;
-        if prompt.context != *context
-            || prompt.catalogue_revision != catalogue_revision
-            || !now_ms.checked_sub(prompt.opened_ms).is_some_and(|elapsed| {
-                elapsed < u64::from(TRAVEL_CONFIRMATION_TIMEOUT_SECONDS) * 1_000
-            })
-            || intent.text.len() > MAX_TALK_TEXT_BYTES
-        {
-            return Err((error, None));
-        }
-        let verb = match prompt.kind {
-            BankAmountKind::Deposit => "deposit",
-            BankAmountKind::Withdraw => "withdraw",
-        };
-        let text = intent.text.trim_matches(' ');
-        if text.is_empty() {
-            return Err((error, None));
-        }
-        bank_npc::parse(&format!("{verb} {text}")).map_err(|error| (error, Some(prompt)))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::{CharacterId, WorldId};
+    use oteryn_gameplay_npc::bank_npc::{BankAmountKind, BankDialogueContext, BankNpcIntent};
+    use oteryn_protocol_oteryn::npc_service::TRAVEL_CONFIRMATION_TIMEOUT_SECONDS;
     use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
     fn context() -> Result<BankDialogueContext, &'static str> {
@@ -107,22 +51,6 @@ mod tests {
             },
             conversation_revision: 1,
         })
-    }
-
-    #[test]
-    fn bank_dialogue_accepts_shorthand() -> Result<(), &'static str> {
-        let context = context()?;
-        for (text, parsed) in [
-            ("deposit 400", BankNpcIntent::Deposit(400)),
-            ("withdraw 100", BankNpcIntent::Withdraw(100)),
-        ] {
-            let intent = NpcTalkIntent {
-                npc_actor: context.npc,
-                text: text.into(),
-            };
-            assert_eq!(input(&intent, &context, 1, 0, None), Ok(parsed));
-        }
-        Ok(())
     }
 
     #[test]
@@ -165,22 +93,6 @@ mod tests {
         assert!(input(&intent, &context, 2, 0, Some(prompt())).is_err());
         let timeout = u64::from(TRAVEL_CONFIRMATION_TIMEOUT_SECONDS) * 1_000;
         assert!(input(&intent, &context, 1, timeout, Some(prompt())).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn bank_dialogue_reports_wealth_and_reserve() -> Result<(), &'static str> {
-        let intent = NpcTalkIntent {
-            npc_actor: context()?.npc,
-            text: "balance".into(),
-        };
-        let outcome = super::super::bank_balance::reply(&intent, 1_000_000, 400);
-        assert_eq!(
-            outcome.conversation.ok_or("balance reply")?.lines,
-            [
-                "You've reached the million-gold mark! Your account balance is 1000000 gold. 400 gold is reserved for your house bid and first rent."
-            ],
-        );
         Ok(())
     }
 }

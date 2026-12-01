@@ -9,6 +9,7 @@ pub mod gameplay_drain;
 pub mod gameplay_idle;
 pub mod input_gate;
 pub mod item_continuity;
+pub mod npccmd_seam;
 pub mod monsterprof_seam;
 pub mod quest_continuity;
 

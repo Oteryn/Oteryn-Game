@@ -5,6 +5,7 @@ members = [
     "crates/gameplay/dispatch",
     "crates/gameplay/dispatch-connection",
     "crates/gameplay/dispatch-core",
+    "crates/gameplay/dispatch-npccmd",
     "crates/gameplay/dispatch-monsterprof",
     "crates/gameplay/npc",
     "crates/gameplay/entities",
