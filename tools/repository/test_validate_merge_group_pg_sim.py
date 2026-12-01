@@ -20,7 +20,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 GATE = ROOT / ".github/workflows/merge-group-gate.yml"
 LIFECYCLE = ROOT / "tools/agents/tests/test_governance_lifecycle_discovery.py"
-APPROVED = "a64a1a0ad2fdbdd6f8d3bdf470c66e5659b29faf"
+APPROVED = "a9ad26f6924ada1cf1fb10c986c1c7c2a8648f0b"
 LIFECYCLE_COMMAND = "python tools/agents/tests/test_governance_lifecycle_discovery.py"
 REGISTERED_POSTGRES_TARGETS = (
     ("durability_postgres", "apps/game-server/tests/durability_postgres.rs"),
@@ -431,7 +431,7 @@ def main() -> int:
         assert postgres.count(marker) == 1, marker
     # The only dynamic matrix selects between two fixed producer sets. E2E
     # target custody and all route-less unit consumers remain in both.
-    trusted_matrix = """fromJSON(needs.candidate.outputs.postgres == 'false' && '["e2e","lib-1","lib-2","lib-3"]' || '["e2e","lib","lib-1","lib-2","lib-3"]')"""
+    trusted_matrix = """fromJSON(needs.candidate.outputs.postgres == 'false' && '["e2e","lib-1","lib-2","lib-3","lib-4","lib-5","lib-6"]' || '["e2e","lib","lib-1","lib-2","lib-3","lib-4","lib-5","lib-6"]')"""
     assert postgres.count(trusted_matrix) == 1
     target_routing = postgres.replace(trusted_matrix, "")
     for forbidden in ("glob(", "rglob(", "fnmatch", "TARGETS_JSON", "fromJSON(", "postgres-target-manifest"):

@@ -237,13 +237,19 @@ sudo() { echo "sudo $*"; }
             for role, scope, shard, args in (
                 ("all", "unset", "unset", ["--lib", "--bins"]),
                 ("bins", "unset", "unset", ["--bins"]),
-                ("lib-1", "unset", "1/3", ["--lib"]),
-                ("lib-2", "unset", "2/3", ["--lib", "-E", dispatch]),
-                ("lib-3", "unset", "3/3", ["--lib", "-E", dispatch]),
+                ("lib-1", "unset", "1/6", ["--lib"]),
+                ("lib-2", "unset", "2/6", ["--lib", "-E", dispatch]),
+                ("lib-3", "unset", "3/6", ["--lib", "-E", dispatch]),
+                ("lib-4", "unset", "4/6", ["--lib", "-E", dispatch]),
+                ("lib-5", "unset", "5/6", ["--lib", "-E", dispatch]),
+                ("lib-6", "unset", "6/6", ["--lib", "-E", dispatch]),
                 ("lib", "common", "unset", ["--lib", "-E", f"not {dispatch}"]),
-                ("dispatch-1", "dedicated", "1/3", ["--test", "oteryn-gameplay-dispatch"]),
-                ("dispatch-2", "dedicated", "2/3", ["--test", "oteryn-gameplay-dispatch"]),
-                ("dispatch-3", "dedicated", "3/3", ["--test", "oteryn-gameplay-dispatch"]),
+                ("dispatch-1", "dedicated", "1/6", ["--test", "oteryn-gameplay-dispatch"]),
+                ("dispatch-2", "dedicated", "2/6", ["--test", "oteryn-gameplay-dispatch"]),
+                ("dispatch-3", "dedicated", "3/6", ["--test", "oteryn-gameplay-dispatch"]),
+                ("dispatch-4", "dedicated", "4/6", ["--test", "oteryn-gameplay-dispatch"]),
+                ("dispatch-5", "dedicated", "5/6", ["--test", "oteryn-gameplay-dispatch"]),
+                ("dispatch-6", "dedicated", "6/6", ["--test", "oteryn-gameplay-dispatch"]),
             ):
                 with self.subTest(mode=mode, role=role), tempfile.TemporaryDirectory() as directory:
                     root = Path(directory)
@@ -261,7 +267,7 @@ sudo() { echo "sudo $*"; }
                         scope, shard, "+1.100.0", "nextest", "archive", "--locked", *packages, *args,
                         "--archive-file", str(archive), "--zstd-level", "1",
                     ])
-        for role in ("dispatch-1", "dispatch-2", "dispatch-3"):
+        for role in ("dispatch-1", "dispatch-2", "dispatch-3", "dispatch-4", "dispatch-5", "dispatch-6"):
             with self.subTest(shared_role=role), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 helper = root / "tools/ci/shared_dispatch_archive.py"
@@ -283,8 +289,8 @@ sudo() { echo "sudo $*"; }
         source = textwrap.dedent(step.split('"$RUNNER_TEMP/rust-selection.json" <<\'PY\'\n', 1)[1]
                                  .split("          PY\n", 1)[0])
         dispatch = "oteryn-gameplay-dispatch"
-        old_roles = ["lib-1", "lib-2", "lib-3"]
-        new_roles = ["dispatch-1", "dispatch-2", "dispatch-3"]
+        old_roles = ["lib-1", "lib-2", "lib-3", "lib-4", "lib-5", "lib-6"]
+        new_roles = ["dispatch-1", "dispatch-2", "dispatch-3", "dispatch-4", "dispatch-5", "dispatch-6"]
         target_path = "crates/gameplay/dispatch/src/ci_unit_archive.rs"
         for support, mode, selected, archives in (
             ("none", "workspace", [], ["all"]),
@@ -350,7 +356,7 @@ sudo() { echo "sudo $*"; }
                       self.worker_step("Download this unit-test archive by immutable ID"))
         self.assertIn("name: rust-fast-unit-tests-${{ github.run_attempt }}-${{ inputs.archive }}",
                       self.archive_step("Upload unit-test archive"))
-        roles = ["lib", "dispatch-1", "dispatch-2", "dispatch-3", "bins"]
+        roles = ["lib", "dispatch-1", "dispatch-2", "dispatch-3", "dispatch-4", "dispatch-5", "dispatch-6", "bins"]
         for defect in (None, "missing", "duplicate-plan", "aliased-role"):
             with self.subTest(defect=defect), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -507,7 +513,7 @@ sudo() { echo "sudo $*"; }
                         "manifest_path": str(checkout / "crates/simulation-determinism/Cargo.toml"),
                     }],
                 }))
-                roles = ["lib", "dispatch-1", "dispatch-2", "dispatch-3", "bins"]
+                roles = ["lib", "dispatch-1", "dispatch-2", "dispatch-3", "dispatch-4", "dispatch-5", "dispatch-6", "bins"]
                 paths, collector_env = self.result_fixture(temp, roles, [name], image, platform)
                 for role in roles:
                     result_path = paths[role] / "result.json"
