@@ -138,7 +138,7 @@ class QualificationPlacementTests(unittest.TestCase):
             "fromJSON('[\"self-hosted\",\"linux\",\"x64\",\"oteryn-molehill\"]') "
             "|| 'ubuntu-24.04' }}"
         )
-        self.assertIn("    needs: [scope, lanes, runner_route]\n", clippy)
+        self.assertIn("    needs: [scope, runner_route]\n", clippy)
         self.assertIn("    steps: *rust_fast_steps\n", clippy)
         self.assertIn("    steps: &rust_fast_steps\n", job)
         self.assertIn("    runs-on: ubuntu-24.04\n", job)
@@ -169,7 +169,7 @@ class QualificationPlacementTests(unittest.TestCase):
                     "&& steps.jr_hit.outputs.hit != 'true'\n",
                     self.rust_fast_step(name),
                 )
-        self.assertIn("    needs: [scope, lanes, runner_route, rust_fast_build]\n", job)
+        self.assertIn("    needs: [scope, runner_route, rust_fast_build]\n", job)
         self.assertIn('nextest archive --locked "${package_args[@]}" "${target_args[@]}"', build)
         self.assertIn('"nextest", "run", "--archive-file", str(artifact / "unit-tests.tar.zst")', self.worker_source)
         self.assertIn('"--workspace-remap", ".", "--extract-to", str(extract)', self.worker_source)
