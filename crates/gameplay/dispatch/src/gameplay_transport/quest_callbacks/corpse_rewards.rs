@@ -34,6 +34,25 @@ fn corpse_reward(key: &str) -> Option<&'static CorpseReward> {
         .get(key)
 }
 
+pub(in crate::gameplay_transport) fn requires_corpse_provenance(
+    creature: &str,
+    corpse: &str,
+) -> bool {
+    use oteryn_gameplay_quests::quest::{isle_of_evil, reward_callbacks};
+    static ISLE_CORPSES: OnceLock<std::collections::BTreeSet<String>> = OnceLock::new();
+    corpse_reward(corpse).is_some_and(|reward| reward.creature == creature)
+        || ISLE_CORPSES
+            .get_or_init(|| {
+                reward_callbacks::load()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|callback| callback.quest == isle_of_evil::QUEST && callback.direct_corpse_use())
+                    .filter_map(|callback| callback.creature_target)
+                    .collect()
+            })
+            .contains(creature)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_quest_corpse_reward(
         &self,

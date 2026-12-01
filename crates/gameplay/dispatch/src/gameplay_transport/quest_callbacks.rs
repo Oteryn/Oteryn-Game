@@ -11,6 +11,7 @@ use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
 mod corpse_rewards;
+pub(super) use corpse_rewards::requires_corpse_provenance;
 mod court_warlock;
 #[cfg(test)]
 pub(super) use court_warlock::PRE_SOURCE_BOSS_CHARGE;
