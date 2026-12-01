@@ -28,9 +28,8 @@ fn uuid(bytes: &[u8; 16]) -> String {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Prove the staged read still belongs to the same actor, scope, lease and transport.
-    pub(super) async fn imbuement_fence_scope(
-        &self,
+    /// Prove the staged read still belongs to the same actor, scope and lease.
+    pub(super) fn imbuement_runtime_fence_scope(
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterItemFence,
@@ -61,11 +60,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
+        Some(house)
+    }
+
+    async fn imbuement_fence_scope(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<bool> {
+        let house = Self::imbuement_runtime_fence_scope(runtime, actor, fence)?;
         self.states
             .spell_states
             .lock()
             .await
-            .current_cooldown_transport(actor, session, fence.connection_generation.get())
+            .current_cooldown_transport(
+                actor,
+                fence.game_session_id,
+                fence.connection_generation.get(),
+            )
             .then_some(house)
     }
 

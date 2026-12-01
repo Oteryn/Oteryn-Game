@@ -136,13 +136,12 @@ impl TimedRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    pub(super) fn suspended_imbuements(&self) -> Vec<String> {
+    pub(super) fn imbuement_suspended(&self, occurrence: &str) -> bool {
         self.imbuement_clocks()
             .values()
             .filter_map(|clock| clock.pending.as_ref())
             .flat_map(|checkpoint| &checkpoint.changes)
-            .map(|change| change.occurrence.clone())
-            .collect()
+            .any(|change| change.occurrence == occurrence)
     }
 
     pub(super) fn next_imbuement_revision(&self) -> u64 {

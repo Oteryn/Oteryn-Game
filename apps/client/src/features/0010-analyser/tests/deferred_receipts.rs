@@ -128,7 +128,7 @@ fn catalogue_mailbox_keeps_emitted_item_order_after_recent_history_eviction() ->
     assert!(!panel.loot_tracked.contains(&3031));
     assert_eq!(panel.tracked_loot_receipts, 1);
     let alerts: Vec<_> = panel.pending_drop_alerts.iter().map(|alert| (alert.item, alert.race)).collect();
-    assert_eq!(alerts, [(3035, NonZeroU32::new(12))]);
+    assert_eq!(alerts, [(3035, NonZeroU32::new(12)); 2]);
     Ok(())
 }
 

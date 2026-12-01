@@ -26,6 +26,16 @@ pub(super) async fn interleave(
         command_id,
         item_fence: b.item_fence,
     };
+    if matches!(case, CapacityCase::ContendedRuntime) {
+        let runtime = observer.runtime.lock().await;
+        assert_eq!(
+            timeout(Duration::from_millis(250), observer.observe_inventory_capacity(a))
+                .await
+                .map_err(|_| "capacity refresh waited for the runtime before storage")?,
+            None
+        );
+        drop(runtime);
+    }
     // Capacity is a read-only MVCC snapshot. Add a test-only predicate so a
     // holder of A's row can gate its observation, while B's pickup reads B's row.
     let character = a.item_fence.ok_or("capacity fence")?.character_id;
@@ -70,7 +80,8 @@ pub(super) async fn interleave(
             },
         );
     }
-    let refresh = observer.observe_inventory_capacity(a);
+    let refresh = timeout(Duration::from_secs(4), observer.observe_inventory_capacity(a));
+    let mut held_runtime = None;
     let drive = async {
         timeout(Duration::from_secs(2), async {
             loop {
@@ -126,6 +137,10 @@ pub(super) async fn interleave(
                         },
                     );
                 }
+                CapacityCase::ContendedRuntime => {
+                    // Keep the runtime held after SQL unblocks, until the sample finishes.
+                    held_runtime = Some(observer.runtime.lock().await);
+                }
                 CapacityCase::Suspended => return Err("unexpected capacity fixture case"),
             }
             Ok(())
@@ -137,8 +152,16 @@ pub(super) async fn interleave(
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let (capacity, interleaved) = tokio::join!(refresh, drive);
+    drop(held_runtime);
     interleaved?;
-    if matches!(case, CapacityCase::ConcurrentClockChange) {
+    let capacity = capacity.map_err(|_| "capacity refresh did not finish after storage")?;
+    if matches!(case, CapacityCase::ContendedRuntime) {
+        assert_eq!(
+            capacity, None,
+            "skip the sample when the final fence is contended"
+        );
+        assert!(observer.observe_inventory_capacity(a).await.is_some());
+    } else if matches!(case, CapacityCase::ConcurrentClockChange) {
         assert_eq!(
             capacity, None,
             "skip the staged capacity after a clock revision change"

@@ -77,6 +77,65 @@ async fn swords(harness: &Harness) -> TestResult<i64> {
     .await?)
 }
 
+async fn assert_pending_featherweight_refuses_purchase(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::durability::{item_mint::TypedDefinitionRef, item_transfer::ItemWeightLookup};
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+    use std::time::Duration;
+
+    super::item_look_fixtures::seed_main_backpack(harness, &[]).await?;
+    let checkpoint =
+        super::suspended_capacity_fixture::prepare(&harness.pool, owner, *admitted, true).await?;
+    let session = admitted.game_session_id;
+    let fence = admitted.item_fence.ok_or("Store item fence")?;
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native items")?;
+    let weights = NativeItemWeights(native);
+    let sword = weights
+        .weight_of(&TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: SWORD_ITEM.into(),
+            revision_ref: "definition-r1".into(),
+        })
+        .map_err(debug)?;
+    let (boosted, carried) = owner
+        .root
+        .read_inventory_capacity(owner.character, owner.holder, fence, None, &weights)
+        .await
+        .map_err(debug)?
+        .ok_or("fenced capacity")?;
+    let base = (boosted * 100).div_ceil(115);
+    assert!(base < carried + u64::from(sword) && carried + u64::from(sword) <= boosted);
+
+    let mut blocker = harness.pool.begin().await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
+    let request = purchase_request(80, SWORD, 25)?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:store-purchase:'||encode($1,'hex'),0))")
+        .bind(id(80).as_slice())
+        .execute(&mut *blocker)
+        .await?;
+    let buy = purchase(owner, admitted, request);
+    tokio::pin!(buy);
+    tokio::select! {
+        result = &mut buy => return Err(format!("Store reservation skipped the barrier: {result:?}").into()),
+        result = super::store_fixtures::wait_for_advisory_waiter(&harness.pool, pid) => result?,
+    }
+    // The live clock publishes before the checkpoint can obtain the occupied holder.
+    // Leave the persisted lifetime positive while the reservation decides capacity.
+    owner.seed_pending_imbuement_for_test(session, checkpoint);
+    blocker.rollback().await?;
+    let result = tokio::time::timeout(Duration::from_secs(3), &mut buy).await??;
+    assert_eq!(result.code, wire::StorePurchaseCode::OfferUnavailable);
+    Ok(())
+}
+
 fn scenario() -> TestResult {
     scenario_with_answer(Case::Normal)
 }
@@ -89,6 +148,7 @@ enum Case {
     Blessing,
     CrystalCharges,
     CrystalCapacity,
+    PendingFeatherweight,
     OldQuote,
     RemovedOffer,
     RemovedOfferAccepted,
@@ -167,6 +227,16 @@ fn store_crystal_keg_checks_capacity_before_platform_debit() -> TestResult {
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("store-crystal-capacity", || {
         scenario_with_answer(Case::CrystalCapacity)
+    })
+}
+
+#[test]
+fn store_refuses_item_if_featherweight_is_suspended_while_reservation_waits() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-pending-featherweight", || {
+        scenario_with_answer(Case::PendingFeatherweight)
     })
 }
 
@@ -905,6 +975,20 @@ fn scenario_with_answer(case: Case) -> TestResult {
             }
             assert_eq!(ledger.lock().expect("ledger").debits, [25]);
             assert_eq!(swords(&harness).await?, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+
+        if matches!(case, Case::PendingFeatherweight) {
+            assert_pending_featherweight_refuses_purchase(&harness, &owner, &mut admitted).await?;
+            assert!(ledger.lock().map_err(debug)?.debits.is_empty());
+            assert_eq!(
+                count(&harness, "SELECT count(*) FROM store_purchase_requests").await?,
+                0
+            );
+            assert_eq!(swords(&harness).await?, 0);
             drop(owner);
             drop(authority);
             drop(seal);

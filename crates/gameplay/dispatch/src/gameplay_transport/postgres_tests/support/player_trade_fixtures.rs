@@ -50,6 +50,7 @@ pub(super) enum CapacityCase {
     Suspended,
     ConcurrentPickup,
     ConcurrentClockChange,
+    ContendedRuntime,
 }
 
 pub(super) fn run_capacity_interleaving(case: CapacityCase) -> TestResult {
@@ -436,7 +437,12 @@ async fn scenario(
         }
     }
 
-    if let Some(case @ (CapacityCase::ConcurrentPickup | CapacityCase::ConcurrentClockChange)) = capacity_case {
+    if let Some(
+        case @ (CapacityCase::ConcurrentPickup
+        | CapacityCase::ConcurrentClockChange
+        | CapacityCase::ContendedRuntime),
+    ) = capacity_case
+    {
         // Separate fixture holders isolate the Channel lock from the production
         // root's single-holder admission policy.
         let reader = crate::durability::DurabilityRoot::connect_test_runtime(&h.database.url)?;

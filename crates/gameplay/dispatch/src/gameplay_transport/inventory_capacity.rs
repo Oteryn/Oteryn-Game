@@ -2,6 +2,8 @@
 //! capacity and weights item moves check against.
 use super::item_ref_admission::NativeItemWeights;
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use oteryn_protocol_oteryn::inventory_capacity::{
     CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
 };
@@ -30,6 +32,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then_some(*admitted.channel_id.as_bytes())
     }
 
+    fn try_capacity_fence_scope(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+    ) -> Option<bool> {
+        let house = Self::imbuement_runtime_fence_scope(runtime, actor, fence)?;
+        self.states
+            .spell_states
+            .try_lock()
+            .ok()?
+            .current_cooldown_transport(
+                actor,
+                fence.game_session_id,
+                fence.connection_generation.get(),
+            )
+            .then_some(house)
+    }
+
     pub(super) async fn observe_own_capacity(
         &self,
         admitted: AdmittedSession,
@@ -50,10 +71,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let native = self.active_generation?.native_gameplay()?;
         let actor = admitted.runtime_actor?;
         let timed = &self.states.timed_items;
-        // The advisory read can wait on storage while other actors use their clocks.
+        // An advisory sample can skip contention, and its SQL read holds neither guard.
         let (house, revision, weights) = {
-            let runtime = self.runtime.lock().await;
-            let house = self.imbuement_fence_scope(&runtime, actor, fence).await?;
+            let runtime = self.runtime.try_lock().ok()?;
+            let house = self.try_capacity_fence_scope(&runtime, actor, fence)?;
             let clocks = timed.imbuement_clocks();
             let clock = clocks.get(&fence.game_session_id);
             let weights = NativeItemWeights(native)
@@ -67,8 +88,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_inventory_capacity(self.character, self.holder, fence, house_origin, &weights)
             .await
             .ok()??;
-        let runtime = self.runtime.lock().await;
-        if self.imbuement_fence_scope(&runtime, actor, fence).await? != house {
+        let runtime = self.runtime.try_lock().ok()?;
+        if self.try_capacity_fence_scope(&runtime, actor, fence)? != house {
             return None;
         }
         let clocks = timed.imbuement_clocks();
