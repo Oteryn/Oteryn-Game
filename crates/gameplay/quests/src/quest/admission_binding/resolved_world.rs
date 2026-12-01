@@ -184,12 +184,13 @@ mod tests {
         for route in door_routes {
             assert!(base.iter().any(|callback| route["key"] == callback.key));
         }
-        // Published callbacks add both Bigfoot Gnomebase portals and the Marapur north-temple ramp.
-        assert_eq!(base.len(), 1_680);
-        // The admitted map-use and step-in callbacks returned by the authored bindings.
-        assert_eq!(bindings.world_callbacks().count(), 135);
+        // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
+        // also publishes train 9's skull pickup and twelve Unnatural Selection viewpoints.
+        assert_eq!(base.len(), 1_693);
+        // The authored bindings also admit train 9's two Temporal Tides lion statues.
+        assert_eq!(bindings.world_callbacks().count(), 137);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_815);
+        assert_eq!(callbacks.len(), 1_830);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

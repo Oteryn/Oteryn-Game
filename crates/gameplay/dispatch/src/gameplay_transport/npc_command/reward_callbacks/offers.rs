@@ -4,8 +4,9 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-// Bound the full catalogue, including any test fixture overlay.
-const MAX_OFFERS: usize = 750;
+// The 757 published offers include the Shaman and Unnatural Selection shards.
+// Leave room for the test fixture overlay while bounding the full catalogue.
+const MAX_OFFERS: usize = 768;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[
