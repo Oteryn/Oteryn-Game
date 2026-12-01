@@ -38,7 +38,7 @@ async fn convert(
     atelier: &serde_json::Value,
 ) -> Result<GemVessels, sqlx::Error> {
     let converted: serde_json::Value =
-        sqlx::query_scalar("SELECT game_wheel_gem_vessels_from_legacy($1, $2)")
+        sqlx::query_scalar("SELECT game_wheel_winter_vessels(game_wheel_gem_vessels_from_legacy($1, $2))")
             .bind(serde_json::to_value(cells).map_err(|e| sqlx::Error::Decode(Box::new(e)))?)
             .bind(atelier)
             .fetch_one(&h.pool)
@@ -94,6 +94,13 @@ fn gem_vessel_migration_converts_legacy_domain_cells_like_the_server() -> TestRe
         assert!(refused(
             convert(&h, [Some(gem(1)), Some(gem(1)), None, None], &atelier).await
         ));
+        let full = (1..=12_u8).map(gem).collect::<Vec<_>>();
+        let migrated: serde_json::Value = sqlx::query_scalar("SELECT game_wheel_winter_vessels($1)")
+            .bind(serde_json::to_value(&full)?)
+            .fetch_one(&h.pool).await?;
+        // Three old slot classes, in original occupancy order. Excess Lesser/Regular
+        // gems leave the equipment vector and remain in the untouched Atelier inventory.
+        assert_eq!(migrated, serde_json::to_value([1, 2, 3, 4, 6, 5, 9, 12].map(gem))?);
         let (default, slots): (String, String) = sqlx::query_as(
             "SELECT (SELECT column_default FROM information_schema.columns
                       WHERE table_name='game_character_wheel_receipts'
@@ -103,8 +110,8 @@ fn gem_vessel_migration_converts_legacy_domain_cells_like_the_server() -> TestRe
         )
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(default.matches("null").count(), 12, "new receipts default to empty slots");
-        assert!(slots.contains("12"));
+        assert_eq!(default.matches("null").count(), 8, "new receipts default to empty slots");
+        assert!(slots.contains("8"));
         h.cleanup().await
     })
 }

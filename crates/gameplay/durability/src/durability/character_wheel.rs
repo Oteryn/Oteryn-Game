@@ -447,7 +447,7 @@ impl DurabilityRoot {
                                 gem,
                             ) {
                                 Some(vessels) => Some(vessels),
-                                None => return Ok(Err(CharacterProgressionError::InvalidInput)),
+                                None => return refuse(WheelRefusal::RulesetNotCurrent),
                             }
                         }
                         // A vector that cannot be placed into the ordered slots is a rule
