@@ -116,9 +116,7 @@ fn check_weapon_skill_damage(name: &str, aimed: bool, immune: Option<&str>) {
     let mut expected_damage = Vec::new();
     let weapons: &[_] = if name == "Shield Slam" {
         &[(3420, 0, 0)]
-    } else if equipment_attack {
-        &[(3264, 14, 0)]
-    } else if immune == Some("physical") {
+    } else if equipment_attack || immune == Some("physical") {
         &[(3264, 14, 0)]
     } else if converted {
         &[(53213, 60, 54)]
