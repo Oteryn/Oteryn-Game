@@ -49,8 +49,16 @@ impl PlayLink {
             .clone()
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn analyser_catalogue_progress(&self) -> Option<(usize, u32)> {
-        oteryn_client_ui::analyser::protocol::catalogue_progress(&lock(&self.mailbox).analyser)
+    pub(crate) fn analyser_catalogue_progress(&self) -> Option<(usize, usize, Option<u32>)> {
+        use oteryn_client_ui::analyser::protocol::{catalogue_progress, needs_supply_quotes};
+
+        let mailbox = lock(&self.mailbox);
+        let panel = &mailbox.analyser;
+        let next = catalogue_progress(panel).map(|(_, item)| item);
+        if next.is_none() && !(panel.open && needs_supply_quotes(panel)) {
+            return None;
+        }
+        Some((panel.item_info.len(), panel.supply_quotes.len(), next))
     }
 
     #[cfg(bevy_shell)]

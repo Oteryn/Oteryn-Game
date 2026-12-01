@@ -7,6 +7,9 @@ pub const MAX_ITEMS: usize = 16;
 pub const MAX_NAME_BYTES: usize = 120;
 pub const MAX_REPLY_BYTES: usize = 1 + MAX_ITEMS * (4 + 2 + MAX_NAME_BYTES + 8);
 
+// Optional npc_sell_price field on the NPC price request's count byte.
+const NPC_SELL_PRICE: u8 = 0x80;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemInfo {
     pub item_type: u32,
@@ -33,7 +36,24 @@ pub fn encode_request(ids: &[u32]) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 pub fn decode_request(bytes: &[u8]) -> Result<Vec<u32>, &'static str> {
-    let count = usize::from(*bytes.first().ok_or("missing count")?);
+    decode_item_refs(bytes, *bytes.first().ok_or("missing count")?)
+}
+
+/// Select NPC sell-to-player quotes for supplies. The reply uses `decode_npc_prices`.
+pub fn encode_npc_sell_price_request(ids: &[u32]) -> Result<Vec<u8>, &'static str> {
+    let mut bytes = encode_request(ids)?;
+    bytes[0] |= NPC_SELL_PRICE;
+    Ok(bytes)
+}
+
+pub fn decode_npc_price_request(bytes: &[u8]) -> Result<(Vec<u32>, bool), &'static str> {
+    let header = *bytes.first().ok_or("missing count")?;
+    let ids = decode_item_refs(bytes, header & !NPC_SELL_PRICE)?;
+    Ok((ids, header & NPC_SELL_PRICE != 0))
+}
+
+fn decode_item_refs(bytes: &[u8], count: u8) -> Result<Vec<u32>, &'static str> {
+    let count = usize::from(count);
     if count == 0 || count > MAX_ITEMS || bytes.len() != 1 + count * 4 {
         return Err("invalid analyser item query size");
     }

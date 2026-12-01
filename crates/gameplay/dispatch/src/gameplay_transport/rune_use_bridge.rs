@@ -188,6 +188,25 @@ fn target(
     if position.is_some_and(|p| p.floor != caster.position().floor) {
         return Err(UseDisposition::TargetIllegal);
     }
+    let damage_to_player = selects_player_for_damage(spell);
+    if damage_to_player
+        && original.use_with.is_none()
+        && let (Some(target), Some(profile)) = (position, spell.authored.as_ref())
+    {
+        use oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::{
+            PositionRefusal, reach_refusal,
+        };
+        let from = caster.position();
+        match reach_refusal(
+            profile,
+            (from.x, from.y, from.floor),
+            (target.x, target.y, target.floor),
+        ) {
+            Some(PositionRefusal::Range) => return Err(UseDisposition::TooFar),
+            Some(PositionRefusal::Spatial) => return Err(UseDisposition::TargetIllegal),
+            None => (),
+        }
+    }
     // Crystal 201189f8 Actions::useItemEx checks reach before resolving its target.
     let damage_to_player = selects_player_for_damage(spell);
     if damage_to_player

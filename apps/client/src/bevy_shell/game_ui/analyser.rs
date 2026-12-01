@@ -60,7 +60,8 @@ fn refresh(
 struct IdentityProgress {
     generation: u64,
     resolved: usize,
-    next: u32,
+    quoted: usize,
+    next: Option<u32>,
 }
 
 fn resolve_items(
@@ -73,12 +74,13 @@ fn resolve_items(
         *previous = None;
         return;
     };
-    let Some((resolved, next)) = play.link.analyser_catalogue_progress() else {
+    let Some((resolved, quoted, next)) = play.link.analyser_catalogue_progress() else {
         return;
     };
     let progress = IdentityProgress {
         generation: owner.generation(),
         resolved,
+        quoted,
         next,
     };
     if previous.as_ref() != Some(&progress) || time.elapsed() >= *retry_at {

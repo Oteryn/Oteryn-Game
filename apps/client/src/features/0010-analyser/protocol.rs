@@ -18,7 +18,8 @@ impl Outbox {
         result: &oteryn_session::GatedCommandResult,
     ) {
         use oteryn_session::{
-            analyser_catalogue::COMMAND_TYPE_ANALYSER_NPC_PRICES, analyser_party::*,
+            analyser_catalogue::{COMMAND_TYPE_ANALYSER_NPC_PRICES, decode_npc_price_request},
+            analyser_party::*,
         };
         match command.kind {
             734 => self.analyser_catalogue_result(result),
@@ -32,6 +33,14 @@ impl Outbox {
                     &mut lock(&self.0).analyser,
                     result,
                 )
+            }
+            COMMAND_TYPE_ANALYSER_NPC_PRICES
+                if matches!(decode_npc_price_request(&command.payload), Ok((_, true))) =>
+            {
+                oteryn_client_ui::analyser::protocol::supply_quote_result(
+                    &mut lock(&self.0).analyser,
+                    result,
+                );
             }
             COMMAND_TYPE_ANALYSER_NPC_PRICES => {
                 oteryn_client_ui::analyser::protocol::npc_prices_result(
@@ -83,6 +92,7 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         mailbox.analyser = oteryn_client_ui::analyser::Panel {
             selected,
+            supply_quotes_selected: capabilities.npc_prices,
             capabilities,
             ..Default::default()
         };

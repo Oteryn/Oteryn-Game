@@ -8,15 +8,16 @@
       6360
     ],
     "direction": "client_to_server",
-    "capability": 599,
-    "entry": "gated_command.rs::gated_command",
-    "entry_owner": "session",
     "not_applicable": {
-      "state": "The 0010-analyser panel retains the confirmed reply.",
-      "protocol": "The negotiated analyser codec uses the Session gated command path.",
-      "view": "Rendered in the existing 0010-analyser window.",
-      "input": "The existing 0010-analyser feature owns native input.",
-      "settings": "Connection-local analyser controls."
-    }
+      "state": "The analyser retains supply and loot quotes for the active generation.",
+      "protocol": "The analyser handles sell and loot quotes via the session gated command path.",
+      "view": "The existing analyser reports use these quotes.",
+      "input": "The analyser owns native resolution and NPC price controls.",
+      "settings": "This read-only capability adds no settings."
+    },
+    "capability": 599,
+    "entry_owner": "native",
+    "entry": "features/0010-analyser/input.rs::resolve_items",
+    "test": "play/tests_marker_scope/wire_handoff/analyser_supply.rs::analyser_supply_usage_requests_npc_sell_quotes_through_play"
   }
 ]

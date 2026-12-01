@@ -66,6 +66,11 @@ pub struct Panel {
     pub omitted_drops: u64,
     pub supply: std::collections::BTreeMap<u32, ItemStats>,
     pub supply_prices: std::collections::BTreeMap<u32, u64>,
+    pub supply_quotes_selected: bool,
+    pub supply_quotes: std::collections::BTreeMap<u32, Option<u64>>,
+    pub supply_quote_pending: Vec<u32>,
+    pub supply_quote_retry_at: Option<std::time::Instant>,
+    pub supply_quote_refusals: u8,
     pub omitted_supplies: u64,
     pub item_info: std::collections::BTreeMap<u32, oteryn_client_runtime::analyser::ItemInfo>,
     pub catalogue_pending: Vec<u32>,
@@ -189,3 +194,7 @@ impl Tool {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "state/pending_drops.rs"]
+mod pending_drops;

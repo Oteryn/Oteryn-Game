@@ -163,7 +163,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if record.id != Some(trade_id) {
                     return Some(ResultCode::Stale.into());
                 }
-                self.trade_accept(&permit, &runtime, admitted, command, record, now)
+                self.trade_accept(&permit, runtime, admitted, command, record, now)
                     .await
             }
             Intent::Look {
@@ -440,7 +440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn trade_accept(
         &self,
         permit: &SpellLanePermit,
-        runtime: &ChannelRuntimeV1,
+        runtime: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
         admitted: AdmittedSession,
         command: CommandRef,
         mut record: Record,
@@ -460,13 +460,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Err(ResultCode::Stale.into());
             }
-            self.trade_pair(permit, runtime, &lives, command).await?;
+            self.trade_pair(permit, &runtime, &lives, command).await?;
             let fences = self.trade_fences(&lives).await?;
             self.trade_unchanged(&record, fences).await?;
             let pair = record.pair.ok_or(ResultCode::Stale)?;
             let native = self
                 .active_generation
-                .and_then(|g| g.native_gameplay())
+                .and_then(|generation| generation.native_gameplay())
                 .ok_or_else(|| {
                     CheckError::Caused(CommandOutcome::rejected("native_gameplay_missing"))
                 })?;
@@ -524,6 +524,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await;
         let (fences, leaves, pair, progression) = match preflight {
             Ok(v) => v,
+            Err(reason) if reason.cause == "retry_budget_exhausted" => {
+                return Some(ResultCode::PartnerBusy.into());
+            }
             Err(reason) => {
                 self.states
                     .player_trades
@@ -533,6 +536,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .close(&record, reason.code)?;
                 return Some(reason);
             }
+        };
+        let states = self.states.spell_states.lock().await;
+        if !self.states.command_ingress.pending(command)
+            || lives.iter().any(|live| {
+                !super::super::battle_instinct_status::actor_is_current(&runtime, live.admitted)
+                    || states.is_dead(live.actor)
+                    || states.has_pending_spell_commit(live.actor, live.admitted.game_session_id)
+            })
+        {
+            return Some(ResultCode::Stale.into());
+        }
+        let pair_id = record.id?;
+        let accepted_commands = record.accepts.each_ref().map(|participant| {
+            participant.as_ref().map(|participant| participant.command)
+        });
+        let publish = |updated: &Record| {
+            let mut book = self.states.player_trades.0.lock().ok()?;
+            let current = book.record_ref(admitted.game_session_id)?;
+            if current.id != Some(pair_id)
+                || current.accepts.each_ref().map(|participant| {
+                    participant.as_ref().map(|participant| participant.command)
+                }) != accepted_commands
+                || current.staged.is_some()
+                || current.request.is_some()
+                || lives.iter().any(|expected| {
+                    book.live.get(&expected.admitted.game_session_id).is_none_or(|live| {
+                        live.actor != expected.actor
+                            || live.admitted.item_fence != expected.admitted.item_fence
+                    })
+                })
+            {
+                return None;
+            }
+            book.publish(updated)
         };
         if record.accepts[side].is_some() {
             return Some(ResultCode::Accepted.into());
@@ -550,7 +587,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Accept::First => {
                 // Installed only in CommandIngress::terminalize's mutation closure.
                 record.staged = Some((side, participant));
-                self.states.player_trades.0.lock().ok()?.publish(&record)?;
+                if publish(&record).is_none() {
+                    return Some(ResultCode::Stale.into());
+                }
                 Some(ResultCode::Accepted.into())
             }
             Accept::Repeated => Some(ResultCode::Accepted.into()),
@@ -584,9 +623,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 record.accepts[side] = Some(request.participants[1].clone());
                 record.request = Some(request.clone());
-                self.states.player_trades.0.lock().ok()?.publish(&record)?;
+                if publish(&record).is_none() {
+                    return Some(ResultCode::Stale.into());
+                }
                 // Freeze in the owner before the first storage await. Cancellation leaves
                 // both actor indexes and the identical request available to the lane resolver.
+                drop(states);
+                drop(runtime);
                 let native = self.active_generation?.native_gameplay()?;
                 let verdict = self
                     .root
@@ -647,7 +690,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(request) = record.request.clone() else {
             return Err(DurabilityError::Unavailable);
         };
-        let _runtime = self.runtime.lock().await;
         let verdict = match self
             .root
             .reconcile_player_trade(self.character, request.clone())

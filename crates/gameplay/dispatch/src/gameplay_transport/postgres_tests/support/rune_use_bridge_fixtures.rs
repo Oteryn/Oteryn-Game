@@ -467,6 +467,18 @@ async fn client_cast(
                             command_id += 1;
                         }
                         move_rune_actor(owner, opponent, VICTIM).await?;
+                        if target == OffensiveTarget::Vertical {
+                            assert!(
+                                owner.runtime.lock().await.positioned_actor_census()
+                                    .map_err(debug)?.iter().all(|(_, at, _)| at.position() != distant),
+                                "out-of-range tile must be empty",
+                            );
+                            send_use(
+                                client, command_id, &tile_intent,
+                                Expected::Result(UseDisposition::TooFar),
+                            ).await?;
+                            command_id += 1;
+                        }
                         move_rune_actor(owner, actor, CASTER).await?;
                     }
                     OffensiveTarget::Stack | OffensiveTarget::HiddenStack => {
