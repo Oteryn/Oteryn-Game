@@ -798,6 +798,58 @@ mod world_access;
 mod writer;
 use storage::*;
 
+/// Complete the personal journal from a qualified native catch under the craft root lock.
+pub(super) async fn credit_variant_fishing(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    command: CommandRef,
+    credit: &super::item_craft::FishingQuestCredit,
+) -> StoredResult<()> {
+    use oteryn_gameplay_quests::quest::{QuestComparison, QuestEffect, QuestEffectKind, QuestTransition};
+    let site = credit.site;
+    let id = character.as_bytes().as_slice();
+    let revision: Option<String> = sqlx::query_scalar(
+        "SELECT r.character_revision::text FROM game_character_roots r
+         WHERE r.character_id=encode($1,'hex')::uuid
+           AND NOT EXISTS (SELECT 1 FROM game_character_quest_states q
+                           WHERE q.character_id=r.character_id AND q.quest_key=$2)",
+    ).bind(id).bind(site.quest).fetch_optional(&mut **tx).await?;
+    let Some(revision) = revision else { return Ok(()); };
+    if !capacity::new_state_fits(tx, character).await?
+        || !capacity::tracks_fit(tx, character, &[site.track], 0).await?
+    {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    let transition = QuestTransition {
+        key: site.transition.into(),
+        quest: site.quest.into(),
+        effects: vec![QuestEffect {
+            track: site.track.into(),
+            from: QuestComparison::Eq(0),
+            effect: QuestEffectKind::Add(1),
+        }],
+        completes: true,
+        experience: None,
+        world_change: None,
+    };
+    let request = QuestTransitionRequest {
+        transition_key: transition.key.clone(),
+        cause: QuestCause::Command(command),
+    };
+    persist::persist(tx, persist::QuestWrite {
+        character,
+        root_revision: revision.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
+        request: &request,
+        transition: &transition,
+        pin: &credit.pin,
+        hash: &credit.hash,
+        changes: &[QuestTrackChange { track: site.track.into(), before: 0, after: 1 }],
+        binding: &request_binding(character, &request),
+        state_exists: false,
+    }).await?;
+    Ok(())
+}
+
 /// Credit an in-order Postman passage under the paid travel owner's Character root lock.
 pub(super) async fn credit_postman_passage(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,

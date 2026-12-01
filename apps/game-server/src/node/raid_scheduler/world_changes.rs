@@ -8,6 +8,7 @@ use oteryn_gameplay_durability::durability::world_event::changes::counters::{
     self, SpectatorQualification,
 };
 use oteryn_gameplay_entities::carrier::WorldSpawnProjection;
+use oteryn_gameplay_world_change::counter::ordered_use::{State, mummy};
 use oteryn_gameplay_world_change::counter::{PERSONAL_PHASE_GATES, PersonalPhaseGate};
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
 
@@ -16,6 +17,7 @@ mod escort;
 pub(in crate::node) fn project(
     runtime: &mut ChannelRuntimeV1,
     day: &DailyWorldChanges,
+    ordered: State,
 ) -> Result<(), crate::foundation::CarrierError> {
     runtime.install_world_event_leech(day.lightbearer_reward_until_ms)?;
     if !day.world_counters {
@@ -65,7 +67,35 @@ pub(in crate::node) fn project(
             );
         }
     }
+    let mummy = mummy::bindings().ok_or(crate::foundation::CarrierError::InvalidSpawnDefinition)?;
+    let mummy_generation = day
+        .reset_epoch
+        .checked_add(1)
+        .ok_or(crate::foundation::CarrierError::InvalidSpawnDefinition)?;
+    for (home, key) in mummy.homes() {
+        if mummy
+            .death(home, key)
+            .is_some_and(|member| mummy::active_spawn(ordered, member))
+            && !profiles.contains_key(key)
+        {
+            let policy = runtime.companion_policy(key)?;
+            profiles.insert(key, (policy.maximum_health, false));
+        }
+    }
     runtime.project_world_spawn_cohorts(|base, at, cohort| {
+        if cohort.is_some_and(|(key, _)| key == mummy::KEY) {
+            let member = mummy.death((at.x, at.y, at.floor), base)?;
+            let creature = profiles
+                .get(base)
+                .filter(|_| mummy::active_spawn(ordered, member))
+                .map(|&(health, blocked)| (base.to_owned(), health, blocked));
+            return Some(WorldSpawnProjection {
+                change_key: mummy::KEY.to_owned(),
+                generation: mummy_generation,
+                creature,
+            });
+        }
+
         if let Some((key, _)) = cohort.filter(|(key, _)| key.starts_with("their_masters_voice.")) {
             let home = (at.x, at.y, at.floor);
             let target = if key == "their_masters_voice.mage" {
@@ -253,7 +283,7 @@ pub(super) async fn observe(
                     .map(|player| player.character)
                     .collect())
             },
-            |context, day, qualified| {
+            |context, day, qualified, ordered_use| {
                 let mut runtime = context
                     .0
                     .try_lock()
@@ -273,7 +303,17 @@ pub(super) async fn observe(
                         }
                     }
                 }
-                project(&mut runtime, day).map_err(|_| DurabilityError::Unavailable)?;
+                if let Some(map) = context.1
+                    && !map.facts.project_mummy_objects(
+                        map.overlay.base(),
+                        ordered_use.state,
+                        ordered_use.now_ms,
+                    )
+                {
+                    return Err(crate::durability::DurabilityError::InvalidStoredState);
+                }
+                project(&mut runtime, day, ordered_use.state)
+                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                 if let Some(map) = context.1 {
                     project_map(map, day)?;
                     if let Some(book) = context.3 {

@@ -4,6 +4,7 @@ pub mod benevola;
 pub(crate) mod breach;
 mod fire_earth;
 pub(crate) mod fire_feathered;
+pub mod ordered_use;
 pub(super) mod shared_objects;
 pub(crate) mod shared_progress;
 
@@ -538,6 +539,7 @@ impl DurabilityRoot {
             &mut C,
             &DailyWorldChanges,
             &SpectatorQualification,
+            ordered_use::Projection,
         ) -> Result<(), DurabilityError>,
     ) -> Result<bool, DurabilityError> {
         let recovery = authority
@@ -600,7 +602,11 @@ impl DurabilityRoot {
                             .await?;
                         }
                     }
-                    project(context, &day, &qualified)?;
+                    let ordered_use = ordered_use::Projection {
+                        state: ordered_use::projection(&mut tx, scope, epoch).await?,
+                        now_ms: now,
+                    };
+                    project(context, &day, &qualified, ordered_use)?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(true)
                 })

@@ -21,10 +21,11 @@ pub(super) async fn legacy(
     admitted: &mut AdmittedSession,
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
+    npc: &str,
 ) -> TestResult {
     use super::classic_quests_fixtures::{install, progress, talk};
     const LEGACY_TRACK: &str = "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit";
-    let [king] = install(owner, admitted, ["oteryn:npc.king_tibianus"]).await?;
+    let [king] = install(owner, admitted, [npc]).await?;
     sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING")
         .execute(&h.pool).await?;
     seed_bank(h).await?;
@@ -53,6 +54,24 @@ pub(super) async fn legacy(
     assert_eq!(amount, 1_000_000_000);
     assert_eq!(bank(h).await?, 0);
     assert_eq!(money(h).await?, 0);
+    let fence = admitted.item_fence.ok_or("current memorial reader fence")?;
+    let names = owner.root.quest_memorial_names(
+        owner.holder, fence, "oteryn:quest.golden_outfits_quest".into(),
+    ).await?;
+    let name: String = sqlx::query_scalar("SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    let kit_targets: Vec<String> = sqlx::query_scalar(
+        "SELECT game_house_quest_furniture_target(l.item_instance_id)
+         FROM game_reward_claim_inbox_mint_lines l
+         JOIN game_reward_claim_inbox_mint_receipts r USING(transaction_id)
+         WHERE r.character_id=encode($1,'hex')::uuid
+           AND l.definition_production_key='oteryn:item.tibia.i23398'",
+    )
+    .bind(id(41).as_slice())
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(kit_targets, ["oteryn:item.tibia.i31500"]);
+    assert_eq!(names, [name]);
     Ok(())
 }
 

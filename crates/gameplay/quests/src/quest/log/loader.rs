@@ -186,6 +186,15 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    if let Some(journal) =
+        super::super::world_callbacks::event_minigames::orcsoberfest_journal(lowered.catalogue())
+    {
+        entries.push(journal);
+    }
+    if let Some(journal) = nomads_camp_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     let costume_journal = super::super::hive_access::costume_journal();
     if lowered
         .catalogue()
@@ -210,6 +219,54 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn nomads_camp_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let track = "oteryn:quest-progress/nomads_mini/stage";
+    lowered.catalogue().track(track)?;
+    let title = "Nomads Mini World Change";
+    Some(QuestLogQuest {
+        key: "oteryn:quest.authored.nomads_mini_world_change".into(),
+        title: title.into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.into(), 0)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Nomad Supply Caches".into(),
+            track: track.into(),
+            start_value: 0,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        0,
+                        "Open the ham cache at the camp northeast of Ancient Ruins Tomb.",
+                    ),
+                    (
+                        1,
+                        "Find the camp northeast of Shadow Tomb when it is active.",
+                    ),
+                    (
+                        2,
+                        "Open the fish cache at the camp northeast of Shadow Tomb.",
+                    ),
+                    (
+                        3,
+                        "Find the camp south of Ancient Ruins Tomb when it is active.",
+                    ),
+                    (
+                        4,
+                        "Open the fur bag cache at the camp south of Ancient Ruins Tomb.",
+                    ),
+                    (5, "You recovered supplies from all three Nomad camps."),
+                ]
+                .into_iter()
+                .map(|(stage, text)| (stage, super::JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
     })
 }
 

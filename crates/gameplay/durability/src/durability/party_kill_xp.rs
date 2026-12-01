@@ -317,6 +317,20 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
             input.died_at_unix_ms,
         )
         .await?;
+    use super::world_event::competition::{colours_winner, colours_xp_percent};
+    let colours = if input.died_at_unix_ms == 0 {
+        None
+    } else {
+        let at_ms = i64::try_from(input.died_at_unix_ms)
+            .map_err(|_| CharacterProgressionError::InvalidInput)?;
+        colours_winner(tx, scope.runtime_scope().world_id(), at_ms).await?
+    };
+    let bewitched_percent = super::world_event::rounds::bewitched_xp_percent(
+        tx,
+        scope.runtime_scope().world_id(),
+        input.died_at_unix_ms,
+    )
+    .await?;
     let lightbearer_bonus = input.shared
         && super::world_event::timed_objects::status(
             tx,
@@ -409,12 +423,23 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
         use oteryn_gameplay_characters::hunting_experience::{
             hunting_experience, hunting_experience_for_shares,
         };
-        let world_bonus = (if cake_applied { neutral / 2 } else { 0 })
-            + (if lightbearer_bonus && member.shared {
+        let colours_percent = colours_xp_percent(colours, member.shared, &input.creature);
+        let percent_bonus = |percent| {
+            i64::try_from(i128::from(neutral) * i128::from(percent) / 100)
+                .map_err(|_| CharacterProgressionError::InvalidInput)
+        };
+        let cake = if cake_applied { neutral / 2 } else { 0 };
+        let bewitched = percent_bonus(bewitched_percent)?;
+        let colours = percent_bonus(colours_percent)?;
+        let world_bonus = cake
+            .checked_add(if lightbearer_bonus && member.shared {
                 neutral / 10
             } else {
                 0
-            });
+            })
+            .and_then(|bonus| bonus.checked_add(bewitched))
+            .and_then(|bonus| bonus.checked_add(colours))
+            .ok_or(CharacterProgressionError::InvalidInput)?;
         let amount = if event_xp_rate == NEUTRAL_RATE {
             hunting_experience(
                 raw.checked_add(world_bonus)
@@ -453,7 +478,13 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
                     member.party_id,
                     member.party_revision,
                     member.shared,
-                    (cake_applied, event_xp_rate, neutral),
+                    (
+                        cake_applied,
+                        event_xp_rate,
+                        neutral,
+                        bewitched_percent,
+                        colours_percent,
+                    ),
                 )),
             )
             .await??;
@@ -486,7 +517,13 @@ fn hunting_binding(
     party_id: Option<[u8; 16]>,
     party_revision: Option<u64>,
     shared: bool,
-    (cake_applied, event_xp_rate, event_neutral_share): (bool, u32, i64),
+    (cake_applied, event_xp_rate, event_neutral_share, bewitched_percent, colours_percent): (
+        bool,
+        u32,
+        i64,
+        i64,
+        i64,
+    ),
 ) -> [u8; 32] {
     let mut binding = Vec::new();
     binding.extend_from_slice(death);
@@ -507,10 +544,18 @@ fn hunting_binding(
     if cake_applied {
         binding.extend_from_slice(b"cake-world-bonus");
     }
+    if bewitched_percent > 0 {
+        binding.extend_from_slice(b"bewitched-world-bonus");
+        binding.extend_from_slice(&bewitched_percent.to_be_bytes());
+    }
     if event_xp_rate != oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE {
         binding.extend_from_slice(b"scheduled-xp-rate");
         binding.extend_from_slice(&event_xp_rate.to_be_bytes());
         binding.extend_from_slice(&event_neutral_share.to_be_bytes());
+    }
+    if colours_percent != 0 {
+        binding.extend_from_slice(b"colours-world-bonus");
+        binding.extend_from_slice(&colours_percent.to_be_bytes());
     }
     Sha256::digest(binding).into()
 }

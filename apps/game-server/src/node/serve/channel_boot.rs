@@ -95,7 +95,8 @@ pub(super) async fn prepare_channel(
         .map(|checked| {
             let checked = daily_world_changes::bind_layers(checked, &daily)
                 .map_err(BootError::WorldBundle)?;
-            let checked = daily_world_changes::prepare_map(checked, material.world, &daily);
+            let checked = daily_world_changes::prepare_map(checked, material.world, &daily)
+                .map_err(BootError::WorldBundle)?;
             boot_bundle_world(checked, material.world, material.channel, gameplay)
         })
         .transpose()?;
@@ -346,6 +347,15 @@ pub(super) async fn prepare_channel(
         )
         .map_err(|_| BootError::Readiness("world change map projection"))?;
     }
+    if let Some(world) = &bundle
+        && let Some(now) = crate::world_clock::now_utc_ms()
+    {
+        crate::world_clock::WorldClockSource::new(
+            crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
+        )
+        .project_light_period(world.base(), world.facts(), now)
+        .map_err(|_| BootError::Readiness("light-period map projection"))?;
+    }
     let daily_items = daily_world_changes::apply_items(bundle.as_ref(), &daily);
     event(&format!(
         "event=daily_world_change reset_epoch={} thawing={} their_masters_voice={} \
@@ -425,8 +435,12 @@ pub(super) async fn prepare_channel(
             (realized, u64::from(realized > 0))
         }
     };
-    crate::node::raid_scheduler::world_changes::project(&mut channel_runtime, &daily)
-        .map_err(|_| BootError::Readiness("world change spawn projection"))?;
+    crate::node::raid_scheduler::world_changes::project(
+        &mut channel_runtime,
+        &daily,
+        Default::default(),
+    )
+    .map_err(|_| BootError::Readiness("world change spawn projection"))?;
     event(&format!(
         "event=creature_spawns state=realized spawned_monsters={spawned_monsters} windows={spawn_windows}"
     ));
@@ -463,6 +477,8 @@ pub(super) async fn prepare_channel(
 pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
         reset_epoch: 0,
+        encounters: 0,
+        nomads: None,
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
         nightmare_isles: "nightmare_isle/ankrahmun-north",
@@ -472,6 +488,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         oriental_trader: None,
         grimvale_full_moon: false,
         flower_month: false,
+        seasonal_hatch_date: None,
         down_the_drain: None,
         stampede: false,
         lake_state: Default::default(),
@@ -479,6 +496,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         dog_lady: false,
         noodles_state: None,
         fire_from_the_earth: false,
+        river_flowing: None,
         world_counters: false,
         thornfire_stage: 0,
         swamp_fever: None,

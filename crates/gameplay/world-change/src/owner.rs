@@ -1,11 +1,13 @@
 //! Shared rules for the existing reset/event owner. Channel effects remain in map/daily.
 pub mod civic;
-
-use crate::daily::DailyWorldChanges;
 use serde::Deserialize;
 use std::sync::OnceLock;
 pub mod creature_cycle;
+pub mod encounters;
 pub mod seasonal;
+pub mod timed_hatch;
+
+use crate::daily::DailyWorldChanges;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
@@ -240,6 +242,9 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
     if day.reset_epoch == 0 {
         return false;
     }
+    if let Some(camp) = key.strip_prefix("nomads/") {
+        return day.nomads.is_some_and(|selected| selected.key() == camp);
+    }
     if let Some((key, creature)) = key.split_once("_population_") {
         return day
             .spirit_grounds_binding()
@@ -275,13 +280,21 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
             _ => (1..=3).contains(&day.counter_stages[kind.index()]),
         };
     }
+    if let Some(encounter) = encounters::definitions()
+        .iter()
+        .find(|entry| entry.key == key)
+    {
+        return encounter.is_open(day.encounters);
+    }
     match key {
+        "nomads" => day.nomads.is_some(),
         "spirit_grounds" => day.spirit_grounds_binding().is_some(),
         "thawing" => day.thawing,
         "their_masters_voice" => day.their_masters_voice,
         "oriental_trader" => day.oriental_trader.is_some(),
         "grimvale" => day.grimvale_full_moon,
         "stampede" => day.stampede,
+        "river_runs_deep" => day.river_flowing == Some(true),
         "twisted_waters" => day.lake_state != crate::contribution::LakeState::Clean,
         crate::escort::NOODLES_CHANGE => day.noodles_anchor.is_some(),
         "swamp_fever" => day.swamp_fever == Some(ContributionPhase::BelowThreshold),
@@ -291,6 +304,15 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         key if crate::daily::FURY_LAYERS.contains(&key) => {
             crate::bindings::NativeBindings::compile(day)
                 .is_ok_and(|bindings| bindings.admits_entry_layer(key))
+        }
+        key if timed_hatch::events().iter().any(|event| {
+            event.key == key
+                && day
+                    .seasonal_hatch_date
+                    .is_some_and(|date| event.active(date))
+        }) =>
+        {
+            true
         }
         // Flower Month's waves are still held; the NPC alone is not completion.
         _ => false,
@@ -378,6 +400,21 @@ mod imported_layer_tests {
         day.reset_epoch = 0;
         assert!(!is_active(&day, "fury_gates/thais"));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn spider_nest_reset_opens_and_closes_with_its_own_draw() {
+    let open = DailyWorldChanges::roll(1, 1, 1, |_| 0);
+    let sealed = DailyWorldChanges::roll(2, 1, 1, |purpose| {
+        if purpose == "spider_nest" {
+            u64::MAX
+        } else {
+            0
+        }
+    });
+    assert!(is_active(&open, "spider_nest"));
+    assert!(!is_active(&sealed, "spider_nest"));
 }
 
 #[cfg(test)]

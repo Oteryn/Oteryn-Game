@@ -140,8 +140,10 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
     )
     .expect("facts");
     PendingKillSettlement {
+        mummy_death: None,
         seasonal_boss: None,
         world_change: None,
+        world_encounter: None,
         forge: None,
         fiendish_sliver: None,
         // W06 callbacks are absent for this ordinary-kill fixture.

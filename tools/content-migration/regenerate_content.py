@@ -81,6 +81,7 @@ REGISTRY = (
 EXTRA_DERIVED = (
     "content/dialogues/quest-rules-supplemental/q115-kilmaresh-investigation.json",
     "content/encounters/bosses/kilmaresh-urmahlullu.json",
+    "content/encounters/world-changes/nomads-camps.json",
     "content/world/placements/index.json",
     "content/world/spawns/held-bosses.json",
     "content/world/spawns/index.json",
@@ -151,7 +152,10 @@ AUTHORING_TOOLS = (
     "tools/content-migration/qengine_equipment_audit.py",
 )
 
+NOMADS_CAMPS_GENERATOR = "tools/content-schema/world-authoring/build_nomads_camps.py"
+
 CHECKS = (
+    ["python3", NOMADS_CAMPS_GENERATOR, "--check"],
     ["python3", "tools/content-migration/regional_npc_prices.py", "--check"],
     [
         "python3",
@@ -1145,6 +1149,7 @@ def main() -> int:
         )
     run(["python3", "tools/content-schema/quest-authoring/last_creep_native.py"])
     run(["python3", "tools/content-schema/npc-authoring/convert_placements.py"])
+    run(["python3", NOMADS_CAMPS_GENERATOR])
     run(
         [
             "python3",
@@ -1206,6 +1211,8 @@ def main() -> int:
             )
         if (ROOT / tool).is_file():
             run(["python3", tool, "content"])
+    run(["python3", "tools/content-schema/encounters/kilmaresh_activity.py"])
+    run(["python3", "tools/content-schema/quest-authoring/kilmaresh_investigation.py"])
     # Lower the final Quest tree before its kill bindings and container closure
     # are consumed by native qualification. Completion evidence must see the
     # branch-owned chest transitions in the resulting Claim bodies.
@@ -1271,6 +1278,8 @@ def main() -> int:
     refresh_world_metadata()
     # The palette refresh can change the placement index after the scenery pass.
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
+    # Nomads callbacks cite the final Quest and placement inputs.
+    run(["python3", NOMADS_CAMPS_GENERATOR])
     # Reward callback citations include the final placement index.
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     # Room provenance includes the native Item provider, including NPC inputs.
@@ -1279,6 +1288,8 @@ def main() -> int:
     for census in ("equipment", "audit_sites", "room_sites"):
         run(["python3", "tools/contracts/refresh_quest_custody_" + census + ".py"])
     run(["python3", "tools/content-migration/refresh_equipment_profile_pin.py"])
+    # The seasonal inventory pins the raid catalogue against the final placements.
+    run(["python3", "tools/content-migration/raid_catalogue.py", "content"])
     run(["python3", "tools/content-migration/refresh_season_creature_inventory.py"])
     # Variant evidence pins the final Claim, Item and Achievement inventories.
     run(

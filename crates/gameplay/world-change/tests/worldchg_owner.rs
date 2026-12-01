@@ -51,7 +51,14 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
         assert!(!entry["evidence"].as_array().ok_or("evidence")?.is_empty());
         if entry["status"] == "READY" {
             ready += 1;
-            assert!(is_active(&all, key), "{key}");
+            use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+            if key == mummy::KEY {
+                let bindings = mummy::bindings().ok_or("Mummy's Curse bindings")?;
+                assert_eq!(bindings.jars.len(), usize::from(mummy::RULES.steps));
+                assert!(!is_active(&all, key), "{key} is driven by ordered use");
+            } else {
+                assert!(is_active(&all, key), "{key}");
+            }
         } else if entry["status"] == "QUALIFIED" {
             qualified += 1;
             assert!(entry["binding"].is_object(), "{key}");
@@ -72,6 +79,13 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                     K::Overhunting => 2,
                     _ => 1,
                 };
+            }
+            if entry["binding"]["kind"] == "timed_hatch" {
+                let start = &entry["binding"]["timed_hatch"]["start"];
+                let month = u8::try_from(start[0].as_u64().ok_or("start month")?)?;
+                let day = u8::try_from(start[1].as_u64().ok_or("start day")?)?;
+                assert!(!is_active(&active, key), "{key} outside season");
+                active = DailyWorldChanges::roll(7, month, day, |_| 0);
             }
             if key == "thornfire" {
                 active.thornfire_stage = oteryn_gameplay_world_change::phase::BURNING;
@@ -97,7 +111,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified, contribution_services), (1, 21, 1));
+    assert_eq!((ready, qualified, contribution_services), (3, 24, 1));
     assert_eq!(entries.len(), 45);
     for key in [
         "river_runs_deep",
@@ -175,6 +189,8 @@ fn worldchg_authored_candidate_probabilities_control_selection() {
                 voice_percent: percent,
                 trader_percent: percent,
                 fire_earth_permille: 199,
+                river_permille: 0,
+                nomads_permille: 0,
                 stampede_permille: u16::from(percent) * 10,
                 noodles_permille: 92,
                 down_the_drain_permille: 307,
@@ -206,6 +222,8 @@ fn worldchg_stampede_uses_accepted_daily_gate_and_preserves_legacy_snapshots()
                 voice_percent: 0,
                 trader_percent: 0,
                 fire_earth_permille: 199,
+                river_permille: 0,
+                nomads_permille: 0,
                 stampede_permille: 125,
                 noodles_permille: 92,
                 down_the_drain_permille: 307,

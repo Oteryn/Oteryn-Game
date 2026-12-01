@@ -290,9 +290,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command,
                 map,
                 target,
-                required
-                    .selected_instance
-                    .then_some((selected.item_instance_id, intent)),
+                required.selected_instance.then_some((
+                    selected.item_instance_id,
+                    intent,
+                    selected.definition.production_key.as_str(),
+                )),
                 weapon_attack,
                 None,
             )

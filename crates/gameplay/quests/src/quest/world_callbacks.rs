@@ -62,6 +62,7 @@ mod dense_ground;
 mod dense_step_teleport;
 mod effects;
 pub mod escort;
+pub mod event_minigames;
 mod feaster_routes;
 pub mod ground;
 pub mod ground_add;
@@ -71,6 +72,7 @@ mod guarded_routes;
 mod ice_islands_tests;
 mod imported_explore;
 mod legacy_world_claims;
+pub mod light_period;
 pub use legacy_world_claims::{
     OUTFOX_CACHE, SERPENTINE_PEARL_CLAIM, legacy_world_claim, legacy_world_source_unique,
 };
@@ -819,6 +821,8 @@ impl Callback {
 struct Document {
     schema: u32,
     callbacks: Vec<Callback>,
+    #[serde(default)]
+    light_period_items: Vec<light_period::Binding>,
 }
 
 /// Shared World prerequisites for exact native source callbacks. Ordinary quest
@@ -1056,6 +1060,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/oramond-native-roots.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/orcsoberfest.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qc-chests.json"
     ))?);
     callbacks.extend(parse(include_str!(
@@ -1068,8 +1075,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/rathleton-civic.json"
     ))?);
     callbacks.push(super::barbarian_mead::callback()?);
+    callbacks.extend(parse(light_period::CLOCK_CALLBACKS)?);
     callbacks.extend(parse(include_str!(
-        "../../../../../content/quests/world-callbacks/qready1-clocks.json"
+        "../../../../../content/quests/world-callbacks/threatened-dreams-kroazur.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qd-steal-from-thieves.json"
@@ -1251,8 +1259,19 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
         if !keys.insert(&callback.key) {
             return Err("duplicate callback across registries".into());
         }
+        let bewitched_item = callback
+            .item_on_target
+            .as_ref()
+            .filter(|item| {
+                callback.quest == super::bewitched::QUEST
+                    && super::bewitched::contribution(&callback.key)
+                    && item.selected_instance
+                    && item.alternatives.is_empty()
+            })
+            .map(|item| &item.item);
         let selector = serde_json::to_vec(&(
             callback.trigger,
+            bewitched_item,
             &callback.selector,
             super::children_puzzle::binding(&callback.key).map(|(_, solved)| solved),
             callback
@@ -1878,6 +1897,9 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         }))
                         || super::nimmersatt::admitted_source(callback, source)
                         || phase::authored_source(callback, source)
+                        || (source == super::bewitched::SOURCE
+                            && callback.quest == super::bewitched::QUEST
+                            && super::bewitched::contribution(&callback.key))
                         || (source == "oteryn:authored:bewitched/s4"
                             && callback.quest == "oteryn:quest.authored.bewitched"
                             && callback.key
@@ -1996,6 +2018,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             return Err(format!("invalid callback {}", callback.key));
         }
     }
+    light_period::validate(&document)?;
     Ok(document.callbacks)
 }
 
@@ -2199,6 +2222,7 @@ pub fn primary_transition(callback: &Callback) -> Result<QuestTransition, String
 
 /// New physical bindings omit display/citation fields and leave every legacy hash unchanged.
 pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
+    let minigame = event_minigames::policy(callback)?;
     // Mutable custody evidence always belongs to the physical writer, even
     // when an author omitted the optional flag. Keep legacy map-only hashes.
     if callback.admission.is_none()
@@ -2225,6 +2249,12 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
         fields.insert(
             "journal_completes".into(),
             super::world_change_journals::completes(&callback.key).into(),
+        );
+    }
+    if let Some(policy) = minigame {
+        fields.insert(
+            "event_minigame".into(),
+            serde_json::to_value(policy).map_err(|error| error.to_string())?,
         );
     }
     if let Some(policy) = super::world_change_journals::policy_binding(&callback.key)? {

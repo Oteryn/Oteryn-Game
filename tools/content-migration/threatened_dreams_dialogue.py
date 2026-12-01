@@ -127,6 +127,7 @@ def verify_source(crystal):
              'data/npclib/npc_system/keyword_handler.lua',
              'data/npclib/npc_system/modules.lua',
              'data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua',
+             'data-global/startup/tables/tile.lua',
              'data-global/scripts/quests/threatened_dreams_quest/movement_poacher_notes.lua'}
     paths.update(row[5] for row in SOURCE_TRACKS)
     raw = {path: pinned(crystal, path) for path in paths}
@@ -164,6 +165,14 @@ def verify_source(crystal):
     ):
         if fragment not in kroazur[line - 1]:
             raise ValueError('THREATENED_DREAMS_KROAZUR_EXIT_SOURCE')
+    tile = lines['data-global/startup/tables/tile.lua']
+    for line, fragment in (
+        (993, '[25029]'), (994, 'itemId = 10840'),
+        (996, 'x = 33619, y = 32304, z = 9'),
+        (997, 'x = 33591, y = 32321, z = 10'),
+    ):
+        if fragment not in tile[line - 1]:
+            raise ValueError('THREATENED_DREAMS_KROAZUR_TILE_SOURCE')
     discovery = lines['data-global/scripts/quests/threatened_dreams_quest/movement_poacher_notes.lua']
     for line, exact in (
         (8, 'if player:getStorageValue(Storage.Quest.U11_40.ThreatenedDreams.Mission01.TroubledAnimals) == 6 then'),
@@ -254,13 +263,53 @@ def kroazur_exit():
         'key': 'oteryn:quest-callback/threatened-dreams-kroazur-exit', 'quest': QUEST,
         'trigger': 'step_in',
         'selector': {'position': {'x': 33591, 'y': 32321, 'floor': -10},
-                     'unique': None, 'action': 25029, 'appearance': None},
+                     'unique': None, 'action': 25029, 'appearance': None,
+                     'native': {'position': {'x': 33591, 'y': 32321, 'floor': -10},
+                                'ordinal': 1, 'appearance': 10840}},
         'lever': None, 'reversible': False, 'passages': [],
         'teleport': {'x': 33619, 'y': 32306, 'floor': -9},
         'storage': [], 'offerings': [], 'item_on_target': None,
         'return_on_failure': False, 'failure_message': None,
         'sources': [f'crystal:{PIN}:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:3-35',
-                    f'crystal:{PIN}:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:76-78'],
+                    f'crystal:{PIN}:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:76-78',
+                    f'crystal:{PIN}:data-global/startup/tables/tile.lua:993-999'],
+    }]}
+
+
+KROAZUR_ENTRY = 'content/quests/world-callbacks/threatened-dreams-kroazur.json'
+
+
+def kroazur_entry():
+    def pos(x, y, z):
+        return {'x': x, 'y': y, 'floor': -z}
+    entrance = pos(33619, 32304, 9)
+    return {'schema': 1, 'callbacks': [{
+        'key': 'oteryn:quest-callback/threatened-dreams-kroazur-entry', 'quest': QUEST,
+        'trigger': 'step_in',
+        'selector': {'position': None, 'unique': None, 'action': None, 'appearance': None,
+                     'native': {'position': entrance, 'ordinal': 1, 'appearance': 10840}},
+        'lever': None, 'reversible': False, 'passages': [], 'teleport': None,
+        'storage': [{'track': TRACKS['kroazur_access'], 'minimum': 1, 'maximum': 1,
+                     'set': 0, 'preserve': True}],
+        'track_initials': {TRACKS['kroazur_access']: 0},
+        'state_operations': [{
+            'track': 'oteryn:quest-progress/threatened-dreams/kroazur-at',
+            'from': {'kind': 'elapsed_at_least', 'seconds': 7200},
+            'effect': {'kind': 'set_now'},
+        }],
+        'offerings': [], 'return_on_failure': True, 'failure_message': None,
+        'requires_world_admission': True,
+        'effects': {'encounter': {
+            'minimum_level': 1,
+            'players': [{'from': entrance, 'to': pos(33591, 32315, 10)}],
+            'monsters': [{'position': pos(33591, 32305, 10), 'creature': 'oteryn:creature.kroazur'}],
+            'room_min': pos(33571, 32285, 10), 'room_max': pos(33611, 32325, 10),
+            'visit_timeout': {'seconds': 600, 'exit': pos(33619, 32306, 9)},
+        }},
+        'sources': [
+            f'crystal:{PIN}:data-global/scripts/quests/threatened_dreams_quest/movement_kroazur_room.lua:3-78',
+            f'crystal:{PIN}:data-global/startup/tables/tile.lua:993-999',
+        ],
     }]}
 
 
@@ -312,6 +361,7 @@ def outputs(crystal, root):
         'content/dialogues/quests-2/threatened-dreams-source.json': packet,
         'content/dialogues/quests-2/threatened-dreams.json': branches,
         'content/quests/threatened-dreams-npc.json': state(root),
+        KROAZUR_ENTRY: kroazur_entry(),
         'tools/content-schema/quest-authoring/quests-2/world-callbacks/threatened-dreams-kroazur-exit.json': kroazur_exit(),
         'tools/content-schema/quest-authoring/quests-2/world-callbacks/threatened-dreams-poacher-discovery.json': poacher_discovery(),
     }

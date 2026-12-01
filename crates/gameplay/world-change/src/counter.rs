@@ -961,6 +961,8 @@ mod tests {
     }
 }
 
+pub mod ordered_use;
+
 #[cfg(test)]
 #[test]
 fn roshamuul_cooperative_credit_opens_both_routes_at_save() -> Result<(), CounterError> {

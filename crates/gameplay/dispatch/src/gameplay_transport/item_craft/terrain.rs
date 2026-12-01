@@ -463,6 +463,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 gathering: Some(crate::durability::item_craft::GatheringCraft {
                     scope,
                     mutation: mutation.0,
+                    fishing_credit: None,
                     attempt: soil.unwrap_or(oteryn_gameplay_items::fishing::GatheringAttempt {
                         after: Some(after),
                         yield_item: mutation.1.map(u16::try_from).transpose().map_err(|_| ())?,
@@ -691,7 +692,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if matches!(
                 row.item,
                 306 | 324 | 330 | 13842 | 13843 | 14029 | 14031 | 14032 | 3699 | 3700
-            ) {
+            ) || u16::try_from(row.item)
+                .ok()
+                .and_then(oteryn_gameplay_world_change::fishing::site_for_appearance)
+                .is_some_and(|site| site.admits_placement(key))
+            {
                 let Some(after) = u16::try_from(row.item)
                     .ok()
                     .and_then(|appearance| map.facts.quest_callback_replacement(key, appearance))

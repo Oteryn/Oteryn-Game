@@ -3,6 +3,7 @@
 use super::*;
 pub use oteryn_gameplay_world_change::contribution::LakeState;
 use oteryn_gameplay_world_change::phase;
+use oteryn_gameplay_world_change::variants;
 use oteryn_world_bundle::sector::{Attrs, Item, Tile};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -16,10 +17,19 @@ pub struct DailyMap {
     pub grimvale_full_moon: bool,
     /// Reset-selected map Items appended to existing non-House source tiles.
     pub items: Vec<(u16, (u16, u16, i8))>,
+    pub seasonal_items: Vec<SeasonalItem>,
     /// One of the three committed `oriental_trader/<town>` layer keys.
     pub trader: Option<&'static str>,
+    pub variants: Option<variants::Projection>,
     pub lake_state: Option<LakeState>,
     pub rotating_spawns: Option<RotatingSpawns>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeasonalItem {
+    pub appearance: u16,
+    pub at: (u16, u16, i8),
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +107,12 @@ impl Projection {
             needed.insert(13842, None);
             needed.insert(13843, None);
         }
+        if daily.seasonal_items.len() > 256 {
+            return Err(refusal("seasonal item bounds"));
+        }
+        for item in daily.seasonal_items.iter().filter(|item| item.active) {
+            needed.entry(item.appearance).or_insert(None);
+        }
         if daily.fungus
             && let Some(ground) = manifest
                 .palette
@@ -123,6 +139,11 @@ impl Projection {
                 for (appearance, _, _) in tile.entries {
                     needed.entry(appearance).or_insert(None);
                 }
+            }
+        }
+        for tile in variant_tiles(daily).filter(|tile| in_world(&manifest, tile.position)) {
+            for &(appearance, _, _) in &tile.entries {
+                needed.entry(appearance).or_insert(None);
             }
         }
         for (appearance, terrain) in needed {
@@ -162,11 +183,24 @@ struct Layer {
     key: String,
     tiles: Vec<LayerTile>,
 }
-#[derive(Deserialize)]
-struct LayerTile {
-    position: (u16, u16, i8),
-    flags: Option<u32>,
-    entries: Vec<(u16, Option<u16>, Option<u16>)>,
+type LayerTile = variants::Tile;
+
+fn variant_tiles(daily: &DailyMap) -> impl Iterator<Item = &LayerTile> {
+    daily.variants.iter().flat_map(|projection| {
+        projection.group.inactive_tiles.iter().chain(
+            projection
+                .active()
+                .into_iter()
+                .flat_map(|variant| &variant.tiles),
+        )
+    })
+}
+
+fn in_world(manifest: &Manifest, (x, y, z): (u16, u16, i8)) -> bool {
+    (manifest.world.min_x..manifest.world.max_x).contains(&x)
+        && (manifest.world.min_y..manifest.world.max_y).contains(&y)
+        && z.checked_neg()
+            .is_some_and(|floor| manifest.world.floors.contains(&floor))
 }
 
 fn refusal(message: &str) -> Error {
@@ -200,21 +234,20 @@ fn source_layer(town: &str) -> Result<Layer, Error> {
 }
 
 fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>, Error> {
-    let Some(town) = daily.trader else {
-        return Ok(BTreeMap::new());
-    };
-    let layer = source_layer(town)?;
-    let mut out = BTreeMap::<u32, Sector>::new();
-    for tile in layer.tiles {
-        let (x, y, z) = tile.position;
-        if x < manifest.world.min_x
-            || x >= manifest.world.max_x
-            || y < manifest.world.min_y
-            || y >= manifest.world.max_y
-            || !manifest.world.floors.contains(&-z)
-        {
+    let trader = daily.trader.map(source_layer).transpose()?;
+    let mut tiles = BTreeMap::new();
+    for tile in trader.iter().flat_map(|layer| &layer.tiles) {
+        if !in_world(manifest, tile.position) {
             return Err(refusal("trader layer outside world"));
         }
+        tiles.insert(tile.position, tile);
+    }
+    // Inactive geometry applies first. The selected member replaces it at its own cells.
+    for tile in variant_tiles(daily).filter(|tile| in_world(manifest, tile.position)) {
+        tiles.insert(tile.position, tile);
+    }
+    let mut out = BTreeMap::<u32, Sector>::new();
+    for (&(x, y, z), tile) in &tiles {
         let sector = Sector {
             floor: -z,
             sx: x / 32,
@@ -223,8 +256,8 @@ fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>
         };
         let items = tile
             .entries
-            .into_iter()
-            .map(|(appearance, action, unique)| {
+            .iter()
+            .map(|&(appearance, action, unique)| {
                 Ok(Item {
                     palette: index(manifest, appearance)?,
                     depth: 0,
@@ -244,6 +277,9 @@ fn layers(manifest: &Manifest, daily: &DailyMap) -> Result<BTreeMap<u32, Sector>
             zones: Vec::new(),
             items,
         });
+    }
+    for sector in out.values_mut() {
+        sector.tiles.sort_by_key(|tile| (tile.y, tile.x));
     }
     Ok(out)
 }
@@ -485,7 +521,7 @@ fn project(
                     .get(&(tile.y, tile.x))
                     .is_some_and(|base| base.house != 0)
                 {
-                    return Err(refusal("trader layer overlaps a house"));
+                    return Err(refusal("daily layer overlaps a house"));
                 }
                 tiles.insert((tile.y, tile.x), tile);
             }
@@ -521,6 +557,36 @@ fn project(
                 });
             }
             placed.insert((*x, *y, *z));
+        }
+        for item in &daily.seasonal_items {
+            let (x, y, z) = item.at;
+            if sector.floor != -z || sector.sx != x / 32 || sector.sy != y / 32 {
+                continue;
+            }
+            let Some(tile) = sector
+                .tiles
+                .iter_mut()
+                .find(|tile| tile.x == x && tile.y == y && tile.house == 0)
+            else {
+                continue;
+            };
+            let matches = |item_on_tile: &Item| {
+                item_on_tile.depth == 0
+                    && manifest
+                        .palette
+                        .get(item_on_tile.palette as usize)
+                        .and_then(|entry| palette_appearance(&entry.key))
+                        == Some(item.appearance)
+            };
+            if !item.active {
+                tile.items.retain(|entry| !matches(entry));
+            } else if !tile.items.iter().any(matches) {
+                tile.items.push(Item {
+                    palette: index(manifest, item.appearance)?,
+                    depth: 0,
+                    attrs: Attrs::default(),
+                });
+            }
         }
         visitor(manifest, sector)
     })?;
@@ -638,6 +704,55 @@ pub(super) fn grimvale_spawns(
         }
     }
     Some(sources)
+}
+
+/// Replace only the managed species at authored spawn points. Other base sources
+/// and non-selected variants do not enter the runtime respawn owner.
+pub(super) fn variant_spawns(
+    world: &super::boot::BundleWorld,
+    projection: &variants::Projection,
+    sources: &mut Vec<super::boot::BundleSpawnFacts>,
+    profile: impl Fn(&str) -> Option<(u64, bool)>,
+) -> Option<()> {
+    let position = |spawn: &variants::Spawn| {
+        let (x, y, z) = spawn.position;
+        (i32::from(x), i32::from(y), i16::from(z))
+    };
+    let managed: std::collections::BTreeSet<_> = projection
+        .group
+        .replaced_spawns
+        .iter()
+        .map(|spawn| (position(spawn), spawn.creature.as_str()))
+        .collect();
+    for (points, _) in sources.iter_mut() {
+        points.retain(|point| !managed.contains(&(point.position, point.creature.as_str())));
+    }
+    sources.retain(|(points, _)| !points.is_empty());
+    for spawn in projection
+        .active()
+        .into_iter()
+        .flat_map(|variant| &variant.spawns)
+    {
+        let (x, y, z) = spawn.position;
+        if !world.enterable(super::overlay::TilePos { x, y, floor: -z }) {
+            continue;
+        }
+        let (health, blockable) = profile(&spawn.creature)?;
+        sources.push((
+            vec![
+                (
+                    position(spawn),
+                    u64::from(spawn.respawn_ms),
+                    spawn.creature.clone(),
+                    health,
+                    blockable,
+                )
+                    .into(),
+            ],
+            super::boot::BUNDLE_OCCUPANCY_RETRY_MS,
+        ));
+    }
+    Some(())
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ mod goblin_elevator;
 mod ground_stack;
 mod mead;
 pub(super) mod monsters;
+mod mummy;
 mod paid_projection;
 mod party_transfer;
 mod personal_encounter;
@@ -116,6 +117,7 @@ struct ObservedWorldCallback {
 pub(super) struct PendingCallbacks {
     pub(super) elemental: std::sync::Mutex<std::collections::HashMap<[u8; 16], ExactActorRef>>,
     personal: personal_encounter::Cohorts,
+    mummy: std::sync::Mutex<std::collections::HashMap<GameSessionId, mummy::Pending>>,
     scene_item_receipts: scene_items::SceneItemReceipts,
     #[cfg(test)]
     pub(super) delay_scene_commit_ack: std::sync::atomic::AtomicBool,
@@ -212,20 +214,24 @@ impl PendingCallbacks {
 
 impl PendingCallbacks {
     pub(super) fn next_encounter_due_us(&self) -> Option<u64> {
-        self.timed
+        let timed = self.timed.lock().ok().and_then(|pending| {
+            pending
+                .iter()
+                .map(timed_encounter::TimedEncounter::next_due_us)
+                .min()
+        });
+        let visits = self.encounters.lock().ok().and_then(|visits| {
+            visits
+                .iter()
+                .filter_map(encounter::EncounterVisit::next_due_us)
+                .min()
+        });
+        let shared_trials = self
+            .shared_trials
             .lock()
-            .ok()?
-            .iter()
-            .map(|pending| pending.next_due_us())
-            .min()
-            .into_iter()
-            .chain(
-                self.shared_trials
-                    .lock()
-                    .ok()
-                    .and_then(|trials| trials.next_due()),
-            )
-            .min()
+            .ok()
+            .and_then(|trials| trials.next_due());
+        timed.into_iter().chain(visits).chain(shared_trials).min()
     }
 }
 
@@ -393,9 +399,10 @@ fn shared_added_source(
         || callback.selector.appearance != Some(appearance)
         || callback.selector.unique.is_some()
         || callback.selector.action.is_some()
-        || !(oteryn_gameplay_quests::quest::shared_world_progress::callbacks()
-            .iter()
-            .any(|expected| expected == callback)
+        || !(world_callbacks::light_period::owns(callback)
+            || oteryn_gameplay_quests::quest::shared_world_progress::callbacks()
+                .iter()
+                .any(|expected| expected == callback)
             || oteryn_gameplay_quests::quest::lightbearer::callbacks()
                 .is_ok_and(|callbacks| callbacks.contains(callback))
             || oteryn_gameplay_quests::quest::fire_feathered_native::callbacks()
@@ -465,6 +472,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
         || oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some()
     {
         return shared_added_source(map, callback, key).is_some();
+    }
+    if world_callbacks::light_period::owns(callback) {
+        return false;
     }
     let Some((pos, ordinal)) = crate::map::view::placement_of(key) else {
         return false;
@@ -800,6 +810,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn reconcile_quest_callback_receipts(&self, session: GameSessionId) -> bool {
         if !self.reconcile_scene_receipts_for_session(session).await
             || !self.reconcile_soul_war_reward_receipts(session).await
+            || !self.reconcile_mummy_use(session).await
         {
             return false;
         }
@@ -969,6 +980,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     pub(super) fn has_pending_quest_callback(&self, session: GameSessionId) -> bool {
         if self.states.grizzly_boss.has_pending(session)
+            || self
+                .states
+                .quest_callbacks
+                .mummy
+                .lock()
+                .map_or(true, |records| records.contains_key(&session))
             || self
                 .states
                 .quest_callbacks
@@ -1340,7 +1357,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(UseOutcome::rejected());
             };
-            Some((instance, encoded))
+            Some((
+                instance,
+                encoded,
+                callback.item_on_target.as_ref()?.item.as_str(),
+            ))
         } else {
             None
         };
@@ -1383,7 +1404,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         map: &BundleMap,
         target: &WorldObjectTarget,
-        selected_tool: Option<([u8; 16], Vec<u8>)>,
+        selected_tool: Option<([u8; 16], Vec<u8>, &str)>,
         weapon_attack: Option<i32>,
         direct_callback: Option<&str>,
     ) -> Option<UseOutcome> {
@@ -1426,13 +1447,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             super::world_map::resolve_map_target(&source, target, |_| None::<()>).ok()?
         };
+        if let Some(step) = map
+            .facts
+            .mummy_jar_step(map.overlay.base(), resolved.placement_key)
+        {
+            let disposition = self
+                .use_mummy_jar(actor, command, map, target, &resolved, step)
+                .await;
+            return Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            });
+        }
         if let Some(outcome) = self
             .use_vintage_mould(
                 actor,
                 command,
                 map,
                 &resolved,
-                selected_tool.as_ref().map(|(item, _)| *item),
+                selected_tool.as_ref().map(|(item, _, _)| *item),
             )
             .await
         {
@@ -1457,6 +1490,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && (c.effects.reward_draw.is_none() || selected_tool.is_some())
                     && (c.effects.pour_fluid.is_none() || selected_tool.is_some())
                     && !superseded_chest(c, callbacks)
+                    && c.key != oteryn_gameplay_quests::quest::bewitched::LEGACY_DAILY
+                    && (!oteryn_gameplay_quests::quest::bewitched::contribution(&c.key)
+                        || selected_tool.as_ref().is_some_and(|(_, _, definition)| {
+                            c.item_on_target
+                                .as_ref()
+                                .is_some_and(|item| item.item == *definition)
+                        }))
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
                     && matches(map, c, resolved.placement_key)
                     && c.activation.as_ref().is_none_or(|activation| {
@@ -1481,6 +1521,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && conditional_cells::matches(map, c)
             })
             .collect::<Vec<_>>();
+        let selected_tool = selected_tool.map(|(id, intent, _)| (id, intent));
         let source_trial = selected
             .iter()
             .any(|c| c.effects.target_transform.is_some());

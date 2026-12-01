@@ -93,6 +93,11 @@ def validate_inventory(root, rows, native, schedules):
 
     _, nrwicked_schedules = nrwicked_inventory(root, native)
     extra_schedules += nrwicked_schedules
+    from spider_nest_profile import inventory_extension as spider_nest_inventory
+
+    spider_native, spider_schedules = spider_nest_inventory(root, native)
+    extra_native += spider_native
+    extra_schedules += spider_schedules
     additions, added_schedules, _, _ = cyclopedia_inventory(root, rows, native)
     from crystal_spawn_creatures import qualify
 
@@ -237,10 +242,21 @@ def generated(root):
     source_item_additions = sum(
         entry.get("owner") == "source_item" for entry in crystal.read_packet(root)[0]["schedules"]
     )
+    from spider_nest_profile import CREATURE as MAMMA_LONGLEGS
+
+    mamma = next(row for row in native if row["profile"]["target"]["key"] == MAMMA_LONGLEGS)
+    mamma_operations = Counter(
+        effect["effect"]["operation"]["operation"]
+        for ability in mamma.get("source_item_abilities", [])
+        for effect in ability["data"]["profile"]["details"]["effects"]
+        if effect["kind"] == "Inline"
+    )
+    create = 62 + elemental_native + mamma_operations["CreateItem"]
+    remove = 20 + source_item_additions + mamma_operations["RemoveItems"]
     replace(
         "crates/gameplay/content/src/content/native_gameplay.rs",
         r"assert_eq!\(\(create, remove\), \([0-9_]+, [0-9_]+\)\);",
-        f"assert_eq!((create, remove), ({62 + elemental_native}, {20 + source_item_additions}));",
+        f"assert_eq!((create, remove), ({create}, {remove}));",
     )
     parity, _ = crystal.read_packet(root)
     counts = Counter()
@@ -323,10 +339,16 @@ def generated(root):
     inactive = {row["key"] for row in raids if not row["active"]}
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     chakoya_raid = [row for row in raids if row["key"] == "raid:porthope.chakoya_iceberg"]
-    # The catalogue includes the Chakoya iceberg and both Gaz'Haragoth phases.
+    added_raid_keys = {
+        "oteryn:raid.bewitched",
+        "oteryn:raid.timed_hatch.spring_nest_1",
+        "oteryn:raid.timed_hatch.spring_nest_2",
+    }
+    added_raids = [row for row in raids if row["key"] in added_raid_keys]
     if (
-        len(raids) != 242
-        or active != 141
+        len(raids) - len(added_raids) != 242
+        or active - len(added_raids) != 141
+        or {row["key"] for row in added_raids if row["active"]} != added_raid_keys
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]

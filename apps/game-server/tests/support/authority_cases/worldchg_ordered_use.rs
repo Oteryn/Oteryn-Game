@@ -1,0 +1,134 @@
+//! The ordered World-event writer uses the live item fence and locks attempts by Channel.
+use crate::bestiary_postgres_harness as fixture;
+use crate::durability::world_event::changes::counters::ordered_use::MummyDeath;
+use crate::foundation::{CommandId, CommandRef, ScopeOwnershipGeneration};
+use oteryn_gameplay_world_change::counter::ordered_use::{Death, Outcome, State, mummy};
+use sqlx::types::Json;
+
+#[test]
+fn worldchg_ordered_use_postgres_fifth_jar_and_replay() -> fixture::TestResult {
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            fixture::runtime()
+                .map_err(fixture::debug)?
+                .block_on(async {
+                    let h =
+                        fixture::Harness::create(admin, "ordered_world_change_use", false).await?;
+                    let result = exercise(&h).await;
+                    h.cleanup().await?;
+                    result
+                })
+                .map_err(fixture::debug)
+        })?
+        .join()
+        .map_err(|_| "ordered-use fixture thread failed")?
+        .map_err(Into::into)
+}
+
+async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
+    let runtime_scope = fixture::scope()?;
+    let world = runtime_scope.world_id();
+    let channel = runtime_scope.channel_id().ok_or("fixture channel")?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2031-06-13T12:00:00Z','2031-06')")
+        .bind(world.as_bytes().as_slice()).bind([7u8;32].as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+        .bind(world.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+    let seal = h.recovery.seal_current().map_err(fixture::debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(fixture::debug)?;
+    let fence = fixture::fence(1)?.item_fence();
+    let command = |number| -> fixture::TestResult<_> {
+        Ok(CommandRef::new(
+            fence.game_session_id,
+            CommandId::new(number).map_err(fixture::debug)?,
+        ))
+    };
+    let last = mummy::RULES.steps - 1;
+    assert_eq!(
+        h.root
+            .use_mummy_jar(&authority, &h.node, fence, 1, command(1)?, last)
+            .await?,
+        None
+    );
+    sqlx::query("INSERT INTO game_durability_fresh_admission_receipts SELECT decode('01'||repeat('00',32),'hex'),game_session_id,account_id,character_id,world_id,runtime_scope_channel_id,character_lease_generation,scope_ownership_generation,1,current_transport_ref,1,'{}',1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid ON CONFLICT DO NOTHING")
+        .bind(fence.game_session_id.as_bytes().as_slice()).execute(&h.pool).await?;
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=2,control_loss_epoch=NULL,original_grace_deadline=NULL,predecessor_generation=NULL,fresh_replay_key=decode('01'||repeat('00',32),'hex') WHERE game_session_id=encode($1,'hex')::uuid")
+        .bind(fence.game_session_id.as_bytes().as_slice()).execute(&h.pool).await?;
+    let attempt = |reference, step| {
+        h.root
+            .use_mummy_jar(&authority, &h.node, fence, 1, reference, step)
+    };
+    assert_eq!(attempt(command(2)?, last).await?, Some(Outcome::OutOfOrder));
+    sqlx::query("INSERT INTO game_world_change_use_cooldowns VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,0,9223372036854775807)")
+        .bind(world.as_bytes().as_slice()).bind(mummy::KEY).bind(fence.character_id.as_bytes().as_slice())
+        .execute(&h.pool).await?;
+    assert_eq!(attempt(command(3)?, 0).await?, Some(Outcome::Cooldown));
+
+    // Seed the first four successes so the integration case does not depend on
+    // a favorable production draw. The terminal Use still goes through the real writer.
+    sqlx::query("UPDATE game_world_change_ordered_use SET state=$4
+        WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND change_key=$3")
+        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(mummy::KEY)
+        .bind(Json(State { completed: last, ..State::default() })).execute(&h.pool).await?;
+    let (a, b) = tokio::join!(attempt(command(4)?, last), attempt(command(4)?, last));
+    assert_eq!(a?, Some(Outcome::Advanced));
+    assert_eq!(b?, Some(Outcome::Advanced));
+    assert_eq!(attempt(command(4)?, 0).await?, None);
+    assert_eq!(
+        h.root
+            .reconcile_mummy_use(&authority, runtime_scope, 1, command(4)?, last)
+            .await?,
+        Some(Outcome::Advanced),
+    );
+    assert_eq!(
+        h.root
+            .reconcile_mummy_use(&authority, runtime_scope, 1, command(4)?, 0)
+            .await?,
+        None,
+    );
+    assert_eq!(attempt(command(5)?, last).await?, Some(Outcome::OutOfOrder));
+
+    let read = || async {
+        let Json(state): Json<State> = sqlx::query_scalar("SELECT state FROM game_world_change_ordered_use
+            WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid AND change_key=$3")
+            .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
+            .bind(mummy::KEY).fetch_one(&h.pool).await?;
+        Ok::<_, sqlx::Error>(state)
+    };
+    let opened = read().await?.opened_ms.ok_or("fifth jar opened the tomb")?;
+    let generation = ScopeOwnershipGeneration::new(1).map_err(fixture::debug)?;
+    for member in [Death::Boss, Death::Boss, Death::Guard(0)] {
+        h.root
+            .record_mummy_death(
+                &authority,
+                &h.node,
+                runtime_scope,
+                generation,
+                MummyDeath {
+                    epoch: 1,
+                    at_ms: opened,
+                    member,
+                },
+            )
+            .await?;
+    }
+    let after = read().await?;
+    assert_eq!(after.completed, mummy::RULES.steps);
+    assert!(after.boss_defeated);
+    assert_eq!(after.defeated_guards, 1);
+    let fearless_progress: i64 = sqlx::query_scalar(
+        "SELECT progress FROM game_character_achievement_progress
+         WHERE character_id=encode($1,'hex')::uuid AND achievement_key='oteryn:achievement/fearless'",
+    ).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(fearless_progress, 1);
+    Ok(())
+}

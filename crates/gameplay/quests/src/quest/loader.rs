@@ -371,6 +371,8 @@ pub(super) fn lower_embedded_quest_state(
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_golden_reward_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_oramond_civic_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_warrior_reward_predecessor(&mut lowered.catalogue)
@@ -414,6 +416,7 @@ pub(super) fn lower_embedded_quest_state(
         .map_err(QuestLoadError::Json)?;
     super::rottin_walls::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::bewitched::retain_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
@@ -1104,6 +1107,9 @@ mod tests {
             include_str!(
                 "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
             ),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/demon-oak.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
@@ -1127,6 +1133,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/m39-stories.json"),
             include_str!("../../../../../content/quests/world-callbacks/nimmersatt-lair.json"),
             include_str!("../../../../../content/quests/world-callbacks/oramond-native-roots.json"),
+            include_str!("../../../../../content/quests/world-callbacks/orcsoberfest.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/podzilla-room-actions.json"
             ),
@@ -1139,6 +1146,9 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/roshamuul.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/threatened-dreams-kroazur.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/questpc5-nomads-cabinet.json"
@@ -1315,6 +1325,8 @@ mod tests {
             "worldchg-m31/hive_outpost/survey",
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
+            "worldchg-m31/spring_into_life/nest-1",
+            "worldchg-m31/spring_into_life/nest-2",
             "worldchg-m31/poacher_caves/observe-game",
             "worldchg-m31/poacher_caves/survey",
             "worldchg-m31/spirit_grounds/arrival",
@@ -1324,7 +1336,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 89);
+        assert_eq!(expected.len() - before_qmech_native, 93);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",

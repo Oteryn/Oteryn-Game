@@ -37,6 +37,7 @@ mod harvest;
 pub(crate) mod marriage;
 mod sculpture;
 mod skinning;
+mod variant_fishing;
 mod thornfire;
 pub mod soulpit;
 mod twisted_waters;
@@ -46,6 +47,7 @@ pub use event_containers::{BLUE_PRESENT, EventContainerReplaySource, REWARD_BAG_
 pub use harvest::{MapHarvestOperand, MapHarvestRequest, MapHarvestResult};
 pub use sculpture::{GroundSculpture, SculptureGroundTarget};
 pub use skinning::{SkinningOutcome, SkinningRequest};
+pub use variant_fishing::FishingQuestCredit;
 
 #[derive(Debug, Clone)]
 pub struct ItemCraftRequest {
@@ -69,6 +71,7 @@ pub struct GatheringCraft {
     pub scope: super::terrain_tool::TerrainScope,
     pub mutation: super::terrain_tool::TerrainMutation,
     pub attempt: oteryn_gameplay_items::fishing::GatheringAttempt,
+    pub fishing_credit: Option<FishingQuestCredit>,
 }
 
 enum CraftVariant<'a, 'attempt> {
@@ -450,6 +453,9 @@ async fn write<C: ItemLoopContent>(
     {
         thornfire::prepare(tx, fence, request, material, native).await?
     } else if let Some(gathering) = &request.gathering {
+        if !variant_fishing::admit(tx, world, request, gathering, native).await? {
+            return Ok(UseDisposition::StaleState);
+        }
         let bait = if gathering.mutation.tool_key == "oteryn:item.tibia.i9306"
             && u16::try_from(gathering.mutation.before).is_ok_and(|target| {
                 oteryn_gameplay_items::fishing::MECHANICAL_FISHING_WATER.contains(&target)
@@ -1126,6 +1132,13 @@ async fn write<C: ItemLoopContent>(
             )
             .await?;
         }
+    }
+    if let Some(credit) = request.gathering.as_ref().and_then(|g| g.fishing_credit.as_ref()) {
+        super::quest_state::credit_variant_fishing(tx, fence.character_id, request.command, credit).await?;
+        super::account_achievement::grant_missing(
+            tx, fence.character_id, &[credit.site.achievement], "world_change_fishing",
+            &super::item_mint::uuid_text(&event)?,
+        ).await?;
     }
     if conversion.recipe == "oteryn:planting.crystal"
         && request

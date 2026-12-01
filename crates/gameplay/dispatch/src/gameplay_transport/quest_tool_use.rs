@@ -421,7 +421,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command,
                 map,
                 &target,
-                Some((source, intent.to_vec())),
+                Some((source, intent.to_vec(), item)),
                 None,
                 Some(&callback.key),
             )

@@ -510,6 +510,7 @@ pub(super) async fn consume(
     callback: &Callback,
     changes: &[oteryn_gameplay_quests::quest::QuestTrackChange],
     context: &QuestWorldToolContext,
+    now: i64,
     native: Option<&oteryn_gameplay_content::content::native_gameplay::NativeGameplayState>,
     scope_guard: (
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
@@ -549,6 +550,17 @@ pub(super) async fn consume(
     if !context_is_current(tx, permit, fence, context).await? {
         return Ok(false);
     }
+    if !super::world_event::minigame::apply_callback(
+        tx,
+        (world_id, channel_id),
+        context.reset_epoch,
+        fence.character_id,
+        callback,
+    )
+    .await?
+    {
+        return Ok(false);
+    }
     if !completed_quests::require(tx, fence, &callback.required_completed_quests).await? {
         return Ok(false);
     }
@@ -564,6 +576,21 @@ pub(super) async fn consume(
         &callback.key,
     )
     .await?
+    {
+        return Ok(false);
+    }
+    if let Some((event, nest)) =
+        oteryn_gameplay_world_change::owner::timed_hatch::start(&callback.key, &callback.quest)
+        && !super::world_event::changes::timed_hatch::join(
+            tx,
+            world_id,
+            context.reset_epoch,
+            fence.character_id,
+            event,
+            nest,
+            now,
+        )
+        .await?
     {
         return Ok(false);
     }

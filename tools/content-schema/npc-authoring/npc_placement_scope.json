@@ -300,6 +300,7 @@
     "oteryn:npc.frans",
     "oteryn:npc.frederik",
     "oteryn:npc.freezhild",
+    "oteryn:npc.friedolin",
     "oteryn:npc.frodo",
     "oteryn:npc.frosty",
     "oteryn:npc.fynn",
@@ -545,6 +546,7 @@
     "oteryn:npc.nah_bob",
     "oteryn:npc.naji",
     "oteryn:npc.narsai",
+    "oteryn:npc.nathaniel",
     "oteryn:npc.nelliem",
     "oteryn:npc.nelly",
     "oteryn:npc.nezil",
@@ -594,6 +596,7 @@
     "oteryn:npc.parlan",
     "oteryn:npc.partos",
     "oteryn:npc.pat_the_worker",
+    "oteryn:npc.paulette",
     "oteryn:npc.paulie",
     "oteryn:npc.peggy",
     "oteryn:npc.pemaret",
@@ -697,6 +700,7 @@
     "oteryn:npc.skeleton_guard",
     "oteryn:npc.skip",
     "oteryn:npc.skjaar",
+    "oteryn:npc.smaralda",
     "oteryn:npc.smiley",
     "oteryn:npc.snake_eye",
     "oteryn:npc.sniff",
@@ -999,8 +1003,11 @@
   "native_contacts": [
     "oteryn:npc.brodraem_orcbeard",
     "oteryn:npc.chip",
+    "oteryn:npc.friedolin",
     "oteryn:npc.gnomystery",
-    "oteryn:npc.minzy"
+    "oteryn:npc.minzy",
+    "oteryn:npc.nathaniel",
+    "oteryn:npc.paulette"
   ],
   "placement_adjustments": {
     "oteryn:npc.captain_jack": {
@@ -1407,6 +1414,22 @@
             "z": 7
           },
           "direction": "SOUTH"
+        }
+      ]
+    },
+    "oteryn:npc.smaralda": {
+      "basis": "CHOSEN_OTERYN_APPROXIMATION",
+      "recipe_path": "tools/content-schema/quest-authoring/samples/authored68/recipes.json",
+      "recipe_sha256": "7927f67d7680f6801c5cb2a9ab0fd7fee8bc1db0260d8a4aaf03f0d91f57e3fc",
+      "recipe_title": "A Pirate's Death to Me",
+      "placements": [
+        {
+          "position": {
+            "x": 32235,
+            "y": 32289,
+            "z": 7
+          },
+          "direction": "WEST"
         }
       ]
     }

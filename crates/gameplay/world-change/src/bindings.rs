@@ -51,7 +51,8 @@ impl NativeBindings {
     /// Compile only identities already implemented by map, spawn, NPC and raid owners.
     /// The durable owner binds the resulting bytes to the World and immutable reset day.
     pub fn compile(day: &DailyWorldChanges) -> Result<Self, InvalidNativeBinding> {
-        if !FURY_LAYERS.contains(&day.fury_exit)
+        if !crate::owner::encounters::valid(day.encounters)
+            || !FURY_LAYERS.contains(&day.fury_exit)
             || !NIGHTMARE_LAYERS.contains(&day.nightmare_isles)
             || (day.spirit_grounds.is_some() && day.spirit_grounds_binding().is_none())
             || day.fury_gates.is_some_and(|layer| layer != day.fury_exit)
@@ -99,7 +100,12 @@ impl NativeBindings {
                 position: town.yasir_position(),
             });
         }
-        for (appearance, position) in day.items() {
+        for (appearance, position) in day.items().chain(
+            day.seasonal_items()
+                .filter_map(|(appearance, position, active)| {
+                    active.then_some((appearance, position))
+                }),
+        ) {
             result.bindings.push(Binding::Item {
                 appearance,
                 position,

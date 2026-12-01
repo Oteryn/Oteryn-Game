@@ -671,7 +671,7 @@ mod main_native_contract {
         let before = baseline.catalogue();
         let after = explicit.catalogue();
         // Pin the complete native track inventory before imported bindings.
-        assert_eq!(before.tracks.len(), 2_358);
+        assert_eq!(before.tracks.len(), 2_397);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -736,7 +736,9 @@ mod main_native_contract {
         let mut expected = arena_completion::extend(completion_sets::extend(
             native_kills::extend(before.clone())?,
         )?)?;
+        crate::quest::npc_rules::retain_kilmaresh_predecessor(&mut expected)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
+        crate::quest::targuna_arrival::retain_predecessor(&mut expected);
         assert_eq!(expected.tracks, after.tracks);
         assert_eq!(expected.transitions, after.transitions);
         assert_eq!(expected.hashes, after.hashes);
@@ -783,4 +785,56 @@ mod main_native_contract {
         assert!(rejected.is_err_and(|error| error.contains("recipe digest differs")));
         Ok(())
     }
+}
+
+#[test]
+fn q115_pirate_scenario_lowers_npc_capture_and_terrain_to_native_transitions() -> Result<(), String>
+{
+    use crate::quest::{QuestEffectKind, loader, reward_callbacks};
+    let loaded =
+        loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let quest = catalogue
+        .authored_bindings()
+        .ok_or("authored bindings")?
+        .quests
+        .iter()
+        .find(|quest| quest.quest == "oteryn:quest.authored.a_pirate_s_death_to_me")
+        .ok_or("pirate quest")?;
+    let capture = quest
+        .stages
+        .iter()
+        .find_map(|stage| match &stage.trigger {
+            super::super::Trigger::CarriedUse { callback } => Some(callback),
+            _ => None,
+        })
+        .ok_or("carried capture")?;
+    assert!(capture.capture_creature);
+    assert_eq!(
+        capture.creature_target.as_deref(),
+        Some("oteryn:creature.spectral_scum")
+    );
+    let counter = capture.counter.as_ref().ok_or("capture counter")?;
+    assert!(reward_callbacks::primary_transition(capture)?.effects.iter().any(|effect|
+        effect.track == counter.track && effect.effect == QuestEffectKind::Add(1)));
+    for stage in &quest.stages {
+        let transition = stage.transition(&quest.quest)?;
+        assert_eq!(catalogue.transition(&transition.key), Some(&transition));
+    }
+    let reward = quest
+        .stages
+        .iter()
+        .find_map(|stage| match &stage.trigger {
+            super::super::Trigger::NpcDialogue { callback, .. } if stage.completes => {
+                Some(callback)
+            }
+            _ => None,
+        })
+        .ok_or("Smaralda reward")?;
+    assert!(reward.per_occurrence_mint);
+    assert_eq!(
+        reward.give.as_ref().map(|give| give.item.as_str()),
+        Some("oteryn:item.tibia.i5927")
+    );
+    Ok(())
 }

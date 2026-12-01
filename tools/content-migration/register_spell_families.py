@@ -2061,6 +2061,9 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         generated[creature_path]
     ).hexdigest()
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
+    import spider_nest_profile
+
+    spider_nest_profile.admit(root, generated)
     project_spell_catalog(root, generated)
 
     pin_repository_inputs(root, generated)

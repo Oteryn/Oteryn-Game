@@ -278,7 +278,7 @@ impl<'connection> RewardClaimInboxTransaction<'connection> {
 /// Shared fresh-item Inbox participant. Callers hold the current Character fence
 /// and the same Type2 transaction; the SQL owner proves the reserved mint.
 pub(super) async fn deliver_fresh_in_transaction(
-    tx: &mut Type2Transaction<'_>,
+    tx: &mut Transaction<'_, Postgres>,
     plan: &RewardClaimInboxPlan,
     binding: &[u8; 32],
     item_instance_id: [u8; 16],
@@ -297,7 +297,7 @@ pub(super) async fn deliver_fresh_in_transaction(
     .bind(plan.command.game_session_id().as_bytes().as_slice())
     .bind(plan.command.command_id().get().to_string())
     .bind(plan.item_instance_ids.len() as i16)
-    .fetch_optional(&mut ***tx)
+    .fetch_optional(&mut **tx)
     .await?
     .ok_or(RewardClaimInboxError::MintNotProven)?;
     if super::uuid_text(&row.try_get::<String, _>("character_id")?)?

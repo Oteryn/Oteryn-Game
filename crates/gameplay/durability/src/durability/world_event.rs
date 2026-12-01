@@ -17,13 +17,20 @@ use sqlx::{Postgres, Row, Transaction};
 
 pub mod bank_robbery;
 pub mod changes;
+pub mod competition;
 pub mod creature_cycle;
+pub(super) mod minigame;
 pub mod production;
 pub(crate) mod timed_objects;
 pub mod vintage;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
+
+pub(crate) mod rounds;
+
+#[path = "world_event/scenario.rs"]
+pub(super) mod scenario;
 
 pub(super) fn prepare_catalogue()
 -> Result<oteryn_gameplay_world_change::rules::Catalogue, DurabilityError> {
@@ -155,6 +162,11 @@ impl DurabilityRoot {
         epoch: u64,
         definition: oteryn_gameplay_world_change::rules::Definition,
     ) -> Result<(), DurabilityError> {
+        // Cooperative transitions must be registered with the immutable
+        // scenario catalogue before the reset captures them.
+        if matches!(definition.schedule, oteryn_gameplay_world_change::rules::Schedule::Cooperative { .. }) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
         // Seasonal rates are owned by the authored catalogue pinned by reset.
         if matches!(
             definition.schedule,
@@ -475,6 +487,18 @@ impl DurabilityRoot {
                     state.announcement.push('.');
                     state.active = true;
                 }
+            }
+            if state.reset_epoch != 0
+                && let Some(message) = rounds::announcement(&mut tx, world).await?
+            {
+                if state.announcement.len() + 1 + message.len() >
+                    oteryn_protocol_oteryn::world_event::MAX_ANNOUNCEMENT_BYTES
+                {
+                    state.announcement.clear();
+                }
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str(&message);
+                state.active = true;
             }
             use oteryn_gameplay_world_change::timed_objects::Phase;
             let timed_announcement = match timed_objects::status(&mut tx, world, oteryn_gameplay_quests::quest::lightbearer::EVENT, None).await?.0 {

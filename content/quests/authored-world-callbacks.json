@@ -1660,6 +1660,331 @@
       "success_message": "You recover a statue fragment from the shrine in Muggy Plains."
     },
     {
+      "key": "oteryn:quest-callback/authored-nomads-fish-cache",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33220,
+          "y": 32580,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 2472
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/northeast_shadow_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:43e152b3b9bffbd4135a9f050aaa62dbf863e772dd37b55e5cd94c8deaff19a3"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/northeast_shadow_tomb",
+      "item_reward": {
+        "item": "oteryn:item.tibia.i3578",
+        "count": 50,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-fish-explore",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33220,
+          "y": 32579,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 231
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/northeast_shadow_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:43e152b3b9bffbd4135a9f050aaa62dbf863e772dd37b55e5cd94c8deaff19a3"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/northeast_shadow_tomb"
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-fur-bag-cache",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33141,
+          "y": 32658,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 2472
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/south_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:43e152b3b9bffbd4135a9f050aaa62dbf863e772dd37b55e5cd94c8deaff19a3"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/south_ancient_ruins_tomb",
+      "item_reward": {
+        "item": "oteryn:item.tibia.i7343",
+        "count": 1,
+        "contents": [],
+        "backpack_outputs": [
+          {
+            "item": "oteryn:item.tibia.i3032",
+            "count": 3
+          },
+          {
+            "item": "oteryn:item.tibia.i3027",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i9057",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i3054",
+            "count": 1
+          }
+        ]
+      },
+      "achievements": [
+        "oteryn:achievement/chest_robber"
+      ],
+      "completes": true
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-fur-bag-explore",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33141,
+          "y": 32657,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 231
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/south_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:43e152b3b9bffbd4135a9f050aaa62dbf863e772dd37b55e5cd94c8deaff19a3"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/south_ancient_ruins_tomb"
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-ham-cache",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33202,
+          "y": 32614,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 2472
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/northeast_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:43e152b3b9bffbd4135a9f050aaa62dbf863e772dd37b55e5cd94c8deaff19a3"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/northeast_ancient_ruins_tomb",
+      "item_reward": {
+        "item": "oteryn:item.tibia.i3582",
+        "count": 10,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-nomads-ham-explore",
+      "quest": "oteryn:quest.authored.nomads_mini_world_change",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33202,
+          "y": 32613,
+          "floor": -7
+        },
+        "unique": null,
+        "action": 65495,
+        "appearance": 231
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/nomads_mini/stage",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "oteryn-authored:nomads/northeast_ancient_ruins_tomb; Oteryn/Oteryn-Game@ee09ac3592fa0ce5b794cc3c97d542bd7f6a7e34:content/encounters/world-changes/variants.json; https://tibia.fandom.com/index.php?curid=76252&oldid=1128611; Crystal9f5a72:data-global/world/world-monster.xml:45684,46164-46169,46786,46791 SHA256 0f034cccf3e52cbc9e628ce2c581267c37b0d3904b0921c76cae2955d82e8657; Crystal201189f:data-global/world/world.otbm SHA256 c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85",
+        "canonical:content/quests/definitions/quests-00300-00351.json:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "oteryn:source-map:content/world/placements/region-z07-x129-y127.b3:sha256:43e152b3b9bffbd4135a9f050aaa62dbf863e772dd37b55e5cd94c8deaff19a3"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/nomads_mini/stage": -1
+      },
+      "premium_required": true,
+      "world_change": "nomads/northeast_ancient_ruins_tomb"
+    },
+    {
       "key": "oteryn:quest-callback/authored-q115-cistern-entrance",
       "quest": "oteryn:quest.roshamuul_quest",
       "trigger": "step_in",

@@ -573,15 +573,34 @@ impl RewardCallback {
             && !self.take.is_empty()
             && self.give.is_some()
     }
+    fn pays_from_track(&self) -> bool {
+        self.per_occurrence_mint
+            && self.give.is_some()
+            && !self.completes
+            && self.storage.is_empty()
+            && self.take.is_empty()
+            && self.fee.is_none()
+            && matches!(self.state_ops.first(), Some(StateOperation {
+                from: StateCondition::Between { minimum, .. },
+                effect: StateMutation::Add { value },
+                ..
+            }) if *value < 0 && value.checked_neg().is_some_and(|price| price <= *minimum))
+    }
+
     fn value_only_guarded(&self) -> bool {
         // Repeatable source trades spend exact admitted inputs and produce a
         // native backpack MINT in the same fenced transaction.
         temporal_payment::guarded(self)
             || (self.per_occurrence_mint
-                && self.state_ops.iter().any(|operation| {
+                && (self.state_ops.iter().any(|operation| {
                     matches!(&operation.from, StateCondition::ElapsedAtLeast { seconds } if *seconds > 0)
                         && matches!(operation.effect, StateMutation::SetNow)
-                }))
+                }) || oteryn_gameplay_world_change::owner::timed_hatch::reward(&self.key, &self.quest)
+                    .is_some_and(|event| self.npc == event.hatch.npc
+                        && self.give.as_ref().is_some_and(|give| give.item == event.hatch.reward_item
+                            && give.count == 1 && give.contents.is_empty()
+                            && give.additional.is_empty() && give.backpack_outputs.is_empty()))))
+            || self.pays_from_track()
             || (self.repeatable
                 && (!self.take.is_empty() || self.fee.is_some())
                 && (self.give.is_some() || self.experience.is_some() || self.world_contribution.is_some()))
@@ -662,6 +681,7 @@ const DOCUMENTS: &[&str] = &[
     OUTFIT_COMPLETIONS,
     include_str!("../../../../../content/quests/npc-callbacks/ape-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/beginning.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/bewitched.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../../content/quests/npc-callbacks/fibula.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l13-outfits.json"),
@@ -692,7 +712,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
+    QUESTPC7_PROGRAMMES,
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     WARRIOR_COMPLETIONS,
@@ -710,6 +730,44 @@ const OUTFIT_COMPLETIONS: &str =
 
 const WARRIOR_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/warrior-completions.json");
+
+const QUESTPC7_PROGRAMMES: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json");
+
+/// The alternate commissioners share the original tracks. Existing commissions
+/// retain their definition witness while continuing through the same stages.
+pub(super) fn retain_golden_reward_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let quest = "oteryn:quest.golden_outfits_quest";
+    let mut previous = catalogue.transitions.clone();
+    for callback in parse(QUESTPC7_PROGRAMMES)?.into_iter().filter(|callback| {
+        callback.quest == quest
+            && matches!(
+                callback.npc.as_str(),
+                "oteryn:npc.emperor_kruzak" | "oteryn:npc.queen_eloise"
+            )
+    }) {
+        if previous.remove(&callback.key).is_none()
+            || previous.remove(&reward_rule_key(&callback)?).is_none()
+        {
+            return Err(format!(
+                "missing alternate Golden commission {}",
+                callback.key
+            ));
+        }
+    }
+    let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
+}
 
 /// Accept the previously published Oramond pin. The added participants keep
 /// the native vote track's owner, range and default.
@@ -1038,6 +1096,14 @@ fn the_common_elane_sale_is_the_only_fresh_sale_when_both_are_registered() -> Re
     Ok(())
 }
 
+pub use colours_peer::ColoursFaction;
+
+/// The event vote belongs to a successful native pairing callback.
+pub fn colours_competition_entrant(key: &str) -> Option<ColoursFaction> {
+    colours_peer::entrant(key)
+}
+
+/// Authored reward callbacks and their retained source owners.
 pub fn load() -> Result<Vec<RewardCallback>, String> {
     // The embedded sources do not change between quest receipts.
     static CALLBACKS: OnceLock<Result<Vec<RewardCallback>, String>> = OnceLock::new();
@@ -1051,7 +1117,10 @@ fn embedded_document() -> Result<Document, String> {
     document
         .callbacks
         .extend(super::world_change_journals::npc_callbacks()?);
-    validate_document_with_capacity(document, 256 * DOCUMENTS.len())
+    validate_document_with_capacity(
+        document,
+        questpc7_registry_bounds::combined_capacity(DOCUMENTS.len())?,
+    )
 }
 
 pub(super) fn item_disguises() -> Result<Vec<super::item_disguises::Rule>, String> {
@@ -1066,14 +1135,8 @@ fn parse_documents(sources: &[&str]) -> Result<Document, String> {
         tracks: Vec::new(),
         callbacks: Vec::new(),
     };
-    if sources.is_empty() || sources.len() > DOCUMENTS.len() {
-        return Err("reward callback source bounds".into());
-    }
     for source in sources {
         let document: Document = serde_json::from_str(source).map_err(|e| e.to_string())?;
-        if document.callbacks.len() > 256 || document.tracks.len() > 256 {
-            return Err("reward callback bounds".into());
-        }
         if document.schema != 1 {
             return Err("reward callback schema".into());
         }
@@ -2057,6 +2120,7 @@ pub fn extend(mut catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue,
     let document = embedded_document()?;
     // These changes preserve every track default.
     for (quest, hash) in [
+        (colours_peer::QUEST, colours_peer::OPENING_PIN),
         (
             "oteryn:quest.citizen_outfits_quest_on_rook",
             ROOK_CITIZEN_BEFORE_NORMA_RESTART,
@@ -3809,11 +3873,28 @@ mod tests {
             .map(|callback| callback.key.as_str())
             .collect::<BTreeSet<_>>();
         assert_eq!(actual_wayland_exchanges, wayland_exchanges);
-        assert_eq!(programmes.len() - actual_wayland_exchanges.len(), 168);
+        let alternate_goldens = programmes
+            .iter()
+            .filter(|callback| {
+                callback
+                    .key
+                    .starts_with("oteryn:quest-reward/questpc7-commission-golden-")
+            })
+            .count();
+        assert_eq!(alternate_goldens, 14);
+        assert_eq!(
+            programmes.len() - actual_wayland_exchanges.len() - alternate_goldens,
+            168
+        );
         let published = published_markers::keys()?;
         for callback in &programmes {
             assert!(callback.key.starts_with("oteryn:quest-reward/questpc7-"));
-            assert!(published.contains(&callback.key));
+            assert_eq!(
+                published.contains(&callback.key),
+                !callback
+                    .key
+                    .starts_with("oteryn:quest-reward/questpc7-commission-golden-")
+            );
             assert!(legacy.iter().all(|old| old.key != callback.key));
         }
         for callback in original {

@@ -31,7 +31,7 @@ pub(super) fn bind_layers(
     if changes.reset_epoch == 0 {
         return Ok(checked);
     }
-    let mut layers = changes.layers();
+    let mut layers = changes.map_layers();
     if changes.spirit_grounds.is_none()
         && let Some(passage) = oteryn_gameplay_world_change::rotating_passage::passage(
             oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS,
@@ -43,17 +43,28 @@ pub(super) fn bind_layers(
 }
 
 /// The physical draws bind World and committed epoch, never Channel or process lifetime.
-fn map_changes(world: WorldId, changes: &DailyWorldChanges) -> crate::map::daily::DailyMap {
+fn map_changes(
+    world: WorldId,
+    changes: &DailyWorldChanges,
+) -> Result<crate::map::daily::DailyMap, crate::map::boot::BootRefusal> {
     let mut hash = Sha256::new();
     hash.update(b"oteryn.world_change.physical.seed.v1\0");
     hash.update(world.as_bytes());
     hash.update(changes.reset_epoch.to_be_bytes());
-    crate::map::daily::DailyMap {
+    Ok(crate::map::daily::DailyMap {
         seed: hash.finalize().into(),
         fungus: changes.their_masters_voice,
         thornfire_stage: changes.thornfire_stage,
         grimvale_full_moon: changes.grimvale_full_moon,
         items: changes.items().collect(),
+        seasonal_items: changes
+            .seasonal_items()
+            .map(|(appearance, at, active)| crate::map::daily::SeasonalItem {
+                appearance,
+                at,
+                active,
+            })
+            .collect(),
         lake_state: Some(changes.lake_state),
         trader: changes.oriental_trader.map(|town| town.layer()),
         rotating_spawns: changes
@@ -66,18 +77,28 @@ fn map_changes(world: WorldId, changes: &DailyWorldChanges) -> crate::map::daily
                     respawn_ms: passage.respawn_ms,
                 },
             ),
-    }
+        variants: if changes.reset_epoch == 0 {
+            None
+        } else {
+            Some(
+                oteryn_gameplay_world_change::variants::nomads(changes.nomads).map_err(
+                    |reason| {
+                        crate::map::boot::BootRefusal::Load(crate::map::LoadError::Bundle(
+                            oteryn_world_bundle::Error::Format(reason.into()),
+                        ))
+                    },
+                )?,
+            )
+        },
+    })
 }
 
 pub(super) fn prepare_map(
     checked: crate::map::boot::CheckedBundle,
     world: WorldId,
     changes: &DailyWorldChanges,
-) -> crate::map::boot::CheckedBundle {
-    if changes.reset_epoch == 0 {
-        return checked;
-    }
-    checked.with_daily_map(map_changes(world, changes))
+) -> Result<crate::map::boot::CheckedBundle, crate::map::boot::BootRefusal> {
+    Ok(checked.with_daily_map(map_changes(world, changes)?))
 }
 
 const MAERYN: &str = "oteryn:npc.maeryn";
@@ -118,7 +139,14 @@ pub(super) fn retain_bundle_npc(changes: &DailyWorldChanges, npc: &mut NpcPlacem
         npc.placements.retain(|placement| placement.floor == -7);
         return !npc.placements.is_empty();
     }
-    changes.reset_epoch == 0 || !shared_npcs(changes).any(|(daily, _)| daily == npc.key)
+    changes.reset_epoch == 0
+        || (!shared_npcs(changes).any(|(daily, _)| daily == npc.key)
+            && !oteryn_gameplay_world_change::owner::timed_hatch::events()
+                .iter()
+                .any(|event| {
+                    event.hatch.npc == npc.key
+                        && oteryn_gameplay_world_change::owner::is_active(changes, &event.key)
+                }))
 }
 
 /// Places the day's NPCs the loaded catalogue admits; one that cannot stand is logged.
@@ -286,7 +314,7 @@ pub(crate) mod tests {
         };
         let checked = crate::map::boot::check(bytes.clone(), boot_pins.clone())?;
         let unqualified = roll(world(), 0, JUNE_13);
-        let bound = prepare_map(bind_layers(checked, &unqualified)?, world(), &unqualified);
+        let bound = prepare_map(bind_layers(checked, &unqualified)?, world(), &unqualified)?;
         let channel = ChannelId::decode(&[1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2])?;
         let booted = bound.boot(world(), channel, crate::map::boot::tests::items)?;
         assert!(booted.base().active_layers().is_empty());
@@ -605,6 +633,7 @@ pub(crate) mod tests {
 
     fn boot_physical(changes: &DailyWorldChanges) -> crate::map::boot::BundleWorld {
         prepare_map(physical_bundle(), world(), changes)
+            .expect("daily projection")
             .boot(
                 world(),
                 ChannelId::decode(&[1, 0, 0, 0, 0, 2, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2])

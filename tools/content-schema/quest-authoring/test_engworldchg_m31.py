@@ -9,6 +9,7 @@ KEYS = {
     "down_the_drain",
     "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost",
     "horse_station", "insectoid_invasion", "jungle_camp", "kingsday", "lumberjack", "noodles_is_gone", "poacher_caves", "spirit_grounds",
+    "spring_into_life",
 }
 
 

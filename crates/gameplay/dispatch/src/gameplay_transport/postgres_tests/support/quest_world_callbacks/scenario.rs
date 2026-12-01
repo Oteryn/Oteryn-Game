@@ -1,6 +1,9 @@
 // Keep delegated lane futures off the shared scenario stack as the integration grows.
 use super::*;
 
+#[path = "seasonal_hatch.rs"]
+mod seasonal_hatch;
+
 #[path = "demon_oak.rs"]
 mod demon_oak;
 
@@ -184,9 +187,12 @@ fn scenario_case(
     use super::super::liquid_black_seashell_fixtures as seashell;
     let liquid_black = name == seashell::NAME;
     let hot_cuisine_books = name == "m42-hot-cookbooks";
+    let orcsoberfest = name.starts_with("authored-orcsoberfest-ferry");
     let katana_lever = name == "katana-hidden-lever";
     let hunter_hymn = name == "hunter-hymn-piano";
+    let kroazur = name == "threatened-dreams-kroazur-entry";
     let native_crop = hot_cuisine_books || liquid_black || pinned_qc_world
+        || kroazur
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -248,6 +254,8 @@ fn scenario_case(
         Position { y: trigger.y - 1, ..trigger }
     } else if erayo {
         Position { x: trigger.x + 1, ..trigger }
+    } else if orcsoberfest {
+        Position { y: trigger.y - 1, ..trigger }
     } else if vampire_coffin {
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
@@ -507,6 +515,7 @@ fn scenario_case(
                 | "authored-wrath-opening"
                 | "authored-wrath-hunt"
                 | "authored-wrath-crystals"
+                | "authored-colours-intake-claim"
                 | "authored-colours-opening"
                 | "catalogue-npc-father"
                 | "fathers-burden-handins"
@@ -537,6 +546,8 @@ fn scenario_case(
     let draconia_escape = name.starts_with("draconia-escape-");
     let mut callback = if calassa {
         callback("calassa-comb-door")?
+    } else if orcsoberfest {
+        callback("orcsoberfest/ferry")?
     } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
     } else if alawars_vault {
@@ -867,7 +878,9 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if ghost_cliff {
+    let world = if orcsoberfest {
+        world(&callback, trigger)?
+    } else if ghost_cliff {
         let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
         world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
     } else if hunter_hymn {
@@ -878,7 +891,7 @@ fn scenario_case(
         super::super::questpc8_wrath_source_dragon::world()?
     } else if name == "authored-wrath-hunt" {
         super::super::questpc8_wrath_hunt_fixtures::world()?
-    } else if matches!(name, "authored-wrath-opening" | "authored-colours-opening") {
+    } else if matches!(name, "authored-wrath-opening" | "authored-colours-opening" | "authored-colours-intake-claim") {
         super::super::questpc8_wrath_opening_fixtures::world()?
     } else if name == "authored-winterlight" {
         super::super::questpc8_winterlight_fixtures::world()?
@@ -1162,6 +1175,7 @@ fn scenario_case(
     };
     run(async |admin| {
         let h = if shared_rewards
+            || name.starts_with("spring_into_life/")
             || qengine_reward
             || demon_oak
             || outfit_world
@@ -1170,6 +1184,7 @@ fn scenario_case(
                 name,
                 "catalogue-npc" | "catalogue-npc-inventory" | "catalogue-npc-scoped"
             )
+            || name.starts_with("bewitched/offer-")
             || name == "srv7-reliable-ram"
             || name.starts_with("m09-treasure-")
             || super::super::qc_chests_fixtures::matches(name)
@@ -1267,7 +1282,30 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if calassa {
+        let world = if kroazur {
+            use crate::map::overlay::TilePos;
+            let room = callback.effects.encounter.as_ref().ok_or("Kroazur encounter")?;
+            let exit = room.visit_timeout.ok_or("Kroazur timeout")?.exit;
+            super::super::source_world_crop::compiled_region(
+                TilePos { x: room.room_min.x, y: room.room_min.y, floor: room.room_min.floor },
+                TilePos { x: exit.x, y: room.room_max.y, floor: exit.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Kroazur native policies")?,
+            )?
+        } else if oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(&callback) {
+            use crate::map::overlay::TilePos;
+            let start = TilePos { x: start.x, y: start.y, floor: start.floor };
+            let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
+            super::super::source_world_crop::world(
+                start, source, start, generation.native_gameplay().ok_or("light-period native policies")?,
+            )?
+        } else if orcsoberfest {
+            super::super::qc_pinned_world::crop(
+                generation.native_gameplay().ok_or("festival native policies")?,
+                start,
+                &[trigger, callback.teleport.ok_or("festival island landing")?],
+            )?
+        } else if calassa {
             calassa_comb_door::world(generation.native_gameplay().ok_or("Calassa native policies")?, &callback, start)?
         } else if demon_access {
             demon_helmet::world(
@@ -1277,6 +1315,7 @@ fn scenario_case(
         } else if liquid_black {
             seashell::world(generation.native_gameplay().ok_or("seashell native policies")?)?
         } else if hot_cuisine_books {
+
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::world(
                 TilePos { x: 33064, y: 32529, floor: -5 },
@@ -1988,6 +2027,8 @@ fn scenario_case(
                 3
             } else if name == "classic-quests-npc" {
                 6
+            } else if name.starts_with("spring_into_life/") {
+                4
             } else if classic_npc || qd_world {
                 5
             } else if monk {
@@ -2085,6 +2126,7 @@ fn scenario_case(
             );
         let eligibility_premium = if nightmare_document
             || feaster
+            || orcsoberfest
             || name == "catalogue-npc-inventory"
             || matches!(
                 name,
@@ -2169,7 +2211,7 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if koshei || alawars_vault || (frontier && !recover_bait) {
+        if koshei || alawars_vault || orcsoberfest || (frontier && !recover_bait) {
             let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_log_content = Some(
                 crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
@@ -2374,7 +2416,80 @@ fn scenario_case(
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
         }
         owner.admit_quest_session(&admitted).await;
-        if koshei {
+        if orcsoberfest {
+            let in_season = !name.ends_with("-closed");
+            let date = if in_season { "2026-10-09" } else { "2026-10-16" };
+            // Seed the active reset pointer; the normal fenced STEP writes the score and journal.
+            sqlx::query(
+                "INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) \
+                 VALUES(encode($1,'hex')::uuid,1,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1, \
+                 ($7::text || ' 06:00 Europe/Berlin')::timestamptz,'2026-10')",
+            )
+            .bind(owner.world_id.as_bytes().as_slice())
+            .bind(world.base().digest().as_slice())
+            .bind(crate::map::overlay::map_revision(world.base()))
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(frame_binding.as_slice())
+            .bind(date)
+            .execute(&h.pool)
+            .await?;
+            sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+                .bind(owner.world_id.as_bytes().as_slice()).execute(&h.pool).await?;
+            owner.reset_epoch = 1;
+            let opened = in_season && !name.ends_with("-free-account");
+            let payload = oteryn_protocol_oteryn::world_spatial::encode_step_intent(
+                oteryn_protocol_oteryn::world_spatial::StepDirection::South,
+            );
+            let reply = wire(&owner, &mut admitted, 1, 1, payload.clone()).await?;
+            if opened {
+                assert_eq!(wire(&owner, &mut admitted, 1, 1, payload).await?, reply);
+            }
+            let expected = if opened { callback.teleport.ok_or("destination")? } else { trigger };
+            assert_eq!(
+                owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position(),
+                local(expected),
+            );
+            let scores: Vec<(String, bool)> = sqlx::query_as(
+                "SELECT season_start::text,(score->>'joined')::boolean FROM game_event_minigame_scores WHERE event_key='orcsoberfest'",
+            ).fetch_all(&h.pool).await?;
+            let state = h.root.read_character_quest_state(&authority, fence.character_id).await.map_err(debug)?;
+            let track = &callback.storage.first().ok_or("festival track")?.track;
+            if opened {
+                assert_eq!(scores, vec![(date.to_owned(), true)]);
+                assert_eq!(state.tracks().get(track), Some(&1));
+            } else {
+                assert!(scores.is_empty());
+                assert!(state.tracks().get(track).is_none_or(|value| *value == 0));
+            }
+            use oteryn_protocol_oteryn::quest_log::{
+                COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
+                encode_quest_log_query,
+            };
+            let command = admitted.continuity.next_command_id;
+            let response = wire(
+                &owner,
+                &mut admitted,
+                command,
+                COMMAND_TYPE_QUEST_LOG_QUERY,
+                encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?,
+            ).await?;
+            let Some(QuestLogView::List(entries)) = decode_quest_log(&response).map_err(debug)?.view
+            else {
+                return Err("festival quest log list".into());
+            };
+            let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+            let listed = journal.content.active().quests();
+            assert_eq!(
+                entries.iter().find(|entry| {
+                    usize::try_from(entry.quest_index).ok()
+                        .and_then(|index| listed.get(index))
+                        .is_some_and(|quest| quest.key == callback.quest)
+                }).map(|entry| entry.completed),
+                opened.then_some(false),
+            );
+            return Ok(());
+        } else if koshei {
             Box::pin(super::super::koshei_the_deathless_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if explorer {
             Box::pin(super::super::explorer_society_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
@@ -2430,6 +2545,10 @@ fn scenario_case(
                 admitted,
             ))
             .await?;
+        } else if kroazur {
+            Box::pin(super::super::threatened_dreams_kroazur_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &callback,
+            )).await?;
         } else if qready_workbench {
             Box::pin(super::super::qready1_workbenches_fixtures::exercise(
                 &owner,
@@ -2447,10 +2566,20 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
-        } else if matches!(
-            name,
-            "qready1-bewitched-contribution" | "qready1-threatened-raven-herb"
-        ) {
+        } else if name.starts_with("bewitched/offer-") {
+            Box::pin(super::super::qready1_world_clocks_fixtures::bewitched(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callback,
+            ))
+            .await?;
+        } else if name == "qready1-bewitched-contribution" {
+            Box::pin(super::super::qready1_world_clocks_fixtures::legacy_bewitched(
+                &owner, &mut admitted, &h, &callback,
+            ))
+            .await?;
+        } else if name == "qready1-threatened-raven-herb" {
             Box::pin(super::super::qready1_world_clocks_fixtures::exercise(
                 &owner,
                 &mut admitted,
@@ -3190,6 +3319,10 @@ fn scenario_case(
             super::super::questpc7_goblin_fixtures::exercise_signs(&mut owner, &mut admitted, &h).await?;
         } else if name == "qengine-rewards-goblin-intro" {
             super::super::questpc7_goblin_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+        } else if name.starts_with("spring_into_life/") {
+            Box::pin(seasonal_hatch::exercise(
+                &mut owner, &mut admitted, &h, &callback, trigger, variant == "outside",
+            )).await?;
         } else if name == "qengine-rewards-feaster-thaian" {
             super::super::questpc7_feaster_thaian_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if feaster {
@@ -3275,8 +3408,16 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "questpc7-golden" {
-            if variant == "legacy" {
-                super::super::questpc7_golden_fixtures::legacy(&mut owner, &mut admitted, &h, &authority).await?;
+            let commissioner = match variant {
+                "legacy" => Some("oteryn:npc.king_tibianus"),
+                "queen" => Some("oteryn:npc.queen_eloise"),
+                "emperor" => Some("oteryn:npc.emperor_kruzak"),
+                _ => None,
+            };
+            if let Some(npc) = commissioner {
+                super::super::questpc7_golden_fixtures::legacy(
+                    &mut owner, &mut admitted, &h, &authority, npc,
+                ).await?;
             } else {
                 super::super::questpc7_golden_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
                     .await?;
@@ -3791,6 +3932,8 @@ fn scenario_case(
             .await?;
         } else if hunter_hymn {
             super::super::quest_hunter_hymn_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+        } else if name == "authored-colours-intake-claim" {
+            super::super::questpc8_colours_opening_fixtures::intake_and_claim(&mut owner, &mut admitted, &h).await?;
         } else if name == "authored-colours-opening" {
             super::super::questpc8_colours_opening_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "authored-wrath-opening" {

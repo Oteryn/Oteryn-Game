@@ -93,10 +93,9 @@ const MAX_ITEM_PROFILES: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The merged loot and equipment providers have 8,272 base Items and 8,285
-/// after the starter and SRX updates. The Item byte and other record bounds
-/// still apply independently.
-const MAX_ITEM_RECORDS: usize = 8_384;
+/// The composed production Item provider has 8,386 records, including
+/// starter items and the library corpse supplement. The byte bound is independent.
+const MAX_ITEM_RECORDS: usize = 8_386;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -7180,7 +7179,7 @@ mod source_item_closure_tests {
         Ok(())
     }
     #[test]
-    fn source_item_closure_actual82_requires_exact_creature_schedule_membership()
+    fn source_item_closure_requires_exact_creature_schedule_membership()
     -> Result<(), Box<dyn std::error::Error>> {
         let doc = actual()?;
         let mut create = 0;
@@ -7202,7 +7201,8 @@ mod source_item_closure_tests {
                 }
             }
         }
-        assert_eq!((create, remove), (64, 21));
+        // Mamma Longlegs reuses Giant Spider's single CreateItem ability.
+        assert_eq!((create, remove), (65, 21));
         Ok(())
     }
     #[test]

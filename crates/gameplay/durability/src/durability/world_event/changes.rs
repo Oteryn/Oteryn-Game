@@ -15,8 +15,10 @@ mod bindings;
 pub mod callbacks;
 pub mod civic;
 pub mod counters;
+pub mod encounters;
 pub mod escort;
 pub mod seasonal;
+pub(crate) mod timed_hatch;
 
 /// The day after the reset `reset_epoch` of `world`, on the UTC calendar at `unix_ms`.
 pub fn roll(
@@ -63,12 +65,32 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
     let mut stampede = None;
     let mut noodles = None;
     let mut fire_earth = None;
+    let mut river = None;
+    let mut nomads = None;
     let mut down_the_drain = None;
     for entry in entries
         .iter()
         .filter(|entry| entry["status"] == "READY" || entry["status"] == "QUALIFIED")
     {
         let index = match entry["key"].as_str() {
+            Some("river_runs_deep") if river.is_none() && entry["trigger"]["kind"] == "at_reset" => {
+                river = Some(entry["trigger"]["chance_permille"]
+                    .as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .and_then(|chance| u16::try_from(chance).ok())
+                    .ok_or(DurabilityError::InvalidStoredState)?);
+                continue;
+            }
+            Some("nomads") if nomads.is_none() && entry["trigger"]["kind"] == "at_reset" => {
+                nomads = entry["trigger"]["chance_permille"]
+                    .as_u64()
+                    .filter(|chance| *chance <= 1000)
+                    .and_then(|chance| u16::try_from(chance).ok());
+                if nomads.is_none() || entry["variant_weights"] != serde_json::json!([1, 1, 1, 1]) {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                continue;
+            }
             Some(oteryn_gameplay_world_change::rotating_passage::SPIRIT_GROUNDS)
                 if entry["binding"]["kind"] == "rotating_passage" =>
             {
@@ -120,6 +142,16 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
+            Some(oteryn_gameplay_world_change::counter::ordered_use::mummy::KEY)
+                if entry["trigger"]["kind"] == "ordered_use" =>
+            {
+                continue;
+            }
+            Some(key) if oteryn_gameplay_world_change::owner::timed_hatch::events()
+                .iter().any(|event| event.key == key) => continue,
+            Some(key) if entry["binding"]["kind"] == "daily_encounter"
+                && oteryn_gameplay_world_change::owner::encounters::definitions()
+                    .iter().any(|encounter| encounter.key == key) => continue,
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {
@@ -169,6 +201,8 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
         noodles_permille: noodles.unwrap_or(0),
         // Held content never enters a production daily draw.
         fire_earth_permille: fire_earth.unwrap_or(0),
+        river_permille: river.ok_or(DurabilityError::InvalidStoredState)?,
+        nomads_permille: nomads.unwrap_or(0),
         down_the_drain_permille: down_the_drain.ok_or(DurabilityError::InvalidStoredState)?,
     })
 }
