@@ -197,19 +197,19 @@ async fn claim_material(
         (1, UseDisposition::Committed),
         (2, UseDisposition::NothingToUse),
     ] {
-        let outcome = owner
-            .use_quest_corpse(
-                actor,
-                UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    item_fence: admitted.item_fence,
-                    command_id: command + offset,
-                },
-                corpse,
-            )
-            .await
-            .map_err(|()| "corpse reward USE")?
-            .ok_or("corpse reward owner")?;
+        let outcome = FreshAdmissionAuthority::use_quest_corpse(
+            owner,
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                item_fence: admitted.item_fence,
+                command_id: command + offset,
+            },
+            corpse,
+        )
+        .await
+        .map_err(|()| "corpse reward USE")?
+        .ok_or("corpse reward owner")?;
         assert_eq!(outcome.disposition, expected);
         assert_eq!(carried(h, material).await?, 1);
     }

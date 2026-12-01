@@ -27,6 +27,87 @@
       "reply": [
         "I can give you a silver amulet and a flask to collect wasp poison. Are you prepared for that mission?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.lily",
+      "keywords": [
+        "no"
+      ],
+      "topic": 0,
+      "next_topic": 41,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12671",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Is something... wrong? You didn't lose the herbs, did you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lily",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 41,
+      "next_topic": 42,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12671",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Well, at least you're honest. I can give you another sack, but only if you promise not to lose them this time. Okay?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vascalir",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 43,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission11",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12784",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Oh, but you don't carry any - did you lose the flask? I can give you a new empty one, but that will also reset your mission, meaning you have to extract new poison. Would you like that?"
+      ]
     }
   ]
 }

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 
 const MAX_ITEM_UPDATES: usize = 140;
-const MAX_ITEM_UPDATE_BYTES: usize = 225_000;
+const MAX_ITEM_UPDATE_BYTES: usize = 242_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

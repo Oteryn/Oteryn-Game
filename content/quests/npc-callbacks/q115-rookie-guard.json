@@ -191,6 +191,60 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/rookie-herbs-replace",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.lily",
+      "topic": 42,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Here you go, honey. I really appreciate your help."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i12671",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lily.lua"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12671",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/herb_replacement_at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/rookie-herbs-delivered",
       "quest": "oteryn:quest.the_rookie_guard_quest",
       "npc": "oteryn:npc.hyacinth",
@@ -389,7 +443,8 @@
       "achievement": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
-      ]
+      ],
+      "experience": 50
     },
     {
       "key": "oteryn:quest-reward/rookie-wolf",
@@ -439,7 +494,12 @@
       "reply": [
         "I can use this hide. Report back to Vascalir."
       ],
-      "give": null,
+      "give": {
+        "item": "oteryn:item.tibia.i3552",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
       "take": [
         {
           "item": "oteryn:item.tibia.i12740",
@@ -515,12 +575,23 @@
           "maximum": 1,
           "set": 1,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/library_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": -1
         }
       ],
       "reply": [
-        "Ask me about the bank."
+        "Great job down there! Here is a platinum coin for you, worth 100 gold coins. Ask me about the bank."
       ],
-      "give": null,
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
       "take": [
         {
           "item": "oteryn:item.tibia.i12675",
@@ -531,6 +602,63 @@
       "achievement": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ],
+      "experience": 100,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12675",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-library-lost",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/library_chest",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/library_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": -1
+        }
+      ],
+      "reply": [
+        "The book was already burnt to ashes? That's too bad. Thanks for at least trying. Ask me about the bank."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ],
+      "experience": 100,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12675",
+          "minimum": 0,
+          "maximum": 0
+        }
       ]
     },
     {
@@ -558,14 +686,9 @@
         }
       ],
       "reply": [
-        "Take this coin and speak to Paulie about saving."
+        "Speak to Paulie about saving."
       ],
-      "give": {
-        "item": "oteryn:item.tibia.i3035",
-        "count": 1,
-        "contents": [],
-        "additional": []
-      },
+      "give": null,
       "take": [],
       "outfit": null,
       "achievement": null,
@@ -662,7 +785,8 @@
       "achievement": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
-      ]
+      ],
+      "experience": 50
     },
     {
       "key": "oteryn:quest-reward/rookie-trolls-done",
@@ -724,7 +848,12 @@
       "reply": [
         "Search the sarcophagus in the crypt and bring me the bone."
       ],
-      "give": null,
+      "give": {
+        "item": "oteryn:item.tibia.i3083",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
       "take": [],
       "outfit": null,
       "achievement": null,
@@ -770,6 +899,57 @@
       "achievement": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ],
+      "experience": 150,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12674",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-tomb-lost",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/sarcophagus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ah... well, if you lost that bone on the way, that's too bad. You can still have this old sword as reward, do you want it?"
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ],
+      "experience": 80,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12674",
+          "minimum": 0,
+          "maximum": 0
+        }
       ]
     },
     {
@@ -792,13 +972,113 @@
       "reply": [
         "Confirm again when you are ready to collect wasp poison."
       ],
-      "give": null,
+      "give": {
+        "item": "oteryn:item.tibia.i3264",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
       "take": [],
       "outfit": null,
       "achievement": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-wasp-empty-replace",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission11",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "No problem. Here's a new one. Try not to lose it again this time."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i12785",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12785",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/wasp_flask_replacement_at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 1
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-wasp-poison-reset",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 43,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission11",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Alright. Here is the empty flask to use on a dead wasp. Don't lose it this time!"
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i12785",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12784",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "per_occurrence_mint": true
     },
     {
       "key": "oteryn:quest-reward/rookie-wasp-flask-use",
@@ -879,7 +1159,14 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
       ],
-      "experience": 150
+      "experience": 150,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12784",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/rookie-wasp-reward",
@@ -1030,6 +1317,30 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
       ],
       "completes": true
+    }
+  ],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/herb_replacement_at",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lily.lua:138-172"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/wasp_flask_replacement_at",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua:763-765"
+      ]
     }
   ]
 }

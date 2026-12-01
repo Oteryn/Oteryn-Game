@@ -127,8 +127,8 @@ def npc_documents(pin):
             quest="oteryn:quest." + QUEST, npc=npc, keywords=["yes"], topic=6,
             next_topic=0, storage=[guard], take=[], give=None, outfit=None, achievement=None,
             fee=dict(gold=10000, include_bank=False),
-            reply=["You have permission to enter Pumin’s domain."],
-            failure_reply=["You need 10,000 gold on hand."],
+            reply=["Have fun at Pumin's Domain!"],
+            failure_reply=["You don't have enough gold."],
             sources=[f"{pin}data-global/npc/a_dead_bureaucrat{number}.lua:{first_line}-{first_line+11}"],
         ))
     return {

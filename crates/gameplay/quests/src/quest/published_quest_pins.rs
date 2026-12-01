@@ -617,11 +617,19 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.the_first_dragon_quest",
-        hash(b"3a2bed41e189d53d5eb195530401b20a51e0635e0ae35c7ce4825d3ec0403755"),
+        hash(b"560e2cb95ccf06be5cbc689445bf6f406f75da1b8ced23eb14692b496d0307fa"),
         &[
+            hash(b"3a2bed41e189d53d5eb195530401b20a51e0635e0ae35c7ce4825d3ec0403755"),
             hash(b"4b8694d760896a03fd774cac416fb65bc82f3277affb5a2c208b6742789d431f"),
             hash(b"2000974093d7ce811040df0d025f3e725f0a624e5bb6f8c8fdccbda8c1e3dd66"),
         ],
+    ),
+    (
+        "oteryn:quest.the_rookie_guard_quest",
+        hash(b"e828f15c1538831507264dd6d1b330da076875282e57110da731e3c5b19eafee"),
+        &[hash(
+            b"4e6257a901d88e1fa948a159e6bbfa135fc926bea4193410428a673440beaf30",
+        )],
     ),
     // Saved definitions from main at 3e099164 precede the Simon and Demon reward additions.
     (

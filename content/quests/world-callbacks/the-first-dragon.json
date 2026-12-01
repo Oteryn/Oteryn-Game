@@ -35,7 +35,7 @@
               "to": {
                 "floor": -8,
                 "x": 32015,
-                "y": 32465
+                "y": 32466
               }
             }
           ],
@@ -243,9 +243,9 @@
         },
         {
           "maximum": 200,
-          "minimum": 5,
+          "minimum": 4,
           "preserve": true,
-          "set": 5,
+          "set": 4,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
@@ -438,7 +438,7 @@
               "creature": "oteryn:creature.gelidrazah_the_frozen",
               "position": {
                 "floor": -8,
-                "x": 32079,
+                "x": 32078,
                 "y": 32400
               }
             }
@@ -470,12 +470,12 @@
           ],
           "room_max": {
             "floor": -8,
-            "x": 32089,
+            "x": 32088,
             "y": 32410
           },
           "room_min": {
             "floor": -8,
-            "x": 32069,
+            "x": 32068,
             "y": 32390
           }
         }
@@ -1181,20 +1181,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32647-32091"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i3026"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32647-32091-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -8,
+            "x": 32647,
+            "y": 32091
+          }
+        },
+        "position": {
+          "floor": -8,
+          "x": 32647,
+          "y": 32091
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1202,6 +1243,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32647-32091"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1242,20 +1289,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32577-31896"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i9058"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32577-31896-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 3,
+          "position": {
+            "floor": -7,
+            "x": 32577,
+            "y": 31896
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 32577,
+          "y": 31896
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1263,6 +1351,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32577-31896"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1303,20 +1397,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32171-32974"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i3010"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32171-32974-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -7,
+            "x": 32171,
+            "y": 32974
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 32171,
+          "y": 32974
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1324,6 +1459,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32171-32974"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1364,20 +1505,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33016-32614"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i3039"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33016-32614-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -6,
+            "x": 33016,
+            "y": 32614
+          }
+        },
+        "position": {
+          "floor": -6,
+          "x": 33016,
+          "y": 32614
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1385,6 +1567,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33016-32614"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1425,20 +1613,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32809-32546"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i281"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32809-32546-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 1,
+          "position": {
+            "floor": -6,
+            "x": 32809,
+            "y": 32546
+          }
+        },
+        "position": {
+          "floor": -6,
+          "x": 32809,
+          "y": 32546
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1446,6 +1675,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32809-32546"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1486,20 +1721,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33224-31647"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i3037"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33224-31647-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -7,
+            "x": 33224,
+            "y": 31647
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 33224,
+          "y": 31647
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1507,6 +1783,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33224-31647"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1547,20 +1829,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32808-31580"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i16120"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32808-31580-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -3,
+            "x": 32808,
+            "y": 31580
+          }
+        },
+        "position": {
+          "floor": -3,
+          "x": 32808,
+          "y": 31580
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1568,6 +1891,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32808-31580"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1608,20 +1937,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32960-31461"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i3038"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32960-31461-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 1,
+          "position": {
+            "floor": -3,
+            "x": 32960,
+            "y": 31461
+          }
+        },
+        "position": {
+          "floor": -3,
+          "x": 32960,
+          "y": 31461
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1629,6 +1999,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32960-31461"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1669,20 +2045,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33340-31411"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i282"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33340-31411-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -7,
+            "x": 33340,
+            "y": 31411
+          }
+        },
+        "position": {
+          "floor": -7,
+          "x": 33340,
+          "y": 31411
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1690,6 +2107,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33340-31411"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1730,20 +2153,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32046-32894"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i16119"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32046-32894-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 2,
+          "position": {
+            "floor": -10,
+            "x": 32046,
+            "y": 32894
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 32046,
+          "y": 32894
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1751,6 +2215,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32046-32894"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1791,20 +2261,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32242-31390"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i3028"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32242-31390-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 1,
+          "position": {
+            "floor": -5,
+            "x": 32242,
+            "y": 31390
+          }
+        },
+        "position": {
+          "floor": -5,
+          "x": 32242,
+          "y": 31390
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1812,6 +2323,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32242-31390"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1852,20 +2369,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33055-32393"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i22193"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33055-32393-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24880,
+        "native": {
+          "appearance": 24880,
+          "ordinal": 3,
+          "position": {
+            "floor": -10,
+            "x": 33055,
+            "y": 32393
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 33055,
+          "y": 32393
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1873,6 +2431,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33055-32393"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1913,20 +2477,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33613-31811"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 1,
+          "item": "oteryn:item.tibia.i16121"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33613-31811-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -9,
+            "x": 33613,
+            "y": 31811
+          }
+        },
+        "position": {
+          "floor": -9,
+          "x": 33613,
+          "y": 31811
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1934,6 +2539,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33613-31811"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -1943,7 +2554,7 @@
         "item_reward": {
           "contents": [],
           "count": 3,
-          "item": "oteryn:item.tibia.i3030"
+          "item": "oteryn:item.tibia.i22194"
         }
       },
       "key": "oteryn:quest-callback/first-dragon-treasure-33677-31753",
@@ -1974,20 +2585,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33677-31753"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i22194"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33677-31753-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24880,
+        "native": {
+          "appearance": 24880,
+          "ordinal": 2,
+          "position": {
+            "floor": -6,
+            "x": 33677,
+            "y": 31753
+          }
+        },
+        "position": {
+          "floor": -6,
+          "x": 33677,
+          "y": 31753
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -1995,6 +2647,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33677-31753"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -2004,7 +2662,7 @@
         "item_reward": {
           "contents": [],
           "count": 3,
-          "item": "oteryn:item.tibia.i3044"
+          "item": "oteryn:item.tibia.i3034"
         }
       },
       "key": "oteryn:quest-callback/first-dragon-treasure-32701-31458",
@@ -2035,20 +2693,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32701-31458"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i3034"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32701-31458-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -5,
+            "x": 32701,
+            "y": 31458
+          }
+        },
+        "position": {
+          "floor": -5,
+          "x": 32701,
+          "y": 31458
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -2056,6 +2755,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32701-31458"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -2096,20 +2801,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32873-32900"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i3027"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32873-32900-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -9,
+            "x": 32873,
+            "y": 32900
+          }
+        },
+        "position": {
+          "floor": -9,
+          "x": 32873,
+          "y": 32900
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -2117,6 +2863,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32873-32900"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -2157,20 +2909,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32765-31019"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i3040"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32765-31019-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24877,
+        "native": {
+          "appearance": 24877,
+          "ordinal": 1,
+          "position": {
+            "floor": -9,
+            "x": 32765,
+            "y": 31019
+          }
+        },
+        "position": {
+          "floor": -9,
+          "x": 32765,
+          "y": 31019
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -2178,6 +2971,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32765-31019"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -2218,20 +3017,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32208-31849"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 3,
+          "item": "oteryn:item.tibia.i3035"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32208-31849-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -10,
+            "x": 32208,
+            "y": 31849
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 32208,
+          "y": 31849
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -2239,6 +3079,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32208-31849"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -2279,20 +3125,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33260-32228"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i16122"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-33260-32228-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 2,
+          "position": {
+            "floor": -10,
+            "x": 33260,
+            "y": 32228
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 33260,
+          "y": 32228
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -2300,6 +3187,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-33260-32228"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -2340,20 +3233,61 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
         "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
-      "state_ops": [
+      "storage": [
         {
-          "effect": {
-            "kind": "add_at_least",
-            "minimum": 1,
-            "value": 1
-          },
-          "from": {
-            "kind": "between",
-            "maximum": 19,
-            "minimum": -1
-          },
+          "maximum": 0,
+          "minimum": -1,
+          "set": 1,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32024-32602"
+        },
+        {
+          "increment": true,
+          "maximum": 18,
+          "minimum": 0,
+          "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
+      ],
+      "trigger": "use"
+    },
+    {
+      "achievements": [
+        "oteryn:achievement/treasure_hunter"
+      ],
+      "effects": {
+        "item_reward": {
+          "contents": [],
+          "count": 2,
+          "item": "oteryn:item.tibia.i16126"
+        }
+      },
+      "key": "oteryn:quest-callback/first-dragon-treasure-32024-32602-twentieth",
+      "offerings": [],
+      "passages": [],
+      "quest": "oteryn:quest.the_first_dragon_quest",
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "reversible": false,
+      "selector": {
+        "appearance": 24875,
+        "native": {
+          "appearance": 24875,
+          "ordinal": 1,
+          "position": {
+            "floor": -10,
+            "x": 32024,
+            "y": 32602
+          }
+        },
+        "position": {
+          "floor": -10,
+          "x": 32024,
+          "y": 32602
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_first_dragon/actions_treasure_chest.lua:1-112",
+        "https://tibia.fandom.com/wiki/The_First_Dragon_Quest/Spoiler?oldid=1054086"
       ],
       "storage": [
         {
@@ -2361,6 +3295,12 @@
           "minimum": -1,
           "set": 1,
           "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/treasure-32024-32602"
+        },
+        {
+          "maximum": 19,
+          "minimum": 19,
+          "set": 20,
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/chest_counter"
         }
       ],
       "trigger": "use"
@@ -2987,17 +3927,28 @@
             "kind": "set_now"
           },
           "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 31536000
+          },
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/reward_backpack_claimed_at"
+        },
+        {
+          "effect": {
+            "kind": "add",
+            "value": 0
+          },
+          "from": {
             "end": [
               2,
               12
             ],
-            "kind": "new_annual_window",
+            "kind": "in_annual_window",
             "start": [
               1,
               14
             ]
           },
-          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/reward_backpack_claimed_at"
+          "track": "oteryn:quest-progress/quest/u11_02/the_first_dragon/source_event_calendar"
         }
       ],
       "storage": [

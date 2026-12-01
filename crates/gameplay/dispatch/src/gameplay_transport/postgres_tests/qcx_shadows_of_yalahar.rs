@@ -391,7 +391,7 @@ async fn exercise_disassembler(
         let fence = owner.current_quest_fence(admitted.game_session_id).await.map_err(debug)?.ok_or("quest fence")?;
         let outcome = owner.use_carried_quest_item(actor, UseCommand {
             game_session_id: admitted.game_session_id, command_id, item_fence: Some(fence.item_fence()),
-        }, &intent, Some(ItemKey::Instance(*tool_id.as_bytes())), Some(*selected.as_bytes()))
+        }, &intent, Some(ItemKey::Instance(*tool_id.as_bytes())), Some(*selected.as_bytes()), false)
             .await.map_err(debug)?.ok_or("corpse USE outcome")?;
         Ok(outcome.disposition)
     };

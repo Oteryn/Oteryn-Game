@@ -22,7 +22,7 @@ pub const EMBEDDED: &str = include_str!("../../../../../content/quests/world-cal
 // Each source document retains its closed admission bound.
 pub const MAX_CALLBACKS: usize = 512;
 // The composed source, native, Deepling and Djinn routes share a boot bound.
-pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1_951;
+pub(crate) const MAX_RUNTIME_CALLBACKS: usize = 1_985;
 const MAX_COFFIN_RECOVERY_VARIANTS: usize = 2;
 pub(super) const MAX_EMBEDDED_CALLBACKS: usize =
     MAX_RUNTIME_CALLBACKS + MAX_COFFIN_RECOVERY_VARIANTS;

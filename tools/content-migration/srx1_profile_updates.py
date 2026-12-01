@@ -7,7 +7,8 @@ import json
 PATH = "content/items/definitions/srx1-item-updates.json"
 MAX_ITEM_PROFILES = 16 * 1024 * 1024  # native_gameplay::MAX_ITEM_PROFILES
 MAX_ITEM_UPDATES = 140  # native_gameplay::item_profile_updates::MAX_ITEM_UPDATES
-MAX_ITEM_UPDATE_BYTES = 225_000  # native_gameplay::item_profile_updates::MAX_ITEM_UPDATE_BYTES
+SRX1_COMPACTION_BYTES = 225_000
+MAX_ITEM_UPDATE_BYTES = 242_000  # native_gameplay::item_profile_updates::MAX_ITEM_UPDATE_BYTES
 
 
 def compact_item_record(row):
@@ -84,6 +85,40 @@ def coalesce_dispenser_top_order(document, source_records, house_overlay):
         compact_item_record(projected)
         if candidate == projected:
             document["records"][index] = copy.deepcopy(original[key])
+
+
+# Crystal 201189f8 items.xml gives identical attributes for these rows in the
+# retained Canary XML. The admitted Crystal identity bindings supply the keys.
+Q115_REWARD_ITEMS = frozenset({
+    8225, 8453, 8717, 8718, 8719, 8746, 9042, 9626, 9627, 12669, 12671,
+    12672, 12674, 12675, 12724, 12740, 12784, 12788, 12789, 28483,
+})
+
+
+def quest_reward_records(root):
+    from qengine_reward_item_profiles import CLIENT, CLIENT_SHA, XML, XML_SHA, source
+
+    raw = (root / XML).read_bytes()
+    client = (root / CLIENT).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != XML_SHA or hashlib.sha256(client).hexdigest() != CLIENT_SHA:
+        raise ValueError("Q115_REWARD_ITEM_SOURCE_PIN")
+    xml = source.xml_index(raw)
+    objects = source.engine_items.load_appearance_objects(client)
+    bindings = source.binding_index((root / "imports/crystalserver/bindings/items.json").read_bytes())
+    physical = {r["server_item_id"]: r for r in source.policies(client, raw, Q115_REWARD_ITEMS)}
+    profiles = [
+        source.profile(item, xml[item], objects[item], physical[item], bindings, None)
+        for item in sorted(Q115_REWARD_ITEMS)
+    ]
+    document = source.bind_profiles(
+        {"schema": "OTERYN_NATIVE_ITEM_PROFILES/v1", "records": profiles},
+        bindings, Q115_REWARD_ITEMS,
+    )
+    for row in document["records"]:
+        if row["admission"]["legal_destinations"] != ["CharacterInventory", "Ground"]:
+            raise ValueError("Q115_REWARD_ITEM_CUSTODY")
+        compact_item_record(row)
+    return document["records"]
 
 
 def generate(root, generated, profile_path, manifest_path, order, canonical):
@@ -190,7 +225,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         ).encode()
 
     data = encode_updates()
-    if len(data) > MAX_ITEM_UPDATE_BYTES:
+    if len(data) > SRX1_COMPACTION_BYTES:
         # The provider and its supplements use the same native Item decoder.
         # Omit decode-equivalent defaults and keep only rows that still change
         # the base provider after that normalization.
@@ -206,8 +241,19 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
                 records.append(row)
         document["records"] = records
         data = encode_updates()
-    if len(data) > MAX_ITEM_UPDATE_BYTES:
+    if len(data) > SRX1_COMPACTION_BYTES:
         raise ValueError("SRX1_ITEM_UPDATE_SIZE")
+    existing = {
+        row["production_definition"]["production_key"]
+        for row in original_document["records"] + document["records"]
+    }
+    for row in quest_reward_records(root):
+        if row["production_definition"]["production_key"] not in existing:
+            document["records"].append(row)
+    document["records"].sort(key=order)
+    data = encode_updates()
+    if len(document["records"]) > MAX_ITEM_UPDATES or len(data) > MAX_ITEM_UPDATE_BYTES:
+        raise ValueError("SRX1_QUEST_REWARD_UPDATE_BOUNDS")
     manifest = json.loads(generated[manifest_path])
     manifest["item_profiles"]["sha256"] = hashlib.sha256(base).hexdigest()
     manifest["item_profile_updates"] = {
