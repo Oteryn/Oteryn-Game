@@ -139,6 +139,11 @@ The receiving agent cannot see this skill, so paste these lines verbatim:
 
 - No Docker, no new third-party dependencies, no network access beyond what
   the task names; use only the database route this packet gives.
+- Codex Cloud runs light checks only: `cargo fmt`, `cargo check` and Clippy
+  of the changed crate, and the named unit tests of the changed crate. No
+  full workspace build, no full nextest, no PostgreSQL tests, no node boot
+  and no heavy suite: those run only in GitHub CI (owner 2026-11-30, repeated
+  2026-12-01).
 - Never weaken, skip or delete a test; never hand-edit pins or digests; never
   edit a merged migration.
 - Never read credentials, tokens or `.env` files; never print a database URL.
@@ -167,6 +172,16 @@ Before a returned diff goes onto a branch:
    is a claim, not evidence (`oteryn-verify`).
 5. Review it (`oteryn-review`), push one commit with the result, then open or
    update the PR (`oteryn-dev` `references/mechanic.md`, *The PR*).
+
+**Watching a Codex Cloud task (owner 2026-12-01).** The session that
+launched a task checks it every 5 minutes until it ends: `poll <thread>`
+for its state, and for a code-writing task the age of its branch head on
+GitHub (`git ls-remote origin <branch>` or the branch's last commit time).
+Real progress is a new commit on the branch or a new diff in the task,
+never `IN_PROGRESS`, a step count or a reply. A task with no new commit or
+diff for 30 minutes, or 0 steps after 15 minutes, is stalled: say so to the
+coordinator and relaunch it from the same packet. A finished task is read
+at once and its diff taken back (below); it never waits for the next check.
 
 A task that died without a result (capacity error, timeout) is restarted from
 the same packet, not silently dropped. Track every delegated task until its
