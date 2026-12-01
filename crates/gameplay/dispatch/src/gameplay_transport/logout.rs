@@ -164,11 +164,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             operator_event("event=logout_busy stage=spell_reconcile");
             return Err(LogoutReply::Result(LogoutResult::Busy));
         }
-        if !self.refresh_pvp_locks(actor, session).await {
-            // An unreadable fence or PvP row proves no fight deadline. Close through the
-            // ordinary unknown/control-loss path without authorizing a terminal release.
-            operator_event("event=logout_unknown stage=pvp_refresh kind=unknown");
-            return Err(LogoutReply::Unknown);
+        match self.refresh_pvp_locks_result(actor, session, None).await {
+            Ok(()) => {}
+            Err(crate::durability::DurabilityError::RootUnavailable) => {
+                // This preflight only reads. A missed checkout cannot have
+                // released the Character or changed the combat lock.
+                operator_event("event=logout_busy stage=pvp_refresh");
+                return Err(LogoutReply::Result(LogoutResult::Busy));
+            }
+            Err(_) => {
+                operator_event("event=logout_unknown stage=pvp_refresh kind=unknown");
+                return Err(LogoutReply::Unknown);
+            }
         }
         // Reconciliation can finish a retained spell relocation. Use its current cell
         // for both zone checks instead of carrying a pre-reconciliation PZ exception.
@@ -335,6 +342,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             token
         };
         let mut hold = FenceHold::new(session, token);
+        hold.channel_switch = channel_switch;
         let mut settled_death = None;
         let mut kills = None;
         let step = self
@@ -392,6 +400,57 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         })
     }
+    /// Drive the original controller's terminal release before allowing
+    /// its lost transport to enter ordinary reconnect recovery.
+    pub(super) async fn finish_kept_logout(
+        &self,
+        admitted: AdmittedSession,
+        controller: ControllerBinding,
+    ) -> Option<super::ControlLossResult> {
+        use super::ControlLossResult;
+        let mut hold = self
+            .states
+            .fence_holders
+            .finishing_logout(admitted.game_session_id)?;
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let store = if hold.channel_switch {
+            store.with_channel_switch()
+        } else {
+            store
+        };
+        let Ok(retry) = AdmissionRetryBudget::for_foreground_command(self.root) else {
+            return Some(ControlLossResult::Unknown);
+        };
+        let Ok(current) = retry
+            .retry_durability("terminal_session", || store.current_session(hold.session))
+            .await
+        else {
+            return Some(ControlLossResult::Unknown);
+        };
+        if current.session_state() == GameSessionState::Terminal {
+            return Some(ControlLossResult::Terminal);
+        }
+        if current.session_state() != GameSessionState::Active
+            || current.current_transport() != Some(controller.transport)
+        {
+            return Some(ControlLossResult::NotApplicable);
+        }
+        let step = self
+            .release_attempt(
+                &admitted,
+                &store,
+                TerminalRelease::Logout(controller.transport),
+                &mut hold,
+                &mut None,
+                &mut None,
+            )
+            .await;
+        Some(match step {
+            ReleaseAttempt::Done(GraceExpiryResult::Released) => ControlLossResult::Terminal,
+            _ => ControlLossResult::Unknown,
+        })
+    }
+
     /// §1.6: a session whose current row is TERMINAL when its transport loss is committed ended
     /// in a release whose acknowledgement was lost. Its actor is retired: Premium release, the
     /// exact actor slot removed, its fences forgotten. An unreadable row is `Unknown`, and the
@@ -508,6 +567,9 @@ impl AdmissionRetryBudget<'_> {
             match step().await {
                 Ok(value) => return Ok(value),
                 Err(error) => {
+                    if !self.retry_holder && matches!(error, DurabilityError::RootUnavailable) {
+                        return Err(error);
+                    }
                     if matches!(error, DurabilityError::RootUnavailable)
                         && self
                             .retries_unavailable(AdmissionRefusal::Unavailable)

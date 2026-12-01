@@ -10,6 +10,11 @@ pub(super) mod special_movement;
 pub(super) use special_movement::door_east_enterable;
 pub(super) mod underwater_drown;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static FIELD_STEP_DOOR_WAIT: std::sync::Arc<tokio::sync::Notify>;
+}
+
 pub(super) struct PlayerBundleDoors<'a> {
     facts: &'a crate::map::facts::BundleFacts,
     level: Option<u32>,
@@ -84,15 +89,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (StepOutcome::rejected(), None);
         }
         use crate::movement::{CardinalStep, MovementError};
-        // Preflight SQL shares the field owner's bounded durability holder.
-        // Take the lane before those reads so a concurrent field turn cannot
-        // exhaust the holder or invalidate their player-state predecessor.
-        let Some(mut permit) = self.spell_lane_permit().await else {
-            #[cfg(test)]
-            eprintln!("M25 movement preflight rejected at {}", line!());
+        // Let an already issued spell turn finish before doing movement
+        // preflight reads. The preflight may itself wait for a busy holder.
+        let Some(preceding_turn) = self.spell_lane_permit().await else {
             operator_event("event=step_rejected_lane");
             return (StepOutcome::rejected(), None);
         };
+        drop(preceding_turn);
         if !source_map_initialized
             || super::loop_move::reconcile_cask_collision(self)
                 .await
@@ -111,13 +114,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.refresh_cyclopedia_speed(actor, session).await;
         let equipment = self.read_movement_equipment(actor, session).await;
-        let optional_pvp = self.special_movement_policy(&permit, actor, session).await;
-        // Checkout may wait for background durability work. Never wait under
-        // the Channel runtime or spell-state guards; SQL work itself runs once.
         // Source-qualified blood callbacks also need this read without optional
         // field capability 30. This is only checkout routing; the locked owner
         // still proves the current runtime pin and exact scoped Ground custody.
-        let field_pass = if self
+        let needs_field_pass = self
             .active_generation
             .and_then(|active| active.native_gameplay())
             .is_some_and(|native| {
@@ -128,14 +128,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .binary_search(&30)
                         .is_ok()
                     || native.qualifies_soul_war_callbacks(native.source_digest())
-            }) {
-            self.acquire_field_step_pass().await
-        } else {
-            Err(crate::gameplay_transport::connection::AdmissionRefusal::Rejected)
+            });
+        use super::connection::AdmissionRefusal::{Rejected, Unavailable};
+        let mut budget = None;
+        let mut refusal = (!needs_field_pass).then_some(Rejected);
+        let source_doors = self
+            .rooms()
+            .gate_source_world()
+            .is_some_and(|room| room.source_world().is_some());
+        let needs_objects = needs_field_pass || (!source_doors && self.bundle_map().is_none());
+        let optional_pvp = self.observe_special_movement_policy(actor, session).await;
+        let (permit, mut runtime, states, objects, field_pass) = loop {
+            let Some(permit) = self.spell_lane_permit().await else {
+                operator_event("event=step_rejected_lane");
+                return (StepOutcome::rejected(), None);
+            };
+            let Ok(runtime) = self.runtime.try_lock() else {
+                drop(permit);
+                drop(self.runtime.lock().await);
+                continue;
+            };
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                drop((runtime, permit));
+                drop(self.states.spell_states.lock().await);
+                continue;
+            };
+            let objects = if needs_objects {
+                match self.door.try_lock() {
+                    Ok(objects) => Some(objects),
+                    Err(_) => {
+                        drop((states, runtime, permit));
+                        #[cfg(test)]
+                        let _ = FIELD_STEP_DOOR_WAIT.try_with(|waiting| waiting.notify_one());
+                        // Wait for the preceding door owner without retaining
+                        // any other guard or issuing a durability pass.
+                        drop(self.door.lock().await);
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            let pass = refusal.map_or_else(|| self.try_issue_field_step_pass(), Err);
+            if refusal.is_some() || !matches!(pass, Err(Unavailable)) {
+                break (permit, runtime, states, objects, pass);
+            }
+            drop((objects, states, runtime, permit));
+            let retry =
+                budget.get_or_insert_with(|| super::AdmissionRetryBudget::for_command(self.root));
+            if !retry.retries_unavailable(Unavailable).await {
+                refusal = Some(Unavailable);
+            }
         };
-        // Lock order (§1.2): the lane before any Channel guard.
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        drop(budget);
         // A periodic condition turn may finish while this step waits for the
         // lane or Channel locks. Sample time only after acquiring its owners;
         // field entry must not predate the condition predecessor it observes.
@@ -144,9 +189,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Channel guards: a dropped pass returns it only after this task yields,
         // so the session's next non-blocking checkout would find it busy.
         if runtime.note_rotten_movement_time(now).is_err() {
+            operator_event("event=step_rejected_movement kind=NotQualified");
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
-            drop((states, runtime));
+            drop((objects, states, runtime, permit));
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
@@ -169,7 +215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
             operator_event("event=step_rejected_stale_position");
-            drop((states, runtime));
+            drop((objects, states, runtime, permit));
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
@@ -177,7 +223,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
             operator_event("event=step_rejected_pending_spell");
-            drop((states, runtime));
+            drop((objects, states, runtime, permit));
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
@@ -200,7 +246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } {
             Ok(direction) => direction,
             Err(MovementError::Blocked) => {
-                drop((states, runtime));
+                drop((objects, states, runtime, permit));
                 let _ = Self::return_unused_field_step_pass(field_pass).await;
                 return (
                     StepOutcome {
@@ -212,7 +258,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => {
                 operator_event("event=step_rejected_drome");
-                drop((states, runtime));
+                drop((objects, states, runtime, permit));
                 let _ = Self::return_unused_field_step_pass(field_pass).await;
                 return (StepOutcome::rejected(), None);
             }
@@ -244,20 +290,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Check live doors and the entrant's level per candidate cell, including
         // floor changes and teleport landings.
-        let (none, bundle_doors, legacy);
-        let blocking: &dyn crate::map::floor::CellBlocker = if self
-            .rooms()
-            .gate_source_world()
-            .is_some_and(|room| room.source_world().is_some())
-        {
+        let (none, bundle_doors, entry_doors);
+        let blocking: &dyn crate::map::floor::CellBlocker = if source_doors {
             none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
             &none
         } else if let Some(map) = self.bundle_map() {
             bundle_doors = player_bundle_doors(&map.facts, &states, &runtime, actor, session);
             &bundle_doors
+        } else if let Some(objects) = objects.as_deref() {
+            entry_doors = objects.blocking_cells().clone();
+            &entry_doors
         } else {
-            legacy = self.door.lock().await.blocking_cells().clone();
-            &legacy
+            operator_event("event=step_rejected_source_map");
+            return (StepOutcome::rejected(), None);
         };
         let pvp_blocking = super::pvp_live::PvpBlocker {
             inner: blocking,
@@ -333,7 +378,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states.test_owner_time.store(commit_time, Relaxed);
             }
         }
-        let outcome = if self.bundle_map().is_some()
+        let ordinary_step = self.bundle_map().is_some()
             && !native_blood_listener
             && !(field_step_room
                 && origin.is_some_and(|origin| {
@@ -351,8 +396,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .required_capabilities
                 .effective()
                 .binary_search(&30)
-                .is_err()
-        {
+                .is_err();
+        use super::actor_spell::field_step_ingress::FieldStepTurn;
+        let mut turn = Some(FieldStepTurn {
+            permit,
+            runtime,
+            states,
+            objects,
+        });
+        let outcome = if ordinary_step {
             if Self::return_unused_field_step_pass(field_pass)
                 .await
                 .is_err()
@@ -360,8 +412,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 operator_event("event=step_rejected_field_pass_return");
                 return (StepOutcome::rejected(), None);
             }
-            states.step_with_non_player_field_contact(
-                &mut runtime,
+            let Some(current) = turn.as_mut() else {
+                unreachable!("ordinary step retains the physical turn");
+            };
+            current.states.step_with_non_player_field_contact(
+                &mut current.runtime,
                 self.movement_cells(),
                 actor,
                 session,
@@ -375,19 +430,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         } else {
             self.step_with_field_ingress(
-                &mut permit,
+                &mut turn,
                 field_pass,
-                &mut runtime,
-                &mut states,
                 actor,
                 session,
                 now,
                 cardinal,
                 blocking,
                 equipped_speed_delta,
+                follow,
             )
             .await
         };
+        let Some(FieldStepTurn {
+            permit,
+            mut runtime,
+            mut states,
+            objects,
+        }) = turn
+        else {
+            return match outcome {
+                Ok((snapshot, duration)) => {
+                    // Receipt reconciliation may still be pending. Keep the
+                    // physical STEP result if its previous turn cannot resume.
+                    let runtime = self.runtime.lock().await;
+                    (
+                        StepOutcome {
+                            disposition: StepDisposition::Moved,
+                            moved_to: self.wire_observation(&runtime, snapshot.position()),
+                        },
+                        Some(duration),
+                    )
+                }
+                Err(error) => movement_failure(error),
+            };
+        };
+        drop(objects);
         if hicks
             && matches!(
                 &outcome,
@@ -529,44 +607,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 (outcome, Some(duration))
             }
-            Err(
-                MovementError::Blocked
-                | MovementError::Cell(
-                    crate::content::static_cell_engine::StaticCellEngineError::Absent,
-                ),
-            ) => (
+            Err(error) => movement_failure(error),
+        }
+    }
+}
+
+fn movement_failure(error: crate::movement::MovementError) -> (StepOutcome, Option<Duration>) {
+    use crate::movement::MovementError;
+    match error {
+        MovementError::Blocked
+        | MovementError::Cell(crate::content::static_cell_engine::StaticCellEngineError::Absent) => {
+            (
                 StepOutcome {
                     disposition: StepDisposition::Blocked,
                     moved_to: None,
                 },
                 None,
-            ),
-            Err(error) => {
-                // Only the closed variant name is operator evidence; payloads can
-                // contain actor/cell facts and must never enter this event.
-                operator_event(match error {
-                    MovementError::Actor(_) => "event=step_rejected_movement kind=Actor",
-                    MovementError::SnapshotMismatch => {
-                        "event=step_rejected_movement kind=SnapshotMismatch"
-                    }
-                    MovementError::ContextMismatch => {
-                        "event=step_rejected_movement kind=ContextMismatch"
-                    }
-                    MovementError::ScopeMismatch => {
-                        "event=step_rejected_movement kind=ScopeMismatch"
-                    }
-                    MovementError::CoordinateOverflow => {
-                        "event=step_rejected_movement kind=CoordinateOverflow"
-                    }
-                    MovementError::Cell(_) => "event=step_rejected_movement kind=Cell",
-                    MovementError::Blocked => "event=step_rejected_movement kind=Blocked",
-                    MovementError::CapacityExceeded => {
-                        "event=step_rejected_movement kind=CapacityExceeded"
-                    }
-                    MovementError::NotQualified => "event=step_rejected_movement kind=NotQualified",
-                });
-                (StepOutcome::rejected(), None)
-            }
+            )
+        }
+        error => {
+            // Only the closed variant name is operator evidence; payloads can
+            // contain actor/cell facts and must never enter this event.
+            operator_event(match error {
+                MovementError::Actor(_) => "event=step_rejected_movement kind=Actor",
+                MovementError::SnapshotMismatch => {
+                    "event=step_rejected_movement kind=SnapshotMismatch"
+                }
+                MovementError::ContextMismatch => {
+                    "event=step_rejected_movement kind=ContextMismatch"
+                }
+                MovementError::ScopeMismatch => "event=step_rejected_movement kind=ScopeMismatch",
+                MovementError::CoordinateOverflow => {
+                    "event=step_rejected_movement kind=CoordinateOverflow"
+                }
+                MovementError::Cell(_) => "event=step_rejected_movement kind=Cell",
+                MovementError::Blocked => "event=step_rejected_movement kind=Blocked",
+                MovementError::CapacityExceeded => {
+                    "event=step_rejected_movement kind=CapacityExceeded"
+                }
+                MovementError::NotQualified => "event=step_rejected_movement kind=NotQualified",
+            });
+            (StepOutcome::rejected(), None)
         }
     }
 }
@@ -624,8 +705,18 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
             .count(),
         1
     );
-    assert_eq!(body.matches("StepOutcome::rejected()").count(), 11);
-    assert_eq!(body.matches("operator_event(").count(), 11);
+    // The second lane acquisition adds a rejection, and an absent door
+    // owner uses the existing source_map event. Detached refusals use the
+    // common closed movement mapping. The snow-bunny rollback is
+    // transaction diagnostics and accompanies no rejected StepOutcome.
+    assert_eq!(body.matches("StepOutcome::rejected()").count(), 13);
+    assert_eq!(
+        body.matches("operator_event(").count()
+            - body
+                .matches("operator_event(\"snowbunny_step_transaction_rolled_back\")")
+                .count(),
+        13
+    );
     Ok(())
 }
 

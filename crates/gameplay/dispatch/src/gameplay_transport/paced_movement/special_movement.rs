@@ -239,6 +239,57 @@ pub(super) fn transform(map: &BundleMap, key: u64, appearance: u16) -> bool {
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     /// Sample the fenced World policy before taking the movement runtime/state guards.
+    /// STEP only observes this policy. Its transaction proves the session
+    /// and mode independently of the short-lived physical lane predecessor.
+    pub(super) async fn observe_special_movement_policy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<bool> {
+        self.bundle_map()?;
+        use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
+        let fence = self.current_quest_fence(session).await.ok()??.item_fence();
+        {
+            let runtime = self.runtime.lock().await;
+            runtime.player_control_facts(actor, session).ok()?;
+            if runtime.binding().runtime_scope() != fence.runtime_scope
+                || runtime.binding().scope_generation() != fence.scope_ownership_generation
+            {
+                return None;
+            }
+        }
+        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let mut context = self;
+        pass.run_with_context(&mut context, move |holder, deadline, owner| {
+            Box::pin(async move {
+                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                let current = super::FreshAdmissionStore::from_root(owner.root.clone())
+                    .current_session_in_transaction(&mut tx, session)
+                    .await?;
+                if current.session_state() != super::GameSessionState::Active
+                    || super::super::item_fence_of(current) != Some(fence)
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let policy =
+                    crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
+                        &mut tx,
+                        owner.root,
+                        fence.runtime_scope,
+                        fence.scope_ownership_generation.get(),
+                    )
+                    .await?
+                    .ok_or(DurabilityError::Unavailable)?;
+                let optional = policy.bind(&tx).mode()
+                    == crate::durability::spell_field_policy::FieldWorldType::NoPvp;
+                tx.rollback().await?;
+                Ok(optional)
+            })
+        })
+        .await
+        .ok()
+    }
+
     pub(in crate::gameplay_transport) async fn special_movement_policy(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,

@@ -1091,10 +1091,13 @@ pub struct FenceHolders(
 
 /// One release's hold on its fence token, taken at its first fence and given back when it
 /// settles or stops. A release that ends unknown keeps its hold, so the fence stays.
+#[derive(Clone)]
 struct FenceHold {
     session: GameSessionId,
     token: TransitionFence,
     held: bool,
+    finish_logout: bool,
+    channel_switch: bool,
 }
 
 impl FenceHold {
@@ -1103,6 +1106,8 @@ impl FenceHold {
             session,
             token,
             held: false,
+            finish_logout: false,
+            channel_switch: false,
         }
     }
 }
@@ -1194,7 +1199,11 @@ impl FenceHolders {
     /// session kept stays beside it, each counted once.
     fn keep(&self, hold: FenceHold) {
         if hold.held {
-            self.kept().entry(hold.session).or_default().push(hold);
+            let mut kept = self.kept();
+            let holds = kept.entry(hold.session).or_default();
+            if !hold.finish_logout || !holds.iter().any(|old| old.token == hold.token) {
+                holds.push(hold);
+            }
         }
     }
 
@@ -1206,9 +1215,9 @@ impl FenceHolders {
         let Some(holds) = kept.get_mut(&session) else {
             return Vec::new();
         };
-        let (taken, rest): (Vec<_>, Vec<_>) = std::mem::take(holds)
-            .into_iter()
-            .partition(|hold| matches!(hold.token, TransitionFence::Transition(_)));
+        let (taken, rest): (Vec<_>, Vec<_>) = std::mem::take(holds).into_iter().partition(|hold| {
+            !hold.finish_logout && matches!(hold.token, TransitionFence::Transition(_))
+        });
         if rest.is_empty() {
             kept.remove(&session);
         } else {
@@ -1217,15 +1226,29 @@ impl FenceHolders {
         taken
     }
 
+    fn finishing_logout(&self, session: GameSessionId) -> Option<FenceHold> {
+        let kept = self.kept();
+        let hold = kept.get(&session)?.iter().find(|hold| hold.finish_logout)?;
+        // The original entry keeps ownership across cancellation and retry.
+        Some(FenceHold {
+            session,
+            token: hold.token,
+            held: true,
+            finish_logout: true,
+            channel_switch: hold.channel_switch,
+        })
+    }
+
     /// One hold an unknown grace expiry of `session` kept, if any.
     fn resume(&self, session: GameSessionId) -> Option<FenceHold> {
         let mut kept = self.kept();
         let holds = kept.get_mut(&session)?;
-        let hold = holds.pop();
+        let index = holds.iter().rposition(|hold| !hold.finish_logout)?;
+        let hold = holds.remove(index);
         if holds.is_empty() {
             kept.remove(&session);
         }
-        hold
+        Some(hold)
     }
 }
 
@@ -1507,6 +1530,7 @@ const RECONCILE_BACKOFF: Duration = Duration::from_millis(200);
 struct AdmissionRetryBudget<'r> {
     deadline: tokio::time::Instant,
     backoff: Duration,
+    retry_holder: bool,
     stale_rounds: u32,
     /// The root whose holder a retry waits for (NODEBOOT-1); without one a retry sleeps the
     /// whole backoff.
@@ -1524,8 +1548,7 @@ struct AdmissionRetryBudget<'r> {
 /// repeated while background passes keep returning the holder.
 const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 
-/// The longest a command's gating reads wait for a busy holder (NODEBOOT-1). The command holds
-/// its lane meanwhile, so the window stays short of the root recovery window.
+/// The longest an ordinary command's gating reads wait for a busy holder (NODEBOOT-1).
 const COMMAND_HOLDER_WINDOW: Duration = Duration::from_secs(1);
 
 impl<'r> AdmissionRetryBudget<'r> {
@@ -1533,6 +1556,7 @@ impl<'r> AdmissionRetryBudget<'r> {
         Self {
             deadline: tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
             backoff: fresh_admission_backoff(game_session_id),
+            retry_holder: true,
             stale_rounds: 1,
             root: None,
             _foreground: None,
@@ -1550,6 +1574,7 @@ impl<'r> AdmissionRetryBudget<'r> {
                 crate::durability::holder_deadline().unwrap_or(ordinary)
             },
             backoff: RECONCILE_BACKOFF,
+            retry_holder: true,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
             root: Some(root),
             _foreground: root.foreground_demand().ok(),
@@ -1557,15 +1582,15 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
     }
 
-    /// Optional enrichment issues one ready attempt and never queues behind a
-    /// required join stage.
+    /// Optional cadence work can leave a retained checkpoint for its next turn.
     fn for_optional_read(root: &'r DurabilityRoot) -> Self {
         Self {
-            deadline: tokio::time::Instant::now(),
-            _foreground: None,
+            deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
             backoff: RECONCILE_BACKOFF,
-            stale_rounds: FRESH_ADMISSION_ROUNDS,
+            retry_holder: false,
+            stale_rounds: 1,
             root: Some(root),
+            _foreground: None,
             waiter: std::sync::OnceLock::new(),
         }
     }
@@ -1635,7 +1660,8 @@ impl<'r> AdmissionRetryBudget<'r> {
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
         let now = tokio::time::Instant::now();
         let join_budget = crate::durability::holder_deadline().is_some();
-        if refusal != AdmissionRefusal::Unavailable
+        if !self.retry_holder
+            || refusal != AdmissionRefusal::Unavailable
             || now >= self.deadline
             || (!join_budget && now + self.backoff >= self.deadline)
         {
@@ -1647,7 +1673,10 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
         match self.root {
             Some(root) => {
-                let _ = self.waiter.get_or_init(|| root.holder_waiter());
+                let waiter = self.waiter.get_or_init(|| root.holder_waiter());
+                if waiter.is_none() && !root.has_holder_waiter() {
+                    return false;
+                }
                 let earliest = now + HOLDER_RETRY_FLOOR;
                 let latest = (now + self.backoff).min(self.deadline);
                 if !root.wait_holder_turn(earliest, latest).await {
@@ -1665,6 +1694,20 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             None => tokio::time::sleep_until((now + self.backoff).min(self.deadline)).await,
         }
+        tokio::time::Instant::now() < self.deadline
+    }
+
+    /// A changed snapshot or database row lock conflict needs a fresh read.
+    /// Release any checkout reservation while backing off.
+    async fn retries_changed_snapshot(&self) -> bool {
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        let wake = tokio::time::Instant::now() + self.backoff;
+        if wake >= self.deadline {
+            return false;
+        }
+        tokio::time::sleep_until(wake).await;
         tokio::time::Instant::now() < self.deadline
     }
 

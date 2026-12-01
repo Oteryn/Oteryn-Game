@@ -542,12 +542,12 @@ impl State {
                     &entities,
                     self.items.as_mut(),
                     (sequence, self.spatial_revision),
-                    moved_to.is_some(),
+                    (moved_to.is_some(), periodic),
                 )
                 .await;
             let (_, revision) = match projection {
                 Ok(published) => published,
-                Err(ObservationError::HolderBusy) => return Ok(()),
+                Err(ObservationError::HolderBusy | ObservationError::Changed) => return Ok(()),
                 Err(ObservationError::RespawnPending) if periodic => {
                     return Ok(());
                 }

@@ -1813,6 +1813,14 @@ impl DurabilityRoot {
         HolderWaiter::enqueue(&self.holder_queue, &self.holder_returned)
     }
 
+    /// A nested retry can use its outer owner's ticket. At queue capacity a
+    /// new foreground waiter refuses promptly instead of polling without one.
+    pub fn has_holder_waiter(&self) -> bool {
+        self.holder_queue.lock().is_ok_and(|queue| {
+            queue.notification(holder_queue::current_owner()).is_some()
+        })
+    }
+
     /// Waits for the retry of a step that found the holder busy, for an owner holding a
     /// [`HolderWaiter`]. When the holder is idle and this owner is the oldest refused owner
     /// still waiting, the retry starts at once; later owners are refused meanwhile, so it takes

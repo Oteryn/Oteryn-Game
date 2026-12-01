@@ -1,5 +1,5 @@
 //! Current same-transaction PvP observations and write-ahead harm, shared by swings and spells.
-use super::admission_journal::party_target_binding::current_colocated_party_character_in_transaction;
+use super::admission_journal::party_target_binding::CurrentPartyPresence;
 use super::character_progression::CharacterProgressionError;
 use super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
@@ -61,6 +61,52 @@ pub struct LivePvpFacts {
 
 /// Both identities come from independently current admitted sessions, never from command bytes.
 #[allow(clippy::too_many_arguments)]
+pub struct LivePvpActors {
+    attacker: CurrentPartyPresence,
+    target: CurrentPartyPresence,
+    attacker_actor: ExactActorRef,
+    target_actor: ExactActorRef,
+    source_lease: crate::foundation::CharacterLease,
+    target_lease: crate::foundation::CharacterLease,
+    target_session: GameSessionId,
+    placements: Vec<Vec<u8>>,
+}
+
+impl LivePvpActors {
+    pub fn capture(
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        target: ExactActorRef,
+        target_session: GameSessionId,
+    ) -> Option<Self> {
+        Some(Self {
+            attacker: CurrentPartyPresence::qualify(runtime, actor, session)?,
+            target: CurrentPartyPresence::qualify(runtime, target, target_session)?,
+            attacker_actor: actor,
+            target_actor: target,
+            source_lease: runtime.bound_attacker_lease(actor, session).ok()?,
+            target_lease: runtime.bound_attacker_lease(target, target_session).ok()?,
+            target_session,
+            placements: runtime.visible_entities().players.iter()
+                .map(|player| player.actor.placement_identity().to_vec()).collect(),
+        })
+    }
+
+    pub fn matches_current(&self, runtime: &ChannelRuntimeV1, session: GameSessionId) -> bool {
+        let visible = runtime.visible_entities();
+        self.attacker.matches_current(runtime)
+            && self.target.matches_current(runtime)
+            && runtime.bound_attacker_lease(self.attacker_actor, session) == Ok(self.source_lease)
+            && runtime.bound_attacker_lease(self.target_actor, self.target_session) == Ok(self.target_lease)
+            && visible.players.iter()
+                .map(|player| player.actor.placement_identity())
+                .zip(self.placements.iter())
+                .all(|(current, previous)| current.as_slice() == previous)
+            && visible.players.len() == self.placements.len()
+    }
+}
+
 pub async fn read_live_pvp_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
@@ -70,46 +116,35 @@ pub async fn read_live_pvp_in_transaction(
     target: ExactActorRef,
     target_session: GameSessionId,
 ) -> Result<LivePvpFacts> {
+    let actors = LivePvpActors::capture(runtime, actor, authority.game_session_id(), target, target_session)
+        .ok_or_else(refused)?;
+    read_prepared_live_pvp(tx, root, authority, &actors).await
+}
+
+pub async fn read_prepared_live_pvp(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    authority: &SpellItemAuthority,
+    actors: &LivePvpActors,
+) -> Result<LivePvpFacts> {
     check_transaction(tx, authority).await?;
-    let attacker = current_colocated_party_character_in_transaction(
-        tx,
-        root,
-        authority,
-        runtime,
-        actor,
-        authority.game_session_id(),
-    )
-    .await?
-    .ok_or_else(refused)?;
-    let target_id = current_colocated_party_character_in_transaction(
-        tx,
-        root,
-        authority,
-        runtime,
-        target,
-        target_session,
-    )
-    .await?
-    .ok_or_else(refused)?;
-    if attacker != authority.character_id_bytes() || attacker == target_id {
-        return Err(refused());
-    }
-    let source_lease = runtime
-        .bound_attacker_lease(actor, authority.game_session_id())
-        .map_err(|_| refused())?;
-    let target_lease = runtime
-        .bound_attacker_lease(target, target_session)
-        .map_err(|_| refused())?;
+    let scope = authority.scope_authority();
+    let attacker = actors.attacker.current_character_in_transaction(tx, root, &scope)
+        .await?.ok_or_else(refused)?;
+    let target_id = actors.target.current_character_in_transaction(tx, root, &scope)
+        .await?.ok_or_else(refused)?;
     let current = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
-        .current_session_in_transaction(tx, target_session)
-        .await?;
-    if source_lease.character_id().as_bytes() != &attacker
-        || source_lease.generation() != authority.character_lease_generation()
-        || target_lease.character_id().as_bytes() != &target_id
-        || target_lease.generation() != current.current_character_lease().generation()
+        .current_session_in_transaction(tx, actors.target_session).await?;
+    if attacker != authority.character_id_bytes() || attacker == target_id
+        || actors.source_lease.character_id().as_bytes() != &attacker
+        || actors.source_lease.generation() != authority.character_lease_generation()
+        || actors.target_lease.character_id().as_bytes() != &target_id
+        || actors.target_lease.generation() != current.current_character_lease().generation()
     {
         return Err(refused());
     }
+    let actor = actors.attacker_actor;
+    let target = actors.target_actor;
 
     let policy = read_world_field_policy_in_transaction(
         tx,
@@ -137,12 +172,6 @@ pub async fn read_live_pvp_in_transaction(
         .bind(attacker.as_slice()).bind(target_id.as_slice()).bind(authority.scope_generation().to_string()).bind(target.placement_identity().as_slice()).bind(actor.placement_identity().as_slice()).fetch_one(&mut **tx).await?;
     // A protected ally must still occupy its current placement in this Channel. Membership
     // comes from the same durable party/guild rows as rule 5, never a client-supplied id.
-    let placements: Vec<Vec<u8>> = runtime
-        .visible_entities()
-        .players
-        .iter()
-        .map(|p| p.actor.placement_identity().to_vec())
-        .collect();
     let group_aggressor: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_character_pvp_aggression ag \
          WHERE ag.attacker=encode($2,'hex')::uuid AND ag.until_at>clock_timestamp() \
@@ -157,7 +186,7 @@ pub async fn read_live_pvp_in_transaction(
     .bind(target_id.as_slice())
     .bind(authority.scope_generation().to_string())
     .bind(target.placement_identity().as_slice())
-    .bind(&placements)
+    .bind(&actors.placements)
     .fetch_one(&mut **tx)
     .await?;
     let row=sqlx::query("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false) AS actor_black, COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) AS target_black, COALESCE((SELECT (skull>0 AND skull_until>clock_timestamp()) OR white_skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) OR EXISTS(SELECT 1 FROM game_character_revenge_marks WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid AND avenged_at IS NULL AND expires_at>clock_timestamp()) AS marked, (SELECT authorization_decided_at>floor(extract(epoch FROM clock_timestamp()))::bigint-10 FROM game_durability_fresh_admission_receipts r JOIN game_durability_reconnect_sessions s ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key WHERE s.game_session_id=encode($3,'hex')::uuid) AS immune")

@@ -20,9 +20,16 @@ fn familiar_logout_uncommitted_busy_retries_logout_after_proven_absence_postgres
     scenario(false, Finish::Logout)
 }
 
+// Keep the existing loss regression name for test-list continuity. A committed
+// clean end now observes Terminal when the loss path asks for reconnect grace.
 #[test]
 fn familiar_logout_committed_unknown_allows_loss_and_grace_without_replay_postgres() -> TestResult {
     scenario(true, Finish::Loss)
+}
+
+#[test]
+fn familiar_kept_logout_queues_for_holder_before_later_foreground_checkout_postgres() -> TestResult {
+    scenario(true, Finish::ContendedLoss)
 }
 
 #[test]
@@ -50,12 +57,16 @@ fn logout_training_refusal_releases_kill_hold_before_retry_postgres() -> TestRes
 enum Finish {
     Logout,
     Loss,
+    ContendedLoss,
     TrainingRefused,
     Terminal,
     RetiredOwner,
 }
 
 fn scenario(committed: bool, finish: Finish) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     // This helper owns a 64 MiB scenario thread and skips only route-less lanes.
     kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         let name = match (committed, finish) {
@@ -63,6 +74,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
             (false, Finish::Logout) => "familiar_logout_absent_retry",
             (true, Finish::Loss) => "familiar_logout_known_loss",
             (false, Finish::Loss) => "familiar_logout_absent_loss",
+            (_, Finish::ContendedLoss) => "familiar_logout_contended_loss",
             (_, Finish::TrainingRefused) => "logout_training_kill_hold",
             (_, Finish::Terminal) => "familiar_logout_terminal",
             (_, Finish::RetiredOwner) => "familiar_logout_retired",
@@ -130,7 +142,10 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
         let (first, writes) = owner
             .test_familiar_clean_end_probe(owner.logout_session(admitted), Some(committed))
             .await;
-        assert_eq!(first, LogoutReply::Result(LogoutResult::Busy));
+        assert_eq!(
+            first,
+            if committed { LogoutReply::Unknown } else { LogoutReply::Result(LogoutResult::Busy) }
+        );
         assert_eq!(
             writes, 1,
             "the first logout reaches the real familiar writer"
@@ -277,7 +292,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                         GameSessionState::Active
                     );
                 }
-                Finish::Logout | Finish::Loss | Finish::TrainingRefused => {
+                Finish::Logout | Finish::Loss | Finish::ContendedLoss | Finish::TrainingRefused => {
                     return Err("not a refusal case".into());
                 }
             }
@@ -303,6 +318,31 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
         }
 
         match finish {
+            Finish::ContendedLoss => {
+                use std::{future::{Future, poll_fn}, task::Poll};
+                let holder = h.root.try_issue_semantic_pass()?;
+                let finishing = crate::durability::DurabilityRoot::with_holder_owner(
+                    owner.lose_control(admitted, Duration::ZERO, None),
+                );
+                tokio::pin!(finishing);
+                poll_fn(|cx| {
+                    assert!(finishing.as_mut().poll(cx).is_pending(), "kept logout must queue");
+                    Poll::Ready(())
+                }).await;
+                holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                assert!(h.root.holder_contended(), "returned holder must be reserved for logout");
+                assert!(matches!(h.root.try_issue_semantic_pass(),
+                    Err(crate::durability::DurabilityError::RootUnavailable)));
+                assert_eq!(finishing.await, ControlLossResult::Terminal);
+                eprintln!("FAMILIAR_KEPT_LOGOUT_FIFO POSTGRES_CASE_COMPLETED");
+            }
+            Finish::Logout | Finish::Loss if committed => {
+                let (loss, writes) = owner.test_familiar_clean_end_probe(
+                    owner.lose_control(admitted, Duration::ZERO, None), None,
+                ).await;
+                assert_eq!(loss, ControlLossResult::Terminal);
+                assert_eq!(writes, 0);
+            }
             Finish::Logout => {
                 let (reply, writes) = owner
                     .test_familiar_clean_end_probe(owner.logout_session(admitted), None)
@@ -324,7 +364,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 let (reply, writes) = owner
                     .test_familiar_clean_end_probe(owner.logout_session(unbound), None)
                     .await;
-                assert_eq!(reply, LogoutReply::Result(LogoutResult::Busy));
+                assert_eq!(reply, LogoutReply::Unknown);
                 assert_eq!(
                     writes, 1,
                     "this retry must reach the writer after the kill seal"
@@ -349,12 +389,12 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                     assert_eq!(attack.kills().holders(principal), None);
                     assert_eq!(attack.kills().parked(principal), None);
                 }
-                // The precommit refusal must not retain a committing kill mark
-                // for this still-active principal or replay its familiar write.
-                let (reply, writes) = owner
-                    .test_familiar_clean_end_probe(owner.logout_session(admitted), None)
+                // The terminal release takes over the fence without replaying
+                // the familiar write or requiring the client to retry logout.
+                let (loss, writes) = owner
+                    .test_familiar_clean_end_probe(owner.lose_control(admitted, Duration::ZERO, None), None)
                     .await;
-                assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
+                assert_eq!(loss, ControlLossResult::Terminal);
                 assert_eq!(writes, 0);
             }
             Finish::Loss => {

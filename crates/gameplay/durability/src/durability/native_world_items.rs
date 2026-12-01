@@ -9,7 +9,15 @@ impl SpellGroundTarget {
         runtime: &crate::foundation::ChannelRuntimeV1,
         position: crate::foundation::MovementLocalPosition,
     ) -> Result<Self, &'static str> {
-        let pin = runtime.content_pin();
+        Self::for_pinned_tile_read(room, runtime.content_pin(), position)
+    }
+
+    /// A captured content pin supplies address data, never current ownership.
+    pub fn for_pinned_tile_read(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        pin: &crate::content::channel_content_pin::ChannelContentPin,
+        position: crate::foundation::MovementLocalPosition,
+    ) -> Result<Self, &'static str> {
         if room.movement_cells().scope().world_id != pin.world_id()
             || room.frame_binding().digest() != pin.frame_binding_digest()
             || room.map_revision_digest() != pin.map_revision_digest()

@@ -127,9 +127,13 @@ impl FreshAdmissionStore {
         };
         match Box::pin(self.release(&transition)).await {
             Ok(decided_at) => Ok(ExpiredLossReleaseV1::Released { decided_at }),
-            Err(error) => match self.reconcile_lifecycle(transition.evidence()).await? {
-                Some(decided_at) => Ok(ExpiredLossReleaseV1::Released { decided_at }),
-                None => Err(error),
+            Err(DurabilityError::RootUnavailable) => Err(DurabilityError::RootUnavailable),
+            Err(error) => match self.reconcile_lifecycle(transition.evidence()).await {
+                Ok(Some(decided_at)) => Ok(ExpiredLossReleaseV1::Released { decided_at }),
+                // A busy reconciliation cannot turn a possibly issued transaction
+                // into a pre-issue checkout failure.
+                Ok(None) | Err(DurabilityError::RootUnavailable) => Err(error),
+                Err(reconcile_error) => Err(reconcile_error),
             },
         }
     }

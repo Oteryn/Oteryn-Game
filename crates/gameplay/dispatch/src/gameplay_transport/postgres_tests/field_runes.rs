@@ -2988,21 +2988,24 @@ async fn drive_player_field(
             "command retry budget executed"
         );
         {
-            let mut runtime = owner.runtime.lock().await;
-            let mut states = owner.states.spell_states.lock().await;
+            let mut turn = Some(crate::gameplay_transport::actor_spell::field_step_ingress::FieldStepTurn {
+                permit,
+                runtime: owner.runtime.lock().await,
+                states: owner.states.spell_states.lock().await,
+                objects: Some(owner.door.lock().await),
+            });
             let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
             let now = owner.owner_now().get();
             let result = owner
                 .step_with_field_ingress(
-                    &mut permit,
+                    &mut turn,
                     unavailable,
-                    &mut runtime,
-                    &mut states,
                     target,
                     session,
                     now,
                     crate::movement::CardinalStep::West,
                     &blocking,
+                    None,
                     None,
                 )
                 .await;
@@ -3010,7 +3013,8 @@ async fn drive_player_field(
                 result,
                 Err(crate::movement::MovementError::NotQualified)
             ));
-            assert_eq!(runtime.read_actor_position(target).map_err(debug)?, origin);
+            assert_eq!(turn.as_ref().ok_or("rejected step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
+            permit = turn.take().ok_or("rejected step turn")?.permit;
         }
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         let held = owner.root.try_issue_semantic_pass()?;
@@ -3028,26 +3032,62 @@ async fn drive_player_field(
         assert!(owner.states.spell_states.try_lock().is_ok());
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         let pass = pass.await.map_err(debug)?;
-        let mut runtime = owner.runtime.lock().await;
-        let mut states = owner.states.spell_states.lock().await;
+        use crate::gameplay_transport::actor_spell::field_step_ingress::{FIELD_STEP_READ, FieldStepTurn};
+        use std::sync::Arc;
         let blocking = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
         let now = owner.owner_now().get();
+        {
+            let mut turn = Some(FieldStepTurn {
+                permit,
+                runtime: owner.runtime.lock().await,
+                states: owner.states.spell_states.lock().await,
+                objects: Some(owner.door.lock().await),
+            });
+            let read = Arc::new(tokio::sync::Notify::new());
+            let resume = Arc::new(tokio::sync::Notify::new());
+            let stepping = FIELD_STEP_READ.scope(
+                std::cell::Cell::new(Some((Arc::clone(&read), Arc::clone(&resume)))),
+                owner.step_with_field_ingress(&mut turn, Ok(pass), target, session, now,
+                    crate::movement::CardinalStep::West, &blocking, None, None),
+            );
+            tokio::pin!(stepping);
+            tokio::select! {
+                _ = read.notified() => {},
+                result = &mut stepping => return Err(format!("STEP ended before detached read: {result:?}").into()),
+            }
+            assert!(owner.runtime.try_lock().is_ok());
+            assert!(owner.states.spell_states.try_lock().is_ok());
+            assert!(owner.door.try_lock().is_ok());
+            // An intervening owner takes a new lane generation. The previous
+            // SQL read may no longer publish against that predecessor.
+            let intervening = owner.spell_lane.try_observe_read_fence().ok_or("detached lane")?;
+            drop(owner.spell_lane.try_resume_read(&intervening).ok_or("intervening lane owner")?);
+            resume.notify_one();
+            assert!(matches!(stepping.await, Err(crate::movement::MovementError::NotQualified)));
+            assert_eq!(owner.runtime.lock().await.read_actor_position(target).map_err(debug)?, origin);
+        }
+        let pass = owner.acquire_field_step_pass().await.map_err(debug)?;
+        let mut turn = Some(FieldStepTurn {
+            permit: owner.spell_lane_permit().await.ok_or("resumed lane")?,
+            runtime: owner.runtime.lock().await,
+            states: owner.states.spell_states.lock().await,
+            objects: Some(owner.door.lock().await),
+        });
         let result = owner
             .step_with_field_ingress(
-                &mut permit,
+                &mut turn,
                 Ok(pass),
-                &mut runtime,
-                &mut states,
                 target,
                 session,
                 now,
                 crate::movement::CardinalStep::West,
                 &blocking,
                 None,
+                None,
             )
             .await;
         assert!(result.is_ok(), "released holder must move: {result:?}");
-        assert_ne!(runtime.read_actor_position(target).map_err(debug)?, origin);
+        assert_ne!(turn.as_ref().ok_or("resumed step turn")?.runtime.read_actor_position(target).map_err(debug)?, origin);
         eprintln!("NBROUTE-3 executed persistent rejection and released-holder field STEP");
         return Ok(());
     }

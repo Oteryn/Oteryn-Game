@@ -41,7 +41,6 @@ pub(in crate::gameplay_transport) struct PendingPlayerField {
     locks: Vec<(ExactActorRef, GameSessionId, bool)>,
     now_us: u64,
     initial: bool,
-    qualified: bool,
     wheel_shielding: u32,
 }
 
@@ -64,89 +63,131 @@ fn lineage(origin: &DurableFieldOrigin) -> ConditionLineage {
     }
 }
 
-impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn stage_player_field_entry(
-        &self,
-        tx: &mut Type2Transaction<'_>,
-        permit: &SpellLanePermit,
-        runtime: &ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
-        read: &storage::StandingTileRead,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        destination: MovementLocalPosition,
-        now_us: u64,
-        contact: PlayerFieldContact,
-    ) -> Result<Option<PendingPlayerField>, DurabilityError> {
-        let before = states
-            .get(runtime, actor, session)
-            .ok_or(DurabilityError::Unavailable)?
-            .clone();
-        let mut source = format!(
-            "player:field:{}",
-            contact
-                .item
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        );
-        if !contact.attributed {
-            source.push_str(":unattributed");
-        }
-        let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
-            contact.origin.content_digest,
-        );
-        let mut occurrence = [0; 16];
-        occurrence.copy_from_slice(&Sha256::digest(source.as_bytes())[..16]);
-        let facts = oteryn_gameplay_foundation::foundation::condition::ApplicationFacts {
-            now: now_us,
-            base_speed: u16::try_from(before.owned_base_speed())
-                .map_err(|_| DurabilityError::Unavailable)?,
-            mana_shield_capacity: 0,
-            target_reentry_protected: runtime
-                .current_player_reentry_protection(actor, session, now_us)
-                .map_err(|_| DurabilityError::Unavailable)?,
-            source_reentry_protected: false,
-            target_is_player: true,
-            decision_root: &root,
-            occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(occurrence),
-        };
-        let (next, ticks) = before
-            .stage_player_field_entry(
-                source,
-                &contact.definition,
-                &lineage(&contact.origin),
-                &facts,
-                contact.element,
-            )
-            .ok_or(DurabilityError::Unavailable)?;
-        let pending = self
-            .stage_player_field_ticks(
-                tx,
-                permit,
-                runtime,
-                states,
-                read,
-                actor,
-                session,
-                destination,
-                now_us,
-                true,
-                before,
-                next,
-                ticks,
-            )
-            .await?;
-        // A rejected initial combat application must not leave a condition
-        // that begins hurting once immunity or a PvP restriction expires.
-        if !pending.qualified {
-            Ok(None)
-        } else {
-            Ok(Some(pending))
-        }
-    }
+#[path = "player_field/entry.rs"]
+mod entry;
+pub(super) use entry::PreparedPlayerFieldEntry;
 
+fn prepare_entry_conditions(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    now_us: u64,
+    before: &PlayerSpellState,
+    contact: &PlayerFieldContact,
+) -> Result<(PlayerSpellState, Vec<ConditionTick<String>>), DurabilityError> {
+    let mut source = format!(
+        "player:field:{}",
+        contact
+            .item
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    if !contact.attributed {
+        source.push_str(":unattributed");
+    }
+    let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+        contact.origin.content_digest,
+    );
+    let mut occurrence = [0; 16];
+    occurrence.copy_from_slice(&Sha256::digest(source.as_bytes())[..16]);
+    let facts = oteryn_gameplay_foundation::foundation::condition::ApplicationFacts {
+        now: now_us,
+        base_speed: u16::try_from(before.owned_base_speed())
+            .map_err(|_| DurabilityError::Unavailable)?,
+        mana_shield_capacity: 0,
+        target_reentry_protected: runtime
+            .current_player_reentry_protection(actor, session, now_us)
+            .map_err(|_| DurabilityError::Unavailable)?,
+        source_reentry_protected: false,
+        target_is_player: true,
+        decision_root: &root,
+        occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(occurrence),
+    };
+    before
+        .stage_player_field_entry(
+            source,
+            &contact.definition,
+            &lineage(&contact.origin),
+            &facts,
+            contact.element,
+        )
+        .ok_or(DurabilityError::Unavailable)
+}
+
+fn cycle_for(
+    actor: ExactActorRef,
+    session: GameSessionId,
+    before: &PlayerSpellState,
+    now_us: u64,
+) -> [u8; 32] {
+    Sha256::new()
+        .chain_update(b"oteryn:player-field-cycle:v1")
+        .chain_update(actor.placement_identity())
+        .chain_update(session.as_bytes())
+        .chain_update(before.revision().to_be_bytes())
+        .chain_update(now_us.to_be_bytes())
+        .finalize()
+        .into()
+}
+
+fn hit_receipt(
+    actor: ExactActorRef,
+    session: GameSessionId,
+    before: &PlayerSpellState,
+    next: &PlayerSpellState,
+    tick: &ConditionTick<String>,
+) -> ([u8; 32], [u8; 32]) {
+    let occurrence: [u8; 32] = Sha256::new()
+        .chain_update(b"oteryn:player-field-tick:v1")
+        .chain_update(actor.placement_identity())
+        .chain_update(session.as_bytes())
+        .chain_update(before.revision().to_be_bytes())
+        .chain_update(tick.sequence.to_be_bytes())
+        .chain_update(tick.due.to_be_bytes())
+        .chain_update(
+            tick.provenance
+                .source
+                .as_deref()
+                .unwrap_or_default()
+                .as_bytes(),
+        )
+        .finalize()
+        .into();
+    let binding: [u8; 32] = Sha256::digest(
+        format!(
+            "{tick:?}:{}:{:?}:{:?}",
+            before.revision(),
+            before.vitals(),
+            next.vitals()
+        )
+        .as_bytes(),
+    )
+    .into();
+    (occurrence, binding)
+}
+
+fn cycle_binding(
+    before: &PlayerSpellState,
+    next: &PlayerSpellState,
+    position: MovementLocalPosition,
+    ticks: &[ConditionTick<String>],
+) -> [u8; 32] {
+    Sha256::digest(
+        format!(
+            "{}:{:?}:{:?}:{:?}:{:?}:{position:?}:{ticks:?}",
+            before.revision(),
+            before.vitals(),
+            before.owned_conditions(),
+            next.vitals(),
+            next.owned_conditions()
+        )
+        .as_bytes(),
+    )
+    .into()
+}
+
+impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn stage_player_field_ticks(
         &self,
@@ -154,6 +195,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
+        objects: Option<&crate::world_runtime::LocalObjectRuntime>,
         read: &storage::StandingTileRead,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -184,19 +226,18 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .rooms()
             .gate_periodic_damage()
             .ok_or(DurabilityError::Unavailable)?;
-        let objects = self.door.lock().await;
-        let mut qualified = false;
+        let owned_objects;
+        let objects = match objects {
+            Some(objects) => objects,
+            None => {
+                owned_objects = self.door.lock().await;
+                &*owned_objects
+            }
+        };
         let mut public_cause = None;
         let mut receipts = Vec::new();
         let mut locks = Vec::new();
-        let cycle = Sha256::new()
-            .chain_update(b"oteryn:player-field-cycle:v1")
-            .chain_update(actor.placement_identity())
-            .chain_update(session.as_bytes())
-            .chain_update(before.revision().to_be_bytes())
-            .chain_update(now_us.to_be_bytes())
-            .finalize()
-            .into();
+        let cycle = cycle_for(actor, session, &before, now_us);
         let condition_next = next.clone();
         for tick in &ticks {
             let (amount, refused, agony) = match tick.kind {
@@ -375,7 +416,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     let TickKind::Damage { element, .. } = tick.kind else {
                         return Err(DurabilityError::Unavailable);
                     };
-                    qualified = true;
                     let magnitude = self
                         .equipped_field_damage(tx, read, element, amount, initial, cycle)
                         .await?;
@@ -437,7 +477,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     && before.character_facts().level >= policy.protection_level();
                 if permitted {
                     let tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-                        tx, &authority, room, runtime, &objects, position,
+                        tx, &authority, room, runtime, objects, position,
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
@@ -451,7 +491,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         let TickKind::Damage { element, .. } = tick.kind else {
                             return Err(DurabilityError::Unavailable);
                         };
-                        qualified = true;
                         let magnitude = self
                             .equipped_field_damage(tx, read, element, magnitude, initial, cycle)
                             .await?;
@@ -471,11 +510,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             }
             let facts = crate::gameplay_transport::pvp_live::legal_player_field(
-                tx, self.root, &authority, runtime, states, room, &objects, source, actor, position,
+                tx, self.root, &authority, runtime, states, room, objects, source, actor, position,
             )
             .await;
             let Ok(facts) = facts else { continue };
-            qualified = true;
             let TickKind::Damage { element, .. } = tick.kind else {
                 return Err(DurabilityError::Unavailable);
             };
@@ -555,32 +593,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 now_us,
             )
             .map_err(|_| DurabilityError::Unavailable)?;
-            let occurrence: [u8; 32] = Sha256::new()
-                .chain_update(b"oteryn:player-field-tick:v1")
-                .chain_update(actor.placement_identity())
-                .chain_update(session.as_bytes())
-                .chain_update(before.revision().to_be_bytes())
-                .chain_update(tick.sequence.to_be_bytes())
-                .chain_update(tick.due.to_be_bytes())
-                .chain_update(
-                    tick.provenance
-                        .source
-                        .as_deref()
-                        .unwrap_or_default()
-                        .as_bytes(),
-                )
-                .finalize()
-                .into();
-            let binding: [u8; 32] = Sha256::digest(
-                format!(
-                    "{tick:?}:{}:{:?}:{:?}",
-                    before.revision(),
-                    before.vitals(),
-                    next.vitals()
-                )
-                .as_bytes(),
-            )
-            .into();
+            let (occurrence, binding) = hit_receipt(actor, session, &before, &next, tick);
             crate::durability::pvp_live::record_field_pvp_harm_in_transaction(
                 tx, &authority, &facts, occurrence, binding, damage,
             )
@@ -625,18 +638,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let binding = Sha256::digest(
-            format!(
-                "{}:{:?}:{:?}:{:?}:{:?}:{position:?}:{ticks:?}",
-                before.revision(),
-                before.vitals(),
-                before.owned_conditions(),
-                next.vitals(),
-                next.owned_conditions()
-            )
-            .as_bytes(),
-        )
-        .into();
+        let binding = cycle_binding(&before, &next, position, &ticks);
         crate::durability::pvp_live::record_field_cycle_in_transaction(tx, read, cycle, binding)
             .await
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -662,7 +664,6 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             locks,
             now_us,
             initial,
-            qualified,
             wheel_shielding,
         })
     }
@@ -723,6 +724,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                                 window.permit(),
                                 runtime,
                                 states,
+                                None,
                                 &read,
                                 pending.actor,
                                 pending.session,
@@ -804,6 +806,21 @@ impl PendingPlayerField {
             }
         }
     }
+    pub(super) fn reserve_install(
+        &self,
+        states: &mut ChannelSpellStates,
+    ) -> Result<(), DurabilityError> {
+        states
+            .deaths
+            .try_reserve(1)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        states
+            .pvp_locks
+            .try_reserve(self.locks.len())
+            .map_err(|_| DurabilityError::Unavailable)?;
+        Ok(())
+    }
+
     pub(super) fn matches_current(
         &self,
         runtime: &ChannelRuntimeV1,

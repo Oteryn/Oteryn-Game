@@ -776,8 +776,27 @@ pub fn stage_typed_hit_with_gate(
     let bonus = state
         .wheel_battle_instinct(runtime, actor, now)
         .ok_or(SpellCastDisposition::Rejected)?;
+    stage_typed_hit_with_shielding(state, magnitude, kind, now, bonus.shielding)
+}
+
+/// Apply the numerical hit pipeline using shielding captured from the live
+/// actor owner and revalidated before publication.
+pub fn stage_typed_hit_with_shielding(
+    state: &PlayerSpellState,
+    magnitude: u32,
+    kind: crate::player_lethal::PlayerHitKind,
+    now: u64,
+    shielding: u32,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+        u32,
+    ),
+    SpellCastDisposition,
+> {
     let magnitude = state
-        .after_player_block(magnitude, kind, bonus.shielding, now)
+        .after_player_block(magnitude, kind, shielding, now)
         .ok_or(SpellCastDisposition::Rejected)?;
     stage_hit_with_gate(
         state,

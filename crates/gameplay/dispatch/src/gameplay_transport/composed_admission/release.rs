@@ -234,16 +234,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             KillRelease::Deferred => return ReleaseAttempt::Retry,
         };
         let kills = *kills;
-        // The familiar's actor-end snapshot is the last save before the durable release, so no
-        // retryable step can follow a committed logout snapshot and leave the session running
-        // on it (#2127 Codex P1 4279636456).
-        if self
+        // Once a clean end is committed or its write is in doubt, this
+        // token belongs to terminal completion. Its actor must not resume.
+        use actor_spell::FamiliarLogoutSave::{CheckoutBusy, Saved, Unknown};
+        let familiar = self
             .save_familiar_at_actor_end(actor, session, logout)
-            .await
-            == actor_spell::FamiliarLogoutSave::Unknown
-        {
+            .await;
+        if let Some((transport, attempt)) = logout {
+            hold.finish_logout |= familiar == Saved
+                || (familiar == Unknown
+                    && self
+                        .states
+                        .spell_states
+                        .lock()
+                        .await
+                        .pending_familiar_logouts
+                        .iter()
+                        .any(|pending| {
+                            pending.belongs_to(
+                                actor,
+                                session,
+                                actor_spell::FamiliarActorEnd::Logout(transport, attempt),
+                            )
+                        }));
+        }
+        if hold.finish_logout {
+            self.states.fence_holders.keep(hold.clone());
+        }
+        if matches!(familiar, CheckoutBusy | Unknown) {
             self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
-            return ReleaseAttempt::Retry;
+            return if hold.finish_logout {
+                ReleaseAttempt::Unknown
+            } else {
+                ReleaseAttempt::Retry
+            };
         }
         // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
         let releasing = self.final_position_store(store, session, actor).await;
@@ -252,7 +276,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         else {
             self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
-            return ReleaseAttempt::Retry;
+            return if hold.finish_logout {
+                ReleaseAttempt::Unknown
+            } else {
+                ReleaseAttempt::Retry
+            };
         };
         let releasing = self.journal_logout_store(releasing, admitted.world_id);
         let outcome = AdmissionRetryBudget::for_command(self.root)
@@ -286,6 +314,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match outcome {
             Ok(ExpiredLossReleaseV1::NotApplicable | ExpiredLossReleaseV1::NotExpired { .. }) => {
+                if hold.finish_logout {
+                    self.settle_kill_release(kills, ReleaseEnd::Unknown).await;
+                    return ReleaseAttempt::Unknown;
+                }
                 match self.settle_unended(store, actor, hold).await {
                     UnendedSettle::Lifted => {
                         self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
@@ -308,6 +340,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let result = self.retire(session, actor).await;
                 self.forget_kill_release(kills).await;
                 ReleaseAttempt::Done(result)
+            }
+            // The release never obtained a holder. Keep the same transition
+            // owner and retry from the existing fenced release path.
+            Err(crate::durability::DurabilityError::RootUnavailable) => {
+                self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
+                if hold.finish_logout {
+                    ReleaseAttempt::Unknown
+                } else {
+                    ReleaseAttempt::Retry
+                }
             }
             // Unknown outcome: keep the fence and the kill mark; the retry reconciles from
             // the durable row.

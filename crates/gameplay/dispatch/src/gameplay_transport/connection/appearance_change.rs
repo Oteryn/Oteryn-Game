@@ -171,6 +171,7 @@ impl SessionAppearance {
                     admitted.game_session_id,
                     self.empty_outfit,
                     players.clone(),
+                    crate::durability::holder_deadline().is_some(),
                 )
                 .await;
             let observation = note_none(
@@ -319,7 +320,7 @@ impl RegressionAppearanceWire {
                 &channel,
                 None,
                 self.cursor,
-                true,
+                (true, false),
             )
             .await
             .ok()?;

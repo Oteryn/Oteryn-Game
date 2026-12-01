@@ -9,8 +9,9 @@ use super::item_view::{ItemKey, SessionItemView, ViewItem};
 use super::world_spatial::ActorPosition;
 use crate::content::item_ref::{ITEM_FAMILY, ItemDefinitionIndex};
 use crate::content::{ActiveGeneration, native_gameplay::QualifiedItemPolicy};
+use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemTransferError};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, VisibleRuntimeCorpse};
 use crate::map::view::{self, MapEntryKey, MapFacts};
 use crate::movement::interest::{VisibilityPosition, VisibilitySettings};
@@ -308,6 +309,43 @@ pub(super) async fn look_item(
         Err(refusal) => ItemLookResult::Refused(refusal),
     }
 }
+#[derive(Debug)]
+pub(super) enum ItemObservationError {
+    Refused(ItemLookRefusal),
+    HolderBusy,
+}
+
+impl ItemObservationError {
+    pub(super) fn carried_read(error: DurabilityError) -> Self {
+        match error {
+            DurabilityError::RootUnavailable => Self::HolderBusy,
+            _ => Self::Refused(ItemLookRefusal::NotAvailable),
+        }
+    }
+
+    pub(super) fn corpse_read(error: ItemTransferError) -> Self {
+        match error {
+            ItemTransferError::Unavailable(error) => Self::carried_read(error),
+            _ => Self::Refused(ItemLookRefusal::NotAvailable),
+        }
+    }
+}
+
+impl From<ItemLookRefusal> for ItemObservationError {
+    fn from(refusal: ItemLookRefusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+impl From<ItemObservationError> for ItemLookRefusal {
+    fn from(error: ItemObservationError) -> Self {
+        match error {
+            ItemObservationError::Refused(refusal) => refusal,
+            ItemObservationError::HolderBusy => Self::NotAvailable,
+        }
+    }
+}
+
 pub(super) async fn observe_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -315,7 +353,7 @@ pub(super) async fn observe_item(
     fence: Option<CurrentCharacterItemFence>,
     views: &SessionItemView,
     target: ItemHandle,
-) -> Result<(TypedDefinitionRef, u32, i32), ItemLookRefusal> {
+) -> Result<(TypedDefinitionRef, u32, i32), ItemObservationError> {
     let unavailable = ItemLookRefusal::NotAvailable;
     let key = views.resolve(target).ok_or(unavailable)?;
     let pin = content_generation(&*admission.runtime.lock().await);
@@ -333,7 +371,7 @@ pub(super) async fn observe_item(
         None
     };
     let (definition, count, mut distance) = match key {
-        ItemKey::BrowseField { .. } => return Err(unavailable),
+        ItemKey::BrowseField { .. } => return Err(unavailable.into()),
         ItemKey::Entity(_) => {
             let corpse = corpse.as_ref().ok_or(unavailable)?;
             (
@@ -365,8 +403,7 @@ pub(super) async fn observe_item(
                     .root
                     .read_corpse_contents(admission.character, corpse.item.item_instance_id)
                     .await
-                    .ok()
-                    .flatten()
+                    .map_err(ItemObservationError::corpse_read)?
                     .ok_or(unavailable)?;
                 let entry = contents
                     .into_iter()
@@ -382,7 +419,7 @@ pub(super) async fn observe_item(
                         .root
                         .read_item_loop_container(admission.character, fence.character_id, instance)
                         .await
-                        .map_err(|_| unavailable)?,
+                        .map_err(ItemObservationError::carried_read)?,
                     None => None,
                 };
                 match read {
@@ -397,7 +434,7 @@ pub(super) async fn observe_item(
     };
     let mut runtime = admission.runtime.lock().await;
     if content_generation(&runtime) != pin {
-        return Err(unavailable);
+        return Err(unavailable.into());
     }
     let position = actor_position(&mut runtime, actor).ok_or(unavailable)?;
     if let (Some(ItemKey::Entity(identity)), Some(previous)) = (corpse_key, corpse) {
@@ -408,7 +445,7 @@ pub(super) async fn observe_item(
             key != ItemKey::Entity(identity),
         )?;
         if current.item != previous.item {
-            return Err(unavailable);
+            return Err(unavailable.into());
         }
         distance = look_distance(
             position,

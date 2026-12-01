@@ -519,7 +519,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let before=states.get(runtime,actor,session).ok_or(crate::durability::DurabilityError::Unavailable)?.clone();
             let cycle=crate::spell::actor_conditions::stage_source_owner_cycle(&before,now,Some(TickFacts{in_protection_zone:pz,standing_on_field:standing}),None).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
             let Some(cycle)=cycle else {return Ok(None)};
-            let pending=owner.stage_player_field_ticks(&mut tx,permit,runtime,states,&read,actor,session,position,now.get(),false,before,cycle.next,cycle.combat_ticks).await?;
+            let pending=owner.stage_player_field_ticks(&mut tx,permit,runtime,states,None,&read,actor,session,position,now.get(),false,before,cycle.next,cycle.combat_ticks).await?;
             let mut window=permit.open_commit_window(pending,super::player_field::park);
             #[cfg(test)]
             if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,false) {

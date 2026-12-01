@@ -217,11 +217,9 @@ pub(super) fn receive(
     items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
     tracked_entries: &mut TrackedEntries,
 ) {
-    let mut seen = BTreeSet::new();
     let items: VecDeque<_> = items
         .iter()
         .map(|row| row.item_type.get())
-        .filter(|&item| seen.insert(item))
         .map(|item| (item, Qualification::capture(panel, item)))
         .collect();
     if items.is_empty() {

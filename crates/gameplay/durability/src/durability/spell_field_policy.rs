@@ -46,6 +46,10 @@ pub struct WorldFieldPolicyData {
     in_fight_ms: u32,
 }
 impl WorldFieldPolicyData {
+    pub const fn mode(&self) -> FieldWorldType {
+        self.mode
+    }
+
     /// Borrow binds the actual same SQL transaction retaining the readiness
     /// lock and its immutable policy facts through field's physical owner install.
     pub fn bind<'r, 'h>(self, tx: &'r Transaction<'h, Postgres>) -> WorldFieldPolicyRead<'r, 'h> {
