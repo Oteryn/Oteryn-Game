@@ -79,8 +79,10 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
         .iter()
         .filter(|o| o.quest == QUEST)
     {
-        let p = o.guardian.as_ref().ok_or("guardian")?.position;
-        cells.entry((p.x, p.y, p.floor)).or_insert(100);
+        if let Some(guardian) = &o.guardian {
+            let p = guardian.position;
+            cells.entry((p.x, p.y, p.floor)).or_insert(100);
+        }
     }
     for x in 32324..=32336 {
         for y in 32088..=32096 {
