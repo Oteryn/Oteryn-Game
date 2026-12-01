@@ -89,7 +89,7 @@ fn stored<T: TryFrom<i64>>(value: i64) -> Result<T, DurabilityError> {
     T::try_from(value).map_err(|_| DurabilityError::InvalidStoredState)
 }
 
-async fn read_worn_in_transaction(
+pub(super) async fn read_worn_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
     world: crate::foundation::WorldId,

@@ -297,19 +297,29 @@ async fn load_floor(
     ))
 }
 
-async fn resolve_current(
+pub(super) async fn fast_reconnect_security_locked(
+    tx: &mut Transaction<'_, Postgres>,
+    custody: &NodeIncarnationProof,
+    account_id: &str,
+) -> Result<RecoveryAccountSecurityObservationV2> {
+    fence_custody(tx, custody).await?;
+    let authority = registered_authority(tx).await?;
+    resolve_recovery_account(tx, &authority, account_id).await
+}
+
+async fn resolve_recovery_account(
     tx: &mut Transaction<'_, Postgres>,
     authority: &str,
-    subject: &RecoveryEvidenceSubject,
-) -> Result<RecoveryEvidenceComposition> {
+    account_id: &str,
+) -> Result<RecoveryAccountSecurityObservationV2> {
     let (account, provenance) = load_floor(
         tx,
         authority,
         NativeSourceOperation::ReadRecoveryAccountSecurityV2,
-        &subject.account()?,
+        &NativeSourceSubject::account_security(account_id.to_owned())?,
         &Request::Account {
             recovery: true,
-            account_id: &subject.account_id,
+            account_id,
             purpose: "platform_security",
             scope: RECOVERY,
         },
@@ -323,12 +333,20 @@ async fn resolve_current(
     else {
         return Err(DurabilityError::InvalidStoredState);
     };
-    let security = RecoveryAccountSecurityObservationV2 {
-        account_id: subject.account_id.clone(),
+    Ok(RecoveryAccountSecurityObservationV2 {
+        account_id: account_id.to_owned(),
         minimum_generation: minimum_valid_generation,
         allowed,
         provenance,
-    };
+    })
+}
+
+async fn resolve_current(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &str,
+    subject: &RecoveryEvidenceSubject,
+) -> Result<RecoveryEvidenceComposition> {
+    let security = resolve_recovery_account(tx, authority, &subject.account_id).await?;
     let (trust, provenance) = load_floor(
         tx,
         authority,

@@ -17,6 +17,7 @@ pub struct HouseStepReadRequest {
 pub struct HouseStepSnapshot {
     pub interior: HouseInteriorSnapshot,
     pub equipment: EquipmentSnapshot,
+    pub imbuements: Vec<super::super::imbuement::EquippedImbuement>,
     pub hirelings: Vec<super::super::house_hireling::HirelingSnapshot>,
 }
 
@@ -155,13 +156,16 @@ impl DurabilityRoot {
                 let equipment = super::super::character_equipment::read_house_equipment_in_transaction(
                     &mut tx, &node, &request.fence, request.origin_channel, request.content_digest,
                 ).await.map_err(|_| DurabilityError::Unavailable)?;
+                let imbuements = super::super::imbuement::read_worn_in_transaction(
+                    &mut tx, request.fence.character_id, world,
+                ).await?;
                 let interior = load_house_interior_in_transaction(&mut tx, &request.house,
                     request.fence.scope_ownership_generation.get(), &node).await
                     .map_err(|_| DurabilityError::Unavailable)?;
                 let hirelings = super::super::house_hireling::read_house_hirelings_in_transaction(
                     &mut tx, &request.fence,
                 ).await?;
-                if operation(HouseStepSnapshot { interior, equipment, hirelings }, owner) {
+                if operation(HouseStepSnapshot { interior, equipment, imbuements, hirelings }, owner) {
                     release_placed_entry(&mut tx, &node, &request.fence).await?;
                 }
                 // A failed or unknown cleanup may retain the reservation for

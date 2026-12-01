@@ -11,12 +11,21 @@ import hashlib
 from pathlib import Path
 import re
 
+from validate_repository_policy_core import indented_yaml_mapping_block
+
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = "tools/repository/validate_repository_policy_core.py"
 AUDIT = ".github/workflows/merge-authority-audit.yml"
 CONTRACT_TEST = "tools/repository/test_validate_merge_group_pg_sim.py"
+PR_WORKFLOW = ".github/workflows/merge-gate.yml"
 RUST_WORKFLOW = ".github/workflows/rust.yml"
+PR_JOB_PINS = {
+    "scope": "EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256",
+    "world_bundle": "EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256",
+    "validate": "EXPECTED_MERGE_GATE_VALIDATE_JOB_SHA256",
+    "game_gate": "EXPECTED_MERGE_GATE_FINAL_JOB_SHA256",
+}
 REFERENCES = (
     CORE,
     ".github/workflows/merge-group-gate.yml",
@@ -46,7 +55,7 @@ def replace_constant(text, name, digest):
 
 
 def proposal(root):
-    paths = set(REFERENCES) | {AUDIT, CONTRACT_TEST, ".github/workflows/merge-gate.yml", RUST_WORKFLOW}
+    paths = set(REFERENCES) | {AUDIT, CONTRACT_TEST, PR_WORKFLOW, RUST_WORKFLOW}
     original = {path: (root / path).read_text(encoding="utf-8") for path in paths}
     changed = dict(original)
     digests = {path: hashlib.sha256((root / path).read_bytes()).hexdigest() for path in SOURCES}
@@ -67,7 +76,12 @@ def proposal(root):
         raise ValueError("a source has no protected digest reference")
 
     group = git_blob(changed[".github/workflows/merge-group-gate.yml"].encode())
-    pr = git_blob(changed[".github/workflows/merge-gate.yml"].encode())
+    pr = git_blob(changed[PR_WORKFLOW].encode())
+    for job, name in PR_JOB_PINS.items():
+        block = indented_yaml_mapping_block(changed[PR_WORKFLOW], job, 2)
+        if block is None:
+            raise ValueError(f"expected one merge gate job: {job}")
+        changed[CORE] = replace_constant(changed[CORE], name, hashlib.sha256(block.encode()).hexdigest())
     changed[CORE] = replace_constant(changed[CORE], "EXPECTED_MERGE_GROUP_GATE_BLOB", group)
     changed[CORE] = replace_constant(changed[CORE], "EXPECTED_POST_MERGE_RUST_SHA256",
                                      hashlib.sha256(original[RUST_WORKFLOW].encode()).hexdigest())

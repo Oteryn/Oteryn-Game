@@ -497,6 +497,7 @@ pub(super) async fn prepare(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -846,6 +847,7 @@ async fn prepare_barrier(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -1135,6 +1137,7 @@ async fn prepare_carried(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),

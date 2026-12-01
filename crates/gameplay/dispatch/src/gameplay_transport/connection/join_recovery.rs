@@ -57,6 +57,8 @@ pub(in crate::gameplay_transport) enum HouseJoinStage {
 #[derive(Default)]
 pub(in crate::gameplay_transport) struct JoinRecovery {
     deadline: Option<tokio::time::Instant>,
+    pub(super) fast_acceptance:
+        std::sync::Mutex<Option<super::fast_reconnect_exchange::AcceptanceReplay>>,
     fresh_selection: std::sync::Mutex<Option<SelectedCapabilities>>,
     pending: std::sync::Mutex<Option<Box<UnpublishedJoin>>>,
     published: std::sync::atomic::AtomicBool,

@@ -85,6 +85,7 @@ mod field_removal;
 mod first_vocation_vitals;
 pub mod fresh_evidence;
 mod furniture_catalog;
+mod game_reconnect_key;
 pub mod gameplay_drain;
 mod gameplay_idle_presence;
 mod grizzly_boss;
@@ -250,6 +251,9 @@ mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
 mod use_receipt_recovery;
+#[cfg(test)]
+#[path = "../../tests/support/value_command_guard.rs"]
+mod value_command_inventory;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
@@ -501,6 +505,7 @@ pub enum GameplayServeError {
     InvalidLimits,
     /// The TLS material cannot form a TLS 1.3 server configuration.
     InvalidTls(rustls::Error),
+    InvalidReconnectSigningKey,
     /// Boss activation or an owner timer failed closed; this generation cannot serve.
     OwnerUnavailable,
 }
@@ -510,6 +515,9 @@ impl std::fmt::Display for GameplayServeError {
         match self {
             Self::OwnerUnavailable => formatter.write_str("gameplay owner unavailable"),
             Self::InvalidLimits => formatter.write_str("invalid gameplay listener limits"),
+            Self::InvalidReconnectSigningKey => {
+                formatter.write_str("invalid Game reconnect signing key")
+            }
             Self::InvalidTls(error) => write!(formatter, "invalid gameplay TLS material: {error}"),
         }
     }

@@ -1221,6 +1221,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             expected_character_revision: root.revision,
         })
     }
+    async fn read_familiar_equipment_speed(
+        &self,
+        fence: &CurrentCharacterGameplayFence,
+        owned: &OwnedCastFacts,
+        content: &NativeGameplayState,
+        budget: Option<&AdmissionRetryBudget<'_>>,
+    ) -> Result<i32, FamiliarLoginError> {
+        let item_fence = fence.item_fence();
+        let read = loop {
+            if let Some(budget) = budget {
+                budget
+                    .check_deadline()
+                    .map_err(|error| FamiliarLoginError::Preparation("equipment_speed", error))?;
+            }
+            match self
+                .root
+                .read_movement_equipment(
+                    self.character,
+                    self.holder,
+                    &item_fence,
+                    content.source_digest(),
+                )
+                .await
+            {
+                Ok(read) => break read,
+                Err(EquipmentError::Durability(error))
+                    if familiar_checkout_unavailable(&error)
+                        && let Some(budget) = budget
+                        && budget
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await => {}
+                Err(error) => return Err(FamiliarLoginError::equipment("equipment_speed", error)),
+            }
+        };
+        if read.fence() != &item_fence || read.equipment() != owned.equipment() {
+            return Err(FamiliarLoginError::Refused("equipment_speed"));
+        }
+        super::super::equipment_move::equipment_effects_owner::speed_term_with_imbuements(
+            read.equipment(),
+            content,
+            read.imbuements(),
+        )
+        .ok_or(FamiliarLoginError::Refused("equipment_speed"))
+    }
+
     /// Real Cast path. Its facts/config ports must be registered current owner reads. External
     /// Premium/VIP/God input cannot be invented by this adapter. Locks stay runtime→states across
     /// only bounded SQL passes, never an external API call; existing DB fences are rechecked in TX.
@@ -1270,6 +1315,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(unix) = self.root.read_familiar_unix_time(self.character).await else {
             return Some(SpellCastOutcome::rejected());
         };
+        let speed = self
+            .read_familiar_equipment_speed(&fence, owned, content, None)
+            .await;
         let now = self.owner_now();
         let runtime = self.runtime.lock().await;
         let _measurement = FamiliarOwnerTurnMeasurement(std::time::Instant::now());
@@ -1364,12 +1412,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if value.premium != caster.premium.is_current() {
                 return Some(SpellCastOutcome::rejected());
             }
-            let Some(equipment_speed) =
-                super::super::equipment_move::equipment_effects_owner::speed_term(
-                    owned.equipment(),
-                    content,
-                )
-            else {
+            let Ok(equipment_speed) = speed else {
                 return Some(SpellCastOutcome::rejected());
             };
             let facts = FamiliarOwnerFacts {
@@ -2364,6 +2407,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
         .await
         .map_err(|error| FamiliarLoginError::progression("clock", error))?;
+        // Terminal events need no equipment. Only fresh preparation uses this read.
+        let is_end = matches!(
+            event,
+            FamiliarOwnerEvent::Death(_)
+                | FamiliarOwnerEvent::Expiry { .. }
+                | FamiliarOwnerEvent::OwnerDeath { .. }
+        );
+        let speed = if is_end {
+            Ok(0)
+        } else {
+            self.read_familiar_equipment_speed(&fence, owned, content, login_budget)
+                .await
+        };
         let now = self.owner_now();
         let mut runtime = self.runtime.lock().await;
         let _measurement = FamiliarOwnerTurnMeasurement(std::time::Instant::now());
@@ -2394,14 +2450,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             prepared
         } else {
             let state = states.get(&runtime, actor, session).ok_or(())?;
-            // A death, an expiry and the owner's death end the familiar; none reads a
-            // benefit (FAMILIARS0).
-            let is_end = matches!(
-                event,
-                FamiliarOwnerEvent::Death(_)
-                    | FamiliarOwnerEvent::Expiry { .. }
-                    | FamiliarOwnerEvent::OwnerDeath { .. }
-            );
             let restoring = matches!(
                 event,
                 FamiliarOwnerEvent::Login(_) | FamiliarOwnerEvent::Return
@@ -2459,15 +2507,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 FamiliarBenefitUse::NotApplicableEnd if is_end => None,
                 _ => return Err(FamiliarLoginError::Refused("premium")),
             };
-            let equipment_speed = if is_end {
-                0
-            } else {
-                super::super::equipment_move::equipment_effects_owner::speed_term(
-                    owned.equipment(),
-                    content,
-                )
-                .ok_or(())?
-            };
+            let equipment_speed = speed?;
             let vocation =
                 crate::spell::Vocation::from_key(owned.durable_build().vocation()).ok_or(())?;
             let facts = FamiliarOwnerFacts {
