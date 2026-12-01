@@ -699,7 +699,7 @@ pub(crate) async fn apply(
     }
     let retained = admission
         .carried_use
-        .filter(|_| callback.survey.is_some() && callback.take.is_empty());
+        .filter(|_| callback.retains_carried_source());
     sqlx::query("INSERT INTO game_quest_reward_sources(character_id,cause_id,cause_ordinal,transition_key,plan,mint_transaction_id,grant_keys,retained_detector,detector_intent) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,$5,CASE WHEN $6::bytea IS NULL THEN NULL ELSE encode($6,'hex')::uuid END,$7,$8,$9)")
         .bind(fence.character_id.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(&request.transition_key).bind(plan).bind(minted.map(|i|i.to_vec())).bind(grant_keys)
         .bind(retained.map(|tool| sqlx::types::Uuid::from_bytes(tool.source)))

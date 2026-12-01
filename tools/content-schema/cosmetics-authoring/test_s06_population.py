@@ -43,6 +43,9 @@ class CosmeticPopulation(unittest.TestCase):
         self.assertIn('[[Chondur]]', stampor['global_acquisition']['taming_method'])
         self.assertEqual(stampor['status'], 'GAME')
         self.assertEqual(stampor['oteryn'][0]['key'], 'oteryn:quest-reward/chondur-stampor')
+        rift = by_slot['mount', 'Rift Runner', None]
+        self.assertEqual(rift['status'], 'GAME')
+        self.assertEqual(rift['oteryn'][0]['key'], 'oteryn:quest-reward/ferumbras-rift-runner')
         gloothomotive = by_slot['mount', 'Gloothomotive', None]
         self.assertTrue(any(route['kind'] == 'construction' for route in gloothomotive['oteryn']))
 

@@ -50,9 +50,12 @@ impl AppearanceContent<String> for NativeCosmeticsView {
             );
         }
         keys.push(MARRIAGE_GRANT_KEY.into());
-        if self.stampor_admitted() {
-            keys.push(STAMPOR_GRANT.into());
-        }
+        keys.extend(
+            SOURCE_MOUNT_GRANTS
+                .iter()
+                .filter(|source| self.source_mount_admitted(source))
+                .map(|source| source.grant.into()),
+        );
         keys.sort();
         keys.dedup();
         keys
@@ -68,10 +71,13 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         {
             return fact;
         }
-        if grant_key == STAMPOR_GRANT {
+        if let Some(source) = SOURCE_MOUNT_GRANTS
+            .iter()
+            .find(|source| source.grant == grant_key)
+        {
             let compatible = provenance == "crystal-9f5a72c-quest-rewards-v1"
-                && target == EarnedCosmetic::Mount(STAMPOR_MOUNT)
-                && self.stampor_admitted();
+                && target == EarnedCosmetic::Mount(source.mount)
+                && self.source_mount_admitted(source);
             return if compatible {
                 UnlockFact::Compatible
             } else {
@@ -121,7 +127,9 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         sex: crate::domain::appearance::Sex,
     ) -> UnlockFact {
         if grant_key == MARRIAGE_GRANT_KEY
-            || grant_key == STAMPOR_GRANT
+            || SOURCE_MOUNT_GRANTS
+                .iter()
+                .any(|source| source.grant == grant_key)
             || provenance == DROME_PROVENANCE
             || provenance == crate::content::store_cosmetics::PROVENANCE
         {
@@ -155,13 +163,29 @@ impl AppearanceContent<String> for NativeCosmeticsView {
 
 // Crystal 201189f data/XML/mounts.xml:211; data/XML/outfits.xml:112,244.
 // These are explicit grant mappings against already admitted native definitions.
-const STAMPOR_MOUNT: &str = "oteryn:content.mount.stampor_mount";
-const STAMPOR_GRANT: &str = "oteryn:content.mount.stampor_mount/quest-grant";
+struct SourceMountGrant {
+    mount: &'static str,
+    grant: &'static str,
+    look: u32,
+}
+
+const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
+    SourceMountGrant {
+        mount: "oteryn:content.mount.rift_runner",
+        grant: "oteryn:content.mount.rift_runner/quest-grant",
+        look: 848,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.stampor_mount",
+        grant: "oteryn:content.mount.stampor_mount/quest-grant",
+        look: 378,
+    },
+];
 
 impl NativeCosmeticsView {
-    fn stampor_admitted(&self) -> bool {
-        self.mount_metadata(STAMPOR_MOUNT)
-            .is_some_and(|(look, _, _)| look == 378)
+    fn source_mount_admitted(&self, source: &SourceMountGrant) -> bool {
+        self.mount_metadata(source.mount)
+            .is_some_and(|(look, _, _)| look == source.look)
     }
 }
 

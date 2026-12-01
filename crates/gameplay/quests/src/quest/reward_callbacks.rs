@@ -569,6 +569,13 @@ impl RewardCallback {
             })
     }
 
+    /// Retain the exact selected source and its USE intent in the reward receipt.
+    pub fn retains_carried_source(&self) -> bool {
+        self.carried_item.is_some()
+            && self.take.is_empty()
+            && (self.survey.is_some() || self.mount.is_some())
+    }
+
     fn valid_carried_inputs(&self) -> bool {
         let selected = |key: &str| {
             self.take
@@ -585,7 +592,7 @@ impl RewardCallback {
                     && self.creature_target.is_none()
             }
             (None, Some(_)) => false,
-            (Some(source), None) if self.survey.is_some() && self.take.is_empty() => {
+            (Some(source), None) if self.retains_carried_source() => {
                 self.give.is_none()
                     && self.present.len() == 1
                     && self.present[0].item == *source
@@ -778,6 +785,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     include_str!("../../../../../content/quests/npc-callbacks/sinatuki.json"),
@@ -1435,9 +1443,15 @@ fn validate_document_with_capacity(
             !slug(mount, "oteryn:content.mount.", b"_", 160)
                 || c.repeatable
                 || c.storage.is_empty()
-                || c.take.is_empty()
                 || c.world_claim.is_some()
-                || c.carried_item.is_some()
+                || c.carried_exchange
+                || c.carried_target.is_some()
+                || c.survey.is_some()
+                || if c.carried_item.is_some() {
+                    !c.retains_carried_source() || c.requires_completed_quests.is_empty()
+                } else {
+                    c.take.is_empty()
+                }
                 || c.cosmetic_targets().next().is_some()
                 || c.give.is_some()
                 || c.per_occurrence_mint
