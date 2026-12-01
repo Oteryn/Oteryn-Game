@@ -1188,11 +1188,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(14) {
-                verdict::indexed("W23.full", async {
-                    full_row_w23::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W23.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w23::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(15) {
                 verdict::indexed("W15d.full", async {
@@ -1211,11 +1213,13 @@ pub(super) async fn journeys(
                 .await?;
             }
             if e2e_row_selected(17) {
-                verdict::indexed("W10.full", async {
-                    full_row_w10::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W10.full",
+                    clients,
+                    W10_CHARACTER,
+                    async |fixture| full_row_w10::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(18) {
                 verdict::indexed("W08.full", async {
@@ -1246,11 +1250,7 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(22) {
-                verdict::indexed("W11.full", async {
-                    full_row_w11::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                full_row_w11::run_packet("W11.full", clients).await?;
             }
             if e2e_row_selected(23) {
                 verdict::indexed("W05a.full", async {
@@ -1332,11 +1332,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(34) {
-                verdict::indexed("W16.full", async {
-                    full_row_w16::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W16.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w16::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(35) {
                 verdict::indexed("W13.full", async {
@@ -1354,11 +1356,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(37) {
-                verdict::indexed("W05c.full", async {
-                    full_row_w05c::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W05c.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w05c::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(38) {
                 verdict::indexed("W04.full", async {
@@ -1368,11 +1372,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(39) {
-                verdict::indexed("W02.full", async {
-                    full_row_w02::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "W02.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_w02::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(40) {
                 verdict::indexed("W01c.full", async {
@@ -1660,11 +1666,13 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(80) {
-                verdict::indexed("M10.full", async {
-                    full_row_m10::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                character_prep::indexed_with_position_restore(
+                    "M10.full",
+                    clients,
+                    1,
+                    async |fixture| full_row_m10::run_packet(clients, fixture).await,
+                )
+                .await?;
             }
             if e2e_row_selected(81) {
                 verdict::indexed("M09.full", async {

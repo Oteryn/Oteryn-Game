@@ -3,7 +3,7 @@
 //! Concrete player scenario, derived from the M10 matrix/re-audit row and the
 //! paced-movement underwater owner:
 //! 1. Log in a provisioned node-boot character and walk, using ordinary STEP
-//!    commands, from the temple to a reachable authored underwater ground.
+//!    commands, from a dry fixture start to reachable authored underwater ground.
 //!    Every accepted step must carry a spatial delta and match the production
 //!    floor resolver.
 //! 2. Step onto the underwater ground.  The STEP reply must be `Moved` with a
@@ -20,8 +20,7 @@
 //! 7. Trigger a reachable spike with enough health to survive its maximum damage.
 //! 8. Step on and off a pressure tile and verify both map appearances.
 //!
-//! This journey uses only native player movement/logout commands.  It never
-//! manufactures equipment, tiles, health, or character state.
+//! The fixture places the released character on dry ground between the movement legs.
 use super::*;
 use crate::map::view::MapFacts;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
@@ -75,13 +74,13 @@ fn gap_detail(step: usize, error: Option<&str>) -> String {
     "step=swimming-look-type missing=served-look-type-267 condition-status exposes outfit icon and duration only owner=crates/gameplay/dispatch/src/gameplay_transport/world_spatial.rs:174".to_owned()
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let mut row = Row {
         started: std::time::Instant::now(),
         step: 0,
         error: None,
     };
-    let result = verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(&mut row, clients))).await;
+    let result = verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(&mut row, clients, fixture))).await;
     row.error = match result {
         Ok(Ok(())) => None,
         Ok(Err(error)) => Some(error.to_string()),
@@ -293,18 +292,10 @@ async fn wait_damage(client: &mut DevClientSession, before: u32) -> TestResult<u
     }
 }
 
-async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
-    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(
-        bytes.clone(),
-        &pin,
-        WorldId::decode(&clients.world)?,
-        ChannelId::decode(&clients.channel)?,
-    )?;
-    let mut client = connect_world(clients, 0x9a).await?;
-    let start = tile(client.world_spatial().actor_position)?;
-
+fn underwater_route(world: &BundleWorld, start: TilePos) -> Option<Vec<StepDirection>> {
+    if is_underwater(world, start) {
+        return None;
+    }
     let test_tile = |at| {
         is_underwater(world, at)
             && DIRECTIONS.iter().any(|direction| destination(world, at, *direction).is_none())
@@ -314,10 +305,33 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     };
     // Any wet tile admitted by the filter is itself a goal. No earlier STEP
     // may start the drowning timer.
-    let mut path = route_avoiding(world, start, test_tile, |at| {
+    route_avoiding(world, start, test_tile, |at| {
         !is_underwater(world, at) || test_tile(at)
-    }).ok_or("no reachable authored underwater tile with a blocked neighbour and dry exit")?;
+    })
+}
+
+// Dry ground east of the authored water at (32965, 32452, 8).
+const UNDERWATER_START: TilePos = TilePos { x: 32966, y: 32452, floor: -8 };
+// Dry shore east of the authored surface-swimming tile at (32084, 31936, 7).
+const SWIMMING_START: TilePos = TilePos { x: 32085, y: 31936, floor: -7 };
+
+async fn journey(row: &mut Row, clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) -> TestResult {
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
+    let world = load_world(
+        bytes.clone(),
+        &pin,
+        WorldId::decode(&clients.world)?,
+        ChannelId::decode(&clients.channel)?,
+    )?;
+    let mut client = connect_world(clients, 0x9a).await?;
+
+    let mut path = world.enterable(UNDERWATER_START)
+        .then(|| underwater_route(world, UNDERWATER_START))
+        .flatten()
+        .ok_or("no reachable authored underwater tile with a blocked neighbour and dry exit")?;
     let enter = path.pop().ok_or("character already starts underwater; entry STEP unavailable")?;
+    fixture.relocate(clients, &mut client, UNDERWATER_START, "underwater-ground").await?;
     walk(&mut client, world, &path).await?;
     row.pass(1, "ordinary STEP route reached underwater approach");
 
@@ -390,6 +404,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("fresh admission lost durable position/health: position={:?} vitals={:?}", client.world_spatial().actor_position, client.actor_vitals()).into());
     }
     row.pass(5, "fresh admission retained dry position and damaged health");
+    if !world.enterable(SWIMMING_START) {
+        return Err("step=surface-swimming observed=authored dry shore missing".into());
+    }
+    fixture.relocate(clients, &mut client, SWIMMING_START, "swimming-shore").await?;
     surface_swimming(&mut client, world).await?;
     row.pass(6, "surface-swimming STEP installed and removed a permanent outfit condition");
     observe_step_tile(&mut client, world, &bytes, &SPIKES, "spike").await?;

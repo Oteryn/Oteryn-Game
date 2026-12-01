@@ -43,36 +43,71 @@ pub(super) async fn place_released_character(
     Ok(())
 }
 
-// Start outside speaking range so the journey still has to walk to the real NPC.
-fn npc_fixture_tile(world: &BundleWorld, npc: &oteryn_world_bundle::npc::Npc) -> Option<TilePos> {
-    for p in &npc.placements {
-        for dx in -4_i16..=4 {
-            for dy in -4_i16..=4 {
-                if dx.abs().max(dy.abs()) != 4 {
-                    continue;
-                }
-                let Some((x, y)) = p.x.checked_add_signed(dx).zip(p.y.checked_add_signed(dy))
-                else {
-                    continue;
-                };
-                let at = TilePos {
-                    x,
-                    y,
-                    floor: p.floor,
-                };
-                if world.enterable(at)
-                    && route(world, at, |near| {
-                        near.floor == p.floor
-                            && (1..=3).contains(&near.x.abs_diff(p.x).max(near.y.abs_diff(p.y)))
-                    })
-                    .is_some()
-                {
-                    return Some(at);
-                }
+fn nearby_start(
+    world: &BundleWorld,
+    target: TilePos,
+    matches: impl Fn(TilePos) -> bool,
+) -> Option<TilePos> {
+    for radius in (1_i16..=4).rev() {
+        for (dx, dy) in (-radius..=radius).flat_map(|dx| (-radius..=radius).map(move |dy| (dx, dy)))
+        {
+            if dx.abs().max(dy.abs()) != radius {
+                continue;
+            }
+            let Some((x, y)) = target
+                .x
+                .checked_add_signed(dx)
+                .zip(target.y.checked_add_signed(dy))
+            else {
+                continue;
+            };
+            let at = TilePos {
+                x,
+                y,
+                floor: target.floor,
+            };
+            if world.enterable(at) && matches(at) {
+                return Some(at);
             }
         }
     }
     None
+}
+
+// Start on a real, walkable tile with at least one STEP before the goal.
+pub(super) fn placement_start(
+    world: &BundleWorld,
+    target: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+) -> Option<TilePos> {
+    nearby_start(world, target, |at| {
+        !goal(at) && route(world, at, &goal).is_some()
+    })
+}
+
+pub(super) fn interaction_start(
+    world: &BundleWorld,
+    target: TilePos,
+    range: u16,
+) -> Option<TilePos> {
+    placement_start(world, target, |at| {
+        at.floor == target.floor
+            && (1..=range).contains(&at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)))
+    })
+}
+
+fn npc_fixture_tile(world: &BundleWorld, npc: &oteryn_world_bundle::npc::Npc) -> Option<TilePos> {
+    npc.placements.iter().find_map(|p| {
+        interaction_start(
+            world,
+            TilePos {
+                x: p.x,
+                y: p.y,
+                floor: p.floor,
+            },
+            3,
+        )
+    })
 }
 
 pub(super) struct PositionFixture {
@@ -82,6 +117,26 @@ pub(super) struct PositionFixture {
 }
 
 impl PositionFixture {
+    pub(super) async fn relocate(
+        &mut self,
+        clients: &SeamClients<'_>,
+        client: &mut oteryn_dev_client::DevClientSession,
+        at: TilePos,
+        purpose: &str,
+    ) -> TestResult {
+        let origin = tile(client.world_spatial().actor_position)?;
+        full_e2ef5::player_logout(client).await?;
+        self.origin.get_or_insert(origin);
+        place_released_character(clients, self.index, self.row, at, purpose).await?;
+        *client = connect_character(clients, 0xd5, self.index).await?;
+        if tile(client.world_spatial().actor_position)? != at {
+            return Err(
+                format!("{} admission did not restore fixture tile {at:?}", self.row).into(),
+            );
+        }
+        Ok(())
+    }
+
     async fn restore(&mut self, clients: &SeamClients<'_>) -> TestResult {
         if let Some(at) = self.origin {
             place_released_character(clients, self.index, self.row, at, "restore-start").await?;
@@ -121,15 +176,7 @@ pub(super) async fn from_npc_fixture<T>(
             format!("{row} fixture has no walkable start outside speech range of {key}")
         })?;
         let mut client = connect_character(clients, 0xd5, index).await?;
-        let origin = tile(client.world_spatial().actor_position)?;
-        full_e2ef5::player_logout(&mut client).await?;
-        drop(client);
-        fixture.origin = Some(origin);
-        place_released_character(clients, index, row, at, key).await?;
-        let client = connect_character(clients, 0xd5, index).await?;
-        if tile(client.world_spatial().actor_position)? != at {
-            return Err(format!("{row} admission did not restore fixture tile {at:?}").into());
-        }
+        fixture.relocate(clients, &mut client, at, key).await?;
         run(client).await
     })
     .await;
@@ -155,4 +202,38 @@ pub(super) async fn indexed_with_position_restore(
     })
     .await;
     fixture.restore(clients).await
+}
+
+pub(super) fn spawn_start(
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    key: &str,
+    eligible: impl Fn(TilePos) -> bool,
+) -> Option<TilePos> {
+    let creature = spawns.creatures.iter().position(|entry| entry.key == key)?;
+    spawns
+        .sources
+        .iter()
+        .flat_map(|source| {
+            source
+                .points
+                .iter()
+                .filter(|point| point.creature as usize == creature)
+                .map(|point| TilePos {
+                    x: point.x,
+                    y: point.y,
+                    floor: source.floor,
+                })
+        })
+        .filter(|spawn| eligible(*spawn))
+        .find_map(|spawn| {
+            character_prep::placement_start(world, spawn, |at| {
+                at.floor == spawn.floor
+                    && at.x.abs_diff(spawn.x).max(at.y.abs_diff(spawn.y)) == 1
+                    && world
+                        .base()
+                        .tile(at.x, at.y, at.floor)
+                        .is_some_and(|tile| !tile.protection_zone())
+            })
+        })
 }

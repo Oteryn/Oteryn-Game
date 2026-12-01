@@ -158,7 +158,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w11|w19a
+node_boot_row_selection() { # batch|w05c|w10|w11|w16|w19a
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -195,7 +195,13 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        rows = ((22, "W11.full"),) if mode == "w11" else ((12, "W19a.full"), (216, "W19a.client"))
+        rows = {
+            "w05c": ((37, "W05c.full"),),
+            "w10": ((17, "W10.full"),),
+            "w11": ((22, "W11.full"),),
+            "w16": ((34, "W16.full"),),
+            "w19a": ((12, "W19a.full"), (216, "W19a.client")),
+        }[mode]
         for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
@@ -214,6 +220,10 @@ esac
 w11_rows=""
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
   w11_rows="$(node_boot_row_selection w11)"
+  # Admit every weekday anchor and the locations of the regional population and Hazard legs.
+  if [[ -n "$(node_boot_row_selection w05c)" ]]; then WORLD_REGIONS+=';126,124;126,128;129,128'; fi
+  if [[ -n "$(node_boot_row_selection w10)" ]]; then WORLD_REGIONS+=';131,128'; fi
+  if [[ -n "$(node_boot_row_selection w16)" ]]; then WORLD_REGIONS+=';132,127;133,126'; fi
 fi
 if [[ -n "$w11_rows" ]]; then
   WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"

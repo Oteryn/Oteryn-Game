@@ -491,7 +491,8 @@ class ReuseTests(unittest.TestCase):
     def test_every_premium_row_blocks_reuse_without_activation(self):
         world = (HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs").read_text()
         rows = dict((name, index) for index, name in re.findall(
-            r'e2e_row_selected\((\d+)\) \{\s*(?://[^\n]+\s*)?verdict::indexed\("([^"]+)"', world,
+            r'e2e_row_selected\((\d+)\) \{\s*(?://[^\n]+\s*)?'
+            r'(?:verdict::indexed|character_prep::indexed_with_position_restore)\(\s*"([^"]+)"', world,
         ))
         with tempfile.TemporaryDirectory() as temp:
             self.assertEqual(self.save_state(temp).returncode, 0)

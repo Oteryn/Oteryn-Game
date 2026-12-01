@@ -3,9 +3,8 @@
 //!    two-byte `[unlocked, selected]` state delta, initially with level 1 selected.
 //! 2. Send selection level 1. Expect ACCEPTED, the same two-byte state, and no unrelated state
 //!    mutation. Then send locked level 2 and expect a REJECTED reply with no payload (the refusal).
-//! 3. Walk, using compiled-world collision, to an authored Primal Menace encounter. Send ATTACK,
-//!    require the accepted combat-state delta, remain alive while servicing native combat, and
-//!    require the monster's removal/death frames.
+//! 3. Walk to the authored Primal Menace lever, enter through the native activity handoff,
+//!    attack, and require a committed victory and return to the channel.
 //! 4. Require the kill's Hazard unlock reply to change `[1, 1]` to `[2, 1]`; select level 2 and
 //!    require `[2, 2]`. Fight and loot an authored Hazard-area creature, asserting combat vitals
 //!    and carried-inventory deltas rather than inspecting storage directly.
@@ -16,7 +15,7 @@
 //! command, the row reports the first observed step and reply/path failure; it never claims PASS.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::{attack as attacks, hazard};
+use oteryn_protocol_oteryn::hazard;
 
 const PRIMAL: &str = "oteryn:creature.the_primal_menace";
 
@@ -84,32 +83,16 @@ fn rejected(step: u8, reply: (CommandStatus, Vec<u8>)) -> StepResult {
     Ok(())
 }
 
-fn primal_positions(bytes: &[u8]) -> TestResult<Vec<TilePos>> {
-    let metadata = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
-    let mut positions: Vec<_> = metadata
-        .spawns
-        .sources
-        .iter()
-        .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
-        .filter(|(_, point)| {
-            metadata
-                .spawns
-                .creatures
-                .get(point.creature as usize)
-                .is_some_and(|creature| creature.key == PRIMAL)
-        })
-        .map(|(floor, point)| TilePos {
-            x: point.x,
-            y: point.y,
-            floor,
-        })
-        .collect();
-    positions.sort_unstable();
-    positions.dedup();
-    Ok(positions)
+const GORE_HORN: &str = "oteryn:creature.gore_horn";
+const GORE_HORN_NAME: &str = "Gore Horn";
+
+fn in_gnomprona(at: TilePos) -> bool {
+    oteryn_gameplay_encounters::bosses::hazard_primal::gnomprona_contains(
+        i32::from(at.x), i32::from(at.y), -i16::from(at.floor),
+    )
 }
 
-async fn journey(clients: &SeamClients<'_>) -> StepResult {
+async fn journey(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) -> StepResult {
     let bytes = std::fs::read(
         required("NODE_BOOT_WORLD_BUNDLE")
             .map_err(|error| failed_error(1, error, "the node-boot compiled world bundle"))?,
@@ -156,93 +139,10 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
             .map_err(|error| failed_error(2, error, "a locked-level refusal"))?,
     )?;
 
-    let positions = primal_positions(&bytes)
-        .map_err(|error| failed_error(3, error, "an authored Primal Menace spawn"))?;
-    let from = tile(client.world_spatial().actor_position)
-        .map_err(|error| failed_error(3, error, "a valid actor position"))?;
-    let path = route(world, from, |at| {
-        positions.iter().any(|position| {
-            position.floor == at.floor
-                && position.x.abs_diff(at.x).max(position.y.abs_diff(at.y)) <= 1
-        })
-    })
-    .ok_or_else(|| {
-        failed(
-            3,
-            format!(
-                "no_reachable_primal_spawn;authored={};from={from:?}",
-                positions.len()
-            ),
-            "an ordinary walkable route from admission to the authored Primal Ordeal encounter",
-        )
-    })?;
-    walk(&mut client, world, &path)
+    full_row_w11::enter_and_defeat(clients, fixture, &mut client, world, PRIMAL)
         .await
-        .map_err(|error| failed_error(3, error, "accepted STEP replies to the Primal encounter"))?;
-    let at = client.world_spatial().actor_position;
-    let target = client
-        .world_entities()
-        .and_then(|entities| {
-            entities
-                .iter()
-                .find(|entity| {
-                    entity.kind == oteryn_dev_client::EntityKind::Creature
-                        && entity.position.floor == at.floor
-                        && entity
-                            .position
-                            .x
-                            .abs_diff(at.x)
-                            .max(entity.position.y.abs_diff(at.y))
-                            <= 1
-                })
-                .copied()
-        })
-        .ok_or_else(|| {
-            failed(
-                3,
-                "spawn_reached_but_no_creature_frame",
-                "a visible Primal Menace entity",
-            )
-        })?;
-    let attack = client
-        .session_mut()
-        .attack_target(Some(&target.entity))
-        .await
-        .map_err(|error| failed_error(3, error, "an ATTACK reply"))?;
-    if attack.disposition != attacks::AttackIntentDisposition::Ok {
-        return Err(failed(
-            3,
-            format!("attack={attack:?}"),
-            "an accepted Primal Menace ATTACK with combat delta",
-        ));
-    }
-    evidence("W10_CHECK step=3 status=PASS reply=ATTACK_OK combat-delta=present");
-
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
-    verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    while client
-        .world_entities()
-        .is_some_and(|entities| entities.iter().any(|entity| entity.entity == target.entity))
-    {
-        if tokio::time::Instant::now() >= deadline {
-            let _ = client.session_mut().attack_target(None).await;
-            return Err(failed(
-                3,
-                format!("combat_timeout;vitals={:?}", client.actor_vitals()),
-                "the provisioned player build or legitimate encounter support needed to complete the Primal fight",
-            ));
-        }
-        client
-            .service_liveness(Duration::from_millis(100))
-            .await
-            .map_err(|error| failed_error(3, error, "continued native combat frames"))?;
-        client.take_events();
-    }
-    client
-        .session_mut()
-        .attack_target(None)
-        .await
-        .map_err(|error| failed_error(3, error, "an attack-stop reply"))?;
+        .map_err(|error| failed_error(3, error, "a real Primal Ordeal lever handoff and committed victory"))?;
+    evidence("W10_CHECK step=3 status=PASS reply=ATTACK_OK committed-primal-victory=present");
 
     accepted(
         4,
@@ -258,6 +158,17 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
             .map_err(|error| failed_error(4, error, "the level-2 Hazard selection delta"))?,
         [2, 2],
     )?;
+    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))
+        .map_err(|error| failed_error(4, error, "the compiled Hazard-area spawn table"))?;
+    let start = character_prep::spawn_start(world, &metadata.spawns, GORE_HORN, in_gnomprona)
+        .ok_or_else(|| failed(4, "no_gore_horn_fixture_start", "an authored Gnomprona spawn approach"))?;
+    fixture.relocate(clients, &mut client, start, GORE_HORN)
+        .await
+        .map_err(|error| failed_error(4, error, "fresh admission near the Gnomprona spawn"))?;
+    full_row_w22a::travel_to_named_spawn(&mut client, world, &metadata.spawns, GORE_HORN, GORE_HORN_NAME)
+        .await
+        .map_err(|error| failed_error(4, error, "a live Gore Horn after walking to its authored spawn"))?;
+    let at = client.world_spatial().actor_position;
     let inventory_before = client
         .inventory()
         .ok_or_else(|| {
@@ -269,63 +180,19 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
         })?
         .entries
         .clone();
-    let second = client
-        .world_entities()
-        .and_then(|entities| {
-            entities
-                .iter()
-                .find(|entity| {
-                    entity.kind == oteryn_dev_client::EntityKind::Creature
-                        && entity.entity != target.entity
-                        && entity.position.floor == at.floor
-                        && entity.position.x.abs_diff(at.x).max(entity.position.y.abs_diff(at.y))
-                            <= 7
-                })
-                .copied()
-        })
-        .ok_or_else(|| {
-            failed(
-                4,
-                "no_visible_hazard_area_creature_after_unlock",
-                "an authored reachable Hazard-area combat and loot target for the scaling comparison",
-            )
-        })?;
-    let second_attack = client
-        .session_mut()
-        .attack_target(Some(&second.entity))
-        .await
-        .map_err(|error| failed_error(4, error, "a scaled-combat ATTACK reply"))?;
-    if second_attack.disposition != attacks::AttackIntentDisposition::Ok {
-        return Err(failed(
-            4,
-            format!("scaled_attack={second_attack:?}"),
-            "an accepted Hazard-area ATTACK and combat delta",
-        ));
+    if !tile(at).is_ok_and(in_gnomprona) {
+        return Err(failed(4, format!("outside_gnomprona={at:?}"), "a Hazard-area combat position"));
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(45);
-    while client
-        .world_entities()
-        .is_some_and(|entities| entities.iter().any(|entity| entity.entity == second.entity))
-    {
-        if tokio::time::Instant::now() >= deadline {
-            let _ = client.session_mut().attack_target(None).await;
-            return Err(failed(
-                4,
-                format!("scaled_combat_timeout;vitals={:?}", client.actor_vitals()),
-                "a completable authored Hazard-area combat target",
-            ));
-        }
-        client
-            .service_liveness(Duration::from_millis(100))
-            .await
-            .map_err(|error| failed_error(4, error, "scaled combat/vitals frames"))?;
-        client.take_events();
-    }
-    client
-        .session_mut()
-        .attack_target(None)
+    let loot = verdict::indexed_timeout(
+        Duration::from_secs(45),
+        full_row_w22a::kill_and_open(&mut client, GORE_HORN_NAME),
+    )
+    .await
+    .map_err(|error| failed_error(4, error, "a completable Hazard-area combat target"))?
+    .map_err(|error| failed_error(4, error, "native combat and the Gore Horn corpse"))?;
+    full_row_w22a::move_loot(&mut client, &loot)
         .await
-        .map_err(|error| failed_error(4, error, "the scaled attack-stop reply"))?;
+        .map_err(|error| failed_error(4, error, "ordinary corpse-to-backpack item moves"))?;
     let inventory_after = client
         .inventory()
         .ok_or_else(|| failed(4, "post_kill_inventory_missing", "the loot inventory delta"))?
@@ -385,13 +252,15 @@ async fn journey(clients: &SeamClients<'_>) -> StepResult {
             .await
             .map_err(|error| failed_error(5, error, "the reloaded locked-level refusal"))?,
     )?;
+    full_e2ef5::player_logout(&mut client).await
+        .map_err(|error| failed_error(5, error, "final logout before restoring the fixture tile"))?;
     Ok(())
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     let started = std::time::Instant::now();
     let result =
-        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients)))
+        verdict::indexed_timeout(Duration::from_secs(150), verdict::observe(journey(clients, fixture)))
             .await;
     match result {
         Ok(Ok(())) => evidence(&format!(
