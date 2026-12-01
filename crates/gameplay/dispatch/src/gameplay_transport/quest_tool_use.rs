@@ -5,28 +5,238 @@ use super::{
     item_ref_admission::NativeItemWeights,
     item_view::ItemKey,
 };
+use crate::durability::reward_claim_mint::quest_creature::{
+    QuestCreatureRequest, QuestCreatureUseProof, QuestParticipantReservation, ReservedQuestCreature,
+};
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
-use std::sync::atomic::{AtomicBool, Ordering};
 mod carried_demand;
 
 pub(super) mod corpse_transform;
 
-// A possibly committed capture cannot leave the target available to another
-// action. Cancellation and an unknown acknowledgement retire this owner turn.
-struct CreatureTurn<'a> {
-    runtime: tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
-    uncertain: AtomicBool,
+pub(super) struct CreatureTurn<'a, 'lane> {
+    runtime: &'a tokio::sync::Mutex<ChannelRuntimeV1>,
+    cancelled: &'a std::sync::Mutex<Vec<ExactActorRef>>,
+    cleanup: &'a std::sync::Mutex<Vec<QuestParticipantReservation>>,
+    capture: bool,
+    actor: ExactActorRef,
+    reservation: Option<ReservedQuestCreature<'lane>>,
 }
-impl Drop for CreatureTurn<'_> {
+
+impl<'a, 'lane> CreatureTurn<'a, 'lane> {
+    pub(super) async fn acquire(
+        owner: &'a ComposedFreshAdmission<'_, '_, '_>,
+        request: QuestCreatureRequest<'_>,
+        corpse: Option<[u8; 16]>,
+        fresh: Option<crate::durability::reward_claim_mint::quest_creature::QuestCorpseOperand>,
+        permit: &'lane crate::durability::spell_owner_commit::SpellLanePermit,
+    ) -> Result<Option<Self>, UseDisposition> {
+        let QuestCreatureRequest {
+            actor,
+            fence,
+            callback,
+            ..
+        } = request;
+        if callback.creature_target.is_none() && callback.self_target.is_none() {
+            return Ok(None);
+        }
+        let corpse_cell = if let Some(operand) = &fresh {
+            Some(operand.ground.spatial_position.clone())
+        } else if let Some(target) = &callback.corpse_target {
+            let (definition, _, position) = owner
+                .root
+                .read_world_callback_ground_target(
+                    fence.runtime_scope,
+                    corpse.ok_or(UseDisposition::Rejected)?,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?
+                .ok_or(UseDisposition::Rejected)?;
+            if definition != format!("oteryn:item.tibia.i{}", target.appearance) {
+                return Err(UseDisposition::Rejected);
+            }
+            Some(position)
+        } else {
+            None
+        };
+        let mut runtime = owner.runtime.lock().await;
+        if let Some(position) = corpse_cell {
+            let cell = crate::durability::spell_items_abi::decode_ground_cell(&position)
+                .map_err(|_| UseDisposition::Rejected)?;
+            let at = runtime
+                .read_actor_position(actor)
+                .map_err(|_| UseDisposition::Rejected)?
+                .position();
+            if at.x.abs_diff(cell.x) > 1
+                || at.y.abs_diff(cell.y) > 1
+                || i32::from(at.floor) != cell.z
+            {
+                return Err(UseDisposition::TooFar);
+            }
+        }
+        let reservation =
+            ReservedQuestCreature::acquire(&mut runtime, request, corpse, fresh, permit)
+                .ok_or(UseDisposition::Rejected)?;
+        Ok(Some(Self {
+            runtime: &owner.runtime,
+            cleanup: &owner.states.quest_participant_cleanup,
+            capture: callback.capture_creature,
+            cancelled: &owner.states.quest_callbacks.cancelled_creature_uses,
+            actor,
+            reservation: Some(reservation),
+        }))
+    }
+
+    pub(super) fn proof(&self) -> Option<&QuestCreatureUseProof<'_>> {
+        self.reservation.as_ref().map(ReservedQuestCreature::proof)
+    }
+
+    pub(super) async fn finish(
+        turn: Option<Self>,
+        outcome: &crate::durability::quest_state::QuestTransitionOutcome,
+        capture_key: Option<&str>,
+    ) -> Result<(), ()> {
+        let Some(mut turn) = turn else {
+            return Ok(());
+        };
+        let mut runtime = turn.runtime.lock().await;
+        let reservation = turn.reservation.take().ok_or(())?;
+        let target = reservation.proof().live_target();
+        if reservation.release(&mut runtime).is_err() {
+            runtime.retire_owner_cycle();
+            return Err(());
+        }
+        let mut guard = super::cosmetic_item_use::capture_commit::CaptureCommitGuard::new(
+            &mut runtime,
+            capture_key.is_some(),
+        );
+        guard.arm();
+        guard.finish(outcome, target, capture_key)
+    }
+}
+impl Drop for CreatureTurn<'_, '_> {
     fn drop(&mut self) {
-        if self.uncertain.load(Ordering::Relaxed) {
-            self.runtime.retire_owner_cycle();
+        if let Some(reservation) = self.reservation.take() {
+            // Only capture has a live removal to publish after the durable commit.
+            if !self.capture {
+                let participants = reservation.into_participants();
+                if let Ok(mut runtime) = self.runtime.try_lock() {
+                    participants.release_if_current(&mut runtime);
+                } else {
+                    self.cleanup
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(participants);
+                }
+                return;
+            }
+            if let Ok(mut runtime) = self.runtime.try_lock() {
+                if runtime.binding().runtime_scope() == self.actor.runtime_scope()
+                    && runtime.binding().scope_generation() == self.actor.scope_generation()
+                {
+                    runtime.retire_owner_cycle();
+                }
+            } else {
+                self.cancelled
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(self.actor);
+            }
         }
     }
 }
 
+pub(super) struct CarriedQuestUseRead<'a> {
+    pub command: CommandRef,
+    pub encoded: Vec<u8>,
+    pub inventory: &'a crate::durability::item_use::ItemUseInventory,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn quest_hotkey_source(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        inventory: &crate::durability::item_use::ItemUseInventory,
+    ) -> Option<[u8; 16]> {
+        let oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(reference) =
+            intent.target
+        else {
+            return None;
+        };
+        let (runtime, states) =
+            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)?;
+        let definition = super::item_look::typed_definition(index, reference)?;
+        let reserved = states
+            .item_uses
+            .reserved_sources(actor, command.game_session_id);
+        match inventory.first_unreserved(&definition, reserved) {
+            Err(oteryn_gameplay_items::hotkey_search::HotkeyRefusal::EquipmentSource)
+                if definition.production_key == "oteryn:item.tibia.i7532"
+                    && intent.use_with_map_item.is_some() =>
+            {
+                inventory
+                    .equipment
+                    .iter()
+                    .find(|item| {
+                        item.definition == definition && !reserved.contains(&item.item_instance_id)
+                    })
+                    .map(|item| item.item_instance_id)
+            }
+            result => result.ok(),
+        }
+    }
+    pub(super) async fn survey_allows_use(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        survey: Option<&oteryn_gameplay_quests::quest::reward_callbacks::Survey>,
+    ) -> Result<bool, ()> {
+        let Some(survey) = survey else {
+            return Ok(true);
+        };
+        let character = command.item_fence.ok_or(())?.character_id;
+        let position = self
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(|_| ())?
+            .position();
+        let reported_at = self
+            .states
+            .quest_sessions
+            .lock()
+            .map_err(|_| ())?
+            .get(&command.game_session_id)
+            .and_then(|session| session.copy.as_ref())
+            .ok_or(())?
+            .tracks()
+            .get("oteryn:quest-progress/spike/tracking/reported_at")
+            .copied()
+            .unwrap_or(0);
+        if let Some(clue) = survey.clue(
+            character.as_bytes(),
+            reported_at,
+            oteryn_gameplay_world_change::daily::draw_for_epoch(
+                self.world_id.as_bytes(),
+                self.reset_epoch,
+                "spike.hottest_pool",
+            ),
+            position.x,
+            position.y,
+            position.floor,
+        ) {
+            self.states
+                .chat
+                .push_quest_feedback(command.game_session_id, &clue);
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
     /// Ordinary carried quest tools borrow the same fenced quest/value owner as
     /// NPC exchanges. The selected instance and ingress remain in its input proof.
     pub(super) async fn use_carried_quest_item(
@@ -36,6 +246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
         corpse: Option<[u8; 16]>,
+        views: Option<&super::item_view::SessionItemView>,
         visible_target: bool,
     ) -> Result<Option<UseOutcome>, ()> {
         use crate::durability::quest_state::{
@@ -73,14 +284,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| ())?
         {
+            if matches && intent.use_with_map_item.is_some() {
+                self.states.loop_ground.invalidate();
+                self.refresh_quest_session(command.game_session_id, false)
+                    .await;
+            }
             return Ok(Some(outcome(if matches {
                 UseDisposition::Committed
             } else {
                 UseDisposition::Rejected
             })));
         }
-        let Some(ItemKey::Instance(source)) = source else {
-            return Ok(None);
+        let selected = match (&intent.target, source) {
+            (_, Some(ItemKey::Instance(item))) => Some(item),
+            (oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_), None)
+                if corpse.is_some() =>
+            {
+                None
+            }
+            _ => return Ok(None),
         };
         let Ok(inventory) = self
             .root
@@ -89,11 +311,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
+        if let Some(outcome) = self
+            .use_ground_definition_callback(
+                actor, command, intent, selected, corpse, &inventory, &encoded,
+            )
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
+        let Some(source) = selected else {
+            return self
+                .use_carried_quest_item_selected(
+                    super::cosmetic_item_use::QuestItemCommand { actor, command },
+                    intent,
+                    None,
+                    corpse.map(ItemKey::Instance),
+                    false,
+                    Some(CarriedQuestUseRead {
+                        command: command_ref,
+                        encoded,
+                        inventory: &inventory,
+                    }),
+                    views,
+                )
+                .await;
+        };
         let Some(item) = inventory
             .backpack
             .iter()
             .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+            .chain(inventory.equipment.iter().filter(|item| {
+                corpse.is_some() && item.definition.production_key == "oteryn:item.tibia.i7532"
+            }))
             .find(|item| item.item_instance_id == source)
         else {
             return self
@@ -130,6 +380,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.quest_catalogue.as_deref() else {
             return Ok(None);
         };
+        // Historical exchange commands still reconcile above. Fresh packages use the Item writer.
+        if item.definition.production_key == crate::durability::consume_transform::CRYSTAL_PACKAGE {
+            return Ok(None);
+        }
         let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
         let bound = callbacks
             .iter()
@@ -138,8 +392,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter(|c| c.carried_target.is_none() && !c.fresh_corpse)
             .filter(|c| c.corpse_target.is_some() == corpse.is_some())
             .collect::<Vec<_>>();
+        let use_selected = || {
+            self.use_carried_quest_item_selected(
+                super::cosmetic_item_use::QuestItemCommand { actor, command },
+                intent,
+                Some(ItemKey::Instance(source)),
+                corpse.map(ItemKey::Instance),
+                false,
+                Some(CarriedQuestUseRead {
+                    command: command_ref,
+                    encoded: encoded.clone(),
+                    inventory: &inventory,
+                }),
+                views,
+            )
+        };
         if bound.is_empty() {
-            return Ok(None);
+            return if corpse.is_some() || intent.use_with.is_some() {
+                use_selected().await
+            } else {
+                Ok(None)
+            };
         }
         let target_appearance = if let Some(corpse) = corpse
             && bound.iter().any(|callback| {
@@ -175,8 +448,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -224,22 +498,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .all(|op| op.advisory_holds(catalogue, tracks))
                     })
             });
-            let Some(callback) = selected.next() else {
-                // The same tool's fresh-corpse callback keeps its target owner.
-                if corpse.is_some()
-                    && callbacks.iter().any(|c| {
-                        c.fresh_corpse
-                            && c.carried_item.as_deref() == Some(&item.definition.production_key)
-                    })
-                {
-                    return Ok(None);
-                }
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
+            let callback = selected.next().cloned();
             if selected.next().is_some() {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            callback.clone()
+            callback
+        };
+        let Some(callback) = callback else {
+            // The same tool's fresh-corpse callback keeps its target owner.
+            if corpse.is_some()
+                && callbacks.iter().any(|c| {
+                    c.fresh_corpse
+                        && c.carried_item.as_deref() == Some(&item.definition.production_key)
+                })
+            {
+                return use_selected().await;
+            }
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let Some(permit) = self.spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -272,6 +547,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if fence.item_fence() != item_fence {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
+        if !self
+            .survey_allows_use(actor, command, callback.survey.as_ref())
+            .await?
+        {
+            return Ok(Some(outcome(UseDisposition::Committed)));
+        }
         let peer = if callback.peer_requires.is_some() {
             match self.quest_peer_use(actor, command, intent).await {
                 Ok(peer) => peer,
@@ -280,8 +561,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        // Revision serialization precedes the runtime turn, matching the other
-        // physical action owners. Keep the live target current through COMMIT.
+        // Reserve only the participants during the Character commit.
         let mut revision = self.revision_sequencer.acquire(fence.character_id).await;
         use crate::durability::reward_claim_mint::quest_creature::QuestCreatureUseProof;
         let npc_tool = callback.npc_tool_target().is_some();
@@ -310,66 +590,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let corpse_snapshot = if let Some(corpse) = corpse {
-            let runtime = self.runtime.lock().await;
-            let proof = QuestCreatureUseProof::read_current_corpse(
-                &runtime,
-                actor,
-                fence,
-                command_ref,
-                &callback,
-                intent,
-                corpse,
-                &permit,
-            );
-            let Some(proof) = proof else {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
-            Some(proof)
-        } else {
-            None
-        };
-        let needs_turn = corpse.is_none()
-            && !npc_tool
-            && (callback.creature_target.is_some() || callback.self_target.is_some());
-        let mut creature_runtime = if needs_turn {
-            Some(CreatureTurn {
-                runtime: self.runtime.lock().await,
-                uncertain: AtomicBool::new(false),
-            })
-        } else {
-            None
-        };
-        let creature = if let Some(turn) = creature_runtime.as_ref() {
-            let Some(proof) = QuestCreatureUseProof::read_current(
-                &turn.runtime,
-                actor,
-                fence,
-                command_ref,
-                &callback,
-                intent,
-            ) else {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
-            Some(proof)
-        } else {
-            corpse_snapshot.or(npc_snapshot)
-        };
         let native = self
             .active_generation
             .and_then(|g| g.native_gameplay())
             .ok_or(())?;
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let creature = if npc_tool {
+            None
+        } else {
+            match CreatureTurn::acquire(
+                self,
+                QuestCreatureRequest {
+                    actor,
+                    fence,
+                    command: command_ref,
+                    callback: &callback,
+                    intent,
+                },
+                corpse,
+                None,
+                &permit,
+            )
+            .await
+            {
+                Ok(turn) => turn,
+                Err(disposition) => return Ok(Some(outcome(disposition))),
+            }
+        };
+        let weights = NativeItemWeights(native).for_admission(self);
         let use_ = QuestCarriedUse {
             recipe_target: None,
             source,
             intent: encoded,
         };
-        let capture_target = creature
-            .as_ref()
-            .filter(|_| callback.capture_creature)
-            .and_then(|proof| proof.target_actor());
-        let capture_key = callback.creature_target.clone();
+        let samples_corpse = callback.corpse_target.is_some();
+        let capture_key = callback
+            .creature_target
+            .as_deref()
+            .filter(|_| callback.capture_creature);
         let advances_decay = callback
             .corpse_target
             .as_ref()
@@ -377,11 +634,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let transform = callback.corpse_transform().cloned();
         let ground_change =
             super::loop_move::GroundChange(transform.as_ref().map(|_| &self.states.loop_ground));
-        if callback.capture_creature
-            && let Some(turn) = &creature_runtime
-        {
-            turn.uncertain.store(true, Ordering::Relaxed);
-        }
         let result = revision
             .commit_quest_reward(
                 self.root,
@@ -394,12 +646,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 std::sync::Arc::clone(catalogue),
                 QuestRewardAdmission {
+                    selected_fish: None,
                     native,
                     weights: &weights,
                     fee_payment: None,
                     actor_conditions: None,
                     carried_use: Some(&use_),
-                    creature_use: creature.as_ref(),
+                    creature_use: creature
+                        .as_ref()
+                        .and_then(CreatureTurn::proof)
+                        .or(npc_snapshot.as_ref()),
                     peer_use: peer.as_ref(),
                 },
                 &self.premium_coordinator,
@@ -408,19 +664,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?;
         let transformed = creature
             .as_ref()
-            .and_then(|proof| proof.staged_corpse_outcome());
-        drop(creature);
-        if let Some(turn) = &mut creature_runtime {
-            if matches!(result, QuestTransitionOutcome::Committed(_))
-                && let Some(target) = capture_target
-            {
-                turn.runtime
-                    .remove_mount_taming_subject(target, capture_key.as_deref().ok_or(())?)
-                    .map_err(|_| ())?;
-            }
-            turn.uncertain.store(false, Ordering::Relaxed);
-        }
-        drop(creature_runtime);
+            .and_then(CreatureTurn::proof)
+            .and_then(QuestCreatureUseProof::staged_corpse_outcome);
+        CreatureTurn::finish(creature, &result, capture_key).await?;
         if matches!(result, QuestTransitionOutcome::Committed(_))
             && let Some(rule) = &transform
         {
@@ -436,11 +682,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(ground_change);
         drop(revision);
+        if matches!(result, QuestTransitionOutcome::Committed(_)) && callback.survey.is_some() {
+            let session = command.game_session_id;
+            for line in &callback.reply {
+                self.states.chat.push_quest_feedback(session, line);
+            }
+            if callback.carried_item.as_deref() == Some("oteryn:item.tibia.i19206") {
+                self.states.chat.push_quest_feedback(session, "Whew! That was that hot, it melted the thermometer! At least you've found the hot spot!");
+                let runtime = self.runtime.lock().await;
+                if let Some(map) = self.bundle_map()
+                    && let Ok(position) = runtime.read_actor_position(actor)
+                    && let Some(tile) = super::quest_callbacks::native(position.position())
+                {
+                    map.facts.emit_movement_effect(tile, 16);
+                }
+            } else if !callback.take.is_empty() {
+                self.states
+                    .chat
+                    .push_quest_feedback(session, "Report the task to Gnomilly.");
+            }
+        }
         drop(permit);
         let disposition = if matches!(
             result,
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
         ) {
+            if callback.survey.is_none() && matches!(result, QuestTransitionOutcome::Committed(_)) {
+                for line in &callback.reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
+            }
+            if samples_corpse {
+                self.states.loop_ground.invalidate();
+            }
             if advances_decay {
                 self.states.loop_ground.invalidate();
             }

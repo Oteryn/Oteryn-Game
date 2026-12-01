@@ -229,7 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(command_id) = CommandId::new(command.command_id) else {
             return outcome(UseDisposition::Rejected);
         };
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         // The exact Item facts are resolved by the same admitted generation as
         // the map binder. The quest owner rechecks capacity and costs atomically.
         if bound.placement.items.iter().any(|item| {
@@ -256,6 +256,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 context,
                 Some(native),
                 Some(QuestRewardAdmission {
+                    selected_fish: None,
                     native,
                     weights: &weights,
                     fee_payment: None,

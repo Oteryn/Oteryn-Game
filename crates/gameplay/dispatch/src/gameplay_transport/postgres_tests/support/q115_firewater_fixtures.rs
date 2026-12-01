@@ -179,6 +179,7 @@ pub(super) async fn exercise(
                 },
                 Arc::clone(&catalogue),
                 QuestRewardAdmission {
+                    selected_fish: None,
                     native,
                     weights: &weights,
                     fee_payment: None,

@@ -101,6 +101,9 @@ pub struct ChannelSessionStates {
     /// The quest copy of each admitted session (QUEST-STATE-0 §7), loaded at fresh admission
     /// and resume. Never held across an await.
     pub quest_sessions: std::sync::Mutex<std::collections::HashMap<GameSessionId, QuestSession>>,
+    pub(super) quest_participant_cleanup: std::sync::Mutex<
+        Vec<crate::durability::reward_claim_mint::quest_creature::QuestParticipantReservation>,
+    >,
     pub(super) quest_callbacks: super::quest_callbacks::PendingCallbacks,
     pub(super) resting_areas: super::resting_area::RestingAreaSessions,
     /// P1-a: only reconnect requires the successful revocation-stream read floor.
@@ -120,6 +123,7 @@ pub struct ChannelSessionStates {
     pub spell_states: Mutex<actor_spell::ChannelSpellStates>,
     /// NX-1: current-session staff flags and uncertain world-effect receipts.
     pub(super) staff_world: super::staff_tools::WorldTools,
+    pub(super) task_board_catalogue: std::sync::Mutex<Option<super::task_board::CachedCatalogue>>,
     /// Per-owner simulation clock control for native timer scenarios, never SQL time.
     #[cfg(test)]
     pub(super) test_owner_time: std::sync::atomic::AtomicU64,
@@ -128,6 +132,9 @@ pub struct ChannelSessionStates {
     pub(super) test_step_commit_time: std::sync::atomic::AtomicU64,
     #[cfg(test)]
     pub(super) test_daily_boost_parked_trade: std::sync::atomic::AtomicBool,
+    /// Signals the vitals test just before its other spell writer work.
+    #[cfg(test)]
+    pub(super) test_vitals_momentum_checked: tokio::sync::Notify,
     pub(super) tibiadrome: super::tibiadrome::Drome,
     pub(super) timed_items: super::timed_item::TimedRuntime,
     /// PAR-P12a: Characters whose level, tracked kill or boss kill may have changed a title
@@ -227,6 +234,7 @@ impl ChannelSessionStates {
         self.appearance_commands.forget(session);
         self.chat.forget(session);
         self.command_ingress.forget(session);
+        self.quest_callbacks.forget_ground_use(session);
         self.gameplay_idle_presence.forget(session);
         self.player_trades.forget(session);
         self.inspection_permissions.forget(session);

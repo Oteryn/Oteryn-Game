@@ -41,15 +41,15 @@ fn pinned_catalogue_service_model_counts() {
             })
         );
     }
-    assert_eq!(model.npcs().len(), 1_282);
+    assert_eq!(model.npcs().len(), 1_292);
     assert_eq!(model.held_npcs().len(), 0);
     // NPC-ECON-1 Bank, PREM-5's services, BANK-3's Henricus blessing offer, and #2810's
     // Grizzly Adams rank shop, S10 services, exact NPC-TRADE-3 subtype restoration,
     // and the four source-owned Djinn shops.
-    assert_eq!(model.services().len(), 411);
-    assert_eq!(model.admitted_offer_count(), 13_696);
+    assert_eq!(model.services().len(), 412);
+    assert_eq!(model.admitted_offer_count(), 13_702);
     assert_eq!(model.admitted_route_count(), 199);
-    assert_eq!(model.generated_reply_npc_count(), 430);
+    assert_eq!(model.generated_reply_npc_count(), 437);
     let expected: BTreeMap<&str, usize> = BTreeMap::from([
         // Exact subtype qualification preserves the existing arbitrage protection.
         ("ArbitragePaying", 0),

@@ -153,9 +153,7 @@ pub(super) async fn move_map_item(
     if !pickup::within_reach(door_origin.unwrap_or(player), pos) {
         return LoopMoveResult::TooFar;
     }
-    let weights = NativeItemWeights(native)
-        .for_pickup(admission, fence.game_session_id)
-        .await;
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     match admission
         .root
         .preflight_map_item_loop_pickup(
@@ -220,7 +218,7 @@ pub(super) async fn move_map_item(
             entry,
             hops: teleport_hops.as_deref(),
             script: source_origin,
-            rat_source: None,
+            corpse_source: None,
             bundle: base.digest(),
             frame: placement_context,
         };
@@ -515,23 +513,27 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
         else {
             return Err(stale);
         };
-        let entry = map.facts.pickup_entry(pos, ordinal, id).or_else(|reason| {
-            if matches!(destination, LoopDestination::Ground(_)) {
-                map.facts.flat_ground_push_entry(
-                    pos,
-                    ordinal,
-                    id,
-                    tile.depths(),
-                    &definition.production_key,
-                )
-            } else {
-                Err(reason)
-            }
-        });
-        let Ok(entry) = entry else {
-            return Err(stale);
-        };
-        (reference, entry.quantity, None)
+        if let Some(number) = map.facts.loose_source_key(placement_key) {
+            (reference, 1, Some(number))
+        } else {
+            let entry = map.facts.pickup_entry(pos, ordinal, id).or_else(|reason| {
+                if matches!(destination, LoopDestination::Ground(_)) {
+                    map.facts.flat_ground_push_entry(
+                        pos,
+                        ordinal,
+                        id,
+                        tile.depths(),
+                        &definition.production_key,
+                    )
+                } else {
+                    Err(reason)
+                }
+            });
+            let Ok(entry) = entry else {
+                return Err(stale);
+            };
+            (reference, entry.quantity, None)
+        }
     };
     let Some(definition) = crate::gameplay_transport::item_look::typed_definition(index, reference)
     else {

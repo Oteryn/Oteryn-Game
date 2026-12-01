@@ -26,6 +26,7 @@ mod journal;
 
 use super::door::{self, DoorBook, DoorStates, PaletteDoor};
 use super::floor::palette_mask;
+use super::floor_catalogue::WALKABLE_TRAVERSAL_FIXTURES;
 use super::overlay::{AddedItem, EntryId, TilePos, pickup};
 use super::view::{self, EntryFacts, MapFacts, placement_key};
 use super::{LoadError, palette_appearance};
@@ -399,6 +400,19 @@ impl BundleFacts {
         manifest: &Manifest,
         item: impl Fn(&str) -> Option<ItemDefinition>,
     ) -> Result<Self, FactsRefusal> {
+        let item = |key: &str| {
+            let mut definition = item(key)?;
+            if !definition.door
+                && let Some(solid) = palette_appearance(key)
+                    .and_then(super::door_registry::qualified_startup_door_solidity)
+            {
+                definition.door = true;
+                definition.solid = Some(solid);
+                definition.blocks_projectile = solid;
+                definition.pickupable = false;
+            }
+            Some(definition)
+        };
         let palette = manifest
             .palette
             .iter()
@@ -420,11 +434,13 @@ impl BundleFacts {
         // 188: spent Botany spider web (Crystal actions_fire_bug.lua:125-129).
         // 234, 2066 and the furniture: Tibia Tales destruction and construction outputs.
         // 430: occupied Lighthouse pressure plate (Crystal movement-stair.lua:6-16).
+        // 7175/7177: stunned bear and pushed mammoth (Crystal action_horn.lua).
         // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
         // 4851, 4996: Ape City spent statue and jar (Crystal actions_mission9_snake_destroyer.lua).
         // 6389: the Lions Rock ritual fountain need not be placed in the loaded bundle.
         // 5658, 5687: the two Griffinclaw states can be absent from a selected region palette.
         // 6473, 6474: the timed Rottin wall repairs.
+        // 167: open Koshei coffin (Crystal 201189f8 action_switch.lua:32).
         // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
         // 7845: the lava created by Crystal Brotherhood lever 3047.
@@ -432,6 +448,8 @@ impl BundleFacts {
         // 7872: the temporary Thieves Guild Cathedral wall note.
         // 9043: the seasonal Lightbringer's Basin.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
+        // 15800, 19213 and 19379: repaired crystal, charged pacifier and discharged monolith.
+        // 19212: a spent Spike mound (Crystal actions_spirit_shovel.lua:19).
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         // 50244: the lit mainland Monk shrine (Crystal actions_mainland_shrines.lua).
         let light_period_items =
@@ -1086,7 +1104,8 @@ impl BundleFacts {
             return None;
         }
         let facts = EntryFacts {
-            bound: placement.bound,
+            bound: placement.bound
+                && (entry.facts.appearance_id != 2969 || self.loose_source_key(key).is_none()),
             count: u32::from(placement.count),
             sub_type: u32::from(placement.sub_type),
             ..entry.facts
@@ -1129,6 +1148,27 @@ impl BundleFacts {
             .binary_search_by_key(&key, |(key, _)| *key)
             .ok()?;
         self.placements[found].1.attrs.action
+    }
+
+    /// Exact bound loose keys use the existing immutable map-source mint.
+    pub fn loose_source_key(&self, key: u64) -> Option<u16> {
+        let (pos, _) = view::placement_of(key)?;
+        let found = self
+            .placements
+            .binary_search_by_key(&key, |(key, _)| *key)
+            .ok()?;
+        let placement = &self.placements[found].1;
+        let entry = self.palette.get(placement.palette as usize)?;
+        if entry.facts.appearance_id != 2969
+            || !entry.facts.pickupable
+            || placement.dropped
+            || self.house_tile(pos)
+            || self.map_source_children.contains_key(&key)
+            || self.unsupported_source_containers.contains(&key)
+        {
+            return None;
+        }
+        source_bindings::loose_draconia_key(pos, &placement.attrs)
     }
 
     /// MAP-PICKUP-1: the exact boot-time wrapper decision, before view normalization.
@@ -1335,6 +1375,7 @@ fn palette_facts(
             entry.key != CURSED_CRYSTAL_STAIR
                 && !walkable_floor_change(&entry.key)
                 && !terrain_floor(entry)
+                && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)
         });
         let appearance = u32::from(facts.appearance_id);
         let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
@@ -2087,6 +2128,42 @@ mod tests {
             .ok_or("unplaced closed trap counterpart")?;
         assert!(!open.pickupable);
         assert!(closed.pickupable);
+        Ok(())
+    }
+
+    #[test]
+    fn gnome_daily_callback_replacements_resolve_without_a_base_placement()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (bytes, _) = fixture::bundle();
+        let bundle = oteryn_world_bundle::bundle::read(&bytes)?;
+        let items = |key: &str| match key {
+            "oteryn:item.tibia.i15800"
+            | "oteryn:item.tibia.i19213"
+            | "oteryn:item.tibia.i19379" => {
+                let mut definition = fixture::items("item:coin")?;
+                definition.pickupable = false;
+                Some(definition)
+            }
+            _ => fixture::items(key),
+        };
+        let facts =
+            BundleFacts::palette(&bundle.manifest, items).map_err(|error| format!("{error:?}"))?;
+        let key = placement_key(
+            TilePos {
+                x: 7,
+                y: 0,
+                floor: -7,
+            },
+            1,
+        )
+        .ok_or("placement")?;
+        for appearance in [15800, 19213, 19379] {
+            let replacement = facts
+                .quest_callback_replacement(key, appearance)
+                .ok_or_else(|| format!("unplaced quest callback replacement {appearance}"))?;
+            assert_eq!(replacement.appearance_id, appearance);
+            assert!(!replacement.pickupable);
+        }
         Ok(())
     }
 

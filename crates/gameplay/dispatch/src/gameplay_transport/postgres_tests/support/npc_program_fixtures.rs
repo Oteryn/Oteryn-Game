@@ -29,7 +29,7 @@ pub(super) async fn exercise(
     authority: &ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
     let source = NpcRuleCatalog::load_embedded().map_err(debug)?;
-    // Paradox, Citizen and Troll Sabotage are separate source additions.
+    // The individually qualified programs below are separate source additions.
     // Keep the inherited cohort's exact census as well.
     let inherited = source
         .programs()
@@ -37,23 +37,25 @@ pub(super) async fn exercise(
         .filter(|p| {
             p.document.quest != "oteryn:quest.the_paradox_tower_quest"
                 && p.document.quest != "oteryn:quest.troll_sabotage_quest"
-                && p.document.program_key.as_deref()
-                    != Some("oteryn:quest-npc-program.citizen-source-sagas")
+                && p.document.quest != "oteryn:quest.spike_task"
+                && !matches!(p.document.program_key.as_deref(),
+                    Some("oteryn:quest-npc-program.citizen-source-sagas" | "oteryn:quest-npc-program.dangerous-depths-subterranean-life"))
         })
         .collect::<Vec<_>>();
-    assert_eq!(source.programs().len(), 26);
+    assert_eq!(source.programs().len(), 28);
     assert_eq!(inherited.len(), 23);
     // Quest package 3 (#3290) added seven rules for Gelidrazah's Thirst.
     // Under oteryn:quest-npc/the_first_dragon_quest/gelidrazahs_thirst/:
     // greet, quiz-57-1-1-1, quiz-63-2-1-1, quiz-66-3-1-1,
     // quiz-69-4-1-1, quiz-72-5-1-1, and quiz-77-6-1-1.
+    // Gnomus now has 15 daily rules in place of the two retained Jar rules.
     // Tower Defence moved its offer and accept out of this source program.
     assert_eq!(
         inherited
             .iter()
             .map(|p| p.document.rules.len())
             .sum::<usize>(),
-        1217
+        1230
     );
     let unique = inherited
         .iter()
@@ -61,6 +63,8 @@ pub(super) async fn exercise(
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(unique.len(), 98);
     for (quest, program_key, count, npcs) in [
+        ("oteryn:quest.spike_task", None, 137, vec!["oteryn:npc.a_behemoth", "oteryn:npc.a_dragon_lord", "oteryn:npc.a_drillworm", "oteryn:npc.a_lost_basher", "oteryn:npc.a_lost_husher", "oteryn:npc.a_lost_thrower", "oteryn:npc.a_nightmare_scion", "oteryn:npc.a_vulcongra", "oteryn:npc.a_wyrm", "oteryn:npc.gnomargery", "oteryn:npc.gnombold", "oteryn:npc.gnomilly"]),
+        ("oteryn:quest.dangerous_depths_quest", Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life"), 7, vec!["oteryn:npc.klom_stonecutter"]),
         (
             "oteryn:quest.the_paradox_tower_quest",
             None,

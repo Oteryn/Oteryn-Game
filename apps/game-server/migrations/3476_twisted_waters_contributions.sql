@@ -60,31 +60,20 @@ BEGIN
     $check$, previous);
 END $migration$;
 
--- Exact Swamp Troll source chain, including its 60-second portable terminal body.
--- The existing temporal owner handles expiration after the corpse leaves Ground.
+-- Staging owns the Swamp Troll chain and its portable 60-second final stage.
+-- Only the contribution's exact custody proof is introduced below.
 DO $migration$
-DECLARE body TEXT; anchor TEXT;
+DECLARE
+    chain INTEGER[] := game_summer_corpse_chain('oteryn:item.tibia.i6018');
+    durations BIGINT[] := game_source_corpse_durations_v1('oteryn:item.tibia.i6018');
 BEGIN
-    body := pg_get_functiondef('game_summer_corpse_chain(text)'::regprocedure);
-    anchor := 'WHEN ''oteryn:item.tibia.i54678'' THEN';
-    IF strpos(body, anchor)=0 THEN RAISE EXCEPTION 'corpse chain registry layout changed'; END IF;
-    EXECUTE replace(body, anchor, 'WHEN ''oteryn:item.tibia.i6018'' THEN ARRAY[6018,4176,4177,4178] '||anchor);
-
-    body := pg_get_functiondef('game_summer_corpse_schedule()'::regprocedure);
-    anchor := 'FOR stage IN 1..array_length(chain,1)-1 LOOP';
-    IF strpos(body, anchor)=0 THEN RAISE EXCEPTION 'corpse schedule layout changed'; END IF;
-    body := replace(body, anchor, 'FOR stage IN 1..(array_length(chain,1)-CASE WHEN chain[1]=6018 THEN 0 ELSE 1 END) LOOP');
-    anchor := '''Item'',''oteryn:item.tibia.i''||chain[stage+1]::text,''definition-r1''';
-    IF strpos(body, anchor)=0 THEN RAISE EXCEPTION 'corpse schedule target layout changed'; END IF;
-    EXECUTE replace(body, anchor, 'CASE WHEN chain[stage+1] IS NOT NULL THEN ''Item'' END,''oteryn:item.tibia.i''||chain[stage+1]::text,CASE WHEN chain[stage+1] IS NOT NULL THEN ''definition-r1'' END');
-
-    body := pg_get_functiondef('game_spell_field_temporal_schedule_proven()'::regprocedure);
-    anchor := 'NEW.source_stage NOT BETWEEN 1 AND array_length(chain,1)-1';
-    IF strpos(body, anchor)=0 THEN RAISE EXCEPTION 'corpse temporal proof stage layout changed'; END IF;
-    body := replace(body, anchor, 'NEW.source_stage NOT BETWEEN 1 AND (array_length(chain,1)-CASE WHEN chain[1]=6018 THEN 0 ELSE 1 END)');
-    anchor := 'NEW.target_family IS DISTINCT FROM ''Item'' OR NEW.target_revision IS DISTINCT FROM ''definition-r1''';
-    IF strpos(body, anchor)=0 THEN RAISE EXCEPTION 'corpse temporal proof target layout changed'; END IF;
-    EXECUTE replace(body, anchor, 'NEW.target_family IS DISTINCT FROM (CASE WHEN chain[NEW.source_stage+1] IS NOT NULL THEN ''Item'' END) OR NEW.target_revision IS DISTINCT FROM (CASE WHEN chain[NEW.source_stage+1] IS NOT NULL THEN ''definition-r1'' END)');
+    IF chain IS DISTINCT FROM ARRAY[6018,4176,4177,4178]
+        OR durations IS DISTINCT FROM ARRAY[10000,300000,300000,60000]::BIGINT[]
+        OR NOT game_ordinary_corpse_portable_key('oteryn:item.tibia.i4178')
+        OR game_ordinary_corpse_carried_terminal(chain,durations) IS DISTINCT FROM 4
+    THEN
+        RAISE EXCEPTION 'Swamp Troll corpse lifecycle differs from the retained definition';
+    END IF;
 END $migration$;
 
 CREATE FUNCTION game_twisted_waters_portable_corpse(p_item UUID) RETURNS BOOLEAN

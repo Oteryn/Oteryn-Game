@@ -17,11 +17,14 @@ use super::item_view::{
     inventory_from_backpack,
 };
 use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
-use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
+use super::{
+    AdmissionRefusal, AdmissionRetryBudget, FreshAdmissionStore, GameSessionId, GameSessionState,
+};
 use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{
     ItemStackClass, ItemTransferDestination, ItemTransferError, ItemTransferOutcome,
@@ -201,12 +204,23 @@ pub(super) async fn observe_item_target(
             target: UseItemTarget::Gone,
         });
     };
-    let Some(entries) = admission
-        .root
-        .read_corpse_contents(admission.character, corpse.item.item_instance_id)
-        .await
-        .ok()?
-    else {
+    let retry = AdmissionRetryBudget::for_command(admission.root);
+    let entries = loop {
+        match admission
+            .root
+            .read_corpse_contents(admission.character, corpse.item.item_instance_id)
+            .await
+        {
+            Ok(entries) => break entries,
+            Err(ItemTransferError::Unavailable(
+                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded,
+            )) if retry
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await => {}
+            Err(_) => return None,
+        }
+    };
+    let Some(entries) = entries else {
         return Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
@@ -260,18 +274,32 @@ impl ItemWeightLookup for NativeItemWeights<'_> {
 
 /// Inbox custody admits the pinned immovable Hireling lamp without widening
 /// ordinary carried-item admission. Existing carried definitions keep their facts.
-pub(super) struct NativeInboxItemWeights<'a>(
-    pub(super) &'a NativeGameplayState,
-    pub(super) Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
-);
+pub(super) struct NativeInboxItemWeights<'a> {
+    native: &'a NativeGameplayState,
+    premium: Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
+    suspended_imbuements: Vec<String>,
+}
+
+impl<'a> NativeInboxItemWeights<'a> {
+    pub(super) fn new(
+        native: &'a NativeGameplayState,
+        owner: &ComposedFreshAdmission<'a, '_, '_>,
+    ) -> Self {
+        Self {
+            native,
+            premium: owner.premium_coordinator,
+            suspended_imbuements: owner.states.timed_items.suspended_imbuements(),
+        }
+    }
+}
 
 impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     fn generation_digest(&self) -> [u8; 32] {
-        self.0.source_digest()
+        self.native.source_digest()
     }
 
     fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
-        let facts = generation_inbox_item_facts(self.0, definition)
+        let facts = generation_inbox_item_facts(self.native, definition)
             .map_err(|_| ItemWeightRefused::DefinitionMismatch)?;
         if facts.stack == ItemStackClass::Unknown {
             return Err(ItemWeightRefused::DefinitionMismatch);
@@ -279,8 +307,12 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
         facts.weight.ok_or(ItemWeightRefused::Unknown)
     }
 
+    fn imbuement_suspended(&self, occurrence: &str) -> bool {
+        self.suspended_imbuements.iter().any(|id| id == occurrence)
+    }
+
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {
-        self.1
+        self.premium
             .is_some_and(|owner| owner.view(account).premium_gate().premium_current())
     }
 }
@@ -363,9 +395,6 @@ pub(super) async fn take_corpse_entry(
         ),
         None => None,
     };
-    let weights = NativeItemWeights(native)
-        .for_pickup(admission, fence.game_session_id)
-        .await;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the TRANSFER is a
     // key-33 writer. `None` is retryable with no side effect while the lane is fenced.
     let Some(permit) = admission.spell_lane_permit().await else {
@@ -414,6 +443,7 @@ pub(super) async fn take_corpse_entry(
             return Err(GroundPickupError::SourceMismatch);
         }
     }
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     let request = ItemTransferRequest {
         command: crate::foundation::CommandRef::new(command.game_session_id, command_id),
         source_item_instance_id: entry_id,

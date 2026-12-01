@@ -82,55 +82,6 @@ enum Fight {
     Timed(Box<TimedFight>),
 }
 
-fn payback_form_speech(
-    runtime: &ChannelRuntimeV1,
-    cells: &crate::content::NativeEntryMovementCells,
-    speaker: ExactActorRef,
-    transition: usize,
-) {
-    #[derive(serde::Deserialize)]
-    struct Source {
-        rules: Vec<Rule>,
-    }
-
-    #[derive(serde::Deserialize)]
-    struct Rule {
-        actions: Vec<Action>,
-    }
-
-    #[derive(serde::Deserialize)]
-    struct Action {
-        kind: String,
-        text: Option<String>,
-    }
-
-    static SOURCE: std::sync::OnceLock<Option<Source>> = std::sync::OnceLock::new();
-    let source = SOURCE.get_or_init(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../tools/content-schema/encounter-authoring/samples/zalamon/encounter.json"
-        ))
-        .ok()
-    });
-    let Some(text) = source
-        .as_ref()
-        .and_then(|source| source.rules.get(transition))
-        .and_then(|rule| rule.actions.iter().find(|action| action.kind == "say"))
-        .and_then(|action| action.text.as_deref())
-    else {
-        return;
-    };
-    let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
-        cells.index()
-    else {
-        return;
-    };
-    if let Some(speech) =
-        crate::map::facts::MovementSpeech::capture_monster(runtime, speaker, 36, text)
-    {
-        index.map().facts.emit_movement_speech(speech);
-    }
-}
-
 impl Fight {
     fn is_current(&self, runtime: &ChannelRuntimeV1) -> bool {
         match self {
@@ -540,9 +491,6 @@ impl Registry {
                             phase.cells.index()
                     {
                         index.map().facts.emit_movement_speech(line);
-                    }
-                    if let Some(speaker) = *current {
-                        payback_form_speech(runtime, &phase.cells, speaker, *next - 2);
                     }
                 }
                 continue;

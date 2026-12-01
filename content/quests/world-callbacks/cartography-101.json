@@ -1030,18 +1030,18 @@
       "use_range": 2,
       "selector": {
         "position": {
-          "x": 32708,
+          "x": 32709,
           "y": 31939,
           "floor": -7
         },
-        "appearance": 4515,
+        "appearance": 593,
         "native": {
           "position": {
-            "x": 32708,
+            "x": 32709,
             "y": 31939,
             "floor": -7
           },
-          "appearance": 4515,
+          "appearance": 593,
           "ordinal": 0
         }
       },

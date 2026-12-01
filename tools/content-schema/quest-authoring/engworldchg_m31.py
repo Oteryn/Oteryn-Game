@@ -270,9 +270,13 @@ def expected(root=ROOT):
     p = programs["lumberjack"]
     p["achievement"] = "oteryn:achievement/whistle_blower"
     world(p, "clearing", position(32418, 31701, 7), 4518, (-1, 0), 1, ["s1"], trigger="step_in")
-    npc(p, "chip", "chip", "work", (1, 1), 2, ["s2"])
-    npc(p, "report", "queen_eloise", "lumberjack", (2, 2), 4, ["s3", "s4"],
-        achievement=p["achievement"], completes=True)
+    chip = npc(p, "chip", "chip", "work", (-1, 1), 2, ["s2"])
+    chip["keywords"].extend(["job", "wood", "logging"])
+    chip["reply"] = ["Shh... I don't really have a job. I need the wood I chop here, though."]
+    report = npc(p, "report", "queen_eloise", "lumberjack", (2, 2), 4, ["s3", "s4"],
+                 achievement=p["achievement"], completes=True)
+    report["keywords"].append("chip")
+    report["reply"] = ["Thank you for reporting the logging in the Fields of Glory."]
 
     p = programs["fire_from_the_earth"]
     p["achievement"] = "oteryn:achievement/fire_from_the_earth"

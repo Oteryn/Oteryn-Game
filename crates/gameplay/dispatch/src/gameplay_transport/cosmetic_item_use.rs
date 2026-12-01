@@ -9,11 +9,18 @@ use super::item_view::ItemKey;
 use super::spell_premium_coordinator::RegisteredSpellAccessOwner;
 use crate::durability::consume_transform::{ConsumeTransformRequest, GroundActionContext};
 use crate::durability::consume_transform_cosmetics::ItemCosmeticPremium;
+use crate::durability::reward_claim_mint::quest_creature::QuestCreatureRequest;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
 use crate::gameplay_transport::spell_access_facts::CurrentSpellAccessOwner;
 use oteryn_gameplay_items::novelty_items::{NoveltyEffects, NoveltyKind};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
+
+#[derive(Clone, Copy)]
+pub(super) struct QuestItemCommand {
+    pub(super) actor: ExactActorRef,
+    pub(super) command: UseCommand,
+}
 
 impl ItemCosmeticPremium for RegisteredSpellAccessOwner {
     fn current(&self, account: [u8; 16]) -> bool {
@@ -82,7 +89,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ..UseOutcome::rejected()
         };
         let permit = self.spell_lane_permit().await.ok_or(())?;
-        let content = NativeItemWeights(native);
+        let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
         let replay = self
             .root
             .consume_transform_detailed(
@@ -176,8 +183,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -240,8 +248,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 timed_output: None,
                 ground: None,
             };
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let (runtime, mut states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if let Err(disposition) = states.prepare_novelty_effect(
                 &runtime,
                 native,
@@ -249,6 +258,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     fence,
                     request: &request,
+                    lantern_key: false,
                     effects,
                     target: None,
                     now_us: self.owner_now().get(),
@@ -301,8 +311,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         request: &ConsumeTransformRequest,
         receipt: crate::durability::consume_transform::ConsumeTransformResult,
     ) -> Result<UseOutcome, ()> {
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let (runtime, mut states) =
+            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
         let original_pending = states.pending_item_effects.iter().any(|memo| {
             memo.actor == actor
                 && memo.request.command == request.command
@@ -346,19 +356,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Ordinary carried quest tools borrow the same fenced quest/value owner as
     /// NPC exchanges. The selected instance and ingress remain in its input proof.
-    pub(super) async fn use_carried_quest_item_with_target(
-        &self,
-        actor: ExactActorRef,
-        command: UseCommand,
-        intent: &UseIntent,
-        source: Option<ItemKey>,
-        target: Option<ItemKey>,
-    ) -> Result<Option<UseOutcome>, ()> {
-        self.use_carried_quest_item_targeted(actor, command, intent, source, target)
-            .await
-    }
-
-    /// Ordinary self-use may reach only the registered item-disguise arm.
+    /// Ordinary self-use admits registered disguises and the two fixed-target horns.
     /// Other carried actions keep their existing target and receipt owners.
     pub(super) async fn use_carried_item_disguise(
         &self,
@@ -373,8 +371,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        self.use_carried_quest_item_selected(actor, command, intent, source, None, true)
-            .await
+        self.use_carried_quest_item_selected(
+            QuestItemCommand { actor, command },
+            intent,
+            source,
+            None,
+            true,
+            None,
+            None,
+        )
+        .await
     }
 
     pub(super) async fn use_carried_quest_item_targeted(
@@ -385,19 +391,178 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
-        self.use_carried_quest_item_selected(actor, command, intent, source, target, false)
-            .await
+        self.use_carried_quest_item_selected(
+            QuestItemCommand { actor, command },
+            intent,
+            source,
+            target,
+            false,
+            None,
+            None,
+        )
+        .await
     }
 
-    async fn use_carried_quest_item_selected(
+    /// A refused tool use only publishes feedback. Valid crystal placements
+    /// continue through the exact world callback and its fenced mutation.
+    async fn bigfoot_tool_feedback(
         &self,
-        actor: ExactActorRef,
-        command: UseCommand,
+        request: QuestItemCommand,
+        tool: &str,
+        views: Option<&super::item_view::SessionItemView>,
+        used_on: &oteryn_protocol_oteryn::world_object::MapUseTarget,
+        target: Option<ItemKey>,
+        inventory: &crate::durability::item_use::ItemUseInventory,
+    ) -> Result<Option<UseDisposition>, ()> {
+        let QuestItemCommand { actor, command } = request;
+        use oteryn_protocol_oteryn::world_object::MapUseTarget;
+        let appearance = match used_on {
+            MapUseTarget::Object(target) => {
+                let map = self.bundle_map().ok_or(())?;
+                let view = super::world_map::MapViewSource {
+                    overlay: &map.overlay,
+                    facts: &map.facts,
+                    content_generation: self
+                        .active_generation
+                        .ok_or(())?
+                        .identity()
+                        .client_artifact_digest(),
+                    reset_epoch: self.reset_epoch,
+                };
+                let Ok(resolved) =
+                    super::world_map::resolve_map_target(&view, target, |_| None::<()>)
+                else {
+                    return Ok(Some(UseDisposition::StaleState));
+                };
+                use crate::map::view::MapFacts;
+                let pos = resolved.pos;
+                let in_range = self
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .ok()
+                    .and_then(|p| super::quest_callbacks::native(p.position()))
+                    .is_some_and(|at| {
+                        at.floor == pos.floor
+                            && at.x.abs_diff(pos.x) <= 1
+                            && at.y.abs_diff(pos.y) <= 1
+                    });
+                if !in_range {
+                    return Ok(Some(UseDisposition::TooFar));
+                }
+                let appearance = map
+                    .overlay
+                    .base()
+                    .tile(pos.x, pos.y, pos.floor)
+                    .and_then(|base| {
+                        base.ids()
+                            .iter()
+                            .zip(base.depths())
+                            .filter(|(_, depth)| **depth == 0)
+                            .nth(usize::from(resolved.ordinal))
+                            .and_then(|(id, _)| map.facts.base_entry(pos, resolved.ordinal, *id))
+                    })
+                    .map(|facts| facts.appearance_id);
+                let Some(appearance) = appearance else {
+                    return Ok(None);
+                };
+                appearance
+            }
+            MapUseTarget::Item(handle) => {
+                let Some(key) = target else {
+                    return Ok(None);
+                };
+                let carried = inventory
+                    .backpack
+                    .iter()
+                    .flat_map(|bag| {
+                        std::iter::once(&bag.backpack)
+                            .chain(bag.entries.iter().map(|entry| &entry.item))
+                    })
+                    .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+                    .chain(&inventory.equipment)
+                    .find(|item| key == ItemKey::Instance(item.item_instance_id));
+                if let Some(item) = carried {
+                    super::item_view::appearance_of(&item.definition)
+                } else {
+                    let observation = if let Some(views) = views {
+                        super::item_look::observe_item(
+                            self,
+                            actor,
+                            command.game_session_id,
+                            command.item_fence,
+                            views,
+                            *handle,
+                        )
+                        .await
+                    } else {
+                        super::item_look::observe_map_look(self, actor, key).await
+                    };
+                    let Ok((definition, _, distance)) = observation else {
+                        return Ok(None);
+                    };
+                    if distance > 1 {
+                        return Ok(Some(UseDisposition::TooFar));
+                    }
+                    super::item_view::appearance_of(&definition)
+                }
+            }
+        };
+        let repair = tool == "oteryn:item.tibia.i15703";
+        if repair && matches!(appearance, 15796 | 15712) {
+            return Ok(None);
+        }
+        let fence = command.item_fence.ok_or(())?;
+        let snapshot = self
+            .root
+            .read_character_quest_state(self.character, fence.character_id)
+            .await
+            .map_err(|_| ())?;
+        let catalogue = self.quest_catalogue.as_deref().ok_or(())?;
+        let progress = |name: &str| {
+            let key = format!("oteryn:quest-progress/quest/u9_60/bigfoots_burden/{name}");
+            snapshot
+                .tracks()
+                .get(&key)
+                .copied()
+                .or_else(|| catalogue.track(&key).map(|t| t.initial))
+        };
+        let message = if repair
+            && progress("mission_crystal_keeper") == Some(1)
+            && progress("repaired_crystal_count").is_some_and(|count| count < 5)
+        {
+            "This is no damaged crystal!"
+        } else if !repair
+            && progress("mission_matchmaker") == Some(1)
+            && progress("matchmaker_status").is_some_and(|status| status != 1)
+            && progress("matchmaker_id_needed").is_some_and(|id| id != i64::from(appearance))
+        {
+            "This is not the crystal you're looking for!"
+        } else {
+            return Ok(None);
+        };
+        self.states
+            .chat
+            .push_quest_feedback(command.game_session_id, message);
+        Ok(Some(UseDisposition::Rejected))
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "reuses an already resolved quest USE admission"
+    )]
+    pub(super) async fn use_carried_quest_item_selected(
+        &self,
+        request: QuestItemCommand,
         intent: &UseIntent,
         source: Option<ItemKey>,
         target: Option<ItemKey>,
         disguise_only: bool,
+        prepared: Option<super::quest_tool_use::CarriedQuestUseRead<'_>>,
+        views: Option<&super::item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
+        let QuestItemCommand { actor, command } = request;
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
         };
@@ -412,32 +577,99 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return Ok(None);
         }
-        let command_ref = CommandRef::new(
-            command.game_session_id,
-            CommandId::new(command.command_id).map_err(|_| ())?,
-        );
-        let encoded =
-            oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(|_| ())?;
         let outcome = |disposition| UseOutcome {
             disposition,
             ..UseOutcome::rejected()
         };
-        if let Some(matches) = self
-            .root
-            .reconcile_quest_carried_use(
-                self.character,
-                item_fence.character_id,
-                command_ref,
-                encoded.clone(),
-            )
-            .await
-            .map_err(|_| ())?
+        let (command_ref, encoded, inventory) = if let Some(prepared) = prepared {
+            (prepared.command, prepared.encoded, Some(prepared.inventory))
+        } else {
+            let command_ref = CommandRef::new(
+                command.game_session_id,
+                CommandId::new(command.command_id).map_err(|_| ())?,
+            );
+            let encoded = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
+                .map_err(|_| ())?;
+            if let Some(matches) = self
+                .root
+                .reconcile_quest_carried_use(
+                    self.character,
+                    item_fence.character_id,
+                    command_ref,
+                    encoded.clone(),
+                )
+                .await
+                .map_err(|_| ())?
+            {
+                if matches && intent.use_with_map_item.is_some() {
+                    self.states.loop_ground.invalidate();
+                    self.refresh_quest_session(command.game_session_id, false)
+                        .await;
+                }
+                return Ok(Some(outcome(if matches {
+                    UseDisposition::Committed
+                } else {
+                    UseDisposition::Rejected
+                })));
+            }
+            (command_ref, encoded, None)
+        };
+        let source = match (&intent.target, source) {
+            (
+                oteryn_protocol_oteryn::world_object::UseTarget::Item(_),
+                Some(ItemKey::Instance(item)),
+            ) => Some(item),
+            (oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_), None) => None,
+            _ => return Ok(None),
+        };
+        let retained;
+        let inventory = match inventory {
+            Some(inventory) => inventory,
+            None => {
+                let Ok(read) = self
+                    .root
+                    .read_item_use_inventory(self.character, self.holder, item_fence)
+                    .await
+                else {
+                    return Ok(None);
+                };
+                retained = read;
+                &retained
+            }
+        };
+        let source = match source {
+            Some(source) => source,
+            None => match self
+                .quest_hotkey_source(actor, command, intent, inventory)
+                .await
+            {
+                Some(source) => source,
+                None => return Ok(None),
+            },
+        };
+        let Some(item) = inventory
+            .backpack
+            .iter()
+            .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
+            .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+            .chain(inventory.equipment.iter().filter(|item| {
+                intent.use_with_map_item.is_some()
+                    && item.definition.production_key == "oteryn:item.tibia.i7532"
+            }))
+            .find(|item| item.item_instance_id == source)
+        else {
+            return Ok(None);
+        };
+        let tool = item.definition.production_key.as_str();
+        if matches!(
+            tool,
+            "oteryn:item.tibia.i15703" | "oteryn:item.tibia.i15801"
+        ) && let Some(used_on) = &intent.use_with_map_item
+            && let Some(disposition) = self
+                .bigfoot_tool_feedback(request, tool, views, used_on, target, inventory)
+                .await?
         {
-            return Ok(Some(outcome(if matches {
-                UseDisposition::Committed
-            } else {
-                UseDisposition::Rejected
-            })));
+            return Ok(Some(outcome(disposition)));
         }
         // Recipe receipts remain replayable after both inventory handles retire.
         // Fresh map tools and unowned World targets belong to their existing owner.
@@ -448,47 +680,84 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        let source = match (&intent.target, source) {
-            (
-                oteryn_protocol_oteryn::world_object::UseTarget::Item(_),
-                Some(ItemKey::Instance(item)),
-            ) => Some(item),
-            (oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_), None) => None,
-            _ => return Ok(None),
-        };
-        let Ok(inventory) = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, item_fence)
-            .await
-        else {
-            return Ok(None);
-        };
-        let Some(item) = inventory
-            .backpack
-            .iter()
-            .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item))
-            .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
-            .find(|item| {
-                super::mount_taming::quest_objects::matches_source(
-                    &intent.target,
-                    source,
-                    item.item_instance_id,
-                    self.active_generation
-                        .and_then(crate::content::ActiveGeneration::native_gameplay)
-                        .and_then(|native| native.item_index())
-                        .and_then(|index| {
-                            index.definition_ref(
-                                &item.definition.family,
-                                &item.definition.production_key,
-                                &item.definition.revision_ref,
-                            )
-                        }),
-                )
-            })
-        else {
-            return Ok(None);
-        };
         let source = item.item_instance_id;
+        if disguise_only
+            && matches!(
+                item.definition.production_key.as_str(),
+                "oteryn:item.tibia.i7140" | "oteryn:item.tibia.i7141"
+            )
+        {
+            use crate::map::view::{MapFacts, placement_key};
+            use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+
+            let callback = self.callback_content().iter().find(|callback| {
+                callback.fixed_horn_target()
+                    && callback.item_on_target.as_ref().is_some_and(|tool| {
+                        tool.selected_instance && tool.item == item.definition.production_key
+                    })
+            });
+            let Some(callback) = callback else {
+                return Ok(None);
+            };
+            let pos = callback.selector.position.ok_or(())?;
+            let ordinal = callback
+                .selector
+                .ordinal
+                .and_then(|o| u8::try_from(o).ok())
+                .ok_or(())?;
+            let key = placement_key(
+                crate::map::overlay::TilePos {
+                    x: pos.x,
+                    y: pos.y,
+                    floor: pos.floor,
+                },
+                ordinal,
+            )
+            .ok_or(())?;
+            let map = self.bundle_map().ok_or(())?;
+            if !super::quest_callbacks::matches(map, callback, key) {
+                return Ok(Some(outcome(UseDisposition::NothingToUse)));
+            }
+            let mut placement = map.overlay.base().digest().to_vec();
+            placement.extend_from_slice(&key.to_be_bytes());
+            let target = WorldObjectTarget {
+                placement,
+                expected_revision: map.facts.object_revision(key),
+            };
+            return Ok(self
+                .use_quest_callback_with_tool(
+                    actor,
+                    command,
+                    map,
+                    &target,
+                    Some((source, encoded, tool)),
+                    None,
+                    None,
+                    false,
+                )
+                .await);
+        }
+        if disguise_only
+            && matches!(
+                intent.target,
+                oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
+            )
+            && matches!(
+                item.definition.production_key.as_str(),
+                "oteryn:item.tibia.i19205" | "oteryn:item.tibia.i19206"
+            )
+        {
+            return Box::pin(self.use_carried_quest_item(
+                actor,
+                command,
+                intent,
+                Some(ItemKey::Instance(source)),
+                None,
+                views,
+                false,
+            ))
+            .await;
+        }
         if let Some(rules) =
             oteryn_gameplay_quests::quest::item_disguises::rules().filter(|rules| {
                 rules
@@ -572,8 +841,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Err(());
             };
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let (runtime, mut states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if !runtime
                 .player_control_facts(actor, command.game_session_id)
                 .is_ok_and(|facts| facts.control_loss.is_none())
@@ -766,8 +1036,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
@@ -851,84 +1122,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut sequence = self.revision_sequencer.acquire(fence.character_id).await;
-        use crate::durability::reward_claim_mint::quest_creature::QuestCreatureUseProof;
-        let corpse = if callback.corpse_target.is_some() || corpse_operand.is_some() {
-            let runtime = self.runtime.lock().await;
-            let proof = if let Some(operand) = corpse_operand {
-                QuestCreatureUseProof::read_corpse(
-                    &runtime,
-                    actor,
-                    fence,
-                    command_ref,
-                    &callback,
-                    intent,
-                    operand,
-                    &permit,
-                )
-            } else {
-                let Some(ItemKey::Instance(corpse)) = target else {
-                    return Ok(Some(outcome(UseDisposition::Rejected)));
-                };
-                QuestCreatureUseProof::read_current_corpse(
-                    &runtime,
-                    actor,
-                    fence,
-                    command_ref,
-                    &callback,
-                    intent,
-                    corpse,
-                    &permit,
-                )
-            };
-            let Some(proof) = proof else {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
-            Some(proof)
-        } else {
-            None
-        };
-        let mut creature_runtime = if corpse.is_none()
-            && (callback.creature_target.is_some() || callback.self_target.is_some())
+        if !self
+            .survey_allows_use(actor, command, callback.survey.as_ref())
+            .await?
         {
-            Some(self.runtime.lock().await)
-        } else {
-            None
-        };
-        let mut capture_guard = creature_runtime.as_mut().map(|runtime| {
-            capture_commit::CaptureCommitGuard::new(runtime, callback.capture_creature)
-        });
-        let creature = if let Some(guard) = capture_guard.as_ref() {
-            let Some(proof) = QuestCreatureUseProof::read_current(
-                guard.runtime(),
-                actor,
-                fence,
-                command_ref,
-                &callback,
-                intent,
-            ) else {
-                return Ok(Some(outcome(UseDisposition::Rejected)));
-            };
-            Some(proof)
-        } else {
-            corpse
-        };
+            return Ok(Some(outcome(UseDisposition::Committed)));
+        }
+        // Reserve only the participants during the Character commit.
+        let mut sequence = self.revision_sequencer.acquire(fence.character_id).await;
         let native = self
             .active_generation
             .and_then(|g| g.native_gameplay())
             .ok_or(())?;
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let creature = match super::quest_tool_use::CreatureTurn::acquire(
+            self,
+            QuestCreatureRequest {
+                actor,
+                fence,
+                command: command_ref,
+                callback: &callback,
+                intent,
+            },
+            match target {
+                Some(ItemKey::Instance(id)) => Some(id),
+                _ => None,
+            },
+            corpse_operand,
+            &permit,
+        )
+        .await
+        {
+            Ok(turn) => turn,
+            Err(disposition) => return Ok(Some(outcome(disposition))),
+        };
+        let weights = NativeItemWeights(native).for_admission(self);
         let use_ = QuestCarriedUse {
             source,
             recipe_target,
             intent: encoded,
         };
         let samples_corpse = callback.corpse_target.is_some();
-        let capture_target = creature.as_ref().and_then(|proof| proof.live_target());
-        let capture_key = callback.creature_target.clone();
-        if let Some(guard) = capture_guard.as_ref() {
-            guard.arm();
-        }
+        let capture_key = callback
+            .creature_target
+            .as_deref()
+            .filter(|_| callback.capture_creature);
         let result = sequence
             .commit_quest_reward(
                 self.root,
@@ -941,24 +1178,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 std::sync::Arc::clone(catalogue),
                 QuestRewardAdmission {
+                    selected_fish: None,
                     native,
                     weights: &weights,
                     fee_payment: None,
                     actor_conditions: None,
                     carried_use: Some(&use_),
-                    creature_use: creature.as_ref(),
+                    creature_use: creature.as_ref().and_then(|turn| turn.proof()),
                     peer_use: peer.as_ref(),
                 },
                 &self.premium_coordinator,
             )
             .await
             .map_err(|_| ())?;
-        drop(creature);
-        if let Some(guard) = capture_guard.as_mut() {
-            guard.finish(&result, capture_target, capture_key.as_deref())?;
-        }
-        drop(capture_guard);
-        drop(creature_runtime);
+        super::quest_tool_use::CreatureTurn::finish(creature, &result, capture_key).await?;
         drop(sequence);
         drop(permit);
         let disposition = if matches!(
@@ -967,6 +1200,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             if samples_corpse {
                 self.states.loop_ground.invalidate();
+            }
+            if callback.survey.is_some() && matches!(result, QuestTransitionOutcome::Committed(_)) {
+                for line in &callback.reply {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, line);
+                }
             }
             self.refresh_quest_session(command.game_session_id, false)
                 .await;
@@ -1138,6 +1378,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 std::sync::Arc::clone(catalogue),
                 QuestRewardAdmission {
+                    selected_fish: None,
                     native,
                     weights: &weights,
                     fee_payment: None,

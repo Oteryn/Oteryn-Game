@@ -117,6 +117,7 @@ impl NativeDecision {
             noodles_state: None,
             fire_from_the_earth: false,
             world_counters: false,
+            lumberjack: false,
             thornfire_stage: self.thornfire_stage.unwrap_or_default(),
             poacher_caves: false,
             roshamuul: false,

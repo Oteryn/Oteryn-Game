@@ -245,7 +245,8 @@ pub(super) async fn apply(
             reference,
             action,
             binding.policy.clone(),
-            &super::super::item_ref_admission::NativeItemWeights(native),
+            &super::super::item_ref_admission::NativeItemWeights(native)
+                .with_suspended_imbuements(admission, None),
             output,
             native.source_digest(),
         )

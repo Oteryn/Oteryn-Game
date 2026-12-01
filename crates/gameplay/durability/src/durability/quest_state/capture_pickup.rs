@@ -160,7 +160,7 @@ impl DurabilityRoot {
             let tuple = tx.tuple();
             if reward_claim_mint::quest::mint_with_source(
                 &mut tx, tuple, &node, gameplay, command, &transition, &claim, &reward, admission, None,
-            ).await?.is_none() {
+            ).await?.is_err() {
                 return Ok(NoRoom);
             }
             record_progress(&mut tx, gameplay, command, rule, quest_revision, day, Some(&claim)).await?;

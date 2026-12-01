@@ -98,12 +98,9 @@ pub(super) async fn exercise(
             definition: selected.definition,
             eligible: true,
             calendar: None,
-            defeat_gate: None,
             firing_id: firing,
             global_margin_ms: 0,
-            defeat_gate: None,
             lua: None,
-            defeat_gate: None,
             calendar_window: Some(CalendarRaidScheduleCandidate {
                 window: window.window(),
                 interval_ms,

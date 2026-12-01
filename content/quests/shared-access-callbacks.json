@@ -245,6 +245,86 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/bear-room-stone-switch",
+      "quest": "oteryn:quest.bear_room_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32148,
+          "y": 32105,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 30006,
+        "appearance": 2772
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32145,
+                "y": 32101,
+                "floor": -11
+              },
+              "remove": 1791
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 32145,
+                "y": 32101,
+                "floor": -11
+              },
+              "create": 1791,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 32145,
+                "y": 32101,
+                "floor": -11
+              },
+              "players_to": {
+                "x": 32145,
+                "y": 32102,
+                "floor": -11
+              },
+              "creatures_to": {
+                "x": 32145,
+                "y": 32102,
+                "floor": -11
+              },
+              "all": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/rookgaard/bear_room_quest/bear_room_quest_stone.lua:1-15"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/desert-dungeon-party-rite",
       "quest": "oteryn:quest.desert_dungeon_quest",
       "trigger": "use",
@@ -585,102 +665,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/galthen-forest-1",
-      "quest": "oteryn:quest.adventures_of_galthen_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32424,
-          "y": 32500,
-          "floor": -10
-        },
-        "unique": null,
-        "action": null,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32405,
-        "y": 32497,
-        "floor": -10
-      },
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/galthen/forest-1",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": true,
-      "failure_message": "You need at least level 250 to enter.",
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null,
-        "teleport_effect": 11
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-31"
-      ],
-      "minimum_level": 250,
-      "requires_world_admission": true
-    },
-    {
-      "key": "oteryn:quest-callback/galthen-forest-2",
-      "quest": "oteryn:quest.adventures_of_galthen_quest",
-      "trigger": "step_in",
-      "selector": {
-        "position": {
-          "x": 32405,
-          "y": 32498,
-          "floor": -10
-        },
-        "unique": null,
-        "action": null,
-        "appearance": null
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32424,
-        "y": 32498,
-        "floor": -10
-      },
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/galthen/forest-2",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": true,
-      "failure_message": "You need at least level 250 to enter.",
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null,
-        "teleport_effect": 11
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-31"
-      ],
-      "minimum_level": 250,
-      "requires_world_admission": true
-    },
-    {
       "key": "oteryn:quest-callback/galthen-iksupan-entrance",
       "quest": "oteryn:quest.adventures_of_galthen_quest",
       "trigger": "use",
@@ -736,102 +720,6 @@
       ],
       "minimum_level": 150,
       "requires_world_admission": true
-    },
-    {
-      "key": "oteryn:quest-callback/galthen-iksupan-transfer-1",
-      "quest": "oteryn:quest.adventures_of_galthen_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 34038,
-          "y": 31726,
-          "floor": -10
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 33017,
-        "native": {
-          "position": {
-            "x": 34038,
-            "y": 31726,
-            "floor": -10
-          },
-          "ordinal": 2,
-          "appearance": 33017
-        }
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 34000,
-        "y": 31733,
-        "floor": -9
-      },
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null,
-        "teleport_effect": 11
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua:1-24"
-      ]
-    },
-    {
-      "key": "oteryn:quest-callback/galthen-iksupan-transfer-2",
-      "quest": "oteryn:quest.adventures_of_galthen_quest",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 34000,
-          "y": 31732,
-          "floor": -9
-        },
-        "unique": null,
-        "action": null,
-        "appearance": 33017,
-        "native": {
-          "position": {
-            "x": 34000,
-            "y": 31732,
-            "floor": -9
-          },
-          "ordinal": 2,
-          "appearance": 33017
-        }
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 34038,
-        "y": 31727,
-        "floor": -10
-      },
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
-      "effects": {
-        "transform": null,
-        "facing": null,
-        "magic": null,
-        "portals": null,
-        "item_cycle": null,
-        "encounter": null,
-        "teleport_effect": 11
-      },
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua:1-24"
-      ]
     },
     {
       "key": "oteryn:quest-callback/galthen-tree",
@@ -1093,7 +981,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:c1bfbdb8cb28f6b300c3e2b56e3fa3ddf2583908a52d38b49ac5d55dfdad2640",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:6608697147ac2ad374e5d791574bf26c8e1982f35d03e0186873b3d93573444f",
         "https://tibia.fandom.com/index.php?curid=23373",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -1130,7 +1018,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:c1bfbdb8cb28f6b300c3e2b56e3fa3ddf2583908a52d38b49ac5d55dfdad2640",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:6608697147ac2ad374e5d791574bf26c8e1982f35d03e0186873b3d93573444f",
         "https://tibia.fandom.com/index.php?curid=29702",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -4493,7 +4381,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:bc170f7e9d042ddcb7863fae6efd11e65ad0e2a0d867a16ea5d6abe4cba0f72d"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:e680050de0f21f824e32708b46fbf72a0d3ffccf71ce1c820feacb80b5618a2f"
       ],
       "requires_world_admission": true,
       "admission": {
@@ -4554,7 +4442,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:bc170f7e9d042ddcb7863fae6efd11e65ad0e2a0d867a16ea5d6abe4cba0f72d"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:e680050de0f21f824e32708b46fbf72a0d3ffccf71ce1c820feacb80b5618a2f"
       ],
       "requires_world_admission": true,
       "admission": {
@@ -4606,7 +4494,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:bc170f7e9d042ddcb7863fae6efd11e65ad0e2a0d867a16ea5d6abe4cba0f72d"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:e680050de0f21f824e32708b46fbf72a0d3ffccf71ce1c820feacb80b5618a2f"
       ]
     },
     {

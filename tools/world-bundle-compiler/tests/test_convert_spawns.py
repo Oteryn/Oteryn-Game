@@ -159,6 +159,20 @@ class ConvertSpawnsTest(unittest.TestCase):
         self.assertTrue(all("boss_policy" not in row["point"] for row in held))
         self.assertFalse({row["point"]["creature"] for row in held} & cs.ISLE_BOSSES)
 
+    def test_renegade_orc_has_the_source_fixed_spawn_and_respawn(self):
+        points = [
+            point
+            for record in self.records
+            for point in record["declaration"]["points"]
+            if point["creature"] == "oteryn:creature.renegade_orc"
+        ]
+        self.assertEqual(len(points), 1)
+        self.assertEqual(points[0]["cell"], {"floor": 7, "x": 33059, "y": 31299})
+        self.assertEqual(
+            points[0]["boss_policy"], {"respawn": {"min_s": 90, "max_s": 90}}
+        )
+        self.assertNotIn("respawn_ms", points[0])
+
     def test_public_pharaohs_retain_their_exact_spawn_and_respawn(self):
         points = [
             point
@@ -168,7 +182,7 @@ class ConvertSpawnsTest(unittest.TestCase):
         ]
         self.assertEqual(len(points), 7)
         for point in points:
-            x, y, z = cs.PHARAOHS[point["creature"]]
+            x, y, z, _ = cs.FIXED_PUBLIC_BOSSES[point["creature"]]
             self.assertEqual(point["cell"], {"floor": z, "x": x, "y": y})
             self.assertEqual(
                 point["boss_policy"], {"respawn": {"min_s": 90, "max_s": 90}}
@@ -176,14 +190,23 @@ class ConvertSpawnsTest(unittest.TestCase):
             self.assertNotIn("respawn_ms", point)
 
     def test_frontier_mine_leader_is_a_public_respawn(self):
-        points = [point for record in self.records for point in record["declaration"]["points"]
-                  if point["creature"] == cs.FRONTIER_MINE_LEADER]
-        self.assertEqual(points, [{
-            "cell": {"floor": 15, "x": 33072, "y": 31434},
-            "creature": cs.FRONTIER_MINE_LEADER,
-            "direction": "north",
-            "boss_policy": {"respawn": {"min_s": 90, "max_s": 90}},
-        }])
+        points = [
+            point
+            for record in self.records
+            for point in record["declaration"]["points"]
+            if point["creature"] == cs.FRONTIER_MINE_LEADER
+        ]
+        self.assertEqual(
+            points,
+            [
+                {
+                    "cell": {"floor": 15, "x": 33072, "y": 31434},
+                    "creature": cs.FRONTIER_MINE_LEADER,
+                    "direction": "north",
+                    "boss_policy": {"respawn": {"min_s": 90, "max_s": 90}},
+                }
+            ],
+        )
 
     def test_other_hash_fails_closed(self):
         with self.assertRaises(SystemExit):

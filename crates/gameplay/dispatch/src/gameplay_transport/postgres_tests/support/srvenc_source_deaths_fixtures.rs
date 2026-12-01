@@ -372,7 +372,13 @@ protected_victory: None,
     let disabled_after_death = mode == "nomad_shared_xp_disabled_after_death";
     let leader_changed_party = kicked_by_leader || shared_xp_disabled;
     let mut death_peers = Vec::new();
-    let peer_source = if fire_fighter || nomad || rule.creature.ends_with("_overlord") || mode == "rascoohan_journey" {
+    let mut lesser_contributor = None;
+    let peer_source = if fire_fighter
+        || nomad
+        || rule.creature.ends_with("_overlord")
+        || mode == "rascoohan_journey"
+        || rule.top_damage_only
+    {
         Some(super::house_transfer_fixtures::RecoverySource::start(h).await?)
     } else {
         None
@@ -381,7 +387,9 @@ protected_victory: None,
         use crate::gameplay_transport::connection::{
             AdmittedSession, FirstEntryOutcome, SessionContinuity,
         };
-        let peer_count = if mode == "overlordcr_seventeen" {
+        let peer_count = if rule.top_damage_only {
+            1
+        } else if mode == "overlordcr_seventeen" {
             17u8
         } else if leader_changed_party {
             3
@@ -475,7 +483,18 @@ protected_victory: None,
                 );
                 owner.refresh_quest_session(peer_session, false).await;
             }
-            death_peers.push((peer_actor, peer_session, *fence.character_id.as_bytes()));
+            let peer_character = *fence.character_id.as_bytes();
+            if rule.top_damage_only {
+                // This actor contributes to durable XP settlement but cannot earn Herald credit.
+                lesser_contributor = Some((
+                    peer_actor,
+                    peer_session,
+                    peer_character,
+                    fence.character_lease_generation,
+                ));
+            } else {
+                death_peers.push((peer_actor, peer_session, peer_character));
+            }
         }
     }
     if nomad {
@@ -563,38 +582,6 @@ protected_victory: None,
     };
     let actor = deps.actor;
     let queue = owner.states.attack.lock().await.kills().clone();
-    // This second current native actor really deals damage. It remains an invalid
-    // Herald recipient even with the same admitted mission snapshot as the winner.
-    let lesser_contributor = if rule.top_damage_only {
-        let mut runtime = owner.runtime.lock().await;
-        let session = crate::foundation::GameSessionId::decode(&id(77)).map_err(debug)?;
-        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
-        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-        runtime
-            .initialize_pinned_test_position(
-                actor,
-                MovementLocalPosition {
-                    x: position[0] - 1,
-                    y: position[1],
-                    floor: i16::try_from(-position[2])?,
-                },
-            )
-            .map_err(debug)?;
-        runtime
-            .bind_attacker_lease(
-                actor,
-                session,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(&id(78)).map_err(debug)?,
-                    1,
-                )
-                .map_err(debug)?,
-            )
-            .map_err(debug)?;
-        Some((actor, session, id(78), 1))
-    } else {
-        None
-    };
     let kills = if rule.creature == "oteryn:creature.cake_golem" {
         20usize
     } else {

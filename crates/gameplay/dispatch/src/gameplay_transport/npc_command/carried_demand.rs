@@ -186,6 +186,7 @@ pub(super) async fn apply(
                 command,
                 profile,
                 QuestRewardAdmission {
+                    selected_fish: None,
                     native,
                     weights: &weights,
                     fee_payment: None,

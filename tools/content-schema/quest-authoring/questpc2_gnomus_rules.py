@@ -87,7 +87,7 @@ def outputs(root):
     if len(tracks) != len(wanted):
         raise ValueError('GNOMUS_TRACK_SET')
     # The runtime measurements programme already declares the shared points ledger.
-    measurements = json.loads((root / 'content/dialogues/quest-rules/quest-batch3-qn3-dangerous_depths.json').read_bytes())
+    measurements = json.loads((root / 'content/dialogues/quest-rules/quest-batch3-qn3-gnomus-dailies.json').read_bytes())
     points = next(track for track in measurements['tracks'] if track['key'] == PREFIX + 'gnomes/points')
     tracks.append({**points, 'sources': [cite('147-161')]})
     document = dict(schema=1, program_key=PROGRAM, quest=QUEST, tracks=tracks, rules=rules,

@@ -617,6 +617,43 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.open_npc_session(session).await
     }
 
+    fn recovered_npc_reply(
+        &self,
+        session: GameSessionId,
+    ) -> Option<(u64, oteryn_protocol_oteryn::npc_service::NpcConversation)> {
+        let (command, mut lines) = self
+            .states
+            .npc_conversations
+            .recovered_quest_lines(session)?;
+        let name = self.states.chat.speaker_name(session)?;
+        for line in &mut lines {
+            *line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name);
+        }
+        Some((
+            command,
+            oteryn_protocol_oteryn::npc_service::NpcConversation { open: None, lines },
+        ))
+    }
+
+    fn npc_reply_sent(&self, session: GameSessionId, command: u64, sequence: u64) {
+        self.states
+            .npc_conversations
+            .record_reply_sequence(session, command, sequence);
+    }
+
+    fn npc_replies_acknowledged(&self, session: GameSessionId, applied: u64) {
+        self.states
+            .npc_conversations
+            .acknowledge_replies(session, applied, false);
+    }
+
+    #[cfg(test)]
+    fn recovered_npc_reply_delivered(&self, session: GameSessionId, command: u64) {
+        self.states
+            .npc_conversations
+            .quest_lines_delivered(session, command);
+    }
+
     async fn npc_follow(
         &self,
         _actor: ExactActorRef,
@@ -1290,6 +1327,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         item: item_view::ItemKey,
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
     ) -> Result<Option<UseOutcome>, ()> {
+        if let Some(outcome) = self.use_koshei_corpse(actor, command, item).await {
+            return Ok(Some(outcome));
+        }
         if matches!(
             item,
             item_view::ItemKey::Entity(_) | item_view::ItemKey::Instance(_)
@@ -1446,6 +1486,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return true;
         }
+        if self.states.command_ingress.crystal_use_pending(session) {
+            return true;
+        }
         let states = self.states.spell_states.lock().await;
         states
             .pending_gourmet
@@ -1467,6 +1510,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
         source: Option<item_view::ItemKey>,
         target: Option<item_view::ItemKey>,
+        views: Option<&item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
         if let Some(outcome) = self
             .use_carried_demand(actor, command, &intent, source, target)
@@ -1486,16 +1530,31 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             Some(item_view::ItemKey::Instance(id)) if intent.use_with_map_item.is_some() => {
                 Some(id)
             }
+            Some(item_view::ItemKey::Entity(identity)) if intent.use_with_map_item.is_some() => {
+                self.runtime
+                    .lock()
+                    .await
+                    .bound_corpse(identity)
+                    .map(|corpse| corpse.item.item_instance_id)
+            }
             _ => None,
         };
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, corpse, false)
+            .use_carried_quest_item(actor, command, &intent, source, corpse, views, false)
             .await?
         {
             return Ok(Some(outcome));
         }
-        self.use_carried_quest_item_with_target(actor, command, &intent, source, target)
-            .await
+        self.use_carried_quest_item_selected(
+            cosmetic_item_use::QuestItemCommand { actor, command },
+            &intent,
+            source,
+            target,
+            false,
+            None,
+            views,
+        )
+        .await
     }
 
     async fn use_quest_corpse(
@@ -1535,6 +1594,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 .use_house_event_item(actor, command, &intent, source)
                 .await;
         }
+        if matches!(
+            intent.target,
+            oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
+        ) {
+            return self
+                .use_event_item_impl(actor, command, intent, source, visible_target)
+                .await;
+        }
         if let Some(outcome) = self
             .use_dream_catcher(actor, command, &intent, source, visible_target)
             .await
@@ -1562,6 +1629,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        if intent.use_with_map_item.is_none()
+            && let Some(outcome) = self
+                .use_quest_tool_object(actor, command, &intent, source)
+                .await?
+        {
+            return Ok(Some(outcome));
+        }
         if let Some(outcome) = self
             .use_carried_item_disguise(actor, command, &intent, source)
             .await?
@@ -1569,7 +1643,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, None, visible_target)
+            .use_carried_quest_item(actor, command, &intent, source, None, None, visible_target)
             .await?
         {
             return Ok(Some(outcome));
@@ -1722,7 +1796,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     /// C2: a `USE` naming the injected entry chest is routed to [`Self::use_chest`] instead;
     /// every other placement takes the unchanged door path.
     async fn quest_callback_unresolved(&self, session: GameSessionId) -> bool {
-        self.has_pending_quest_callback(session) || self.states.dawnport_departures.held(session)
+        self.source_boss_use_unresolved(session)
+            || self.has_pending_quest_callback(session)
+            || self.states.dawnport_departures.held(session)
     }
 
     async fn prepare_quest_callback_resume(&self, admitted: &mut AdmittedSession) -> bool {
@@ -1736,9 +1812,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         record_entry_decision("playable", 1, started.elapsed(), "callback_dawnport");
-        let mut phase = "grizzly_resume";
+        let mut phase = "quest_dialogue_resume";
         let mut started = tokio::time::Instant::now();
         if !tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            if !Box::pin(self.prepare_quest_dialogue_resume(admitted.game_session_id)).await {
+                return false;
+            }
+            record_entry_decision("playable", 1, started.elapsed(), phase);
+            phase = "grizzly_resume";
+            started = tokio::time::Instant::now();
             if !self.prepare_grizzly_npc_resume(admitted).await {
                 return false;
             }
@@ -1810,6 +1892,23 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         self.observe_actor_vitals(actor, game_session_id).await
+    }
+
+    async fn vitals_publication_current(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> bool {
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            && states.current_cooldown_transport(
+                actor,
+                admitted.game_session_id,
+                admitted.continuity.connection_generation,
+            )
     }
 
     async fn observe_join_vitals(
@@ -1991,16 +2090,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// The periodic 1000 ms Serene evaluation of the admitted actor (SPELL-D8 §8.2), under the
-    /// same runtime lock as a cast. DEATH-2: a dead actor is respawned on this cadence instead
-    /// ([`Self::respawn_after_death`]), and its respawn vitals are the published delta.
+    /// same runtime lock as a cast. DEATH-2: this cadence publishes lethal vitals before
+    /// a subsequent tick places and refills the dead actor.
     async fn tick_vitals(
         &self,
         actor: ExactActorRef,
         game_session_id: GameSessionId,
+        continuity: &SessionContinuity,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         self.expire_house_furniture_on_tick(actor, game_session_id, None)
             .await;
-        self.tick_actor_vitals(actor, game_session_id).await
+        self.tick_actor_vitals(actor, game_session_id, continuity)
+            .await
     }
 
     async fn tick_house_vitals(

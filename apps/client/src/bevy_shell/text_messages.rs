@@ -105,8 +105,27 @@ impl ScreenMessages {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<ScreenMessages>()
         .add_systems(Startup, setup.after(super::game_ui::setup))
-        .add_systems(Update, (project, loot::project).chain());
+        .add_systems(
+            Update,
+            (
+                bind_alert_dismissals.before(super::input::route),
+                (project, loot::project).chain(),
+            ),
+        );
 }
+// Attach the view's counter once when the connection is presented to the shell.
+fn bind_alert_dismissals(owner: NonSend<HostOwner>, mut generation: Local<Option<u64>>) {
+    let Some(play) = &owner.play else {
+        *generation = None;
+        return;
+    };
+    let current = Some(owner.generation());
+    if *generation != current {
+        play.view.bind_tracked_drop_dismissals(&play.link);
+        *generation = current;
+    }
+}
+
 fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
     let mut mount_text = |top, bottom| {
         let text = commands
@@ -165,6 +184,7 @@ fn project(
     let now = time.elapsed();
     let (banners, popups) = if let Some(play) = &owner.play {
         let generation = Some(owner.generation());
+        let (banners, popups, dismissals, _) = play.view.screen_message_controls();
         if state.generation != generation {
             *state = ScreenMessages {
                 generation,
@@ -201,15 +221,20 @@ fn project(
         if let Some(message) = play.link.look_message() {
             state.observe_look(&message, now);
         }
-        if let Some(text) = play.link.take_tracked_drop_alert() {
-            let expires = now.saturating_add(visible_time(&text));
-            state.tracked_drop = Some((text, expires));
-        }
-        let (banners, popups, dismissals, _) = play.view.screen_message_controls();
         if state.dismissals != dismissals {
             state.slots = default();
             state.tracked_drop = None;
             state.dismissals = dismissals;
+        }
+        if owner.settings.preferences.game_window.messages
+            && state
+                .tracked_drop
+                .as_ref()
+                .is_none_or(|(_, expires)| now >= *expires)
+            && let Some(text) = play.link.take_tracked_drop_alert()
+        {
+            let expires = now.saturating_add(visible_time(&text));
+            state.tracked_drop = Some((text, expires));
         }
         let feedback = play.view.take_minimap_feedback();
         if !feedback.is_empty() {

@@ -283,7 +283,7 @@ pub(super) fn retain_predecessor(next: &mut super::QuestStateCatalogue) -> Resul
     for callback in callbacks.iter().filter(|callback| {
         matches!(
             callback.key.as_str(),
-            "oteryn:quest-callback/liquid-black-coordinates"
+            "oteryn:quest-callback/authored-liquid-black-coordinates"
                 | "oteryn:quest-callback/liquid-black-seashell"
                 | "oteryn:quest-callback/liquid-black-shortcut-east"
         )

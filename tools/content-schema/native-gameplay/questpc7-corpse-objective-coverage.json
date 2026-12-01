@@ -402,6 +402,28 @@
       "reason": "source profile declares no corpse"
     },
     {
+      "objective": "oteryn:quest-death/questpc7-forgotten-replica-diamond",
+      "creature": "oteryn:creature.diamond_servant_replica",
+      "corpse": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i12496",
+        "revision": "definition-r1"
+      },
+      "disposition": "existing",
+      "reason": "retained existing native profile owner"
+    },
+    {
+      "objective": "oteryn:quest-death/questpc7-forgotten-replica-golden",
+      "creature": "oteryn:creature.golden_servant_replica",
+      "corpse": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i12495",
+        "revision": "definition-r1"
+      },
+      "disposition": "existing",
+      "reason": "retained existing native profile owner"
+    },
+    {
       "objective": "oteryn:quest-death/questpc7-forgotten-lloyd",
       "creature": "oteryn:creature.lloyd",
       "corpse": {

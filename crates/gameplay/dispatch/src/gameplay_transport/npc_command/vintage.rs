@@ -89,7 +89,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         admitted: &crate::gameplay_transport::connection::AdmittedSession,
     ) -> bool {
         let pending = match self.states.npc_conversations.sessions.lock() {
-            Ok(sessions) => sessions.get(&admitted.game_session_id)
+            Ok(sessions) => sessions
+                .get(&admitted.game_session_id)
                 .and_then(|state| state.vintage.as_ref())
                 .map(|pending| pending.input.command),
             Err(_) => return false,
@@ -99,14 +100,23 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         };
         let ingress = &self.states.command_ingress;
         if ingress.reconcilable(reference) {
-            let Some(outcome) = resume(self, crate::gameplay_transport::connection::UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: reference.command_id().get(),
-                item_fence: admitted.item_fence,
-            }).await else {
+            let Some(outcome) = resume(
+                self,
+                crate::gameplay_transport::connection::UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: reference.command_id().get(),
+                    item_fence: admitted.item_fence,
+                },
+            )
+            .await
+            else {
                 return false;
             };
-            if outcome.unknown || ingress.complete_npc(reference, outcome.disposition).is_none() {
+            if outcome.unknown
+                || ingress
+                    .complete_npc(reference, outcome.disposition)
+                    .is_none()
+            {
                 return false;
             }
         } else if reference.command_id().get() >= admitted.continuity.next_command_id
@@ -116,7 +126,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Ok(mut sessions) = self.states.npc_conversations.sessions.lock()
             && let Some(state) = sessions.get_mut(&admitted.game_session_id)
-            && state.vintage.as_ref().is_some_and(|pending| pending.input.command == reference)
+            && state
+                .vintage
+                .as_ref()
+                .is_some_and(|pending| pending.input.command == reference)
         {
             state.vintage = None;
         }

@@ -5,7 +5,7 @@ use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTrans
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::MovementLocalPosition;
 use crate::gameplay_transport::novelty_item_use::PendingItemEffect;
-use oteryn_gameplay_items::novelty_items::NoveltyEffects;
+use oteryn_gameplay_items::novelty_items::{GHOSTSILVER_LANTERN_UNLIT, NoveltyEffects};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 /// Inputs of one retained effect successor, bound to its original item command.
@@ -16,6 +16,7 @@ pub(in crate::gameplay_transport) struct NoveltyEffectRequest<'a> {
     pub request: &'a ConsumeTransformRequest,
     pub effects: NoveltyEffects,
     pub target: Option<ExactActorRef>,
+    pub lantern_key: bool,
     pub now_us: u64,
 }
 
@@ -83,6 +84,7 @@ impl ChannelSpellStates {
             effects,
             target,
             now_us,
+            lantern_key,
         } = preparation;
         let session = request.command.game_session_id();
         if fence.game_session_id != session {
@@ -162,7 +164,9 @@ impl ChannelSpellStates {
             .map_err(|_| UseDisposition::NotPossible)?;
         // Capture the donor source/target position before the durable await. A reconnect
         // or a moved target cannot relocate a committed visual to a different tile.
-        let cue_position = if let Some(ground) = &effects.ground {
+        let cue_position = if let Some(ground) = &effects.ground
+            && effects.source_item_id != GHOSTSILVER_LANTERN_UNLIT
+        {
             MovementLocalPosition {
                 x: ground.x,
                 y: ground.y,
@@ -185,6 +189,12 @@ impl ChannelSpellStates {
             actor,
             fence,
             request: request.clone(),
+            lantern_clue: (effects.source_item_id == GHOSTSILVER_LANTERN_UNLIT).then(|| {
+                crate::gameplay_transport::novelty_item_use::lantern_feedback(
+                    cue_position,
+                    lantern_key,
+                )
+            }),
             effects,
             cue_position,
             before_revision,

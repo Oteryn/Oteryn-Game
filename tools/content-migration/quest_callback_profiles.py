@@ -63,6 +63,7 @@ EXPLORER_SAMPLE_WEIGHTS = {
         (4870, (1800, 2000)),
     )
 }
+MOLTEN_GOLD = "oteryn:item.tibia.i12804"
 ICE_SAMPLE = "oteryn:item.tibia.i4837"
 EXPLORER_TRACING_SHEETS = {"oteryn:item.tibia.i4842", "oteryn:item.tibia.i4843"}
 # Orc powder already uses the world-change Item owner, later in native composition.
@@ -124,6 +125,7 @@ def admit_map_carriers(root, document):
 
 def admit_route_scenery(root, generated, profile_path, manifest_path, order, canonical):
     import authored_static_item_constructors
+    import key_door_item_profiles
     import qengine_reward_item_profiles as donor
 
     # The Folda corridor carries stones, bloodstains, a bone and patches of ice.
@@ -162,6 +164,12 @@ def admit_route_scenery(root, generated, profile_path, manifest_path, order, can
     # second Alawar door also needs its unlocked and open counterparts.
     doors = {6251: True, 7033: True, 7034: True, 7035: False, 7042: True}
     movement.update(doors)
+    key_doors = {
+        row["production_definition"]["production_key"]: row
+        for row in json.loads((root / key_door_item_profiles.PATH).read_bytes())[
+            "records"
+        ]
+    }
     document = json.loads(generated[profile_path])
     existing = {
         row["production_definition"]["production_key"]: row
@@ -175,16 +183,16 @@ def admit_route_scenery(root, generated, profile_path, manifest_path, order, can
             missing.add(identifier)
             continue
         portable = identifier == 3115
-        # The shared 6251 door already belongs to the key-door provider.
-        key_door = identifier == 6251
+        # M01c already owns the exact ground-only form of the shared Alawar doors.
+        ground_only_door = identifier in doors and prior == key_doors.get(key)
         admission = prior["admission"]
         attributes = prior["attributes"]
         physical = prior["semantics"]["physical"].get("value", {})
         motion = attributes.get("blocks_movement")
         if (
             prior["production_binding"]["disposition"] != "EXACT"
-            or admission["materializable"] != (portable or key_door)
-            or (key_door and admission["legal_destinations"] != ["Ground"])
+            or admission["materializable"] != (portable or ground_only_door)
+            or (ground_only_door and admission["legal_destinations"] != ["Ground"])
             or physical.get("movable") != writing.known(portable)
             or physical.get("pickupable") != writing.known(portable)
             or (motion is not solid and not (portable and motion is None))
@@ -458,6 +466,11 @@ def _requested_inputs(root, extra_keys=()):
     authored_keys.update(
         f"oteryn:item.tibia.i{number}" for number in (3452, 6093, 6105, 6119, 9843)
     )
+    # Crystal actions_old_desk.lua grants the old silver key used by the lantern.
+    authored_keys.add("oteryn:item.tibia.i23733")
+    authored_keys.add(MOLTEN_GOLD)
+    # Troubled Animals grants the notes, whelp fur, feathers, and Fae Talisman.
+    authored_keys.update(f"oteryn:item.tibia.i{number}" for number in (25238, 25242, 25244, 25295))
     keys.update(authored_keys)
     authored_callbacks = []
     explorer_npc = root / "content/quests/npc-callbacks/explorer-society.json"
@@ -495,6 +508,10 @@ def _requested_inputs(root, extra_keys=()):
         "npc-callbacks/unnatural-selection-journey.json",
         "world-callbacks/quest-contacts.json",
         "world-callbacks/unnatural-selection-journey.json",
+        "world-callbacks/children-grease.json",
+        "world-callbacks/crystal-wand.json",
+        "world-callbacks/m07-realm-trial.json",
+        "world-callbacks/qm48-mammoth.json",
     ):
         path = root / "content/quests" / relative
         if not path.is_file():
@@ -512,6 +529,8 @@ def _requested_inputs(root, extra_keys=()):
                 == "oteryn:quest-reward/their-masters-voice-slime-gobbler"
             ):
                 items.discard(callback["give"]["item"])
+            # The Writing provider already qualifies the Tactical Map.
+            items.discard("oteryn:item.tibia.i637")
             authored_keys.update(items)
             keys.update(items)
     classic_pickups = root / "content/quests/world-callbacks/cursed-crystal.json"
@@ -555,7 +574,10 @@ def _requested_inputs(root, extra_keys=()):
     keys.add("oteryn:item.tibia.i21467")
     # Crystal201189f chest.lua:508-513: Fanfare's key3520 uses the already
     # admitted bone key2973. Its key-binding hold is separate from Item admission.
-    keys.add("oteryn:item.tibia.i2973")
+    keys.add('oteryn:item.tibia.i2973')
+    # Admit both Ghostsilver Lantern forms before the QC ground qualification.
+    # Existing characters can still own the unlit form from the old claim.
+    keys.update(("oteryn:item.tibia.i23734", "oteryn:item.tibia.i23738"))
     # Restored startup chest selectors must carry their exact ready reward into
     # the native provider too. Otherwise a correctly bound chest has nothing to
     # mint (notably Nightmare Teddy). This is the selected cohort, not a general
@@ -898,12 +920,14 @@ def admit(
     )
     import authored_quest_item_custody
 
+    # Qualify the existing map-only Twinkiller parchment for inventory custody.
+    text_carrier = "oteryn:item.tibia.i2835"
     tracing_ground_only = {
         key
         for key in authored_keys & EXPLORER_TRACING_SHEETS & present.keys()
         if not present[key]["admission"]["materializable"]
     }
-    require_custody = (authored_keys - present.keys()) | tracing_ground_only
+    require_custody = (authored_keys - present.keys()) | tracing_ground_only | {text_carrier}
     missing_authored = [
         definitions[key] for key in sorted(require_custody) if key in definitions
     ]
@@ -970,6 +994,35 @@ def admit(
                 definition, present.get(key)
             )
         identity = definition["identity"]
+        if key == MOLTEN_GOLD:
+            # The exchange starts the absolute deadline at mint, like the ice sample.
+            node = next(item for item in source_items if item.get("id") == "12804")
+            fields = {
+                attr.get("key"): attr.get("value") for attr in node.findall("attribute")
+            }
+            if (fields.get("duration"), fields.get("decayTo")) != ("36000", "0"):
+                raise ValueError("CYCLOPS_MOLTEN_GOLD_EXPIRY")
+            temporal = {
+                "state": "KNOWN",
+                "value": {
+                    "consumption_mode": writing.known("DURABLE_ABSOLUTE_DEADLINE"),
+                    "duration": writing.known(36000000),
+                    "stop_duration": writing.known(False),
+                    "decay_target": {"state": "NOT_APPLICABLE"},
+                },
+            }
+            if key in present:
+                record = present[key]
+                authored_quest_item_custody.reuse_existing(definition, record, bindings)
+                if record["semantics"]["temporal"] != temporal:
+                    raise ValueError("CYCLOPS_MOLTEN_GOLD_EXPIRY_DRIFT")
+                continue
+            profile = authored_quest_item_custody.qualify(
+                root, definition, raw, terminal_expiry=True, _inputs=custody_inputs
+            )
+            profile["semantics"]["temporal"] = temporal
+            document["records"].append(profile)
+            continue
         if key in authored_keys and key not in present:
             import authored_quest_timed_custody
 
@@ -985,6 +1038,20 @@ def admit(
                 )
                 document["records"].append(profile)
                 continue
+        if (
+            key in authored_keys
+            and key == text_carrier
+            and key in present
+            and not present[key]["admission"]["materializable"]
+        ):
+            profile = authored_quest_item_custody.qualify(
+                root, definition, raw, _inputs=custody_inputs
+            )
+            existing = present[key]
+            existing["admission"] = profile["admission"]
+            for group in ("physical", "stack", "container"):
+                existing["semantics"][group] = profile["semantics"][group]
+            continue
         if (
             key in authored_keys
             and not definition["materializable"]

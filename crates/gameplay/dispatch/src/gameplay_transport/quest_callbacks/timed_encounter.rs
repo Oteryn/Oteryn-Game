@@ -407,6 +407,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let monsters = ritual
                 .positions(&seed, index as u8)
                 .map(|position| EncounterMonster {
+                    alternatives: Vec::new(),
                     position,
                     creature: wave.creature.clone(),
                 })
@@ -552,6 +553,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 60_000_000 * (index as u64 + 1),
                 (0..count)
                     .map(|ordinal| EncounterMonster {
+                        alternatives: Vec::new(),
                         position: Position {
                             x: 33637 + draw(wave, ordinal as u8, 1, 28),
                             y: 32516 + draw(wave, ordinal as u8, 2, 22),
@@ -739,6 +741,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return UseDisposition::Rejected;
         }
+        // A successful mound encounter returns before the ordinary effect publisher.
+        if let Some(magic) = &callback.effects.magic
+            && oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
+                .is_some()
+            && let Some(position) = magic.position.map(tile).or_else(|| {
+                runtime
+                    .read_actor_position(actor)
+                    .ok()
+                    .and_then(|position| super::native(position.position()))
+            })
+        {
+            map.facts.emit_movement_effect(position, magic.effect);
+        }
         pending.push(TimedEncounter {
             callback: callback.clone(),
             key,
@@ -860,6 +875,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
         {
             return;
+        }
+        {
+            let mut states = self.states.spell_states.lock().await;
+            self.expire_regional_visits(&mut runtime, &mut states, map);
         }
         self.drain_encounter_recovery(&mut runtime, &mut states, map);
         let now = self.owner_now().get();
@@ -1062,7 +1081,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     index += 1;
                     continue;
                 };
-                for actor in census {
+                let mound = oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(
+                    &memo.callback,
+                )
+                .is_some();
+                // Mound decay restores the tile independently of the summoned creature.
+                for actor in census.into_iter().filter(|_| !mound) {
                     let in_room = runtime
                         .read_actor_position(actor)
                         .ok()

@@ -126,7 +126,7 @@ pub(super) fn prepare(
         if stage_unavailable {
             step.with_refusal(true)
         } else {
-            step.retire_offer_on_topic_exit(BUY).with_failure_reply(failure_reply)
+            step.retire_offer_on_topic_exit(BUY).with_failure_reply(failure_reply, None)
         }
     })
 }

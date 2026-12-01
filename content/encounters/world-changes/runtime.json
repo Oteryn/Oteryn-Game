@@ -55,6 +55,14 @@
       ]
     },
     {
+      "key": "lumberjack",
+      "schedule": {"kind": "at_reset", "chance_permille": 90},
+      "sources": [
+        "docs/architecture/reviews/OTERYN_GAME_EVENTS_WORLD1_DECISION_2026-10-15.md#W15",
+        "https://tibia.fandom.com/index.php?curid=76247&oldid=893906"
+      ]
+    },
+    {
       "key": "their_masters_voice",
       "schedule": {
         "kind": "native_daily",

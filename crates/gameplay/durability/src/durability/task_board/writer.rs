@@ -140,18 +140,18 @@ impl DurabilityRoot {
                 before.daily_reroll_at = reset.claim_at(&before.data);
             }
             let mut view = before.clone();
-            let gold = super::fee::available_gold(&mut tx, fence, &catalogue).await?;
-            let has_vocation: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid AND vocation<>$2)")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(super::super::character_build::NO_VOCATION)
-                .fetch_one(&mut **tx).await?;
-            let ctx = TaskBoardContext { level: view.level, now_unix_seconds: view.database_now,
-                period: view.period, reset_day: daily_reset.as_ref().map(|reset| reset.day), creatures: &catalogue.creatures, available_gold: gold,
-                reroll_tokens: view.reroll_tokens, has_vocation };
-            let seed: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(game_character_uuid_v7())")
-                .fetch_one(&mut **tx).await?;
             let applied = if inactive_kill {
                 Ok(TaskBoardEffects::default())
             } else {
+                let gold = super::fee::available_gold(&mut tx, fence, &catalogue).await?;
+                let has_vocation: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid AND vocation<>$2)")
+                    .bind(fence.character_id.as_bytes().as_slice()).bind(super::super::character_build::NO_VOCATION)
+                    .fetch_one(&mut **tx).await?;
+                let ctx = TaskBoardContext { level: view.level, now_unix_seconds: view.database_now,
+                    period: view.period, reset_day: daily_reset.as_ref().map(|reset| reset.day), creatures: &catalogue.creatures, available_gold: gold,
+                    reroll_tokens: view.reroll_tokens, has_vocation };
+                let seed: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(game_character_uuid_v7())")
+                    .fetch_one(&mut **tx).await?;
                 apply_seeded_action(&mut view, &request.action, &ctx, seed)
             };
             let mut effects = match applied {

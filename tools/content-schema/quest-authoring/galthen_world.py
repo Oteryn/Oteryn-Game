@@ -75,18 +75,8 @@ def extend(root, rows, callback, position):
 
     route("iksupan-entrance", "actions_iksupan_entrance.lua:1-28",
           (32728, 32878, 7), (34015, 31890, 8), 39815, level=150)
-    for index, (at, landing) in enumerate([
-        ((32424, 32500, 10), (32405, 32497, 10)),
-        ((32405, 32498, 10), (32424, 32498, 10)),
-    ], 1):
-        route(f"forest-{index}", "actions_yselda_entrances.lua:1-31",
-              at, landing, trigger="step_in", level=250)
-    for index, (at, landing) in enumerate([
-        ((34038, 31726, 10), (34000, 31733, 9)),
-        ((34000, 31732, 9), (34038, 31727, 10)),
-    ], 1):
-        route(f"iksupan-transfer-{index}", "actions_iksupan_teleports.lua:1-24",
-              at, landing, 33017)
+    # The authored world callback catalogue owns the two forest crossings and
+    # the two internal Iksupan transfers, including their source guards.
     for index, (at, landing, appearance) in enumerate([
         ((32419, 32458, 7), (32528, 32489, 11), 4457),
         ((32528, 32488, 11), (32418, 32458, 7), 18533),

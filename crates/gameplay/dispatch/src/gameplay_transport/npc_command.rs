@@ -58,6 +58,7 @@ mod hero_of_bounac;
 pub(super) mod hireling_services;
 mod hive_shared;
 mod isle_of_evil;
+pub(super) mod jimmy;
 mod liquid_black;
 mod magic_effects;
 mod marriage;
@@ -87,13 +88,19 @@ mod wrath_sleeping_dragon;
 mod yeo;
 pub(super) use premium_purchase::resume_npc_talk;
 
+#[derive(Clone, Copy)]
+enum TradeWindowSelection {
+    Ordinary,
+    Mordecai(&'static mordecai_shop::Category),
+}
+
 /// What the server holds of one session's NPC state.
 #[derive(Default)]
 struct SessionNpc {
     recent: RecentIntents,
     healing_command: Option<u64>,
-    /// The NPC and optional shop category shown to the session (domain 8).
-    window: Option<(EntityRef, Option<&'static mordecai_shop::Category>)>,
+    /// The NPC and shop selection shown to the session (domain 8).
+    window: Option<(EntityRef, TradeWindowSelection)>,
     /// The exact bounded offer list shown in this window, including its rank filter.
     window_offers: Vec<crate::content::ProjectV2ServiceOffer>,
     /// Display cache only; the NPC trade writer independently checks quest points.
@@ -148,6 +155,7 @@ pub struct PendingBank {
 /// an await and is taken after the runtime lock.
 #[derive(Default)]
 pub struct NpcConversations {
+    jimmy_assassins: Mutex<Vec<ExactActorRef>>,
     sessions: Mutex<HashMap<GameSessionId, SessionNpc>>,
     #[cfg(test)]
     fixture_callback_rows:
@@ -239,6 +247,16 @@ impl NpcConversations {
             state.vocation = None;
         }
     }
+    pub(super) fn quest_dialogue_pending(&self, session: GameSessionId) -> Option<bool> {
+        Some(
+            self.sessions
+                .lock()
+                .ok()?
+                .get(&session)
+                .is_some_and(|state| state.quest_dialogue.has_pending_value()),
+        )
+    }
+
     pub fn cancel_bank(&self, session: GameSessionId) {
         if let Ok(mut sessions) = self.sessions.lock()
             && let Some(state) = sessions.get_mut(&session)
@@ -439,10 +457,13 @@ impl NpcConversations {
                 .then(|| mordecai_shop::Category::for_message(&npc.key, &intent.text))
                 .flatten();
             let text = ChatText::parse(&intent.text).ok()?;
-            if category.is_none() && !asks_to_trade_for(&npc.key, text.as_str()) {
+            let silver_trade =
+                focused && reward_callbacks::cledwyn_silver_trade(&npc.key, text.as_str());
+            if category.is_none() && !silver_trade && !asks_to_trade_for(&npc.key, text.as_str()) {
                 return None;
             }
             if focused
+                && !silver_trade
                 && chat
                     .npc_talk()
                     .and_then(|book| book.get(&npc.key))
@@ -452,13 +473,16 @@ impl NpcConversations {
             {
                 return None;
             }
-            if let Some(category) = category {
+            let selection = if let Some(category) = category {
                 outcome.conversation = Some(NpcConversation {
                     open: Some((intent.npc_actor, NpcConversationState::Open)),
                     lines: vec![category.reply()],
                 });
-            }
-            self.open_window(chat, runtime, session, intent.npc_actor, items, category)
+                TradeWindowSelection::Mordecai(category)
+            } else {
+                TradeWindowSelection::Ordinary
+            };
+            self.open_window(chat, runtime, session, intent.npc_actor, items, selection)
         })
         .flatten();
         outcome.window = match opened {
@@ -566,7 +590,7 @@ impl NpcConversations {
                     .map(|state| (state.window, state.window_offers.clone()))
             })
             .unwrap_or_default();
-        let Some((_, category)) = shown.filter(|(npc, _)| *npc == intent.npc_actor) else {
+        let Some((_, selection)) = shown.filter(|(npc, _)| *npc == intent.npc_actor) else {
             // No window is open on this NPC: there is nothing to re-project.
             return Err(Box::new(NpcTradeRefusal::only(Disposition::Rejected)));
         };
@@ -574,7 +598,7 @@ impl NpcConversations {
         // is STALE and re-projects the window.
         let stale = || {
             let window = self
-                .open_window(chat, runtime, session, intent.npc_actor, items, category)
+                .open_window(chat, runtime, session, intent.npc_actor, items, selection)
                 .unwrap_or_default();
             if window.open.is_none()
                 && let Ok(mut sessions) = self.sessions.lock()
@@ -920,7 +944,39 @@ pub(super) async fn npc_bank_talk(
             session,
             quest_shop::eligible_items(admission, session, native, blank_scroll_available),
         );
-    let ordinary = conversations.talk_admitted(
+    use oteryn_gameplay_quests::quest::reward_callbacks as rewards;
+    let parcel_site =
+        service_context::npc_in_talk_range(&runtime, actor, session, intent.npc_actor)
+            .filter(|npc| {
+                npc.key == "oteryn:npc.gnome_trooper"
+                    && admission.states.chat.engaged(session) != Some(npc.actor)
+                    && admission
+                        .states
+                        .chat
+                        .npc_talk()
+                        .and_then(|book| book.get(&npc.key))
+                        .is_some_and(|entry| entry.matches_greeting(&intent.text))
+            })
+            .and_then(|npc| {
+                rewards::parcel_outpost(npc.position.x, npc.position.y, npc.position.floor)
+            });
+    if let Some(site) = parcel_site {
+        let eligible = admission
+            .states
+            .quest_sessions
+            .lock()
+            .ok()
+            .is_some_and(|sessions| {
+                sessions
+                    .get(&session)
+                    .and_then(|s| s.copy.as_ref())
+                    .is_some_and(|copy| rewards::accepts_parcel(site, copy.tracks()))
+            });
+        if !eligible {
+            return rejected();
+        }
+    }
+    let mut ordinary = conversations.talk_admitted(
         &admission.states.chat,
         &runtime,
         actor,
@@ -939,6 +995,13 @@ pub(super) async fn npc_bank_talk(
         && let Some(state) = sessions.get_mut(&session)
     {
         state.quest_dialogue.restart_topic();
+    }
+    if parcel_site.is_some()
+        && let Some(conversation) = &mut ordinary.conversation
+        && conversation.open == Some((intent.npc_actor, NpcConversationState::Open))
+    {
+        conversation.lines = vec![rewards::PARCEL_GREETING.into()];
+        return ordinary;
     }
     if let Some(context) = conversations
         .current_npc(&admission.states.chat, &runtime, actor, session, &intent)
@@ -992,6 +1055,7 @@ pub(super) async fn npc_bank_talk(
         .current_npc(&admission.states.chat, &runtime, actor, session, &intent)
         .is_some_and(|context| {
             admission.has_pending_paid_confirmation(command, &intent, &context, received_at)
+                || reward_callbacks::cledwyn_silver_trade(&context.2, &intent.text)
                 || admission.has_pending_paid_decline(command, &intent, &context, received_at)
         })
     {
@@ -1058,10 +1122,61 @@ pub(super) async fn npc_bank_talk(
     }
     // Eligible reward callbacks own their exact keyword before dedicated NPC
     // dialogue; ineligible stages remain with that dialogue's native owner.
-    let needs_inventory =
-        reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
     let context =
         conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent);
+    if let Some((_, _, npc)) = &context
+        && npc == "oteryn:npc.a_sweaty_cyclops"
+        && reward_callbacks::Offer::cyclops_service_message(&intent.text)
+        && admission
+            .states
+            .chat
+            .npc_talk()
+            .and_then(|book| book.get(npc))
+            .is_some_and(|entry| {
+                entry.matches_greeting(&intent.text)
+                    || entry.dialogue_keyword_preempts_trade(npc, &intent.text)
+            })
+    {
+        return ordinary;
+    }
+    let needs_inventory =
+        reward_callbacks::needs_facts(admission, actor, command, &intent, &runtime);
+    if context
+        .as_ref()
+        .is_some_and(|context| context.2 == "oteryn:npc.jimmy")
+        && admission
+            .states
+            .chat
+            .npc_talk()
+            .and_then(|book| book.get("oteryn:npc.jimmy"))
+            .is_some_and(|entry| entry.matches_greeting(&intent.text))
+    {
+        drop(runtime);
+        let states;
+        (runtime, states) = super::lock_runtime_and_spell_states(
+            &admission.runtime,
+            &admission.states.spell_states,
+        )
+        .await;
+        if states.is_dead(actor)
+            || conversations.current_npc(&admission.states.chat, &runtime, actor, session, &intent)
+                != context
+        {
+            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+        }
+        if let Some(remaining) = admission
+            .states
+            .quest_sessions
+            .lock()
+            .ok()
+            .and_then(|sessions| jimmy::remaining(sessions.get(&session)?.copy.as_ref()?.tracks()))
+        {
+            return match jimmy::greet(admission, &mut runtime, remaining) {
+                Ok(line) => NpcConversations::bank_reply(&intent, line.into()),
+                Err(disposition) => NpcTalkOutcome::only(disposition),
+            };
+        }
+    }
     let alternate_opening = context
         .as_ref()
         .zip(admission.quest_catalogue.as_deref())
@@ -1075,9 +1190,23 @@ pub(super) async fn npc_bank_talk(
     let needs_quest_quote = context.as_ref().is_some_and(|context| {
         premium_purchase::quest_callback(admission, &context.2, &intent.text).is_some()
     });
-    let (inventory, skip_opening, quest_level) =
-        if needs_inventory || alternate_opening.is_some() || needs_quest_quote {
+    let needs_clock = context.as_ref().is_some_and(|context| {
+        reward_callbacks::needs_quest_clock(admission, command, &context.2, &intent.text)
+    });
+    let (inventory, skip_opening, quest_level, quest_now) =
+        if needs_inventory || alternate_opening.is_some() || needs_quest_quote || needs_clock {
             drop(runtime);
+            let quest_now = if needs_clock {
+                let Ok(now) = super::AdmissionRetryBudget::for_command(admission.root)
+                    .retry_command_guard(async || admission.root.read_quest_clock().await)
+                    .await
+                else {
+                    return unknown();
+                };
+                Some(now)
+            } else {
+                None
+            };
             let inventory = if needs_inventory {
                 let Some(facts) = reward_facts::read(admission, command).await else {
                     return rejected();
@@ -1131,9 +1260,9 @@ pub(super) async fn npc_bank_talk(
             {
                 return rejected();
             }
-            (inventory, skip_opening, quest_level)
+            (inventory, skip_opening, quest_level, quest_now)
         } else {
-            (None, None, None)
+            (None, None, None, None)
         };
     if let Some(step) = reward_callbacks::prepare(
         admission,
@@ -1141,7 +1270,10 @@ pub(super) async fn npc_bank_talk(
         command,
         &intent,
         &runtime,
-        inventory.as_ref(),
+        reward_callbacks::RewardObservation {
+            inventory: inventory.as_ref(),
+            quest_now,
+        },
         reward_callbacks::Phase::Rewards { skip_opening },
     ) {
         drop(runtime);
@@ -1308,7 +1440,10 @@ pub(super) async fn npc_bank_talk(
         command,
         &intent,
         &runtime,
-        inventory.as_ref(),
+        reward_callbacks::RewardObservation {
+            inventory: inventory.as_ref(),
+            quest_now,
+        },
         reward_callbacks::Phase::Offers,
     ) {
         drop(runtime);

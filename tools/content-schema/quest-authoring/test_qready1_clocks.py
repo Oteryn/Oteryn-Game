@@ -33,7 +33,7 @@ class Qready1ClockBindings(unittest.TestCase):
         )
         self.assertTrue(all(c["item_on_target"]["selected_instance"] for c in callbacks[2:]))
         self.assertEqual(
-            "oteryn:item.tibia.i5953", callbacks[1]["effects"]["item_reward"]["item"]
+            "oteryn:item.tibia.i5953", callbacks[2]["effects"]["item_reward"]["item"]
         )
 
     def test_authored_delta_does_not_relax_the_donor_pin(self):

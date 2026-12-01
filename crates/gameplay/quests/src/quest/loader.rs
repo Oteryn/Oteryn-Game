@@ -202,7 +202,11 @@ pub fn load_embedded_quest_state(
     let bindings = super::authored_bindings::embedded::load().map_err(QuestLoadError::Json)?;
     let mut lowered = admit_native_bindings(lowered, bindings.as_ref())?;
     super::published_quest_pins::retain_authored_predecessors(&mut lowered.catalogue);
+    super::reward_callbacks::retain_cyclops_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_qc_reward_predecessors(&mut lowered.catalogue);
+    super::top_of_the_city::retain_predecessor(&mut lowered.catalogue);
+    super::published_quest_pins::retain_source_route_predecessors(&mut lowered.catalogue);
     super::authored_bindings::retain_horse_station_predecessor(&mut lowered.catalogue);
     Ok(lowered)
 }
@@ -262,6 +266,7 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
     super::world_callbacks::retain_tinder_box_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_shadows_predecessor(&mut lowered.catalogue)
@@ -274,6 +279,7 @@ fn admit_native_bindings(
     super::npc_rules::retain_kilmaresh_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
+    super::published_quest_pins::retain_daily_predecessors(&mut lowered.catalogue);
     super::targuna_arrival::retain_predecessor(&mut lowered.catalogue);
     Ok(lowered)
 }
@@ -654,6 +660,197 @@ mod tests {
 
     fn embedded() -> LoweredQuestState {
         load_embedded_quest_state("content-1").expect("embedded quest state loads")
+    }
+
+    #[test]
+    fn curos_uses_earned_frontier_and_rebel_progress() -> Result<(), String> {
+        use super::super::reward_callbacks;
+        let state = embedded();
+        let callbacks = reward_callbacks::load()?;
+        let find = |suffix: &str| {
+            let key = format!("oteryn:quest-reward/l2-alliance-{suffix}");
+            callbacks.iter().find(|c| c.key == key).ok_or(key)
+        };
+        let start = find("start")?;
+        assert_eq!(start.npc, "oteryn:npc.curos");
+        assert_eq!(start.keywords, ["mission"]);
+        assert_eq!(
+            start.requires[0].track,
+            "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06"
+        );
+        assert_eq!(start.requires[0].minimum, 5);
+        assert!(
+            !start.requires[0].holds(state.catalogue(), &Default::default()),
+            "PARTIAL: Curos must refuse until New Frontier mission 6 is earned"
+        );
+        let catalogue = state.catalogue();
+        let settlement = catalogue
+            .transition("oteryn:quest-reward/new-frontier/settlement")
+            .ok_or("Ongulf settlement")?;
+        let mut progress = BTreeMap::from([
+            (
+                "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline".into(),
+                14,
+            ),
+            (
+                "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05_1".into(),
+                1,
+            ),
+        ]);
+        assert!(!start.meets_track_requirements(catalogue, &progress));
+        for change in catalogue
+            .evaluate(settlement, &progress, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            progress.insert(change.track, change.after);
+        }
+        assert!(start.meets_track_requirements(catalogue, &progress));
+        assert_eq!(start.storage[0].minimum, 0);
+        assert_eq!(start.storage[0].set, 1);
+        let report = find("report-rebel")?;
+        assert_eq!(
+            report.requires[0].track,
+            "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door"
+        );
+        assert_eq!(report.requires[0].minimum, 1);
+        assert_eq!(report.storage[0].set, 2);
+        let tower = find("tower")?;
+        assert_eq!(tower.storage[0].minimum, 2);
+        assert_eq!(tower.storage[0].set, 3);
+        let finish = find("finish")?;
+        assert_eq!(finish.storage[0].minimum, 4);
+        assert_eq!(
+            finish.give.as_ref().ok_or("Tome reward")?.item,
+            "oteryn:item.tibia.i10217"
+        );
+        assert!(
+            state
+                .catalogue()
+                .transition(&finish.key)
+                .ok_or("finale")?
+                .completes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn cael_checks_the_same_delivery_interval_for_progress_and_extra_tomes() -> Result<(), String> {
+        let state = embedded();
+        let catalogue = state.catalogue();
+        for (n, count) in [(2, 1), (13, 12)] {
+            let key = format!("oteryn:quest-reward/l2-cael-tome-{n}");
+            let transition = catalogue.transition(&key).ok_or(key)?;
+            let progress = BTreeMap::from([
+                (
+                    "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge".into(),
+                    count,
+                ),
+                (
+                    "oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery".into(),
+                    100,
+                ),
+            ]);
+            assert!(matches!(
+                catalogue.evaluate(transition, &progress, 72_099),
+                Err(QuestRefusal::TomeDeliveryCooldown)
+            ));
+            assert!(catalogue.evaluate(transition, &progress, 72_100).is_ok());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn zalamon_accepts_topic_two_and_requires_an_earned_phantom_army_report() -> Result<(), String>
+    {
+        use super::super::reward_callbacks;
+        let state = embedded();
+        let catalogue = state.catalogue();
+        let callbacks = reward_callbacks::offered_for(catalogue)?;
+        let accept = callbacks
+            .iter()
+            .find(|c| c.key.ends_with("/l2-zalamon-accept"))
+            .ok_or("Zalamon confirmation")?;
+        assert_eq!(accept.topic, 2);
+        assert!(accept.requires.is_empty());
+        let transition = catalogue
+            .transition(&accept.key)
+            .ok_or("confirmation transition")?;
+        assert!(
+            catalogue
+                .evaluate(transition, &Default::default(), 0)
+                .is_ok()
+        );
+
+        let finish = catalogue
+            .transition("oteryn:quest-reward/chosen/children/phantom-army-report")
+            .ok_or("Phantom Army report transition")?;
+        let before_arena_clear = BTreeMap::from([
+            (
+                "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline".into(),
+                19,
+            ),
+            (
+                "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission05".into(),
+                1,
+            ),
+        ]);
+        assert!(
+            matches!(
+                catalogue.evaluate(finish, &before_arena_clear, 0),
+                Err(QuestRefusal::StageMismatch)
+            ),
+            "PARTIAL: the donor Phantom Army arena clear is required"
+        );
+        let mut returned_from_battle = before_arena_clear;
+        for storage in &finish.effects {
+            let value = if storage.track.ends_with("/questline") {
+                20
+            } else {
+                2
+            };
+            returned_from_battle.insert(storage.track.clone(), value);
+        }
+        let eligible: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| {
+                callback.npc == "oteryn:npc.zalamon"
+                    && callback.topic == 0
+                    && callback.keywords.iter().any(|word| word == "mission")
+                    && catalogue
+                        .transition(&callback.key)
+                        .is_some_and(|transition| {
+                            catalogue
+                                .evaluate(transition, &returned_from_battle, 0)
+                                .is_ok()
+                        })
+            })
+            .map(|callback| callback.key.as_str())
+            .collect();
+        assert_eq!(eligible, [finish.key.as_str()]);
+        Ok(())
+    }
+
+    #[test]
+    fn cartography_has_no_runtime_assignment_or_map_grant() -> Result<(), String> {
+        use super::super::reward_callbacks;
+        const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
+        const ASSIGNMENT: &str = "oteryn:quest-reward/cartography-101/assign";
+        const TRACK: &str = "oteryn:quest-progress/cartography-101/assignment";
+        let state = embedded();
+        let catalogue = state.catalogue();
+        assert!(
+            reward_callbacks::offered_for(catalogue)?
+                .iter()
+                .all(|row| row.quest != QUEST)
+        );
+        assert!(
+            reward_callbacks::load_for(catalogue)?
+                .iter()
+                .all(|row| row.quest != QUEST)
+        );
+        assert!(catalogue.transition(ASSIGNMENT).is_none());
+        assert!(catalogue.track(TRACK).is_none());
+        Ok(())
     }
 
     #[test]
@@ -1224,6 +1421,8 @@ mod tests {
             // QMECH source cohorts retain their separate registration owners.
             include_str!("../../../../../content/quests/world-callbacks/cartography-101.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
+            include_str!("../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"),
+            include_str!("../../../../../content/quests/world-callbacks/crystal-wand.json"),
             include_str!("../../../../../content/quests/world-callbacks/cradle-encounter.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
             include_str!(
@@ -1235,6 +1434,9 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/demon-oak.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
+            include_str!("../../../../../content/quests/world-callbacks/gnome-dailies.json"),
+            include_str!("../../../../../content/quests/world-callbacks/spike-objectives.json"),
+            include_str!("../../../../../content/quests/world-callbacks/great-dragon-hunt.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-ritual.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
@@ -1265,6 +1467,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/postman.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-chests.json"),
             include_str!("../../../../../content/quests/world-callbacks/qc-lizard-sanctuary.json"),
+            include_str!("../../../../../content/quests/world-callbacks/qc-twenty-miles.json"),
             include_str!("../../../../../content/quests/world-callbacks/qm48-mammoth.json"),
             include_str!("../../../../../content/quests/world-callbacks/q115-rookie-guard.json"),
             include_str!("../../../../../content/quests/world-callbacks/qready1-clocks.json"),
@@ -1272,9 +1475,6 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/roshamuul.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
             include_str!("../../../../../content/quests/world-callbacks/sea-of-light.json"),
-            include_str!(
-                "../../../../../content/quests/world-callbacks/royal-bounacean-advisor.json"
-            ),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/threatened-dreams-kroazur.json"
@@ -1326,6 +1526,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/wrath-payback.json"),
             include_str!("../../../../../content/quests/world-callbacks/troll-sabotage.json"),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
+            include_str!("../../../../../content/quests/world-callbacks/wrath-city.json"),
         ];
         let mut expected = std::collections::BTreeSet::new();
         let mut sources = std::collections::BTreeSet::new();
@@ -1411,6 +1612,13 @@ mod tests {
             "engitem-ice-seal-2-2",
             "goblin-merchant-elevator-lower",
             "goblin-merchant-elevator-upper",
+            "koshei-amulet",
+            "koshei-statue-33276-32444",
+            "koshei-statue-33278-32450",
+            "koshei-statue-33281-32442",
+            "koshei-statue-33284-32450",
+            "koshei-statue-33286-32444",
+            "koshei-sundial",
             "last-creep-native-blightwalker",
             "last-creep-native-carniphila",
             "last-creep-native-exit",
@@ -1479,6 +1687,7 @@ mod tests {
             "worldchg-m31/hive_outpost/survey",
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
+            "worldchg-m31/lumberjack/clearing",
             "worldchg-m31/spring_into_life/nest-1",
             "worldchg-m31/spring_into_life/nest-2",
             "worldchg-m31/poacher_caves/observe-game",
@@ -1553,6 +1762,17 @@ mod tests {
         }
         assert!(expected.insert("oteryn:quest-callback/last-creep-native-winner".into()));
         assert_eq!(expected.len() - before_q115, 166);
+        for task in [
+            "blue-djinns",
+            "green-djinns",
+            "minotaurs",
+            "necromancers",
+            "pirates",
+        ] {
+            assert!(expected.insert(format!(
+                "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
+            )));
+        }
         let actual: std::collections::BTreeSet<_> =
             callbacks.into_iter().map(|callback| callback.key).collect();
         assert!(

@@ -2630,6 +2630,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }) {
                     return rejected();
                 }
+                if let Some(legacy) = legacy.as_ref()
+                    && let Err(disposition) =
+                        self.reprove_offensive_rune_tile(&runtime, &states, actor, spell, legacy)
+                {
+                    return NativeCastDispatch::RuneRefused(disposition);
+                }
                 if reconcile_only
                     || states.pending_native.len() >= MAX_PENDING_NATIVE
                     || states.pending_native.try_reserve(1).is_err()

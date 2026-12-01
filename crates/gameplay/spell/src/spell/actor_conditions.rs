@@ -2,7 +2,8 @@
 //! Channel transaction qualifies actors and commits its final revision once.
 mod item_actions;
 pub use item_actions::{
-    stage_item_costume, stage_item_health_loss, stage_quest_disguise, stage_timed_outfit,
+    stage_item_costume, stage_item_health_loss, stage_quest_disguise, stage_quest_disguise_for,
+    stage_timed_outfit,
 };
 
 use super::cast::PlayerSpellState;

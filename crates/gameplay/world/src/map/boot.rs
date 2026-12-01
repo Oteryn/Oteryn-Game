@@ -1333,6 +1333,7 @@ pub mod tests {
             let day = super::super::daily::DailyMap {
                 seed: [0; 32],
                 fungus: false,
+                lumberjack: false,
                 grimvale_full_moon: false,
                 items: Vec::new(),
                 seasonal_items: Vec::new(),
@@ -2137,6 +2138,7 @@ pub mod tests {
             .compose_epoch_layers(1, &["fury_gates/thais"], &["fury_gates/thais"])?
             .with_daily_map(super::super::daily::DailyMap {
                 seed: [7; 32],
+                lumberjack: false,
                 fungus: true,
                 thornfire_stage: 0,
                 grimvale_full_moon: false,

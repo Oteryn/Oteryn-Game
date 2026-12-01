@@ -214,7 +214,7 @@ pub(super) async fn execute(
             resolved_items,
             native,
             &super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(owner.premium_coordinator),
+                .for_admission(owner),
         )
         .await
     {

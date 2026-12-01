@@ -101,21 +101,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if intent.use_with_map_item.is_some() {
             let corpse = match item_target {
                 Some(ItemKey::Instance(id)) => Some(id),
+                Some(ItemKey::Entity(identity)) => self
+                    .runtime
+                    .lock()
+                    .await
+                    .bound_corpse(identity)
+                    .map(|corpse| corpse.item.item_instance_id),
                 _ => None,
             };
             if let Some(result) = self
-                .use_carried_quest_item(actor, command, &intent, source, corpse, false)
+                .use_carried_quest_item(actor, command, &intent, source, corpse, None, visible)
                 .await?
             {
                 return Ok(Some(result));
             }
-        }
-        if intent.use_with_map_item.is_some()
-            && let Some(result) = self
-                .use_carried_quest_item_with_target(actor, command, &intent, source, item_target)
-                .await?
-        {
-            return Ok(Some(result));
         }
         if let Some(result) = self
             .use_quest_tool_object(actor, command, &intent, source)
@@ -134,7 +133,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Carried quest tools use the registered World receipt and exact selected custody.
-    async fn use_quest_tool_object(
+    pub(super) async fn use_quest_tool_object(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
@@ -344,9 +343,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && intent.use_with_map_item.is_none()
                 && intent.use_with_position.is_none();
             if !rules().iter().any(|rule| {
-                rule.single_item_use()
-                    && rule.item_key == key
-                    && (!self_use || rule.target_item_key.as_deref() == Some(key))
+                rule.item_key == key
+                    && ((rule.single_item_use()
+                        && (!self_use || rule.target_item_key.as_deref() == Some(key)))
+                        // Preserve old self-USE receipts when a construction now
+                        // requires a distinct carried target. The fresh guard below
+                        // still sends the recipe to the two-item owner.
+                        || (self_use && rule.target_item_key.as_deref().is_some_and(|target| target != key)))
             }) {
                 return Ok(None);
             }

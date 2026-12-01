@@ -49,36 +49,10 @@ def write(path, payload):
     (ROOT / path).write_text(json.dumps(payload, indent=2) + "\n")
 
 
-def forest_gate(name, x, y, target_x, target_y):
-    def position(x, y):
-        return {"x": x, "y": y, "floor": -10}
-
-    return {
-        "key": f"oteryn:quest-callback/royal-bounacean-advisor/{name}",
-        "quest": QUEST, "trigger": "step_in",
-        "selector": {"position": position(x, y), "ordinal": 0,
-                     "unique": None, "action": None, "appearance": None},
-        "lever": None, "reversible": False, "passages": [], "storage": [], "offerings": [],
-        "teleport": position(target_x, target_y), "minimum_level": 250,
-        "return_on_failure": True, "failure_message": "You need at least level 250 to enter.",
-        "effects": {"teleport_effect": 11},
-        "sources": [
-            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-30",
-        ],
-    }
-
-
 def main():
     write("content/quests/native-death-bindings/royal-bounacean-advisor.json", {
         "schema": 1, "runtime_enabled": True, "quest": QUEST, "tracks": [track()],
         "rules": [death(0, False, "first-victory"), death(2, True, "preserved-victory")],
-    })
-    write("content/quests/world-callbacks/royal-bounacean-advisor.json", {
-        "schema": 1,
-        "callbacks": [
-            forest_gate("forest-entry", 32424, 32500, 32405, 32497),
-            forest_gate("forest-return", 32405, 32498, 32424, 32498),
-        ],
     })
     rules = []
     for kesar in ["kesar_the_younger_day"]:

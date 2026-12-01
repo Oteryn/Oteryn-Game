@@ -14,7 +14,6 @@ mod boss_reward_bindings;
 mod galthen_furniture;
 #[path = "native_gameplay/galthen_loot.rs"]
 mod galthen_loot;
-mod library_corpse_items;
 #[path = "native_gameplay/m25_corpse_items.rs"]
 mod m25_corpse_items;
 
@@ -26,7 +25,8 @@ use super::model::ContentError;
 use super::production::CompiledFirstProductionContent;
 use super::project::{
     ProjectV2AppearanceSelection, ProjectV2AuthoringProfile, ProjectV2AuthoringProfileData,
-    ProjectV2DefinitionRef, ProjectV2Family,
+    ProjectV2DefinitionRef, ProjectV2Family, ProjectV2SourceIdentityBinding,
+    ProjectV2SourceIdentityDisposition,
 };
 use super::spell_data::{SpellBook, executable_catalog};
 use crate::content::creature_policy::{CompiledCreaturePolicies, CompiledCreaturePolicy};
@@ -70,6 +70,10 @@ pub const MAGIC_V8: &[u8; 8] = b"OTNGP08\0";
 /// V8 plus the thirteenth permanent-cosmetics section (D1093). This is a binary layout
 /// prerequisite, not a gameplay dependency between cosmetics and loot.
 pub const MAGIC_V9: &[u8; 8] = b"OTNGP09\0";
+pub(super) const FOURTH_QUARTER_CORPSE_SOURCE: &str = include_str!(
+    "../../../../../tools/content-schema/native-gameplay/fourth-quarter-corpse-source.json"
+);
+
 pub const MAX_ARTIFACT_BYTES: usize = 88 * 1024 * 1024;
 pub fn is_envelope(bytes: &[u8]) -> bool {
     bytes.starts_with(MAGIC)
@@ -85,17 +89,19 @@ pub fn is_envelope(bytes: &[u8]) -> bool {
 const MAX_CATALOG: usize = 32 * 1024 * 1024;
 const MAX_SELECTION: usize = 256 * 1024;
 const MAX_PROFILES: usize = 8 * 1024 * 1024;
-/// The item-profile section alone: the production file passed 8 MiB once the Soulpit
-/// (#2786) and Task Board records were both present (2210 records, 8_742_152 bytes).
-/// MAX_ITEM_RECORDS separately bounds the Item record count.
-const MAX_ITEM_PROFILES: usize = 16 * 1024 * 1024;
+/// The Item profile section and composed Item supplements share this byte bound.
+const MAX_ITEM_PROFILES: usize = 20 * 1024 * 1024;
+// Preserve the encoding choice of previously issued Item compositions.
+const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // W01c: the measured 1,863 canonical attack closures add ~19 MiB to the ~7 MiB
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The composed production Item provider has 8,505 records, including
-/// starter items and the library corpse supplement. The byte bound is independent.
-const MAX_ITEM_RECORDS: usize = 8_505;
+/// The base provider contains 10,756 records, including 17 additional train 7c
+/// quest reward, corpse and carried-tool identities beyond the Crystal corpse
+/// train. Three SRX-1 additions and ten starter-loadout Items bring the total
+/// to 10,769. All providers remain subject to the byte bound.
+const MAX_ITEM_RECORDS: usize = 10_770;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -212,8 +218,6 @@ struct ProvisioningManifest {
     starting_loadout_item_profiles: Option<FilePin>,
     #[serde(default)]
     item_profile_updates: Option<FilePin>,
-    #[serde(default)]
-    library_corpse_item_profiles: Option<FilePin>,
     #[serde(default)]
     spell_appearances: Option<FilePin>,
     #[serde(default)]
@@ -433,7 +437,7 @@ pub struct ItemProfilesDocument {
     pub schema: String,
     pub records: Vec<ItemProfileRecord>,
 }
-/// A borrowed member of the actual active artifact; caller JSON is never directly a policy.
+
 #[derive(Debug, Clone, Copy)]
 pub struct QualifiedItemPolicy<'a> {
     digest: [u8; 32],
@@ -445,6 +449,37 @@ impl<'a> QualifiedItemPolicy<'a> {
     }
     pub fn record(self) -> &'a ItemProfileRecord {
         self.record
+    }
+}
+
+/// Look up immutable qualified records without scanning the combined Item provider on every kill.
+#[derive(Debug)]
+struct IndexedItemProfiles {
+    records: Vec<ItemProfileRecord>,
+    by_key: BTreeMap<String, Vec<usize>>,
+    by_external_id: BTreeMap<String, usize>,
+}
+
+impl IndexedItemProfiles {
+    fn new(document: ItemProfilesDocument) -> Self {
+        let mut by_key: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        let mut by_external_id = BTreeMap::new();
+        for (index, record) in document.records.iter().enumerate() {
+            let authoring = &record.authoring.item.key;
+            let production = &record.production_definition.production_key;
+            by_key.entry(authoring.clone()).or_default().push(index);
+            if production != authoring {
+                by_key.entry(production.clone()).or_default().push(index);
+            }
+            by_external_id
+                .entry(record.production_binding.external_id.clone())
+                .or_insert(index);
+        }
+        Self {
+            records: document.records,
+            by_key,
+            by_external_id,
+        }
     }
 }
 
@@ -460,7 +495,7 @@ pub struct NativeGameplayState {
     creatures: CreatureProfilesDocument,
     creature_profile_fingerprints: BTreeMap<String, [u8; 32]>,
     presentations: PresentationProfilesDocument,
-    items: Option<Arc<ItemProfilesDocument>>,
+    items: Option<Arc<IndexedItemProfiles>>,
     market_catalogue: Option<market_catalogue::MarketCatalogue>,
     appearances: Option<super::native_spell_appearances::CompiledSpellAppearances>,
     training: Option<crate::content::training_formula::CompiledTrainingFormula>,
@@ -478,7 +513,7 @@ pub struct NativeGameplayState {
 #[derive(Clone)]
 pub struct NativeItemProfileSource {
     digest: [u8; 32],
-    items: Arc<ItemProfilesDocument>,
+    items: Arc<IndexedItemProfiles>,
 }
 impl std::fmt::Debug for NativeItemProfileSource {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -507,16 +542,21 @@ impl NativeItemProfileSource {
 // One existing qualified-record factory serves active and retained immutable DATA.
 // Only loader-validated ItemProfilesDocument storage reaches either caller.
 fn qualified_item_policy<'a>(
-    items: &'a ItemProfilesDocument,
+    items: &'a IndexedItemProfiles,
     digest: [u8; 32],
     key: &str,
     revision: &str,
 ) -> Option<QualifiedItemPolicy<'a>> {
-    let record = items.records.iter().find(|p| {
-        (p.authoring.item.key == key && p.authoring.item.revision == revision)
-            || (p.production_definition.production_key == key
-                && p.production_definition.revision_ref == revision)
-    })?;
+    let record = items
+        .by_key
+        .get(key)?
+        .iter()
+        .map(|&index| &items.records[index])
+        .find(|p| {
+            (p.authoring.item.key == key && p.authoring.item.revision == revision)
+                || (p.production_definition.production_key == key
+                    && p.production_definition.revision_ref == revision)
+        })?;
     Some(QualifiedItemPolicy { digest, record })
 }
 
@@ -708,13 +748,8 @@ impl NativeGameplayState {
         qualified_item_policy(self.items.as_ref()?, self.source_digest, key, revision)
     }
     pub fn item_policy_for_source_id(&self, id: u32) -> Option<QualifiedItemPolicy<'_>> {
-        let external = id.to_string();
-        let record = self
-            .items
-            .as_ref()?
-            .records
-            .iter()
-            .find(|p| p.production_binding.external_id == external)?;
+        let items = self.items.as_ref()?;
+        let record = &items.records[*items.by_external_id.get(&id.to_string())?];
         Some(QualifiedItemPolicy {
             digest: self.source_digest,
             record,
@@ -792,7 +827,7 @@ fn pin_composed_item_profiles(
     let legacy = serde_json::to_vec(items).map_err(|_| encoding())?;
     // Previously issuable providers retain their encoding. Use compact encodings
     // only when the preceding encoding exceeds the byte bound.
-    let bytes = if legacy.len() <= MAX_ITEM_PROFILES {
+    let bytes = if legacy.len() <= LEGACY_ITEM_PROFILE_ENCODING_LIMIT {
         legacy
     } else {
         let mut compact = serde_json::to_value(items).map_err(|_| encoding())?;
@@ -807,7 +842,7 @@ fn pin_composed_item_profiles(
             }
         }
         let fields_compacted = serde_json::to_vec(&compact).map_err(|_| encoding())?;
-        if fields_compacted.len() <= MAX_ITEM_PROFILES {
+        if fields_compacted.len() <= LEGACY_ITEM_PROFILE_ENCODING_LIMIT {
             fields_compacted
         } else {
             let records = compact["records"].as_array_mut().ok_or_else(encoding)?;
@@ -833,7 +868,7 @@ fn pin_composed_item_profiles(
                 }
             }
             let optionals_compacted = serde_json::to_vec(&compact).map_err(|_| encoding())?;
-            if optionals_compacted.len() <= MAX_ITEM_PROFILES {
+            if optionals_compacted.len() <= LEGACY_ITEM_PROFILE_ENCODING_LIMIT {
                 optionals_compacted
             } else {
                 let records = compact["records"].as_array_mut().ok_or_else(encoding)?;
@@ -958,31 +993,21 @@ impl NativeGameplayInput {
             .item_keys
             .map(|pin| load(pin, MAX_PROFILES))
             .transpose()?;
-        let library_corpses = manifest
-            .library_corpse_item_profiles
-            .map(|pin| load(pin, MAX_PROFILES))
-            .transpose()?;
-        let item_profiles = library_corpse_items::merge(
-            starting_loadout_input::merge(
-                item_profile_updates::merge(
-                    manifest
-                        .item_profiles
-                        .map(|pin| load(pin, MAX_ITEM_PROFILES))
-                        .transpose()?,
-                    manifest
-                        .item_profile_updates
-                        .map(|pin| load(pin, MAX_PROFILES))
-                        .transpose()?,
-                )?,
+        let item_profiles = starting_loadout_input::merge(
+            item_profile_updates::merge(
                 manifest
-                    .starting_loadout_item_profiles
+                    .item_profiles
+                    .map(|pin| load(pin, MAX_ITEM_PROFILES))
+                    .transpose()?,
+                manifest
+                    .item_profile_updates
                     .map(|pin| load(pin, MAX_PROFILES))
                     .transpose()?,
             )?,
-            library_corpses,
-            item_keys
-                .as_ref()
-                .filter(|_| manifest.loot_tables.is_some()),
+            manifest
+                .starting_loadout_item_profiles
+                .map(|pin| load(pin, MAX_PROFILES))
+                .transpose()?,
         )?;
         Ok(Self {
             cosmetics,
@@ -1423,6 +1448,23 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         {
             return Err(invalid("ITEMHOLD-Q Wiki identity collision"));
         }
+        // S06's Global identity is qualified by the Golden Box proof, independently
+        // of the older Crystal and candidate binding inventories.
+        let golden_box_proof: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../../tools/content-schema/native-gameplay/s06-golden-box-profile.json"
+        ))
+        .map_err(|_| invalid("S06 Golden Box proof"))?;
+        let golden_box_binding: super::project::ProjectV2SourceIdentityBinding =
+            serde_json::from_value(golden_box_proof["records"][0]["production_binding"].clone())
+                .map_err(|_| invalid("S06 Golden Box binding"))?;
+        if golden_box_binding.external_id != "50063"
+            || golden_box_binding.target.key != "oteryn:item.tibia.i50063"
+            || admitted
+                .insert(golden_box_binding.external_id.clone(), golden_box_binding)
+                .is_some()
+        {
+            return Err(invalid("S06 Golden Box exact identity"));
+        }
         let loot_bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
             serde_json::from_slice(include_bytes!(
                 "../../../../../tools/content-schema/native-gameplay/cloot2-wiki-item-bindings.json"
@@ -1434,6 +1476,21 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
                 .is_some()
             {
                 return Err(invalid("creature loot Wiki identity collision"));
+            }
+        }
+        // Souvenirs without a Crystal identity are qualified by their own Global
+        // item ID, revision and weight plus the matching client appearance.
+        let souvenir_bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
+            serde_json::from_slice(include_bytes!(
+                "../../../../../tools/content-schema/native-gameplay/token-souvenir-wiki-bindings.json"
+            ))
+            .map_err(|_| invalid("token souvenir Wiki identity"))?;
+        for binding in souvenir_bindings {
+            if admitted
+                .insert(binding.external_id.clone(), binding)
+                .is_some()
+            {
+                return Err(invalid("token souvenir Wiki identity collision"));
             }
         }
         // W02: Crystal201189f items.cpp:163-174 indexes ItemType by the exact
@@ -1482,6 +1539,62 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
             .is_some()
         {
             return Err(invalid("Arbaziloth fire identity collision"));
+        }
+        #[derive(Deserialize)]
+        struct CorpseSource {
+            source_revision: String,
+            new_item_bindings: Vec<u32>,
+        }
+        let corpse_source: CorpseSource = serde_json::from_str(FOURTH_QUARTER_CORPSE_SOURCE)
+            .map_err(|_| invalid("fourth-quarter corpse binding facts"))?;
+        for item in corpse_source.new_item_bindings {
+            let binding = ProjectV2SourceIdentityBinding {
+                source_key: "oteryn:source.crystalserver".to_owned(),
+                source_revision: corpse_source.source_revision.clone(),
+                identity_namespace: "ots/item_server_id".to_owned(),
+                external_id: item.to_string(),
+                target: ProjectV2DefinitionRef {
+                    family: ProjectV2Family::Item,
+                    key: format!("oteryn:item.tibia.i{item}"),
+                    revision: "definition-r1".to_owned(),
+                },
+                disposition: ProjectV2SourceIdentityDisposition::Exact,
+            };
+            if admitted.insert(item.to_string(), binding).is_some() {
+                return Err(invalid("fourth-quarter corpse binding collision"));
+            }
+        }
+        // These exact bodies lack a historical XML binding. Their Crystal
+        // appearance and the current client object agree on the server Item id.
+        #[derive(Deserialize)]
+        struct CorrectedCorpseBindings {
+            crystal_revision: String,
+            binding_corrections: BTreeMap<String, [u32; 2]>,
+        }
+        let corrected: CorrectedCorpseBindings = serde_json::from_str(include_str!(
+            "../../../../../tools/content-schema/native-gameplay/ordinary-corpse-cohort.json"
+        ))
+        .map_err(|_| invalid("ordinary corpse binding corrections"))?;
+        let mut extra = BTreeSet::from([35384, 35388, 35846, 36929, 44667, 44671, 48406]);
+        extra.extend(
+            corrected
+                .binding_corrections
+                .into_values()
+                .map(|[_, item]| item)
+                .filter(|item| !admitted.contains_key(&item.to_string())),
+        );
+        for external_id in extra {
+            let binding = serde_json::from_value(serde_json::json!({
+                "source_key": "oteryn:source.crystalserver",
+                "source_revision": corrected.crystal_revision,
+                "identity_namespace": "ots/item_server_id",
+                "external_id": external_id.to_string(),
+                "target": {"family": "Item", "key": format!("oteryn:item.tibia.i{external_id}"), "revision": "definition-r1"},
+                "disposition": "EXACT"
+            })).map_err(|_| invalid("ordinary corpse exact Item identity"))?;
+            if admitted.insert(external_id.to_string(), binding).is_some() {
+                return Err(invalid("ordinary corpse Item identity collision"));
+            }
         }
         // The first and third loot slices independently qualify Spirited Soil.
         // Register it once above and require the two exact bindings to agree.
@@ -1544,6 +1657,19 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
                 return Err(invalid("native gameplay candidate Item binding conflict"));
             }
         }
+        let corpse_bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
+            serde_json::from_slice(include_bytes!(
+                "../../../../../imports/crystalserver/ordinary-corpses/bindings.json"
+            ))
+            .map_err(|_| invalid("native Crystal corpse Item bindings"))?;
+        for binding in corpse_bindings {
+            if admitted
+                .insert(binding.external_id.clone(), binding)
+                .is_some()
+            {
+                return Err(invalid("native Crystal corpse Item binding conflict"));
+            }
+        }
         authored_items::admit(&items, sections[5], &mut admitted)?;
         let mut source_reward_items = boss_reward_bindings::qualified_records()?;
         for record in &source_reward_items {
@@ -1573,10 +1699,42 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         m25_corpse_items::admit_exact_bindings(&mut admitted, &m25_items)?;
         source_reward_items.extend(m25_items);
         source_reward_items.extend(galthen_furniture::qualified_records()?);
-        source_reward_items.extend(library_corpse_items::qualified_records()?);
         let galthen_source = galthen_loot::qualified_records()?;
         let galthen_global = galthen_loot::qualified_global_records(&galthen_source)?;
         source_reward_items.extend(galthen_source);
+        // Exact Crystal 201189f8 corpse bodies missing from the older identity index.
+        // The active profile still has to match the captured Ground custody.
+        #[derive(Deserialize)]
+        struct OrdinaryCorpseCapture {
+            new_item_bindings: Vec<super::project::ProjectV2SourceIdentityBinding>,
+            records: Vec<ItemProfileRecord>,
+        }
+        let ordinary_corpses: OrdinaryCorpseCapture = serde_json::from_slice(include_bytes!(
+            "../../../../../tools/content-schema/native-gameplay/ordinary-corpse-slice2.json"
+        ))
+        .map_err(|_| invalid("native ordinary corpse source records"))?;
+        for binding in ordinary_corpses.new_item_bindings {
+            let record = ordinary_corpses
+                .records
+                .iter()
+                .find(|record| record.production_binding == binding)
+                .ok_or_else(|| invalid("native ordinary corpse source binding"))?;
+            let mut expected = record.clone();
+            if binding.external_id == "35136" {
+                // The fourth-quarter capture establishes that the shared
+                // Tentacle body has no temporal policy.
+                if admitted.get(&binding.external_id) != Some(&binding) {
+                    return Err(invalid("native Tentacle corpse exact binding conflict"));
+                }
+                expected.semantics.temporal = super::ReferenceItemField::NotApplicable;
+            } else if admitted
+                .insert(binding.external_id.clone(), binding)
+                .is_some()
+            {
+                return Err(invalid("native ordinary corpse exact binding conflict"));
+            }
+            source_reward_items.push(expected);
+        }
         let legacy_galthen_robes = galthen_loot::legacy_robes()?;
         let item_detail_weights: BTreeMap<String, u32> = serde_json::from_slice(include_bytes!(
             "../../../../../tools/content-schema/native-gameplay/item-detail-weight-facts.json"
@@ -2003,7 +2161,6 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         .then(|| super::creature_reward::LootTablesSection::decode(sections[11], &creatures))
         .transpose()?;
     if let (Some(loot), Some(items)) = (&mut loot, &items) {
-        library_corpse_items::apply_loot_facts(loot, items);
         apply_loot_item_stack_policies(loot, items);
     }
     let reward_table = Arc::new(
@@ -2044,7 +2201,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
             creatures,
             creature_profile_fingerprints,
             presentations,
-            items: items.map(Arc::new),
+            items: items.map(IndexedItemProfiles::new).map(Arc::new),
             market_catalogue,
             appearances,
             training,
@@ -2674,7 +2831,15 @@ mod tests {
         .expect("Crystal equipment JSON");
         let rows = facts["records"].as_array().expect("Crystal equipment rows");
         assert_eq!(rows.len(), 182);
-        let global = global_item_details(&[9020])?;
+        let global = global_item_details(&[9020, 16094, 16107, 16116])?;
+        assert_eq!(global[&16094]["Body Position"], "extra slot");
+        let lamp = native
+            .item_policy_for_source_id(16094)
+            .ok_or_else(|| invalid("Global Crystal Lamp profile"))?;
+        let abilities =
+            crate::content::item_abilities::item_ability_profile(&lamp.record().semantics)
+                .map_err(invalid)?;
+        assert!(abilities.extra_slot);
         let mut usable = 0;
         for row in rows {
             let id = row["id"].as_u64().expect("donor item ID");
@@ -2853,6 +3018,10 @@ mod tests {
                         (3445, "defense") => 34, // 792
                         // Current Global Cyclopedia supersedes the Crystal defence.
                         (6390 | 6432, "defense") => 49,
+                        (16107 | 16116, "defense") => global[&id]["Defence"]
+                            .as_str()
+                            .and_then(|value| value.parse().ok())
+                            .expect("captured defence"),
                         (8076, "defense") => 20,  // 1433
                         (8090, "defense") => 26,  // 1442
                         (9372, "defense") => 13,  // 1694
@@ -2862,8 +3031,6 @@ mod tests {
                         (11688, "defense") => 47, // 2114
                         (11691, "defense") => 23, // 2117
                         (14769, "defense") => 31, // 2425
-                        (16107, "defense") => 32, // 2463
-                        (16116, "defense") => 49, // 2472
                         (17810, "defense") => 37, // 2564
                         _ => number(name).unwrap_or_default(),
                     };
@@ -2986,6 +3153,148 @@ mod tests {
             assert!(matches!(&worn.temporal, F::Known(temporal) if
                 temporal.consumption_mode == F::Known(crate::content::ReferenceTemporalMode::AuthoritativeActiveTimeBudget) &&
                 temporal.duration == F::Known(crate::content::ReferenceMilliseconds(duration))));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn third_quarter_corpse_admissions_reach_the_pinned_reward_loader()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let world = test_source(1)?.world_id;
+        let supplied = NativeGameplayInput::from_manifest(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json"),
+        )?;
+        let (controller, _) = test_support::try_activate_input(world, &supplied)
+            .map_err(|_| invalid("corpse production activation"))?;
+        let active = controller.active().ok_or("active content")?;
+        let native = active.native_gameplay().ok_or("native content")?;
+        let mut failures = Vec::new();
+        for (creature, id) in [
+            ("orc", 5966),
+            ("nomad", 18185),
+            ("necromancer", 18174),
+            ("tentacle10", 35136),
+            ("tentacle2", 35136),
+            ("tentacle3", 35136),
+            ("tentacle4", 35136),
+            ("tentacle5", 35136),
+        ] {
+            let key = format!("oteryn:creature.{creature}");
+            let expected = format!("oteryn:item.tibia.i{id}");
+            match native.reward_table().row(&key) {
+                Ok(row)
+                    if row
+                        .corpse_item
+                        .as_ref()
+                        .is_some_and(|corpse| corpse.production_key == expected)
+                        && native.item_policy(&expected, "definition-r1").is_some() => {}
+                other => failures.push(format!("{key}, expected {expected}: {other:?}")),
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        Ok(())
+    }
+
+    #[test]
+    fn third_quarter_pinned_corpse_facts_match_the_source_cohort()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::content::creature_reward::{LootTablesSection, NoSettlementReason};
+        use crate::content::{ReferenceItemContainer, ReferenceItemField};
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let cohort: Value = serde_json::from_slice(&std::fs::read(
+            path.join("tools/content-schema/native-gameplay/ordinary-corpse-cohort.json"),
+        )?)?;
+        let world = test_source(1)?.world_id;
+        let supplied =
+            NativeGameplayInput::from_manifest(&path.join("content/spells.manifest.json"))?;
+        let loot: LootTablesSection =
+            serde_json::from_slice(&supplied.loot_tables.as_ref().ok_or("pinned loot")?.bytes)?;
+        let (controller, _) = test_support::try_activate_input(world, &supplied)
+            .map_err(|_| invalid("corpse production activation"))?;
+        let active = controller.active().ok_or("active content")?;
+        let native = active.native_gameplay().ok_or("native content")?;
+        let admissions = cohort["admissions"]
+            .as_object()
+            .ok_or("source admissions")?;
+        assert_eq!(admissions.len(), 306);
+        for (creature, source) in admissions {
+            let key = format!("oteryn:creature.{creature}");
+            let source = source.as_u64().ok_or("source Item id")?;
+            let item = format!("oteryn:item.tibia.i{source}");
+            let policy = native
+                .item_policy(&item, "definition-r1")
+                .ok_or_else(|| format!("{creature} is missing the {item} Item policy"))?;
+            assert!(policy.record().admission.materializable, "{key}");
+            let section = loot
+                .items
+                .iter()
+                .find(|facts| facts.item.key == item)
+                .ok_or("corpse fact")?;
+            let capacity = cohort["items"][source.to_string()]["capacity"].as_u64();
+            if creature == "munster" {
+                assert_eq!(source, 3994);
+                assert_eq!(capacity, Some(10));
+                assert_eq!(
+                    policy.record().semantics.container,
+                    ReferenceItemField::Known(ReferenceItemContainer {
+                        capacity: ReferenceItemField::Known(10),
+                    })
+                );
+                assert!(
+                    native.reward_table().reward_boss_corpse(&key).is_some(),
+                    "{key}"
+                );
+            }
+            if let Some(capacity) = capacity {
+                assert!(section.materializable, "{key}");
+                assert_eq!(
+                    section.container_capacity,
+                    Some(match source {
+                        7344 => {
+                            assert_eq!(capacity, 52, "{key}");
+                            48
+                        }
+                        7893 | 18134 => {
+                            assert_eq!(capacity, 60, "{key}");
+                            48
+                        }
+                        15991 | 15872 | 18190 | 20996 | 15911 | 18194 | 18198 | 18202 | 18210
+                        | 21004 => {
+                            assert_eq!(capacity, 50, "{key}");
+                            48
+                        }
+                        _ => u32::try_from(capacity)?,
+                    }),
+                    "{key}"
+                );
+            }
+            match native.reward_table().row(&key) {
+                Ok(row) => {
+                    assert_eq!(
+                        row.corpse_item
+                            .as_ref()
+                            .ok_or("physical corpse")?
+                            .production_key,
+                        item
+                    );
+                }
+                // A coupled loot table independently refuses unavailable yields
+                // after the body's own source fact has qualified.
+                Err(NoSettlementReason::LootItemInadmissible) if capacity.is_some() => {}
+                Err(error) => return Err(format!("{key}: {error:?}").into()),
+            }
+        }
+        let chains = cohort["chains"].as_object().ok_or("source chains")?;
+        assert_eq!(chains.len(), 260);
+        for stages in chains.values() {
+            for stage in stages.as_array().ok_or("source chain")? {
+                let id = stage[0].as_u64().ok_or("stage Item id")?;
+                let item = format!("oteryn:item.tibia.i{id}");
+                let record = native
+                    .item_policy(&item, "definition-r1")
+                    .ok_or_else(|| format!("{item} has no native decay stage policy"))?;
+                assert!(record.record().admission.materializable, "{item}");
+            }
         }
         Ok(())
     }
@@ -3264,8 +3573,7 @@ mod tests {
             Err(ContentError::InvalidArtifact(reason)) if reason == "native gameplay item top-order source facts")
         );
 
-        // Exercise the Item record bound separately from the unchanged 16 MiB
-        // byte bound. Duplicate identities would fail later; count must refuse first.
+        // Duplicate identities would fail later; the record bound must refuse first.
         let smallest = profiles["records"]
             .as_array()
             .unwrap()
@@ -3281,6 +3589,17 @@ mod tests {
             matches!(compile_native_gameplay(baseline.compiled(), &supplied),
             Err(ContentError::InvalidArtifact(reason)) if reason == "native gameplay item profile discriminator or bounds")
         );
+
+        supplied.item_profiles = Some(PinnedGameplayBytes {
+            bytes: vec![b' '; MAX_ITEM_PROFILES + 1],
+            sha256: String::new(),
+        });
+        assert!(matches!(
+            compile_native_gameplay(baseline.compiled(), &supplied),
+            Err(ContentError::InvalidArtifact(
+                "native gameplay section bounds"
+            ))
+        ));
     }
     #[test]
     fn itemhold_q_resolved_catalogue_materializes_and_remaining_holds_reject() {
@@ -3839,11 +4158,19 @@ mod tests {
         let mut source: ItemProfilesDocument = serde_json::from_slice(include_bytes!(
             "../../../../../content/items/definitions/spell-native-profiles.json"
         ))?;
-        // Model a larger cohort with real profiles. This tests the encoding
-        // alone, before the independent identity and record-count checks.
-        let copies = MAX_ITEM_RECORDS.saturating_sub(source.records.len());
-        source.records.extend_from_within(..copies);
-        assert!(serde_json::to_vec(&source)?.len() > MAX_ITEM_PROFILES);
+        // Exercise the compact encoding before the independent Item identity and count checks.
+        let legacy_len = serde_json::to_vec(&source)?.len();
+        if legacy_len <= LEGACY_ITEM_PROFILE_ENCODING_LIMIT {
+            let sample = source
+                .records
+                .first()
+                .ok_or("Item profile fixture")?
+                .clone();
+            let row_len = serde_json::to_vec(&sample)?.len() + 1;
+            let copies = (LEGACY_ITEM_PROFILE_ENCODING_LIMIT - legacy_len) / row_len + 1;
+            source.records.extend(std::iter::repeat_n(sample, copies));
+        }
+        assert!(serde_json::to_vec(&source)?.len() > LEGACY_ITEM_PROFILE_ENCODING_LIMIT);
         let pin = pin_composed_item_profiles(&source)?;
         qualify(&pin, MAX_ITEM_PROFILES)?;
         let authored = source
@@ -3861,49 +4188,6 @@ mod tests {
             serde_json::from_slice::<ItemProfilesDocument>(&pin.bytes)? == source,
             "compaction must round-trip every known and unknown fact"
         );
-        Ok(())
-    }
-
-    #[test]
-    fn library_corpse_profiles_require_the_manifest_pin() -> Result<(), Box<dyn std::error::Error>>
-    {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
-        let path = root.join("spells.manifest.json");
-        let mut manifest: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
-        let pinned = NativeGameplayInput::from_manifest(&path)?;
-        let fields = manifest.as_object_mut().ok_or("manifest fields")?;
-        let supplement = fields.remove("library_corpse_item_profiles");
-        let scratch =
-            std::env::temp_dir().join(format!("oteryn-library-manifest-{}", std::process::id()));
-        std::fs::create_dir_all(&scratch)?;
-        // Resolve each original locator against the shipped manifest before copying it.
-        for value in fields.values_mut() {
-            if let Some(relative) = value["path"].as_str() {
-                value["path"] = root
-                    .join(relative)
-                    .canonicalize()?
-                    .to_string_lossy()
-                    .into_owned()
-                    .into();
-            }
-        }
-        let legacy_path = scratch.join("manifest.json");
-        std::fs::write(&legacy_path, serde_json::to_vec(&manifest)?)?;
-        let legacy = NativeGameplayInput::from_manifest(&legacy_path);
-        std::fs::remove_dir_all(scratch)?;
-        let legacy = legacy?;
-        let profiles = |input: NativeGameplayInput| -> Result<ItemProfilesDocument, Box<dyn std::error::Error>> {
-            Ok(serde_json::from_slice(&input.item_profiles.ok_or("Item provider")?.bytes)?)
-        };
-        let added = library_corpse_items::qualified_records()?;
-        let mut expected = profiles(legacy)?;
-        assert!(expected.records.iter().all(|row| !added.contains(row)));
-        assert!(
-            supplement.is_some(),
-            "the shipped manifest must pin the supplement"
-        );
-        expected.records.extend(added);
-        assert_eq!(profiles(pinned)?.records, expected.records);
         Ok(())
     }
 
@@ -4495,6 +4779,50 @@ mod tests {
         supplied.item_profiles = Some(pinned(&serde_json::to_vec(&profiles).unwrap()));
         assert!(compile_native_gameplay(baseline.compiled(), &supplied).is_err());
     }
+    #[test]
+    fn twenty_miles_overlays_reject_rehashed_invalid_records()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let baseline = qualify_native_entry_room(test_source(1)?.world_id)?;
+        let mut supplied = input();
+        let items =
+            include_bytes!("../../../../../content/items/definitions/spell-native-profiles.json");
+        let appearances =
+            include_bytes!("../../../../../content/presentations/bindings/spell-appearances.json");
+        supplied.item_profiles = Some(pinned(items));
+        compile_native_gameplay(baseline.compiled(), &supplied)?;
+
+        let mut profiles: Value = serde_json::from_slice(items)?;
+        let slab = profiles["records"]
+            .as_array_mut()
+            .ok_or("item records")?
+            .iter_mut()
+            .find(|row| {
+                row["production_definition"]["production_key"] == "oteryn:item.tibia.i21753"
+            })
+            .ok_or("nacre slab profile")?;
+        slab["unknown_field"] = true.into();
+        supplied.item_profiles = Some(pinned(&serde_json::to_vec(&profiles)?));
+        assert!(compile_native_gameplay(baseline.compiled(), &supplied).is_err());
+
+        let compile_appearance = |bytes: &[u8]| {
+            super::super::native_spell_appearances::compile(
+                bytes,
+                super::super::digest::sha256(bytes),
+            )
+        };
+        compile_appearance(appearances)?;
+        let mut poses: Value = serde_json::from_slice(appearances)?;
+        let swimming = poses["records"]
+            .as_array_mut()
+            .ok_or("appearance records")?
+            .iter_mut()
+            .find(|row| row["outfit_key"] == "oteryn:outfit.source.crystal.look267")
+            .ok_or("swimming appearance")?;
+        swimming["look_type"] = 268.into();
+        assert!(compile_appearance(&serde_json::to_vec(&poses)?).is_err());
+        Ok(())
+    }
+
     /// Explicit local qualification of the real composed input, without runtime activation.
     #[test]
     #[ignore = "requires OTERYN_FULL_SPELL_TEST_MANIFEST from the explicit source producer"]

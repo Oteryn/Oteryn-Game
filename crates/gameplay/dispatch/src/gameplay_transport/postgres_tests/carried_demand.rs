@@ -98,6 +98,7 @@ fn scenario() -> TestResult {
         }));
         let weights = NativeItemWeights(native);
         let admission = QuestRewardAdmission {
+            selected_fish: None,
             native,
             weights: &weights,
             fee_payment: None,

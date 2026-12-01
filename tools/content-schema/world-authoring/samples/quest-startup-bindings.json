@@ -43,6 +43,10 @@
     {
       "path": "data/libs/tables/doors.lua",
       "sha256": "6b22b5c4c213ef5a3f18fab43ea61acca7be227c06eb99bbc25d1a8d3e75112c"
+    },
+    {
+      "path": "data-global/startup/tables/corpse.lua",
+      "sha256": "51373610aa6f9d73b6e5a3496db2e70d93b3d3b914d54d84fcbfb08e6c844039"
     }
   ],
   "bindings": [
@@ -2385,6 +2389,30 @@
       "action": 2158,
       "source": "data-global/startup/tables/item.lua",
       "line": 4066
+    },
+    {
+      "position": [
+        32991,
+        32642,
+        8
+      ],
+      "item": 21412,
+      "attribute": "action",
+      "action": 50806,
+      "source": "data-global/startup/tables/corpse.lua",
+      "line": 35
+    },
+    {
+      "position": [
+        33007,
+        32607,
+        8
+      ],
+      "item": 21412,
+      "attribute": "action",
+      "action": 50806,
+      "source": "data-global/startup/tables/item.lua",
+      "line": 3391
     }
   ]
 }

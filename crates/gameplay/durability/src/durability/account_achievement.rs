@@ -52,7 +52,8 @@ pub struct AccountAchievement {
     pub account_id: [u8; 16],
     pub achievement_key: String,
     pub achievement_revision: String,
-    pub character_id: CharacterId,
+    /// Unknown for historical account grants with indistinguishable purchase times.
+    pub character_id: Option<CharacterId>,
     pub earned_at_unix_ms: i64,
     pub source: AchievementSourceEvent,
 }
@@ -210,7 +211,7 @@ async fn write_achievement_grant(
     if inserted.rows_affected() == 0 {
         // A replay of the same request is idempotent; other facts conflict.
         let same: bool = sqlx::query_scalar(
-            "SELECT account_id = $4::uuid AND character_id = encode($5,'hex')::uuid \
+            "SELECT account_id = $4::uuid AND character_id IS NOT DISTINCT FROM encode($5,'hex')::uuid \
                     AND achievement_revision = $6 \
                FROM game_account_achievement_grant_requests \
               WHERE source_kind = $1 AND source_event_id = $2 AND achievement_key = $3",
@@ -725,6 +726,39 @@ pub(super) async fn add_progress(
     Ok(())
 }
 
+/// Project an account-owned count onto the current Character after a purchase.
+/// The account evidence alone decides the grant, even at an inherited cap.
+pub(super) async fn record_owned_progress(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+    key: &str,
+    total: u32,
+    source_kind: &str,
+    event_id: &[u8],
+    owned: u32,
+) -> std::result::Result<(), DurabilityError> {
+    if owned == 0 || owned > total {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    sqlx::query(
+        "INSERT INTO game_character_achievement_progress AS p
+                (character_id, achievement_key, progress)
+         VALUES (encode($1,'hex')::uuid, $2, $3)
+         ON CONFLICT (character_id, achievement_key)
+         DO UPDATE SET progress = EXCLUDED.progress
+         WHERE p.progress <> EXCLUDED.progress",
+    )
+    .bind(character_id.as_bytes().as_slice())
+    .bind(key)
+    .bind(i64::from(owned))
+    .execute(&mut **tx)
+    .await?;
+    if owned == total {
+        grant_missing(tx, character_id, &[key], source_kind, event_id).await?;
+    }
+    Ok(())
+}
+
 /// Crystal `data/scripts/movements/snow.lua:18-20`: one committed footprint counts toward
 /// Snowbunny, whose donor threshold is 10,000.
 pub async fn add_snowbunny_progress(
@@ -782,8 +816,13 @@ async fn load_fact(
             account_id: uuid_text(row.try_get("account_id")?)?,
             achievement_key: key.to_owned(),
             achievement_revision: row.try_get("achievement_revision")?,
-            character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
+            character_id: row
+                .try_get::<Option<&str>, _>("character_id")?
+                .map(|id| {
+                    CharacterId::from_bytes(uuid_text(id)?)
+                        .map_err(|_| DurabilityError::InvalidStoredState)
+                })
+                .transpose()?,
             earned_at_unix_ms: row.try_get("earned_at")?,
             source: AchievementSourceEvent {
                 kind: row.try_get("source_kind")?,

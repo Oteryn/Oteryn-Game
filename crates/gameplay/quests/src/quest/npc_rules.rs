@@ -10,8 +10,13 @@ mod equipped_storage;
 pub use calendar::NpcUtcCalendar;
 mod evaluate;
 mod hidden_threats;
-mod item_exchange;
+pub(in crate::quest) mod item_exchange;
 mod keyword;
+
+/// Crystal's literal conversation matcher, shared by source reward dialogue.
+pub fn msg_contains(message: &str, keyword: &str) -> bool {
+    keyword::matches(message, keyword, NpcKeywordMode::MsgContains).unwrap_or(false)
+}
 mod marlin_trophy;
 mod player_name;
 mod questpc2_albinius_source;
@@ -198,6 +203,16 @@ pub enum NpcRuleGuard {
 
 /// Effects retain source order. Storage/topic effects are evaluated in the plan;
 /// the production storage owner refuses effects requiring another native owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RenownAction {
+    Relations,
+    Ask,
+    Quote,
+    Confirm,
+    Cancel,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NpcRuleEffect {
@@ -208,6 +223,9 @@ pub enum NpcRuleEffect {
     },
     BigfootMatchmakerTarget,
     BigfootSoulMelody,
+    GnomallyRenown {
+        action: RenownAction,
+    },
     Set {
         track: String,
         value: i64,
@@ -313,6 +331,10 @@ pub struct NpcRule {
     pub guards: Vec<NpcRuleGuard>,
     #[serde(default)]
     pub reply: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_count_track: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_remaining_track: Option<String>,
     #[serde(default)]
     pub effects: Vec<NpcRuleEffect>,
     #[serde(default)]
@@ -534,6 +556,9 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/ape-city.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/beginning.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/draconia.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/hunting-tasks.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/gnomally-renown.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/lost-brother.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/m41-kilmaresh.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/postman.json"),
@@ -544,6 +569,7 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gnomus.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-oldrak.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-henricus.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/wrath-city.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/sea-of-light.json"),
                 ])?;
                 catalogue.programs.extend(supplemental.programs);
@@ -569,10 +595,15 @@ impl NpcRuleCatalog {
                             == Some("oteryn:quest-npc-program.m41_kilmaresh_finale")
                         || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.citizen-source-sagas")
+                        || p.document.program_key.as_deref()
+                            == Some("oteryn:quest-npc-program.hunting-tasks")
+                        || p.document.program_key.as_deref()
+                            == Some("oteryn:quest-npc-program.wrath-city")
                         || matches!(
                             p.document.quest.as_str(),
                             "oteryn:quest.a_father_s_burden_quest"
                                 | "oteryn:quest.a_pirates_tail"
+                                | "oteryn:quest.adventurers_guild"
                                 | "oteryn:quest.blood_brothers_quest"
                                 | "oteryn:quest.dangerous_depths_quest"
                                 | "oteryn:quest.elemental_spheres_quest"
@@ -593,6 +624,7 @@ impl NpcRuleCatalog {
                                 | "oteryn:quest.the_hidden_city_of_beregar_quest"
                                 | super::isle_of_evil::QUEST
                                 | "oteryn:quest.the_order_of_the_stag_quest"
+                                | "oteryn:quest.spike_task"
                                 | "oteryn:quest.the_hunt_for_the_sea_serpent"
                                 | "oteryn:quest.the_postman_missions_quest"
                                 | "oteryn:quest.tower_defence_quest"
@@ -979,6 +1011,12 @@ pub fn legacy_definition_hash(
     quest: &str,
 ) -> Option<[u8; 32]> {
     catalogue.npc_legacy.get(quest).map(|(hash, _)| *hash)
+}
+
+/// The pre-upgrade Dragon Corpse pin for saved-character integration fixtures.
+#[cfg(feature = "test-support")]
+pub fn fixture_dragon_corpse_predecessor() -> [u8; 32] {
+    super::published_quest_pins::DRAGON_CORPSE_PREDECESSOR.1
 }
 
 /// Only an exact registered predecessor retains its old absent-track values.

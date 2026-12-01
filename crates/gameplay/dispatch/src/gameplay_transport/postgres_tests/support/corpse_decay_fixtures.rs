@@ -9,12 +9,61 @@ use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::item_mint::{
     GroundPlacement, ItemMintCause, ItemMintOutcome, ItemMintRequest, TypedDefinitionRef,
 };
+use crate::foundation::RuntimeScopeRefV1;
 
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
+    ComposedFreshAdmission, connection::AdmittedSession, source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
 };
 
-use std::{sync::Arc, time::Duration};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use sqlx::types::Uuid;
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+
+pub(super) const BATCH_SCENARIO: &str = "qengine-rewards-corpse-decay-batch";
+
+pub(super) async fn qualify_batch(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("active native policies")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    for command in 60000..60003 {
+        super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.orc", command)
+            .await?;
+    }
+    let (scope, corpses) = {
+        let runtime = owner.runtime.lock().await;
+        (runtime.binding().runtime_scope(), runtime.visible_corpses())
+    };
+    assert_eq!(corpses.len(), 3);
+    let before = retired_corpses(h, scope).await?;
+    let mut tx = h.pool.begin().await?;
+    for corpse in corpses {
+        age_past_corpse_retirement(&mut tx, corpse.item.item_instance_id).await?;
+    }
+    tx.commit().await?;
+    owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+    owner.drain_source_item_deadlines().await;
+
+    let schedule = owner.root.read_scoped_corpse_decay_schedule(owner.character, scope)
+        .await.map_err(debug)?;
+    assert!(schedule.complete);
+    let [first, unrelated, last] = schedule.corpses.as_slice() else {
+        return Err("expected a three-corpse schedule".into());
+    };
+    for corpse in [first, unrelated, last] {
+        assert!(corpse.decay_at_unix_ms.is_some_and(|deadline| deadline <= schedule.database_now_unix_ms));
+    }
+    assert_eq!(owner.background_start("corpse", schedule.corpses.len()), 0);
+    let hunted = [first.corpse_item_instance_id, last.corpse_item_instance_id];
+    owner.drain_corpse_deadline_batch(hunted.len()).await;
+    assert_retired_corpses(h, scope, &before, &hunted).await
+}
 
 pub(super) async fn qualify(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -145,6 +194,7 @@ pub(super) async fn qualify(
     tx.commit().await?;
 
     if reconcile {
+        owner.drain_source_item_deadlines().await;
         let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
         h.root
             .retire_decayed_corpse(
@@ -208,6 +258,113 @@ pub(super) async fn qualify(
     owner_sweep(owner).await?;
     assert_eq!(retire_count(h).await?, children + 1);
     Ok(())
+}
+
+pub(super) async fn retire_hunted_corpse(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    corpse: [u8; 16],
+) -> TestResult {
+    retire_hunted_corpses(owner, h, &[corpse]).await
+}
+
+pub(super) async fn retire_hunted_corpses(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    corpses: &[[u8; 16]],
+) -> TestResult {
+    let scope = owner.runtime.lock().await.binding().runtime_scope();
+    let before = retired_corpses(h, scope).await?;
+    let mut tx = h.pool.begin().await?;
+    for &corpse in corpses {
+        age_past_corpse_retirement(&mut tx, corpse).await?;
+    }
+    tx.commit().await?;
+    owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+    owner.drain_source_item_deadlines().await;
+    // A refused pass can leave hunted corpses for the next attempt.
+    let items: Vec<_> = corpses.iter().map(|id| id.to_vec()).collect();
+    let mut remaining = corpses.len();
+    let mut passes = 0;
+    while remaining > 0 && passes + remaining <= crate::durability::item_decay_retire::COMBAT01_CORPSES_PER_SCOPE {
+        owner.drain_corpse_deadline_batch(remaining).await;
+        passes += remaining;
+        let retired: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_item_instances WHERE lifecycle=2
+             AND item_instance_id IN (SELECT encode(item,'hex')::uuid FROM unnest($1::bytea[]) AS item)",
+        ).bind(&items).fetch_one(&h.pool).await?;
+        remaining = corpses.len() - usize::try_from(retired)?;
+    }
+    assert_eq!(remaining, 0, "the real decay owner must retire every hunted corpse");
+    assert_retired_corpses(h, scope, &before, corpses).await
+}
+
+async fn retired_corpses(h: &Harness, scope: RuntimeScopeRefV1) -> TestResult<BTreeSet<Uuid>> {
+    let ids = sqlx::query_scalar(
+        "SELECT r.item_instance_id
+         FROM game_item_decay_retire_receipts r
+         JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_item_mint_receipts m USING(item_instance_id)
+         WHERE r.world_id = encode($1,'hex')::uuid
+           AND r.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid
+           AND r.instance_id IS NOT DISTINCT FROM encode($3,'hex')::uuid
+           AND m.loot_purpose_key = 'CORPSE_MATERIALIZATION' AND m.draw_ordinal = 0
+           AND i.lifecycle = 2",
+    )
+    .bind(scope.world_id().as_bytes().as_slice())
+    .bind(scope.channel_id().map(|id| id.as_bytes().to_vec()))
+    .bind(scope.instance_id().map(|id| id.to_vec()))
+    .fetch_all(&h.pool)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
+async fn assert_retired_corpses(
+    h: &Harness,
+    scope: RuntimeScopeRefV1,
+    before: &BTreeSet<Uuid>,
+    hunted: &[[u8; 16]],
+) -> TestResult {
+    let after = retired_corpses(h, scope).await?;
+    let retired: BTreeSet<_> = after.difference(before).copied().collect();
+    let expected = hunted.iter().copied().map(Uuid::from_bytes).collect();
+    assert_eq!(retired, expected, "retirement batch must retire exactly the hunted corpses");
+    Ok(())
+}
+
+/// Shift the fixture's MINT anchor and stage deadlines by the same amount.
+/// The authored durations, stage proofs and retirement guards stay in force.
+pub(super) async fn age_past_corpse_retirement(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    item: [u8; 16],
+) -> TestResult<i64> {
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut **tx)
+        .await?;
+    let shift: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint - 1000 \
+             - game_corpse_retirement_deadline(encode($1,'hex')::uuid)",
+    )
+    .bind(item.as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    let aged_at = sqlx::query_scalar(
+        "UPDATE game_item_mint_receipts SET materialized_at = materialized_at + $2 \
+         WHERE item_instance_id = encode($1,'hex')::uuid RETURNING materialized_at",
+    )
+    .bind(item.as_slice())
+    .bind(shift)
+    .fetch_one(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE game_spell_field_temporal_schedules SET expires_at_unix_ms = expires_at_unix_ms + $2 \
+         WHERE item_instance_id = encode($1,'hex')::uuid",
+    )
+    .bind(item.as_slice())
+    .bind(shift)
+    .execute(&mut **tx)
+    .await?;
+    Ok(aged_at)
 }
 
 async fn retire_count(h: &Harness) -> TestResult<i64> {
@@ -404,6 +561,7 @@ pub(super) async fn qualify_first_transform(
                 QuickLootCommand {
                     command: CommandRef::new(session, CommandId::new(command.command_id + 2).map_err(debug)?),
                     cell: cell.try_into().map_err(|_| "Rat loot cell")?,
+                    loop_map_revision: owner.bundle_map().map(|map| crate::map::overlay::map_revision(map.overlay.base())),
                     premium: true,
                     input: QuickLootInput::Legacy(QuickLootRequest {
                         action: QuickLootAction::Click, corpse: Some(item), category: None,

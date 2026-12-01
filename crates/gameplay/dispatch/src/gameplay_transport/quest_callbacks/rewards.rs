@@ -108,7 +108,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence.item_fence(),
                     &callback.key,
                     request,
-                    &NativeItemWeights(native).with_wheel(self.premium_coordinator),
+                    &NativeItemWeights(native).for_admission(self),
                 )
                 .await
             {

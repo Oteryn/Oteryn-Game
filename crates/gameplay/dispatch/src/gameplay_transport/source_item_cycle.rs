@@ -45,8 +45,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut notified = pin!(wake.notified());
             notified.as_mut().enable();
             let delay_us = {
-                let runtime = self.runtime.lock().await;
-                let states = self.states.spell_states.lock().await;
+                let (mut runtime, states) = self.quest_turn_with(&self.states.spell_states).await;
+                runtime.reclaim_abandoned_quest_encounter();
                 if runtime.owner_fence().is_err() {
                     return;
                 }
@@ -118,7 +118,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Keep the population sweep outside any operation. Multi-pass
             // units such as equipment checkpoints scope their own grants.
             {
-                let runtime = self.runtime.lock().await;
+                let mut runtime = self.runtime.lock().await;
+                self.states
+                    .quest_callbacks
+                    .finish_cancelled_ground_uses(&mut runtime);
+                for participants in self
+                    .states
+                    .quest_participant_cleanup
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .drain(..)
+                {
+                    participants.release_if_current(&mut runtime);
+                }
                 if runtime.owner_fence().is_err() {
                     return;
                 }
@@ -165,6 +177,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         4 => {
                             if self.ensure_source_map_initialized().await {
+                                self.root
+                                    .with_background_operation(self.reconcile_source_boss(None))
+                                    .await;
                                 self.drain_quest_encounter_deadlines().await;
                             }
                         }
@@ -425,32 +440,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return;
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        let now = self.owner_now().get();
-        if now < states.next_item_deadline_pass_us
-            || runtime.owner_fence().is_err()
-            || source.source_digest() != runtime.content_pin().server_artifact_digest()
-        {
-            return;
-        }
-        // Failed or uncertain commits also retry on the next bounded owner
-        // pass. Immutable SQL deadlines reconcile them without another cause.
-        states.next_item_deadline_pass_us = now.saturating_add(1_000_000);
-        let scope = runtime.binding().runtime_scope();
+        let (scope, generation) = {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            let now = self.owner_now().get();
+            if now < states.next_item_deadline_pass_us
+                || runtime.owner_fence().is_err()
+                || source.source_digest() != runtime.content_pin().server_artifact_digest()
+            {
+                return;
+            }
+            // Failed or uncertain commits also retry on the next bounded owner
+            // pass. Immutable SQL deadlines reconcile them without another cause.
+            states.next_item_deadline_pass_us = now.saturating_add(1_000_000);
+            (
+                runtime.binding().runtime_scope(),
+                runtime.binding().scope_generation().get(),
+            )
+        };
         let mut change = DeadlineChange {
             ground: super::loop_move::GroundChange(Some(&self.states.loop_ground)),
             inventory: Some(&self.states.item_deadline_epoch),
         };
         let result = self
             .root
-            .drain_spell_item_deadlines(
-                &permit,
-                self.character,
-                self.holder,
-                scope,
-                runtime.binding().scope_generation().get(),
-            )
+            .drain_spell_item_deadlines(&permit, self.character, self.holder, scope, generation)
             .await;
         if matches!(result, Ok(0)) {
             change.ground.0 = None;

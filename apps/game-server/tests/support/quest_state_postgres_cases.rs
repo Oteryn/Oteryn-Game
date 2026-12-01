@@ -1503,7 +1503,6 @@ fn source_death_evidence(
             lease_generation: fence.character_lease_generation,
             position,
             dealt_damage: true,
-            protected_victory: None,
             top_damage_character: rule
                 .top_damage_only
                 .then_some(*fence.character_id.as_bytes()),

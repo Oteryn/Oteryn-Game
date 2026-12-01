@@ -187,6 +187,9 @@ pub struct DailyWorldChanges {
     pub fury_exit: DailyLayer,
     #[serde(default = "default_nightmare", deserialize_with = "deserialize_layer")]
     pub nightmare_isles: DailyLayer,
+    /// Projected from the occurrence catalogue in the same reset snapshot.
+    #[serde(skip)]
+    pub lumberjack: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spirit_grounds: Option<crate::rotating_passage::Selection>,
     pub thawing: bool,
@@ -362,6 +365,7 @@ impl DailyWorldChanges {
             noodles_state: None,
             fire_from_the_earth,
             world_counters: true,
+            lumberjack: false,
             lake_state: Default::default(),
             thornfire_stage: 0,
             swamp_fever: None,
@@ -523,7 +527,8 @@ pub fn roll_calendar(world: &[u8; 16], reset_epoch: u64, month: u8, day: u8) -> 
     })
 }
 
-pub(crate) fn draw_for_epoch(world: &[u8; 16], epoch: u64, purpose: &str) -> u64 {
+/// A purpose-specific world draw shared by all channels until the next reset.
+pub fn draw_for_epoch(world: &[u8; 16], epoch: u64, purpose: &str) -> u64 {
     let (root, occurrence) = decision_context(world, epoch);
     draw(&root, occurrence, purpose)
 }
@@ -653,6 +658,7 @@ mod tests {
                 river_flowing: Some(false),
                 down_the_drain: Some(false),
                 world_counters: true,
+                lumberjack: false,
                 lake_state: Default::default(),
                 thornfire_stage: 0,
                 swamp_fever: None,

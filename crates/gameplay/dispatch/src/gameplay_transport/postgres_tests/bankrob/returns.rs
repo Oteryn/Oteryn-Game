@@ -638,17 +638,25 @@ impl Bank {
             let talk = owner.states.chat.npc_talk().ok_or("Towncryer voice book")?;
             crate::gameplay_transport::npc_voice::NpcVoiceCycle::new(&runtime, talk)
         };
-        let mut heard_voice = false;
-        for tick in 1..=90 {
+        // Crystal's Towncryer rolls a 50% chance every 15 seconds. Check
+        // the first actual speech turn, including the identity of its speaker.
+        use oteryn_protocol_oteryn::chat::ChatLine;
+        for tick in 1..=900 {
             owner.emit_npc_voices(&mut cycle, tick * 1_000_000).await;
             let lines = owner.states.chat.drain(fence.game_session_id);
-            heard_voice |= !lines.is_empty();
-            if lines.iter().any(|value| matches!(value, ChatLine::Local { text: line, .. } if line == text)) {
-                return Ok(true);
+            if let Some(speaker) = lines.iter().find_map(|line| match line {
+                ChatLine::Local { speaker, speaker_name, text, .. }
+                    if speaker_name == "Towncryer" && text != bank_robbery::TOWNCRYER_LINE => Some(speaker),
+                _ => None,
+            }) {
+                return Ok(lines.iter().any(|line| matches!(
+                    line,
+                    ChatLine::Local { speaker: announcer, text: announced, .. }
+                        if announcer == speaker && announced == text
+                )));
             }
         }
-        assert!(heard_voice, "the Towncryer cadence never spoke");
-        Ok(false)
+        Err("Towncryer never spoke during the active robbery".into())
     }
 
     async fn talk(

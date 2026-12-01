@@ -50,10 +50,11 @@ where
             .await);
         }
         Ok(envelope) if envelope.message_type() == MessageType::LivenessAck => {
-            match envelope
-                .liveness_ack(session.generation)
-                .and_then(|ack| session.liveness.ack(ack.probe_id))
-            {
+            match envelope.liveness_ack(session.generation).and_then(|ack| {
+                session
+                    .liveness
+                    .ack_applied(authority, &session.admitted, ack)
+            }) {
                 Ok(()) => return Ok(()),
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
@@ -108,11 +109,18 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
     }
+    if command.command_type == COMMAND_TYPE_CHAT_INTENT {
+        session
+            .commands
+            .mark_chat(command.command_id)
+            .ok_or(ServeEnd::Disconnected)?;
+    }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
-    let malformed_forge =
-        forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none();
-    if malformed_forge && !session.reconcile_original_bank {
+    if forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none() {
+        // Ingress already handled retained and pending IDs. This refusal consumes the
+        // first new ID on resume, so the Bank lookup must not move to its successor.
+        session.reconcile_original_bank = false;
         return reject_malformed_forge(stream, session, command).await;
     }
     let selected_hotkey = command.command_type
@@ -171,9 +179,8 @@ where
             .enter_input(session.admitted.game_session_id)
             .await
     };
-    let guard_deferred = input_permit.is_some()
-        && !malformed_forge
-        && !guards(authority, &mut session.admitted, command).await?;
+    let guard_deferred =
+        input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -231,6 +238,10 @@ where
             )
             .await;
         if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
+            operator_event(&format!(
+                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+                command.command_type, command.command_id,
+            ));
             return Err(ServeEnd::Disconnected);
         }
         session.reconcile_original_bank = false;
@@ -238,11 +249,6 @@ where
     } else {
         None
     };
-    // A resumed command may still carry a historical Bank result for this reserved ID.
-    if malformed_forge && retained_bank.is_none() {
-        drop(input_permit);
-        return reject_malformed_forge(stream, session, command).await;
-    }
     // A resumed original Bank operation must retain its historical outcome even
     // when this replacement input is deferred. Only a proven new command gets
     // the ordinary unavailable-input refusal below.
@@ -260,7 +266,6 @@ where
             && decode_offline_training_skill(command.payload).is_ok());
     if input_permit.is_some()
         && !guard_deferred
-        && !malformed_forge
         && training_action
         && !authority
             .training_activity(session.admitted, command.command_type)
@@ -300,6 +305,7 @@ where
             .is_ok())
             || (command.command_type == 11 && decode_attack_target_intent(command.payload).is_ok())
             || (command.command_type == 23 && decode_logout_intent(command.payload).is_ok())
+            || forge_world_open
             || walk_target.is_some())
     {
         session.target_walk = None;

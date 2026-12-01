@@ -60,31 +60,37 @@ SOURCE = {
 DIRECTIONS = {None: "north", "0": "north", "1": "east", "2": "south", "3": "west"}
 
 
-# Public Ancient Tombs bosses use the fixed respawn in Crystal 201189f8
-# data-global/world/world-monster.xml:186588–199168, also retained by the
-# pinned Summer map. Match each exact source point before admitting it.
-PHARAOHS = {
-    "oteryn:creature.dipthrah": (33097, 32589, 15),
-    "oteryn:creature.mahrdis": (33191, 32957, 15),
-    "oteryn:creature.morguthis": (33172, 32694, 14),
-    "oteryn:creature.omruc": (33201, 33001, 14),
-    "oteryn:creature.rahemos": (33076, 32780, 14),
-    "oteryn:creature.thalas": (33396, 32839, 14),
-    "oteryn:creature.vashresamun": (33121, 32655, 15),
+# Public quest bosses retain the fixed respawn from the exact World point.
+# Crystal 201189f8 data-global/world/world-monster.xml:
+# Isle of Evil lines 751, 1984, 3883, 6693, 11407, 17706;
+# Black Knight line 139459; Ancient Tombs lines 148222, 186588–199168.
+# The pinned Summer XML agrees at these cells.
+FIXED_PUBLIC_BOSSES = {
+    "oteryn:creature.ashmunrah": (33179, 32888, 11, 90),
+    "oteryn:creature.black_knight": (32874, 31946, 11, 80),
+    "oteryn:creature.boogey": (32749, 31457, 3, 90),
+    "oteryn:creature.dipthrah": (33097, 32589, 15, 90),
+    "oteryn:creature.dirtbeard": (32747, 31460, 5, 90),
+    "oteryn:creature.doctor_perhaps": (32749, 31452, 6, 90),
+    "oteryn:creature.evil_mastermind": (32752, 31458, 1, 90),
+    "oteryn:creature.mahrdis": (33191, 32957, 15, 90),
+    "oteryn:creature.mephiles": (32760, 31458, 4, 90),
+    "oteryn:creature.monstor": (32754, 31459, 2, 90),
+    "oteryn:creature.morguthis": (33172, 32694, 14, 90),
+    "oteryn:creature.omruc": (33201, 33001, 14, 90),
+    "oteryn:creature.rahemos": (33076, 32780, 14, 90),
+    "oteryn:creature.renegade_orc": (33059, 31299, 7, 90),
+    "oteryn:creature.thalas": (33396, 32839, 14, 90),
+    "oteryn:creature.vashresamun": (33121, 32655, 15, 90),
 }
 
+PHARAOHS = {
+    "oteryn:creature." + name for name in
+    ("dipthrah", "mahrdis", "morguthis", "omruc", "rahemos", "thalas", "vashresamun")
+}
 # Crystal 201189f8 world-monster.xml:190614–190616. This mine leader is a
 # public respawn with death credit, not an encounter-owned actor.
 FRONTIER_MINE_LEADER = "oteryn:creature.shard_of_corruption"
-
-# Crystal's Isle bosses use ordinary timed map spawns. The personal quest
-# action belongs to the resulting corpse.
-ISLE_BOSSES = {
-    f"oteryn:creature.{name}" for name in (
-        "boogey", "dirtbeard", "doctor_perhaps", "evil_mastermind", "mephiles", "monstor"
-    )
-}
-
 
 # Crystal 201189f8 world-monster.xml:2533–2535,56164–56167.
 LIBRARY_BOSSES = {
@@ -460,7 +466,8 @@ def convert(xml: bytes) -> dict[str, str]:
     chances_bytes = BOSS_CHANCES.read_bytes()
     chances = json.loads(chances_bytes)["bosses"]
     scheduled_bosses = []
-    pharaohs = {}
+    fixed_bosses = {}
+    koshei_spawn = None
     scoped_bytes = SCOPED_RECONCILIATION.read_bytes()
     scoped_anchors = json.loads(scoped_bytes)["points"]
     corrections = {}
@@ -471,7 +478,7 @@ def convert(xml: bytes) -> dict[str, str]:
                 raise ValueError(f"duplicate scoped spawn reconciliation: {key}")
             corrections[key] = tuple(row["destination"])
     mine_leader = None
-    public_quest_bosses = {}
+    library_bosses_by_creature = {}
     for ordinal, element in enumerate(ET.fromstring(xml)):
         cx, cy, cz = (int(element.get(k)) for k in ("centerx", "centery", "centerz"))
         base = f"oteryn:spawn.x{cx}_y{cy}_z{cz}"
@@ -509,22 +516,34 @@ def convert(xml: bytes) -> dict[str, str]:
             )
         live_points = []
         for point in points:
-            if point["creature"] in PHARAOHS:
-                creature = point["creature"]
-                x, y, z = PHARAOHS[creature]
-                if (
-                    creature in pharaohs
-                    or point["cell"] != {"floor": z, "x": x, "y": y}
-                    or point["respawn_ms"] != 90_000
-                ):
-                    sys.exit(f"{key}: Ancient Tombs spawn differs from its source")
-                scheduled = {
-                    key: value for key, value in point.items() if key != "respawn_ms"
-                }
-                scheduled["boss_policy"] = {"respawn": {"min_s": 90, "max_s": 90}}
-                pharaohs[creature] = {"declaration": {
+            # Crystal 201189f8 world-monster.xml:155927–155929: 15 seconds.
+            # Keep the alternate example-map spawn held.
+            if (point["creature"] == "oteryn:creature.koshei_the_deathless"
+                    and point["cell"] == {"x": 33271, "y": 32406, "floor": 12}):
+                if koshei_spawn is not None or point["respawn_ms"] != 15000:
+                    sys.exit("Koshei mainland spawn differs from the reviewed source")
+                koshei_spawn = {"declaration": {
                     "centre": {"floor": cz, "x": cx, "y": cy},
-                    "identity": {"key": f"{key}.pharaoh", "revision": "definition-r1"},
+                    "identity": {"key": key, "revision": "definition-r1"},
+                    "points": [point],
+                }}
+                continue
+            elif point["creature"] in FIXED_PUBLIC_BOSSES:
+                creature = point["creature"]
+                x, y, z, seconds = FIXED_PUBLIC_BOSSES[creature]
+                if (creature in fixed_bosses or point["cell"] != {"floor": z, "x": x, "y": y}
+                        or point["respawn_ms"] != seconds * 1000):
+                    sys.exit(f"{key}: fixed public boss spawn differs from its source")
+                scheduled = {key: value for key, value in point.items() if key != "respawn_ms"}
+                scheduled["boss_policy"] = {"respawn": {"min_s": seconds, "max_s": seconds}}
+                if creature == "oteryn:creature.renegade_orc":
+                    spawn_key = key
+                else:
+                    suffix = "pharaoh" if creature in PHARAOHS else "fixed_boss"
+                    spawn_key = f"{key}.{suffix}"
+                fixed_bosses[creature] = {"declaration": {
+                    "centre": {"floor": cz, "x": cx, "y": cy},
+                    "identity": {"key": spawn_key, "revision": "definition-r1"},
                     "points": [scheduled],
                 }}
             elif point["creature"] == FRONTIER_MINE_LEADER:
@@ -539,19 +558,18 @@ def convert(xml: bytes) -> dict[str, str]:
                     "identity": {"key": f"{key}.mine_leader", "revision": "definition-r1"},
                     "points": [scheduled],
                 }}
-            elif point["creature"] in ISLE_BOSSES or point["creature"] in LIBRARY_BOSSES:
+            elif point["creature"] in LIBRARY_BOSSES:
                 creature = point["creature"]
-                home = LIBRARY_BOSSES.get(creature)
-                respawn = 60 if home else 90
-                if (creature in public_quest_bosses or point["respawn_ms"] != respawn * 1000
-                        or (home is not None and home != (point["cell"]["x"], point["cell"]["y"], point["cell"]["floor"]))):
+                x, y, z = LIBRARY_BOSSES[creature]
+                if (creature in library_bosses_by_creature
+                        or point["respawn_ms"] != 60_000
+                        or point["cell"] != {"x": x, "y": y, "floor": z}):
                     sys.exit(f"{key}: {creature} placement differs from its source")
                 scheduled = {k: v for k, v in point.items() if k != "respawn_ms"}
-                scheduled["boss_policy"] = {"respawn": {"min_s": respawn, "max_s": respawn}}
-                suffix = "library_boss" if home else "isle_boss"
-                public_quest_bosses[creature] = {"declaration": {
+                scheduled["boss_policy"] = {"respawn": {"min_s": 60, "max_s": 60}}
+                library_bosses_by_creature[creature] = {"declaration": {
                     "centre": {"floor": cz, "x": cx, "y": cy},
-                    "identity": {"key": f"{key}.{suffix}", "revision": "definition-r1"},
+                    "identity": {"key": f"{key}.library_boss", "revision": "definition-r1"},
                     "points": [scheduled],
                 }}
             elif (ward := (point["creature"], point["cell"]["x"],
@@ -616,21 +634,26 @@ def convert(xml: bytes) -> dict[str, str]:
                 }
             }
         )
+    if fixed_bosses.keys() != FIXED_PUBLIC_BOSSES.keys():
+        sys.exit("fixed public boss source spawns are incomplete")
+    records.extend(scheduled_bosses)
+    if koshei_spawn is None:
+        sys.exit("Koshei mainland spawn missing from the pinned source")
+    records.append(koshei_spawn)
+    records.extend(fixed_bosses[key] for key in sorted(PHARAOHS))
+    renegade = fixed_bosses.pop("oteryn:creature.renegade_orc")
+    records.extend(fixed_bosses[key] for key in sorted(fixed_bosses.keys() - PHARAOHS))
     if corrections:
         sys.exit(f"spawn reconciliation matches no donor point: {sorted(corrections)}")
-    if pharaohs.keys() != PHARAOHS.keys():
-        sys.exit("Ancient Tombs source spawns are incomplete")
-    records.extend(scheduled_bosses)
-    records.extend(pharaohs[key] for key in sorted(pharaohs))
     reconciliation_bytes = FIRST_RECONCILIATION.read_bytes()
     reconciliation = json.loads(reconciliation_bytes)
     reconcile_cells(records, reconciliation)
     if mine_leader is None:
         sys.exit("Farmine mine leader placement is missing")
     records.append(mine_leader)
-    if public_quest_bosses.keys() != (ISLE_BOSSES | LIBRARY_BOSSES.keys()):
-        sys.exit("public quest boss source spawns are incomplete")
-    records.extend(public_quest_bosses[key] for key in sorted(ISLE_BOSSES))
+    if library_bosses_by_creature.keys() != LIBRARY_BOSSES.keys():
+        sys.exit("Library boss source spawns are incomplete")
+    records.append(renegade)
     files, shards, retained_records = {}, [], []
     for start in range(0, len(records), SHARD_SIZE):
         part = records[start : start + SHARD_SIZE]
@@ -709,7 +732,7 @@ def convert(xml: bytes) -> dict[str, str]:
     )
     shards.append(f"content/world/spawns/{ward_name}")
     library_name = "spawns-q115-library-bosses.json"
-    library_bosses = [public_quest_bosses[key] for key in sorted(LIBRARY_BOSSES)]
+    library_bosses = [library_bosses_by_creature[key] for key in sorted(LIBRARY_BOSSES)]
     files[library_name] = dump(
         {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": library_bosses}
     )

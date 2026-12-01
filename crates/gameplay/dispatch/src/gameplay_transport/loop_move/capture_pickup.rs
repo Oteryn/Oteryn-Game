@@ -120,10 +120,9 @@ pub(super) async fn pickup(
     let Some(catalogue) = &admission.quest_catalogue else {
         return refused(LoopMoveRefusal::Rejected);
     };
-    let weights = NativeItemWeights(native)
-        .for_pickup(admission, command.game_session_id)
-        .await;
+    let weights = NativeItemWeights(native).for_pickup(admission, command.game_session_id);
     let reward = QuestRewardAdmission {
+        selected_fish: None,
         native,
         weights: &weights,
         fee_payment: None,

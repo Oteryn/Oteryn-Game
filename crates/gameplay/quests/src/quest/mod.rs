@@ -65,6 +65,7 @@ pub mod ice_seal_paint;
 pub mod isle_of_evil;
 pub mod item_disguises;
 pub mod kill_objectives;
+pub mod koshei_amulet;
 pub mod last_creep_native;
 pub mod lightbearer;
 pub mod lions_rock;
@@ -96,11 +97,13 @@ pub mod soul_war;
 pub mod soul_war_dialogue;
 pub mod source_deaths;
 pub mod source_world_objects;
+pub mod spike_visits;
 mod targuna_arrival;
 pub mod targuna_ram;
 pub mod task_board;
 pub mod threatened_dreams;
 pub mod timers;
+pub mod top_of_the_city;
 pub mod unnatural_selection;
 pub mod venore_predecessor;
 pub mod world_callbacks;
@@ -285,6 +288,11 @@ pub enum QuestEffectKind {
         delta: i64,
         minimum: i64,
     },
+    /// Crystal hunt journals start at stage two on the first kill and stop at completion.
+    HuntMissionProgress {
+        kill_counter: u8,
+        maximum: u16,
+    },
     /// Checked addition while pinning physical admission terms.
     AddWithBinding {
         delta: i64,
@@ -350,6 +358,13 @@ impl QuestEffectKind {
                 out.extend_from_slice(&delta.to_be_bytes());
                 out.extend_from_slice(&minimum.to_be_bytes());
             }
+            Self::HuntMissionProgress {
+                kill_counter,
+                maximum,
+            } => {
+                out.extend_from_slice(&[14, kill_counter]);
+                out.extend_from_slice(&maximum.to_be_bytes());
+            }
             Self::AddWithBinding { delta, binding } => {
                 out.push(8);
                 out.extend_from_slice(&delta.to_be_bytes());
@@ -411,10 +426,14 @@ pub struct QuestTransition {
 pub enum QuestRefusal {
     /// A `from` comparison does not hold on the locked value.
     StageMismatch,
+    /// Cael is still reading the last delivered tome.
+    TomeDeliveryCooldown,
     /// A source entrance proved absence of its carried offering.
     SourceOfferingMissing,
     /// A carried source offering exists, but current Premium admission denied entry.
     SourceOfferingPremiumRequired,
+    RewardInventoryFull,
+    RewardTooHeavy,
     /// The quest state is pinned to another definition hash (§6).
     RevisionMismatch,
     /// A result leaves the track's bounds, or `ADD` overflows.
@@ -431,7 +450,10 @@ impl QuestRefusal {
     pub const fn code(self) -> &'static str {
         match self {
             Self::StageMismatch
+            | Self::TomeDeliveryCooldown
             | Self::SourceOfferingMissing
+            | Self::RewardInventoryFull
+            | Self::RewardTooHeavy
             | Self::SourceOfferingPremiumRequired => "STAGE_MISMATCH",
             Self::RevisionMismatch => "REVISION_MISMATCH",
             Self::OutOfRange => "OUT_OF_RANGE",
@@ -596,6 +618,17 @@ impl QuestStateCatalogue {
                         usize::from(other_effect) < transition.effects.len()
                             && usize::from(other_effect) != index
                             && (track.min..=track.max).contains(&value)
+                    }
+                    QuestEffectKind::HuntMissionProgress {
+                        kill_counter,
+                        maximum,
+                    } => {
+                        maximum >= 2
+                            && (track.min..=track.max).contains(&i64::from(maximum))
+                            && transition
+                                .effects
+                                .get(usize::from(kill_counter))
+                                .is_some_and(|counter| counter.effect == QuestEffectKind::Add(1))
                     }
                     QuestEffectKind::AdvanceRewardClock { .. } => {
                         matches!(effect.from, QuestComparison::ElapsedAtLeast(1..))
@@ -850,6 +883,9 @@ impl QuestStateCatalogue {
         {
             return Err(QuestRefusal::NotSupported);
         }
+        if reward_callbacks::spike_commission_wait(&transition.key, stored, now).is_some() {
+            return Err(QuestRefusal::StageMismatch);
+        }
         if let Some(nightmare) = world_callbacks::tower_nightmare_rank(&transition.key) {
             let qualifies = [world_callbacks::TOWER_BROTHERHOOD_RANK, nightmare]
                 .into_iter()
@@ -904,13 +940,24 @@ impl QuestStateCatalogue {
                     QuestEffectKind::RaiseTo(value)
                     | QuestEffectKind::RaiseToWithBinding { value, .. } => Some(before.max(value)),
                     QuestEffectKind::Set(value) | QuestEffectKind::SetWithBinding { value, .. } => {
-                        Some(value)
+                        Some(spike_visits::record(&effect.track, value))
                     }
                     QuestEffectKind::Add(delta) | QuestEffectKind::AddWithBinding { delta, .. } => {
                         before.checked_add(delta)
                     }
                     QuestEffectKind::AddAtLeast { delta, minimum } => {
                         before.checked_add(delta).map(|value| value.max(minimum))
+                    }
+                    QuestEffectKind::HuntMissionProgress {
+                        kill_counter,
+                        maximum,
+                    } => {
+                        // The locked counter also carries kills earned before journal mirroring.
+                        current.get(usize::from(kill_counter)).map(|(_, kills)| {
+                            (kills.saturating_add(2))
+                                .max(before.saturating_add(1))
+                                .min(i64::from(maximum))
+                        })
                     }
                     QuestEffectKind::SetNow | QuestEffectKind::SetNowWithBinding { .. } => {
                         Some(now)

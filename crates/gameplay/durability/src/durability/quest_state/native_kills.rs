@@ -48,6 +48,11 @@ impl QualifiedDeath {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeDeathSource {
     Party(Arc<crate::foundation::PartySnapshot>),
+    OrganismsPeer {
+        party: Arc<crate::foundation::PartySnapshot>,
+        /// Only needed when the killer was not running the mission at death.
+        uncredited_killer_value: Option<i64>,
+    },
     QualifiedParty(QualifiedDeath),
     /// The carrier supplies this unforgeable key only after a committed lethal.
     InstanceBoss {
@@ -58,6 +63,7 @@ pub enum NativeDeathSource {
     PositionedParty {
         source: Arc<crate::foundation::PartySnapshot>,
         position: (u16, u16, i8),
+        hunt_at: Option<i64>,
         spawn_cohort: Option<&'static str>,
         reset_spawn: Option<(u64, (i32, i32, i16))>,
     },
@@ -143,11 +149,20 @@ impl NativeQuestDeath {
         self.transition == request.transition_key
             && self.observed_revision > 0
             && matches!(request.cause, QuestCause::CreatureDeath(_))
+            && oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(&self.transition)
+                == matches!(self.source, NativeDeathSource::PositionedParty { hunt_at: Some(_), .. })
             && catalogue.transition(&self.transition).is_some_and(|transition| {
                 transition.world_change.as_deref().is_some_and(|key| key.starts_with("raid:"))
                     == matches!(self.source, NativeDeathSource::RaidParty { .. })
             })
             && match &self.source {
+                NativeDeathSource::OrganismsPeer { uncredited_killer_value, .. } => {
+                    oteryn_gameplay_quests::quest::native_kills::organisms_task(&self.transition)
+                        && uncredited_killer_value.is_none_or(|value| (1..=50).contains(&value))
+                        && self.definition_hash.is_none()
+                        && oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue,&self.transition)
+                            .is_some_and(|counter| counter.creature == self.creature)
+                }
                 NativeDeathSource::QualifiedParty(source) => counter_for(catalogue, &self.transition)
                     .is_some_and(|counter| {
                         counter.creature == self.creature
@@ -278,7 +293,7 @@ impl NativeQuestDeath {
     pub(super) fn party(&self) -> Option<&crate::foundation::PartySnapshot> {
         match &self.source {
             NativeDeathSource::QualifiedParty(source) => Some(&source.party),
-            NativeDeathSource::PositionedParty { source, .. } | NativeDeathSource::Party(source)
+            NativeDeathSource::OrganismsPeer { party: source, .. } | NativeDeathSource::PositionedParty { source, .. } | NativeDeathSource::Party(source)
             | NativeDeathSource::InstanceBoss { party: source, .. }
             | NativeDeathSource::RaidParty { party: source, .. } => Some(source.as_ref()),
             NativeDeathSource::Source(_) | NativeDeathSource::PrepareReward(_) | NativeDeathSource::EncounterRoom { .. } | NativeDeathSource::Encounter(_) | NativeDeathSource::ArbazilothHard { .. } => None,
@@ -288,6 +303,12 @@ impl NativeQuestDeath {
     pub(super) fn bind(&self, binding: &mut [u8; 33]) -> Result<()> {
         match &self.source {
             NativeDeathSource::Party(source) => super::grizzly::bind_party(binding, source)?,
+            NativeDeathSource::OrganismsPeer { party, uncredited_killer_value } => {
+                super::grizzly::bind_party(binding, party)?;
+                let digest = Sha256::new().chain_update(*binding).chain_update(b"organisms-peer-v1")
+                    .chain_update(uncredited_killer_value.unwrap_or(0).to_be_bytes()).finalize();
+                binding[1..].copy_from_slice(&digest);
+            }
             NativeDeathSource::RaidParty { party, firing, creature } => {
                 super::grizzly::bind_party(binding, party)?;
                 let digest = Sha256::new()
@@ -335,16 +356,20 @@ impl NativeQuestDeath {
             NativeDeathSource::PositionedParty {
                 source,
                 position: (x, y, floor),
+                hunt_at,
                 spawn_cohort,
                 reset_spawn,
             } => {
                 super::grizzly::bind_party(binding, source)?;
-                let digest = Sha256::new()
+                let mut digest = Sha256::new()
                     .chain_update(*binding)
                     .chain_update(b"native-death-origin-v1")
                     .chain_update(x.to_be_bytes())
                     .chain_update(y.to_be_bytes())
                     .chain_update(floor.to_be_bytes());
+                if let Some(at) = hunt_at {
+                    digest.update(at.to_be_bytes());
+                }
                 let digest = if let Some(cohort) = spawn_cohort {
                     digest.chain_update(cohort.as_bytes())
                 } else {
@@ -504,6 +529,11 @@ impl NativeQuestDeath {
         {
             return Ok(false);
         }
+        if let NativeDeathSource::OrganismsPeer { party, .. } = &self.source
+            && (!party.shared_xp_enabled || party.character == *fence.character_id.as_bytes())
+        {
+            return Ok(false);
+        }
         if let NativeDeathSource::RaidParty { firing, creature, .. } = &self.source {
             let RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope else {
                 return Ok(false);
@@ -544,6 +574,22 @@ impl NativeQuestDeath {
         let counter =
             oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &self.transition)
                 .ok_or(DurabilityError::InvalidStoredState)?;
+        if counter.track == "oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/dragon_counter" {
+            // Each hoard collection advances this track, even after the achievement unlocks.
+            let collected_since_death: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks
+                 WHERE character_id=encode($1,'hex')::uuid AND track_key=$2
+                 AND committed_character_revision > $3::text::numeric)",
+            )
+            .bind(character.as_bytes().as_slice())
+            .bind("oteryn:quest-progress/quest/u10_80/the_great_dragon_hunt/achievement")
+            .bind(self.observed_revision.to_string())
+            .fetch_one(&mut **tx)
+            .await?;
+            if collected_since_death {
+                return Ok(false);
+            }
+        }
         let initial_gate = catalogue
             .track(counter.gate)
             .ok_or(DurabilityError::InvalidStoredState)?

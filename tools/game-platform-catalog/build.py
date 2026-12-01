@@ -31,6 +31,7 @@ BUILD_INPUTS = (
     "docs/agents/evidence/OTV2-20261031-item-market-crystal-parity-v1.json",
     "imports/crystalserver/bindings",
     "imports/crystalserver/grimvale-full-moon-maps.json",
+    "imports/crystalserver/ordinary-corpses",
     "imports/official/appearance-membership",
     "tools/architecture-check",
     "tools/content-schema/craft-authoring/samples",

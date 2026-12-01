@@ -17,6 +17,7 @@ pub(super) const COUNTERS: &[Counter] = &[
         gate: "oteryn:quest-progress/quest/u11_40/cults_of_tibia/humans/mission",
         maximum: 2,
         world_change: None,
+        death_area: None,
     },
     Counter {
         authored_stage: false,
@@ -27,6 +28,7 @@ pub(super) const COUNTERS: &[Counter] = &[
         gate: "oteryn:quest-progress/crystalserver/quest/u12_00/the_dream_courts/haunted_house/questline",
         maximum: 5,
         world_change: None,
+        death_area: None,
     },
     Counter {
         authored_stage: false,
@@ -37,6 +39,7 @@ pub(super) const COUNTERS: &[Counter] = &[
         gate: "oteryn:quest-progress/quest/u12_00/the_dream_courts/ward_stones/questline",
         maximum: 3,
         world_change: None,
+        death_area: None,
     },
     Counter {
         authored_stage: false,
@@ -47,6 +50,7 @@ pub(super) const COUNTERS: &[Counter] = &[
         gate: super::super::hero_of_bounac::MISSION,
         maximum: 5,
         world_change: None,
+        death_area: None,
     },
 ];
 

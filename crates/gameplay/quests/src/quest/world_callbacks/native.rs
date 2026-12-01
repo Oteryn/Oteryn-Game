@@ -148,6 +148,18 @@ impl Callback {
     /// Presentation follows a newly committed receipt. Replayed receipts do not
     /// repeat success text; the dispatch owner supplies that distinction.
     pub fn committed_message<'a>(&'a self, changes: &[QuestTrackChange]) -> Option<&'a str> {
+        if self
+            .key
+            .starts_with("oteryn:quest-callback/qc-twenty-miles-statue-")
+            && changes.iter().any(|change| {
+                change
+                    .track
+                    .starts_with("oteryn:quest-progress/qc/twenty_miles/song")
+                    && change.after == 0
+            })
+        {
+            return Some("Return later. The statue has nothing to say yet.");
+        }
         if let Some(clock) = &self.effects.item_reward_cooldown
             && !self.world_reward_due(changes)
         {
@@ -193,6 +205,14 @@ impl Callback {
             }
             Some(NativeRule::IceSealPaint { .. }) => None,
             Some(NativeRule::SoulWarRemorse | NativeRule::SoulWarEnergy) => None,
+            None if self.key.starts_with("oteryn:quest-callback/spike/nest-")
+                && changes.iter().any(|change| {
+                    change.track == "oteryn:quest-progress/spike/nests/progress"
+                        && (change.before, change.after) == (5, 6)
+                }) =>
+            {
+                Some("You have destroyed a monster nest. Report back to Gnombold.")
+            }
             Some(NativeRule::LionTrial { .. }) | None => self.success_message.as_deref(),
         }
     }

@@ -412,7 +412,7 @@ fn item_loop_moves_nests_splits_merges_and_replays_once_per_command_ref() -> Tes
             assert_eq!(
                 harness
                     .root
-                    .read_item_loop_move_receipt(&authority, who, command(n)?)
+                    .read_item_loop_move_receipt_with_corpse(&authority, who, command(n)?)
                     .await
                     .map_err(debug)?,
                 (expected, None)

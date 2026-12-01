@@ -39,10 +39,13 @@ pub(super) fn prepare(
         },
     )
     .map(|step| {
-        step.with_failure_reply(vec![
-            "The vote or promotion could not be recorded. Check your voting rights and rank."
-                .into(),
-        ])
+        step.with_failure_reply(
+            vec![
+                "The vote or promotion could not be recorded. Check your voting rights and rank."
+                    .into(),
+            ],
+            None,
+        )
     })
 }
 

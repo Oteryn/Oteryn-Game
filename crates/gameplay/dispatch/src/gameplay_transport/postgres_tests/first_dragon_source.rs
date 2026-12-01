@@ -44,7 +44,6 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                 observed_revision: fence.expected_character_revision.get(),
                 definition_hash: None,
                 source: NativeDeathSource::Source(SourceDeathContext {
-                    protected_victory: None,
                     scope: fence.runtime_scope,
                     scope_generation: fence.scope_ownership_generation.get(),
                     character: *fence.character_id.as_bytes(),
@@ -52,7 +51,6 @@ fn first_dragon_source_victory_fences_and_replays_eligibility_postgres() -> Test
                     lease_generation: fence.character_lease_generation,
                     position,
                     dealt_damage: false,
-                    protected_victory: None,
                     top_damage_character: None,
                     protected_victory: None,
                 }),

@@ -250,6 +250,13 @@ fn write_text_ground_real_dispatch_movement_closes_external_views() -> TestResul
         .map_err(Into::into)
 }
 
+#[test]
+fn suspended_featherweight_refuses_stash_withdrawal() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("stash-suspended", || {
+        scenario_with_premium(true, false, false, false, false, None, Mode::StashSuspendedCapacity)
+    })
+}
+
 /// The extra flow a scenario runs after seeding.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -257,6 +264,7 @@ enum Mode {
     CrossTown,
     CrossTownFull,
     StashEligibility,
+    StashSuspendedCapacity,
     TargunaTasks,
     ManagedContainerMove,
     ManagedArmor,
@@ -598,6 +606,9 @@ fn scenario_with_premium(
         .current_session_at(session)
         .await?
         .0;
+        deps.runtime.lock().await.bind_attacker_lease(
+            deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
+        ).map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         let command_ref = |n| -> TestResult<CommandRef> {
             Ok(CommandRef::new(session, CommandId::new(n).map_err(debug)?))
@@ -1115,6 +1126,7 @@ fn scenario_with_premium(
                 carried.ok_or("source")?,
                 deps.actor,
                 fence,
+                mode == Mode::StashSuspendedCapacity,
             )
             .await;
             if mode == Mode::TargunaTasks {

@@ -223,7 +223,8 @@ impl SpawnDefinition {
     pub(super) fn timing(&self, ordinal: usize) -> Result<spawn::PointTiming, CarrierError> {
         let point = self.point(ordinal)?;
         Ok(spawn::PointTiming {
-            respawn_delay_micros: point.respawn_delay_micros,
+            respawn_delay_micros: point.respawn_delay_micros
+                / if point.cyclopedia_improved { 2 } else { 1 },
             occupancy_retry_interval_micros: self.occupancy_retry_interval_micros,
             blockable: point.blockable,
         })

@@ -68,6 +68,28 @@ pub(super) struct CommitStep {
     supersedes_topic: bool,
 }
 
+pub(super) fn awaiting_renown_amount(
+    conversations: &NpcConversations,
+    session: GameSessionId,
+    context: &Context,
+) -> bool {
+    context.2 == "oteryn:npc.gnomally"
+        && conversations.sessions.lock().is_ok_and(|sessions| {
+            matches!(sessions.get(&session).and_then(|state| state.catalogue.as_ref()),
+                Some(Pending::Topic(topic)) if topic.context == *context && topic.topic == 122)
+        })
+}
+
+pub(super) fn awaiting_gnomally_amount(
+    state: &SessionNpc,
+    context: &Context,
+    actor: ExactActorRef,
+    npc: EntityRef,
+) -> bool {
+    matches!(&state.catalogue, Some(Pending::Topic(p))
+        if p.context == *context && p.actor == actor && p.npc == npc && p.topic == 122)
+}
+
 /// The paid decline consumes the same source topic as the original dialogue.
 pub(in crate::gameplay_transport) fn reset_travel_topic(
     conversations: &NpcConversations,
@@ -123,8 +145,7 @@ pub(super) async fn inventory(
             ),
             &npc,
             catalogue,
-            &super::super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(admission.premium_coordinator),
+            &super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission),
         )
         .await
         .ok()
@@ -435,6 +456,7 @@ pub(super) fn prepare(
                 | "oteryn:quest.the_ape_city_quest"
                 | "oteryn:quest.the_hunt_for_the_sea_serpent"
                 | "oteryn:quest.the_paradox_tower_quest"
+                | "oteryn:quest.wrath_of_the_emperor_quest"
                 | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
         )
     }) {
@@ -641,6 +663,12 @@ fn install(
         && let Some(state) = sessions.get_mut(&session)
     {
         state.catalogue = next.map(Pending::Topic);
+    }
+}
+
+pub(super) fn retire_for_quest_dialogue(state: &mut SessionNpc, context: &Context) {
+    if matches!(&state.catalogue, Some(Pending::Topic(topic)) if &topic.context == context) {
+        state.catalogue = None;
     }
 }
 

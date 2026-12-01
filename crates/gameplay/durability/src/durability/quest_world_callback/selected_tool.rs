@@ -1,7 +1,17 @@
 //! The carried selection accompanies a World turn without changing legacy contexts.
 use super::{QuestWorldContext, paid_projection::PaidArrival};
-use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseTarget};
+use oteryn_protocol_oteryn::{
+    item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+    world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+    world_object::{CAPABILITY_ITEM_USE_V1, MapUseTarget, UseTarget, decode_use_intent_target},
+};
 use serde::{Deserialize, Serialize};
+
+const USE_CAPABILITIES: [u32; 3] = [
+    CAPABILITY_ITEM_VIEW_MOVE_V1,
+    CAPABILITY_ITEM_USE_V1,
+    CAPABILITY_WORLD_INTERACTION_V1,
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct QuestWorldToolContext {
@@ -17,12 +27,17 @@ pub struct QuestWorldToolContext {
     pub(super) survey: Option<SurveyUse>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(super) struct SelectedQuestTool {
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SelectedQuestTool {
+    #[serde(skip)]
+    pub bare: bool,
     pub source: [u8; 16],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recipe_target: Option<[u8; 16]>,
     pub intent: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) target: Option<SelectedGroundTarget>,
     #[serde(skip)]
     pub targetless: bool,
     #[serde(skip)]
@@ -156,6 +171,58 @@ impl QuestWorldContext {
                 intent,
                 direct,
                 targetless,
+                bare: targetless,
+                target: None,
+            }),
+            survey: None,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SelectedGroundTarget {
+    pub item: [u8; 16],
+    pub actor_position: [i32; 3],
+    pub target_position: [i32; 3],
+}
+
+impl QuestWorldContext {
+    /// The current map-handle owner supplies the Ground instance and actor position.
+    pub fn with_selected_ground_tool(
+        self,
+        source: [u8; 16],
+        intent: Vec<u8>,
+        target: [u8; 16],
+        actor_position: [i32; 3],
+        target_position: [i32; 3],
+    ) -> Option<QuestWorldToolContext> {
+        if source == [0; 16] || target == [0; 16] || source == target || intent.len() > 4096 {
+            return None;
+        }
+        let decoded = decode_use_intent_target(&USE_CAPABILITIES, &intent).ok()?;
+        if matches!(decoded.target, UseTarget::WorldObject(_))
+            || decoded.use_with.is_some()
+            || decoded.use_with_position.is_some()
+            || !matches!(decoded.use_with_map_item, Some(MapUseTarget::Item(_)))
+        {
+            return None;
+        }
+        Some(QuestWorldToolContext {
+            world: self,
+            paid_arrivals: Vec::new(),
+            selected_tool: Some(SelectedQuestTool {
+                source,
+                recipe_target: None,
+                targetless: false,
+                intent,
+                direct: false,
+                bare: false,
+                target: Some(SelectedGroundTarget {
+                    item: target,
+                    actor_position,
+                    target_position,
+                }),
             }),
             survey: None,
         })

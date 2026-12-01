@@ -5,6 +5,8 @@ use oteryn_gameplay_quests::quest::npc_rules::{
     NpcInventorySnapshot, NpcRuleCatalog, NpcRuleInput, NpcRulePlan, NpcRuleTrigger,
 };
 mod achievements;
+#[cfg(test)]
+mod daily_mint_tests;
 mod equipped;
 mod fathers_burden;
 pub(in crate::durability) mod hot_cuisine_m42;
@@ -305,7 +307,18 @@ fn evaluate_source(
     } else if inventory.is_some() && source.equipped_storage_requirements(&request.npc).is_some() {
         source.plan_equipped_storage(&input)
     } else if inventory.is_some() {
-        source.plan_item_exchange(&input)
+        source.plan_item_exchange_with_draw(&input, || {
+            // Preview and locked evaluation derive the same unbiased target from
+            // the bound command. Saved receipts replay the committed response.
+            oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
+                *request.command.game_session_id().as_bytes(),
+                request.command.command_id().get(),
+                *b"BigfootMatchmake",
+                1,
+                7,
+            )
+            .and_then(|draw| u8::try_from(draw).ok())
+        })
     } else {
         source.plan_storage_with_areas(&input, facts.eligibility.completed_areas.as_ref())
     }
@@ -451,6 +464,9 @@ impl DurabilityRoot {
                 .bind(id).bind((QUESTSTATE0_RL_08_STATES+1) as i64).fetch_all(&mut **tx).await?;
             if states.len()>QUESTSTATE0_RL_08_STATES {return Err(DurabilityError::InvalidStoredState);}
             let mut effective_tracks=tracks.clone();
+            if request.transition_key.starts_with("oteryn:quest-npc/spike/") {
+                super::storage::restore_spike_visits(&mut tx, character, &mut effective_tracks).await?;
+            }
             for state in states {
                 let quest:String=state.try_get("quest_key")?;
                 let stored:[u8;32]=state.try_get::<Vec<u8>,_>("definition_hash")?.try_into().map_err(|_|DurabilityError::InvalidStoredState)?;
@@ -672,6 +688,9 @@ impl DurabilityRoot {
             }
             sqlx::query("INSERT INTO game_quest_npc_program_receipts(character_id,game_session_id,command_id,transition_key,reply,next_topic,inventory_changed,end_conversation,end_delay_ms,completes) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,$5,$6,$7,$8,$9::text::integer,$10)")
                 .bind(id).bind(request.command.game_session_id().as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).bind(&request.transition_key).bind(&plan.reply).bind(plan.next_topic).bind(item_action).bind(items::ends(&plan)).bind(items::end_delay(&plan).to_string()).bind(plan.completes).execute(&mut **tx).await?;
+            if request.transition_key == super::lost_palace_raider::REPORT {
+                super::lost_palace_raider::earn(&mut tx, character).await?;
+            }
             achievements::grant(&mut tx, character, &request, &achievement_keys).await?;
             if let Some(admission) = teleport { teleport::insert(&mut tx, character, &request, &plan, admission).await?; }
             if experience > 0 {

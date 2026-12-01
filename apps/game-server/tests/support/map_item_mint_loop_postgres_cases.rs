@@ -103,7 +103,11 @@ fn map_item_mint_loop_pickup_recovers_after_mint_and_replays_once() -> TestResul
         assert_eq!(
             harness
                 .root
-                .read_item_loop_move_receipt(&authority, fence()?.character_id, command(20)?)
+                .read_item_loop_move_receipt_with_corpse(
+                    &authority,
+                    fence()?.character_id,
+                    command(20)?
+                )
                 .await?,
             (LoopMoveReplay::Moved, None)
         );

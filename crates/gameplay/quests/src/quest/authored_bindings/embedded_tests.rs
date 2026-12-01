@@ -656,8 +656,8 @@ mod main_native_contract {
         for stage in arena.stages {
             track(&stage.track, &arena.quest, stage.goal)?;
         }
-        // Package C adds three Skull of Ratha claim markers and one Legion Helmet marker.
-        assert_eq!(additions.len(), 71);
+        // The claims include three Devil Helmet markers and one Dragon Corpse marker.
+        assert_eq!(additions.len(), 75);
 
         let baseline = crate::quest::loader::lower_embedded_quest_state("native-admission-fixture")
             .map_err(|error| format!("{error:?}"))?;
@@ -742,6 +742,8 @@ mod main_native_contract {
         crate::quest::reward_callbacks::retain_dream_warden_predecessors(&mut expected)?;
         crate::quest::npc_rules::retain_kilmaresh_predecessor(&mut expected)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
+        crate::quest::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut expected);
+        crate::quest::published_quest_pins::retain_daily_predecessors(&mut expected);
         crate::quest::targuna_arrival::retain_predecessor(&mut expected);
         assert_eq!(expected.tracks, after.tracks);
         assert_eq!(expected.transitions, after.transitions);
@@ -763,6 +765,13 @@ mod main_native_contract {
         }
         assert_eq!(before.npc_legacy, after.npc_legacy);
         assert_eq!(expected.predecessors, after.predecessors);
+        for (quest, predecessors) in &before.predecessors {
+            let admitted = after.predecessors.get(quest).ok_or(quest)?;
+            assert!(
+                predecessors.iter().all(|prior| admitted.contains(prior)),
+                "{quest}"
+            );
+        }
         assert_eq!(before.authored_bindings, after.authored_bindings);
         assert!(after.native_recipe_evidence.is_some());
         Ok(())

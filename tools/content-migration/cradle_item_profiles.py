@@ -8,7 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CAPTURE = "tools/content-schema/native-gameplay/cradle-item-profiles.json"
 REVISION = "201189f871d23597b82caf88fd611454a2ddefb8"
-IDS = {2184, 42075, 42247, 42248, 42249}
+CORPSE_IDS = {42247, 42248, 42249}
+IDS = {2184, 42075} | CORPSE_IDS
 DIGESTS = {
     "items.xml": "8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509",
     "appearances.dat": "17a72b30b5c3c9ca8c1283cfb2febd2a93a145ff8ab66916f7a412d0f1dee5a1",

@@ -133,7 +133,7 @@
       ],
       "sources": [
         "owner:questpc6:chosen-recipe:tools/content-schema/quest-authoring/samples/completion242/recipes.json:6863-7011:sha256:6f20eab8efe2023a6a1490846913478d36e54a764f3d73e68316890048ac5321",
-        "game:content/quests/definitions/quests-00000-00099.json:1#/records/20/definition/claims:sha256:c1bfbdb8cb28f6b300c3e2b56e3fa3ddf2583908a52d38b49ac5d55dfdad2640"
+        "game:content/quests/definitions/quests-00000-00099.json:1#/records/20/definition/claims:sha256:6608697147ac2ad374e5d791574bf26c8e1982f35d03e0186873b3d93573444f"
       ]
     },
     {

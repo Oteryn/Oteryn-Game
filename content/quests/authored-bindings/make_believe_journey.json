@@ -6,7 +6,9 @@
       "recipe_sha256": "9899b7dd9a27d5b17dfcbb515ff4682d9e835a279a672c912f6683a8d26a7e21",
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua",
-        "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+        "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338",
+        "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Wayland_Smythers",
+        "https://tibia.fandom.com/wiki/Make_Believe_Quest"
       ],
       "admission": {
         "minimum_level": 300,
@@ -53,7 +55,9 @@
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua",
-                "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+                "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338",
+                "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Wayland_Smythers",
+                "https://tibia.fandom.com/wiki/Make_Believe_Quest"
               ],
               "minimum_level": 300,
               "failure_reply": [
@@ -89,7 +93,9 @@
                 ],
                 "sources": [
                   "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua",
-                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Wayland_Smythers",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest"
                 ]
               },
               {
@@ -120,7 +126,9 @@
                 ],
                 "sources": [
                   "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua",
-                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Wayland_Smythers",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest"
                 ]
               },
               {
@@ -147,11 +155,15 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Use a cargo crate as cover. Keep moving, avoid the guards and noisy grates, and reach the northwest loading area. Have you understood? {yes} or {no}?"
+                  "Use a cargo crate as cover. Keep moving, avoid the guards and noisy grates, and reach the northwest loading area. Have you understood? {yes} or {no}?",
+                  "When passage opens, use a cargo crate as cover. Keep moving, avoid the guards and noisy grates, and reach the northwest loading area. Have you understood? {yes} or {no}?"
                 ],
                 "sources": [
                   "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua",
-                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Access_to_Thalassara",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Wayland_Smythers",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest"
                 ]
               },
               {
@@ -182,7 +194,9 @@
                 ],
                 "sources": [
                   "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua",
-                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Wayland_Smythers",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest"
                 ]
               },
               {
@@ -208,11 +222,19 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Once you reach Thalassara, speak to Mayor Pocaro in Salgadora."
+                  "Once you reach Thalassara, speak to Mayor Pocaro in Salgadora.",
+                  "I've recorded that you've received the briefing. Passage to Thalassara is currently unavailable."
                 ],
                 "sources": [
                   "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua",
-                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+                  "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Access_to_Thalassara",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Wayland_Smythers",
+                  "https://tibia.fandom.com/wiki/Make_Believe_Quest"
+                ],
+                "minimum_level": 300,
+                "failure_reply": [
+                  "You need level 300 and Premium to take this assignment."
                 ]
               }
             ]

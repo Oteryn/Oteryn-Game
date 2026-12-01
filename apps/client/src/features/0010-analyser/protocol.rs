@@ -43,7 +43,7 @@ impl Outbox {
         }
     }
 
-    pub(in crate::play) fn analyser_catalogue_result(
+    pub(crate) fn analyser_catalogue_result(
         &self,
         result: &oteryn_session::GatedCommandResult,
     ) {
@@ -80,11 +80,14 @@ impl Outbox {
         selected: bool,
         capabilities: oteryn_client_ui::analyser::Capabilities,
     ) {
-        lock(&self.0).analyser = oteryn_client_ui::analyser::Panel {
+        let mut mailbox = lock(&self.0);
+        mailbox.analyser = oteryn_client_ui::analyser::Panel {
             selected,
             capabilities,
             ..Default::default()
         };
+        #[cfg(bevy_shell)]
+        mailbox.bind_analyser_dismissals();
     }
 }
 

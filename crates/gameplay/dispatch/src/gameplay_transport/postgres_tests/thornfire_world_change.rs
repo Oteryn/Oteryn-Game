@@ -94,9 +94,8 @@ async fn exercise(h: &Harness) -> TestResult {
             source, tool:None, ingredient:None, station:Some(definition(appearance)),
             intent:vec![91,id], enchanting:None,
             gathering:Some(GatheringCraft {
-                fishing_credit: None,
                 scope:TerrainScope { map_revision:format!("sha256:{}", "00".repeat(32)),content_generation:native.source_digest(),reset_epoch:2 },
-                mutation:TerrainMutation {tool:source,tool_key:definition(material).production_key,tool_revision:"definition-r1".into(),placement,expected_revision:0,before:u32::from(appearance),after:attempt.after.map_or(0,u32::from),decay:Vec::new()},
+                mutation:TerrainMutation {quest_catalogue:None,tool:source,tool_key:definition(material).production_key,tool_revision:"definition-r1".into(),placement,expected_revision:0,before:u32::from(appearance),after:attempt.after.map_or(0,u32::from),decay:Vec::new()},
                 attempt,
                 fishing_credit: None,
             }),

@@ -145,7 +145,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             station: None,
             intent,
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         match self
             .root
             .craft_item(

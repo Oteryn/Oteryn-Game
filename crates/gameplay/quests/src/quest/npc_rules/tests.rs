@@ -770,9 +770,10 @@ fn storage_owner_preserves_order_and_rejects_unowned_effects() -> Result<(), Npc
 
 // The accepted source cohorts from both parents retain these exact predecessors.
 // Draconia has no historical definition; Stag and schema2 have separate owners.
-const EXPECTED_LEGACY_QUESTS: [&str; 32] = [
+const EXPECTED_LEGACY_QUESTS: [&str; 36] = [
     "oteryn:quest.a_father_s_burden_quest",
     "oteryn:quest.a_pirates_tail",
+    "oteryn:quest.adventurers_guild",
     "oteryn:quest.bigfoot_s_burden_quest",
     "oteryn:quest.blood_brothers_quest",
     "oteryn:quest.cults_of_tibia_quest",
@@ -783,10 +784,12 @@ const EXPECTED_LEGACY_QUESTS: [&str; 32] = [
     "oteryn:quest.hero_of_rathleton_quest",
     "oteryn:quest.hot_cuisine_quest",
     "oteryn:quest.in_service_of_yalahar_quest",
+    "oteryn:quest.killing_in_the_name_of_quest",
     "oteryn:quest.kilmaresh_quest",
     "oteryn:quest.marlin_trophy_quest",
     "oteryn:quest.oramond_quest",
     "oteryn:quest.outfit_and_addon_quests",
+    "oteryn:quest.spike_task",
     "oteryn:quest.sea_of_light_quest",
     "oteryn:quest.the_ape_city_quest",
     "oteryn:quest.the_beginning_quest",
@@ -802,6 +805,7 @@ const EXPECTED_LEGACY_QUESTS: [&str; 32] = [
     "oteryn:quest.the_white_raven_monastery_quest",
     "oteryn:quest.tibia_tales",
     "oteryn:quest.tower_defence_quest",
+    "oteryn:quest.wrath_of_the_emperor_quest",
     "oteryn:quest.troll_sabotage_quest",
 ];
 
@@ -910,6 +914,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     let expected_programmes = std::collections::BTreeSet::from([
         "oteryn:quest.a_father_s_burden_quest",
         "oteryn:quest.a_pirates_tail",
+        "oteryn:quest.adventurers_guild",
         "oteryn:quest.bigfoot_s_burden_quest",
         "oteryn:quest.demon_oak",
         "oteryn:quest.cults_of_tibia_quest",
@@ -924,6 +929,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.marlin_trophy_quest",
         "oteryn:quest.oramond_quest",
         "oteryn:quest.outfit_and_addon_quests",
+        "oteryn:quest.killing_in_the_name_of_quest",
         "oteryn:quest.kilmaresh_quest",
         "oteryn:quest.sea_of_light_quest",
         "oteryn:quest.the_ape_city_quest",
@@ -940,8 +946,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.the_paradox_tower_quest",
         "oteryn:quest.the_postman_missions_quest",
         "oteryn:quest.the_white_raven_monastery_quest",
+        "oteryn:quest.spike_task",
         "oteryn:quest.tibia_tales",
         "oteryn:quest.tower_defence_quest",
+        "oteryn:quest.wrath_of_the_emperor_quest",
         "oteryn:quest.troll_sabotage_quest",
     ]);
     assert_eq!(
@@ -953,18 +961,34 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .collect::<std::collections::BTreeSet<_>>(),
         expected_programmes
     );
-    let gnomus_programmes: Vec<_> = runtime
+    let dangerous_depths_programmes: Vec<_> = runtime
         .programs()
         .iter()
         .filter(|program| program.document.quest == questpc2_gnomus_source::QUEST)
         .map(|program| program.document.program_key.as_deref())
         .collect();
-    assert_eq!(gnomus_programmes.len(), 2);
+    assert_eq!(dangerous_depths_programmes.len(), 3);
     assert_eq!(
-        gnomus_programmes
+        dangerous_depths_programmes
             .into_iter()
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from([None, Some(questpc2_gnomus_source::PROGRAM)])
+        std::collections::BTreeSet::from([
+            None,
+            Some(questpc2_gnomus_source::PROGRAM),
+            Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life"),
+        ])
+    );
+    let gnomally = runtime
+        .programs()
+        .iter()
+        .find(|program| {
+            program.document.program_key.as_deref()
+                == Some("oteryn:quest-npc-program.gnomally-renown")
+        })
+        .ok_or("Gnomally Renown programme")?;
+    assert_eq!(
+        gnomally.document.quest,
+        "oteryn:quest.bigfoot_s_burden_quest"
     );
     let kilmaresh_programmes = runtime
         .programs()
@@ -1171,7 +1195,17 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         .map_err(|e| e.to_string())?;
     let loaded = super::super::loader::load_embedded_quest_state("npc-legacy")
         .map_err(|e| format!("{e:?}"))?;
-    let expected_loaded_legacy = expected_legacy;
+    let mut expected_loaded_legacy = expected_legacy;
+    let forgotten = "oteryn:quest.forgotten_knowledge_quest";
+    assert!(expected_loaded_legacy.remove(forgotten));
+    let before_bindings = super::super::loader::lower_embedded_quest_state("npc-legacy")
+        .map_err(|e| format!("{e:?}"))?;
+    let (hash, _) = &before_bindings.catalogue().npc_legacy[forgotten];
+    assert!(
+        loaded.catalogue().predecessors[forgotten]
+            .iter()
+            .any(|prior| &prior.hash == hash)
+    );
     assert_eq!(
         loaded
             .catalogue()
@@ -1383,6 +1417,12 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
                     Some("oteryn:quest-npc-program.postman")
                 }
                 "oteryn:quest.tibia_tales" => Some("oteryn:quest-npc-program.hidden_threats"),
+                "oteryn:quest.killing_in_the_name_of_quest" => {
+                    Some("oteryn:quest-npc-program.hunting-tasks")
+                }
+                "oteryn:quest.wrath_of_the_emperor_quest" => {
+                    Some("oteryn:quest-npc-program.wrath-city")
+                }
                 _ => None,
             };
             (quest, program)
@@ -1402,6 +1442,14 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         (
             questpc2_gnomus_source::QUEST,
             Some(questpc2_gnomus_source::PROGRAM),
+        ),
+        (
+            questpc2_gnomus_source::QUEST,
+            Some("oteryn:quest-npc-program.dangerous-depths-subterranean-life"),
+        ),
+        (
+            "oteryn:quest.bigfoot_s_burden_quest",
+            Some("oteryn:quest-npc-program.gnomally-renown"),
         ),
     ]);
     let programmes: Vec<_> = runtime
@@ -1448,7 +1496,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .iter()
             .filter(|p| original.contains(&p.document.quest.as_str()))
             .count(),
-        7
+        original.len() + 1
     );
     assert_eq!(
         active
@@ -1523,6 +1571,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         .map_err(|e| e.to_string())?;
     let loaded = super::super::loader::load_embedded_quest_state("npc-legacy")
         .map_err(|e| format!("{e:?}"))?;
+    let mut expected_loaded_legacy = std::collections::BTreeSet::from(EXPECTED_LEGACY_QUESTS);
+    assert!(expected_loaded_legacy.remove("oteryn:quest.forgotten_knowledge_quest"));
     assert_eq!(
         loaded
             .catalogue()
@@ -1530,7 +1580,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .keys()
             .map(String::as_str)
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from(EXPECTED_LEGACY_QUESTS)
+        expected_loaded_legacy
     );
     assert!(
         !loaded
@@ -1900,6 +1950,523 @@ fn m54_citizen_source_aliases_require_both_local_sagas() -> Result<(), NpcRuleEr
         plan.track_changes[0].key,
         "oteryn:quest-progress/source-completion/outfit_and_addon_quests/citizen-rook"
     );
+    Ok(())
+}
+
+#[test]
+fn measurements_offer_reopens_at_the_stored_deadline() -> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let mut facts = Facts::empty();
+    let prefix = "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/";
+    facts.tracks.insert(format!("{prefix}measurements"), 2);
+    facts
+        .tracks
+        .insert(format!("{prefix}time_task_measurements"), 1_700_000_000);
+    let mut input = facts.input("oteryn:npc.gnomus", "measurements", 0);
+    input.now_epoch_seconds -= 1;
+    let cooldown = catalogue
+        .plan(&input)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing measurements cooldown".into()))?;
+    assert_eq!(cooldown.next_topic, 1);
+    input.now_epoch_seconds += 1;
+    let offer = catalogue
+        .plan(&input)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing measurements restart".into()))?;
+    assert_eq!(offer.next_topic, 2);
+    assert!(offer.track_changes.is_empty());
+    Ok(())
+}
+
+#[test]
+fn subterranean_life_accepts_reports_and_restarts() -> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let mut facts = Facts::empty();
+    let prefix = "oteryn:quest-progress/quest/u11_50/dangerous_depths/dwarves/";
+    let npc = "oteryn:npc.klom_stonecutter";
+    let offer = catalogue
+        .plan(&facts.input(npc, "subterraneans", 0))?
+        .ok_or_else(|| NpcRuleError::Invalid("missing Subterranean Life offer".into()))?;
+    let mut confirm = facts.input(npc, "yes", offer.next_topic);
+    assert!(catalogue.plan(&confirm)?.is_none());
+    confirm.premium_current = true;
+    confirm.level = 99;
+    assert!(catalogue.plan(&confirm)?.is_none());
+    confirm.level = 100;
+    let accept = catalogue
+        .plan(&confirm)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing Subterranean Life acceptance".into()))?;
+    for change in accept.track_changes {
+        facts.tracks.insert(change.key, change.after);
+    }
+    assert_eq!(facts.tracks.get(&format!("{prefix}subterranean")), Some(&1));
+    assert_eq!(facts.tracks.get(&format!("{prefix}organisms")), Some(&0));
+    facts.tracks.insert(format!("{prefix}organisms"), 50);
+    let report = catalogue
+        .plan(&facts.input(npc, "subterraneans", accept.next_topic))?
+        .ok_or_else(|| NpcRuleError::Invalid("missing Subterranean Life report".into()))?;
+    assert!(report.effects.iter().any(|effect| matches!(effect,
+        NpcRuleEffect::GiveItem { item, count: 1, .. } if item == "oteryn:item.tibia.i27654")));
+    for change in report.track_changes {
+        facts.tracks.insert(change.key, change.after);
+    }
+    assert_eq!(facts.tracks.get(&format!("{prefix}subterranean")), Some(&2));
+    assert_eq!(facts.tracks.get(&format!("{prefix}points")), Some(&1));
+    let mut input = facts.input(npc, "subterraneans", report.next_topic);
+    input.now_epoch_seconds += 71_999;
+    let cooldown = catalogue
+        .plan(&input)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing cooldown".into()))?;
+    assert_eq!(cooldown.next_topic, 1);
+    input.now_epoch_seconds += 1;
+    let restart = catalogue
+        .plan(&input)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing restart".into()))?;
+    assert_eq!(restart.next_topic, offer.next_topic);
+    Ok(())
+}
+
+#[test]
+fn spike_tasks_enforce_level_attempt_and_report_cooldown() -> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let prefix = "oteryn:quest-progress/quest/u10_20/spike_task_quest/";
+    for (npc, task, word, report_word, level, goal, xp) in [
+        ("gnomilly", "upper_mound", "release", "release", 25, 1, 1000),
+        ("gnomilly", "upper_track", "track", "tracking", 25, 3, 1000),
+        ("gnombold", "middle_nest", "nests", "nests", 50, 5, 2000),
+        (
+            "gnomargery",
+            "lower_parcel",
+            "deliver",
+            "delivery",
+            80,
+            4,
+            3500,
+        ),
+        (
+            "gnomargery",
+            "lower_lava",
+            "temperature",
+            "temperature",
+            80,
+            1,
+            3500,
+        ),
+        ("gnomilly", "upper_kill", "kill", "killing", 25, 7, 1000),
+        ("gnombold", "middle_kill", "kill", "killing", 50, 7, 2000),
+        ("gnomargery", "lower_kill", "kill", "kill", 80, 7, 3500),
+        (
+            "gnomilly",
+            "upper_pacifier",
+            "pacifiers",
+            "pacifiers",
+            25,
+            7,
+            1000,
+        ),
+        (
+            "gnombold",
+            "middle_mushroom",
+            "fertilise",
+            "fertilisation",
+            50,
+            4,
+            2000,
+        ),
+        (
+            "gnombold",
+            "middle_charge",
+            "charges",
+            "charges",
+            50,
+            3,
+            2000,
+        ),
+    ] {
+        let mut facts = Facts::empty();
+        let npc = format!("oteryn:npc.{npc}");
+        let stage = format!("{prefix}spike_{task}_main");
+        let mut request = facts.input(&npc, word, 0);
+        request.level = level;
+        let offer = catalogue
+            .plan(&request)?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing {task} offer")))?;
+        assert_ne!(offer.next_topic, 0);
+        request.level -= 1;
+        let refusal = catalogue
+            .plan(&request)?
+            .ok_or_else(|| NpcRuleError::Invalid("missing level refusal".into()))?;
+        assert_eq!(refusal.next_topic, 0);
+        assert!(refusal.track_changes.is_empty());
+        assert!(refusal.reply[0].contains("required"));
+        let mut confirm = facts.input(&npc, "yes", offer.next_topic);
+        confirm.level = level;
+        let start = catalogue
+            .plan(&confirm)?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing {task} acceptance")))?;
+        assert!(
+            start
+                .track_changes
+                .iter()
+                .any(|change| change.key == stage && change.after == 0)
+        );
+        if task == "lower_parcel" {
+            let parcels: Vec<_> = start
+                .effects
+                .iter()
+                .filter_map(|effect| match effect {
+                    NpcRuleEffect::GiveItem { item, count, .. }
+                        if item == "oteryn:item.tibia.i19219" =>
+                    {
+                        Some(*count)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(parcels, [4]);
+        }
+        facts.tracks.insert(stage.clone(), goal);
+        let report = catalogue
+            .plan(&facts.input(&npc, &format!("report {report_word}"), 0))?
+            .ok_or_else(|| NpcRuleError::Invalid("missing report prompt".into()))?;
+        let result = catalogue
+            .plan(&facts.input(&npc, report_word, report.next_topic))?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing {task} report")))?;
+        assert!(
+            result
+                .effects
+                .contains(&NpcRuleEffect::Experience { amount: xp })
+        );
+        assert!(
+            result
+                .track_changes
+                .iter()
+                .any(|change| change.key == stage && change.after == -1)
+        );
+        for change in result.track_changes {
+            facts.tracks.insert(change.key, change.after);
+        }
+        let mut request = facts.input(&npc, word, 0);
+        request.level = level;
+        request.now_epoch_seconds += 3600;
+        request.level -= 1;
+        let cooldown = catalogue
+            .plan(&request)?
+            .ok_or_else(|| NpcRuleError::Invalid("missing cooldown".into()))?;
+        assert!(cooldown.reply[0].contains("19 hours"));
+        request.level += 1;
+        request.now_epoch_seconds += 19 * 3600;
+        assert_eq!(
+            catalogue.plan(&request)?.map(|plan| plan.next_topic),
+            Some(0)
+        );
+        request.now_epoch_seconds += 1;
+        assert_eq!(
+            catalogue.plan(&request)?.map(|plan| plan.next_topic),
+            Some(offer.next_topic)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn spike_pending_selections_and_report_answers_follow_the_conversation() -> Result<(), NpcRuleError>
+{
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let facts = Facts::empty();
+    let talk = |npc, message, topic| {
+        let mut input = facts.input(npc, message, topic);
+        input.level = 25;
+        catalogue
+            .plan(&input)?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing {message}")))
+    };
+    let gnomilly = "oteryn:npc.gnomilly";
+    let first = talk(gnomilly, "pacifiers", 0)?;
+    let second = talk(gnomilly, "kill", first.next_topic)?;
+    let menu = talk(gnomilly, "mission", second.next_topic)?;
+    assert_eq!(menu.next_topic, second.next_topic);
+    let start = talk(gnomilly, "yes", menu.next_topic)?;
+    assert!(
+        start
+            .track_changes
+            .iter()
+            .any(|change| change.key.ends_with("/spike_upper_kill_main") && change.after == 0)
+    );
+    for (npc, word) in [
+        (gnomilly, "release"),
+        (gnomilly, "tracking"),
+        ("oteryn:npc.gnombold", "nests"),
+        ("oteryn:npc.gnomargery", "delivery"),
+        ("oteryn:npc.gnomargery", "temperature"),
+    ] {
+        let prompt = talk(npc, "report killing", 0)?;
+        assert!(prompt.reply[0].contains(word));
+        let result = talk(npc, word, prompt.next_topic)?;
+        assert_eq!(result.reply, ["You have not started that mission."]);
+        assert_eq!(result.next_topic, 0);
+        let invalid = talk(npc, "unrelated", prompt.next_topic)?;
+        assert_eq!(invalid.reply, ["That's not a valid mission name."]);
+        assert_eq!(invalid.next_topic, 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn spike_undercover_counts_each_contact_once_per_server_run() -> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let mut facts = Facts::empty();
+    let stage = "oteryn:quest-progress/quest/u10_20/spike_task_quest/spike_lower_undercover_main";
+    facts.tracks.insert(stage.into(), 0);
+    for (index, npc) in [
+        "oteryn:npc.a_drillworm",
+        "oteryn:npc.a_vulcongra",
+        "oteryn:npc.a_lost_thrower",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut hello = facts.input(npc, "hi", 0);
+        hello.trigger = NpcRuleTrigger::Greet;
+        let report = catalogue
+            .plan(&hello)?
+            .ok_or_else(|| NpcRuleError::Invalid("undercover contact missing".into()))?;
+        assert!(
+            report
+                .track_changes
+                .iter()
+                .any(|change| change.key == stage && change.after == index as i64 + 1)
+        );
+        for change in report.track_changes {
+            facts.tracks.insert(change.key, change.after);
+        }
+        let mut hello = facts.input(npc, "hi", 0);
+        hello.trigger = NpcRuleTrigger::Greet;
+        assert!(catalogue.plan(&hello)?.is_none());
+    }
+    // A later acceptance resets the report counter while keeping the same contacts.
+    facts.tracks.insert(stage.into(), 0);
+    let mut repeat = facts.input("oteryn:npc.a_drillworm", "hi", 0);
+    repeat.trigger = NpcRuleTrigger::Greet;
+    assert!(catalogue.plan(&repeat)?.is_none());
+    for npc in [
+        "oteryn:npc.a_behemoth",
+        "oteryn:npc.a_lost_husher",
+        "oteryn:npc.a_nightmare_scion",
+        "oteryn:npc.a_wyrm",
+    ] {
+        let mut hello = facts.input(npc, "hi", 0);
+        hello.trigger = NpcRuleTrigger::Greet;
+        let report = catalogue
+            .plan(&hello)?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing undercover contact {npc}")))?;
+        assert!(
+            report
+                .track_changes
+                .iter()
+                .any(|c| c.key == stage && c.after == 1)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn dangerous_depths_offers_reset_the_distinct_survey_flags() -> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let prefix = "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/";
+    let npc = "oteryn:npc.gnomus";
+    for (name, counter, source, flags) in [
+        (
+            "measurements",
+            "location_count",
+            "gnome_chart_chest",
+            &[
+                "location_a",
+                "location_b",
+                "location_c",
+                "location_d",
+                "location_e",
+            ][..],
+        ),
+        (
+            "charting",
+            "charting_count",
+            "gnome_chart_paper",
+            &[
+                "old_gate",
+                "lost_ruin",
+                "the_gaze",
+                "outpost",
+                "bastion",
+                "broken_tower",
+            ][..],
+        ),
+    ] {
+        let mut facts = Facts::empty();
+        facts.tracks.insert(format!("{prefix}{name}"), 2);
+        facts
+            .tracks
+            .insert(format!("{prefix}time_task_{name}"), 1_700_000_000);
+        for flag in flags {
+            facts.tracks.insert(format!("{prefix}{flag}"), 1);
+        }
+        let offer = catalogue
+            .plan(&facts.input(npc, name, 0))?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing {name} offer")))?;
+        let mut confirm = facts.input(npc, "yes", offer.next_topic);
+        assert!(catalogue.plan(&confirm)?.is_none());
+        confirm.premium_current = true;
+        confirm.level = 99;
+        assert!(catalogue.plan(&confirm)?.is_none());
+        confirm.level = 100;
+        let accepted = catalogue
+            .plan(&confirm)?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing {name} acceptance")))?;
+        for (key, expected) in [(name, 1), (counter, 0), (source, 1)]
+            .into_iter()
+            .chain(flags.iter().map(|flag| (*flag, 0)))
+        {
+            assert!(
+                accepted.track_changes.iter().any(
+                    |change| change.key == format!("{prefix}{key}") && change.after == expected
+                ),
+                "{key}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn gnomus_charting_bonus_plans_two_separate_jar_outputs() -> Result<(), NpcRuleError> {
+    let catalogue = NpcRuleCatalog::runtime()?;
+    let mut facts = Facts::empty();
+    let prefix = "oteryn:quest-progress/quest/u11_50/dangerous_depths/gnomes/";
+    facts.tracks.insert(format!("{prefix}charting"), 1);
+    facts.tracks.insert(format!("{prefix}charting_count"), 6);
+    let report = catalogue
+        .plan(&facts.input("oteryn:npc.gnomus", "charting", 0))?
+        .ok_or_else(|| NpcRuleError::Invalid("missing charting report".into()))?;
+    assert!(report.track_changes.iter().any(|change| {
+        change.key == format!("{prefix}points") && change.before == 0 && change.after == 2
+    }));
+    let gifts: Vec<_> = report
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            NpcRuleEffect::GiveItem { item, count, .. } => Some((item.as_str(), *count)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(gifts, [("oteryn:item.tibia.i27654", 1); 2]);
+    Ok(())
+}
+
+#[test]
+fn completed_regional_hunts_route_reports_to_the_reward_owner() -> Result<(), NpcRuleError> {
+    let rules = NpcRuleCatalog::runtime()?;
+    let loaded = crate::quest::loader::load_embedded_quest_state("regional-hunt-dialogue")
+        .map_err(|error| NpcRuleError::Invalid(format!("{error:?}")))?;
+    let offered = crate::quest::reward_callbacks::offered_for(loaded.catalogue())
+        .map_err(NpcRuleError::Invalid)?;
+    for (npc, hunt, quota, messages) in [
+        ("oteryn:npc.budrik", "minotaurs", 5000, ["mission", "quest"]),
+        (
+            "oteryn:npc.malor",
+            "blue-djinns",
+            500,
+            ["task", "I finished the task"],
+        ),
+        (
+            "oteryn:npc.gabel",
+            "green-djinns",
+            500,
+            ["task", "I finished the task"],
+        ),
+        (
+            "oteryn:npc.lugri",
+            "necromancers",
+            4000,
+            ["task", "I finished the task"],
+        ),
+    ] {
+        let phase = format!("oteryn:quest-progress/hunting-tasks/{hunt}/phase");
+        let count = format!("oteryn:quest-progress/hunting-tasks/{hunt}/count");
+        let tracks = BTreeMap::from([(phase.clone(), 1), (count.clone(), quota)]);
+        let input = NpcRuleInput {
+            npc,
+            trigger: NpcRuleTrigger::Say,
+            message: "task",
+            player_name: None,
+            topic: 0,
+            tracks: &tracks,
+            inventory: &NpcInventorySnapshot::default(),
+            now_epoch_seconds: 1_700_000_000,
+            calendar_month: 11,
+            premium_current: false,
+            level: 100,
+            vocation: "oteryn:vocation.knight",
+            sex: 0,
+            outfits: &BTreeMap::new(),
+        };
+        let admitted = rules
+            .admitted_for_npc(npc, loaded.catalogue())?
+            .ok_or_else(|| NpcRuleError::Invalid(format!("missing hunt programme: {hunt}")))?;
+        let key = format!("oteryn:quest-reward/hunting-tasks/{hunt}/report");
+        let callback = offered
+            .iter()
+            .find(|callback| callback.key == key)
+            .ok_or(NpcRuleError::Invalid(key))?;
+        assert_eq!(callback.npc, npc);
+        assert_eq!(i32::from(callback.topic), input.topic);
+        assert!(callback.storage.iter().any(|state| {
+            state.track == phase && state.minimum == 1 && state.maximum == 1 && state.set == 2
+        }));
+        assert!(callback.storage.iter().any(|state| {
+            state.track == count
+                && state.minimum == quota
+                && state.maximum == quota
+                && state.preserve
+        }));
+        for message in messages {
+            let input = NpcRuleInput { message, ..input };
+            assert!(
+                admitted.plan_storage(&input)?.is_none(),
+                "{hunt}: {message}"
+            );
+            assert!(callback.matches_keyword(message), "{hunt}: {message}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tarun_program_and_remains_share_loaded_adventurers_guild_tracks() -> Result<(), String> {
+    let catalogue = crate::quest::loader::load_embedded_quest_state("lost-brother")
+        .map_err(|error| format!("{error:?}"))?;
+    let source = NpcRuleCatalog::runtime().map_err(|error| error.to_string())?;
+    let program = source
+        .program("oteryn:quest.adventurers_guild")
+        .ok_or("Tarun runtime program")?;
+    let remains = catalogue
+        .catalogue()
+        .transition("oteryn:quest-callback/the-lost-brother-remains")
+        .ok_or("remains transition")?;
+    assert_eq!(program.document.quest, remains.quest);
+    let track = &remains.effects.first().ok_or("remains track write")?.track;
+    let writes = program
+        .document
+        .rules
+        .iter()
+        .flat_map(|rule| &rule.effects)
+        .filter_map(|effect| match effect {
+            NpcRuleEffect::Set {
+                track: written,
+                value,
+            } if written == track => Some(*value),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(writes, [3, 1]);
     Ok(())
 }
 

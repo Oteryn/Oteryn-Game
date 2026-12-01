@@ -5,7 +5,7 @@ use oteryn_gameplay_quests::quest::hero_of_bounac as quest;
 
 pub(super) enum Step {
     Refused,
-    Dialogue(quest_dialogue::Step),
+    Dialogue(Box<quest_dialogue::Step>),
 }
 
 pub(super) fn prepare(
@@ -83,7 +83,7 @@ pub(super) fn prepare(
             })
         },
     )
-    .map(Step::Dialogue)
+    .map(|step| Step::Dialogue(Box::new(step)))
 }
 
 pub(super) async fn apply(
@@ -96,7 +96,7 @@ pub(super) async fn apply(
     match step {
         Step::Refused => NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
         Step::Dialogue(step) => {
-            quest_dialogue::apply(admission, actor, command, intent, step).await
+            quest_dialogue::apply(admission, actor, command, intent, *step).await
         }
     }
 }

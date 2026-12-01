@@ -1,4 +1,5 @@
 //! Source parties are the players standing on the exact staging tiles, not a social-party id.
+use super::super::grizzly_kills::KosheiVisitClaim;
 use super::*;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
@@ -8,8 +9,10 @@ use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterDefenders, StagedQuestEncounter,
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
 use oteryn_gameplay_quests::quest::world_callbacks::ActorRelativeSpawn;
 use oteryn_gameplay_quests::quest::world_callbacks::{ClearedEncounterWave, EncounterDeployment};
+use std::sync::Arc;
 
 struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
@@ -30,6 +33,15 @@ pub(super) struct StagedSourceBoss<'owner> {
 }
 
 impl StagedSourceBoss<'_> {
+    pub(super) fn reserve_native(
+        self,
+    ) -> Result<
+        oteryn_gameplay_entities::carrier::encounter_access::ReservedQuestEncounter,
+        oteryn_gameplay_entities::CarrierError,
+    > {
+        self.native.reserve()
+    }
+
     pub(super) fn participant_positions(
         &self,
     ) -> &[(ExactActorRef, GameSessionId, MovementPositionSnapshot)] {
@@ -52,10 +64,51 @@ pub(in crate::gameplay_transport) fn room_contains(
         && (i32::from(encounter.room_min.y)..=i32::from(encounter.room_max.y)).contains(&at.y)
 }
 
+tokio::task_local! {
+    pub(super) static STEP_ORIGIN: Option<MovementLocalPosition>;
+}
+
+struct RoomReturn {
+    due: u64,
+    exit: MovementLocalPosition,
+    scope: (
+        crate::foundation::RuntimeScopeRefV1,
+        crate::foundation::ScopeOwnershipGeneration,
+    ),
+}
+
+pub(super) fn koshei_defender(
+    runtime: &ChannelRuntimeV1,
+    encounter: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
+    census: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+) -> Result<ExactActorRef, UseDisposition> {
+    let [monster] = encounter.monsters.as_slice() else {
+        return Err(UseDisposition::Rejected);
+    };
+    let mut defenders = census.iter().filter_map(|(actor, pos, session)| {
+        (session.is_none()
+            && room_contains(encounter, pos.position())
+            && runtime.matches_live_creature_identity(*actor, monster.creature.as_bytes())
+            && runtime.creature_spawn_cell(*actor) == Some(local(monster.position)))
+        .then_some(*actor)
+    });
+    let defender = defenders.next().ok_or(UseDisposition::Occupied)?;
+    if defenders.next().is_some() {
+        return Err(UseDisposition::Occupied);
+    }
+    Ok(defender)
+}
+
 pub(super) struct EncounterVisit {
+    room_return: Option<RoomReturn>,
     room: oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
+    native_claim: Option<Arc<KosheiVisitClaim>>,
     recovery: Option<VisitRecovery>,
     lease: Option<RoomLease>,
     follow_up: Option<ClearedEncounterWave>,
@@ -78,7 +131,10 @@ struct VisitRecovery {
 impl EncounterVisit {
     pub(super) fn next_due_us(&self) -> Option<u64> {
         self.deadline
-            .or_else(|| self.lease.as_ref().map(|lease| lease.deadline))
+            .into_iter()
+            .chain(self.lease.as_ref().map(|lease| lease.deadline))
+            .chain(self.room_return.as_ref().map(|timer| timer.due))
+            .min()
     }
 
     pub(super) fn recovery_due_us(&self) -> Option<u64> {
@@ -108,11 +164,50 @@ impl EncounterVisit {
                 && lease.scope == runtime.encounter_owner_scope()
                 && lease.content == runtime.content_pin().server_artifact_digest();
         }
-        self.deadline.is_some()
-            || self
-                .creatures
-                .iter()
-                .any(|actor| runtime.contains_live_creature(*actor))
+        self.native_claim
+            .as_ref()
+            .is_none_or(|claim| claim.holds(runtime))
+            && (self.room_return.is_some()
+                || self.deadline.is_some()
+                || self
+                    .creatures
+                    .iter()
+                    .any(|actor| runtime.contains_live_creature(*actor)))
+    }
+}
+
+impl PendingCallbacks {
+    /// Called after the fenced temple placement and the matching vitals refill.
+    /// A defender already killed keeps its existing settlement.
+    pub(in crate::gameplay_transport) fn retire_respawned_koshei_visit(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        self.retire_koshei_visit(runtime, actor, session, None);
+    }
+
+    pub(in crate::gameplay_transport) fn retire_koshei_visit(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        moved_to: Option<MovementLocalPosition>,
+    ) {
+        let visits = self
+            .encounters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for visit in visits.iter() {
+            if let Some(claim) = &visit.native_claim
+                && visit.participants.contains(&(actor, session))
+                && moved_to.is_none_or(|at| !room_contains(&visit.room, at))
+                && visit.active(runtime, 0)
+            {
+                claim.retire(runtime, actor, session);
+            }
+        }
     }
 }
 
@@ -432,7 +527,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         position: MovementLocalPosition,
     ) -> bool {
         if self.states.grizzly_boss.has_pending(session)
-            || self.states.quest_callbacks.ground_arrivals.lock().map_or(true, |arrivals| arrivals.contains_key(&session))
+            || self
+                .states
+                .quest_callbacks
+                .ground_arrivals
+                .lock()
+                .map_or(true, |arrivals| arrivals.contains_key(&session))
         {
             return true;
         }
@@ -851,7 +951,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 content,
                 kind,
                 count,
-                move |previous| native.retains_creature(previous),
+                move |previous| std::future::ready(native.retains_creature(previous)),
             )
             .await;
         #[cfg(test)]
@@ -1327,6 +1427,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // The mainland spawn owns Koshei's lifecycle. An authored admission
+        // may bind the live native defender from that exact source cell.
+        let native_koshei = if callback.key == TOMB_ENTRY {
+            let defender = match koshei_defender(runtime, encounter, &census) {
+                Ok(defender) => defender,
+                Err(disposition) => return disposition,
+            };
+            if self
+                .states
+                .quest_callbacks
+                .encounters
+                .lock()
+                .map_or(true, |visits| {
+                    visits.iter().any(|visit| {
+                        visit.creatures.contains(&defender) && visit.active(runtime, now)
+                    })
+                })
+            {
+                return UseDisposition::Occupied;
+            }
+            Some(defender)
+        } else {
+            None
+        };
         let mut monsters = Vec::new();
         let source_forces_spawn = matches!(
             &encounter.phase,
@@ -1354,14 +1478,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .facts
                         .quest_callback_blocked(map.overlay.base(), spawn_cell, false)
             };
-            if !admissible || census.iter().any(|(_, pos, _)| pos.position() == at) {
+            if !admissible
+                || census
+                    .iter()
+                    .any(|(who, pos, _)| pos.position() == at && Some(*who) != native_koshei)
+            {
                 return UseDisposition::Occupied;
             }
-            let Ok(policy) = runtime.companion_policy(&monster.creature) else {
+            if native_koshei.is_some() {
+                continue;
+            }
+            let creature = if monster.alternatives.is_empty() {
+                monster.creature.as_str()
+            } else {
+                let QuestCause::Step(step) = cause else {
+                    return UseDisposition::Rejected;
+                };
+                // The server-owned movement occurrence selects one boss consistently on replay.
+                let choice = oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
+                    *step.game_session_id().as_bytes(),
+                    step.command_id().get(),
+                    *b"PirateBossChoice",
+                    1,
+                    1 + monster.alternatives.len() as u64,
+                );
+                let Some(selected) = choice.and_then(|index| {
+                    std::iter::once(&monster.creature)
+                        .chain(&monster.alternatives)
+                        .nth(index as usize)
+                }) else {
+                    return UseDisposition::Rejected;
+                };
+                selected.as_str()
+            };
+            let Ok(policy) = runtime.companion_policy(creature) else {
                 return UseDisposition::Rejected;
             };
             if encounter.delayed_link_ms().is_none() || index == 0 {
-                monsters.push((monster.creature.as_str(), policy.maximum_health, at));
+                monsters.push((creature, policy.maximum_health, at));
             }
         }
         let mut solo_deadline = if let Some(timing) = solo_timer {
@@ -1409,7 +1563,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         if preflight {
-            let result = if encounter.phase.is_some() {
+            let result = if encounter.phase.is_some() || native_koshei.is_some() {
                 runtime.preflight_quest_encounter_with_phase(proofs, &monsters)
             } else {
                 runtime.preflight_quest_encounter_entry(proofs, &monsters)
@@ -1424,7 +1578,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let scoped_hash = self.quest_catalogue.as_deref().and_then(|catalogue| {
             let bindings = catalogue.authored_bindings()?;
             bindings.quests.iter().find(|quest| quest.stages.iter().any(|stage|
-                matches!(&stage.trigger, oteryn_gameplay_quests::quest::authored_bindings::Trigger::MapUse { callback: source }
+                matches!(&stage.trigger, oteryn_gameplay_quests::quest::authored_bindings::Trigger::MapUse { callback: source } | oteryn_gameplay_quests::quest::authored_bindings::Trigger::StepIn { callback: source }
                     if source.as_ref() == callback))
                 && quest.stages.iter().any(|stage|
                     matches!(&stage.trigger, oteryn_gameplay_quests::quest::authored_bindings::Trigger::Kill { counter }
@@ -1447,8 +1601,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let native_claim = if native_koshei.is_some() {
+            let Some(claim) = KosheiVisitClaim::new(runtime, actor, session) else {
+                return UseDisposition::Rejected;
+            };
+            Some(Arc::new(claim))
+        } else {
+            None
+        };
         let prepared = if let (Some(capture), Some(hash)) = (capture.as_mut(), scoped_hash) {
-            match capture.prepare_encounter(runtime, &callback.key, hash, &party) {
+            match capture.prepare_encounter(
+                runtime,
+                &callback.key,
+                hash,
+                &party,
+                native_claim.clone(),
+            ) {
                 Ok(prepared) => Some(prepared),
                 Err(_) => return UseDisposition::Rejected,
             }
@@ -1487,7 +1655,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut visits = if (phases.is_none() || lease.is_some()) && !monsters.is_empty() {
+        let mut visits = if native_koshei.is_some()
+            || ((phases.is_none() || lease.is_some()) && !monsters.is_empty())
+        {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
@@ -1509,7 +1679,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let capture_required = prepared.is_some();
+        let native_defenders = native_koshei.into_iter().collect::<Vec<_>>();
         let bind = |runtime: &mut ChannelRuntimeV1, actors: &[ExactActorRef]| {
+            let actors = if native_defenders.is_empty() {
+                actors
+            } else {
+                &native_defenders
+            };
             let roster = if capture_required {
                 Some(oteryn_gameplay_entities::carrier::encounter_access::EncounterDefenders::from_admission(
                         party.iter().map(|(actor, _)| *actor).collect(), actors.to_vec(),
@@ -1540,6 +1716,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     roster,
                 })
         };
+        // The timed return belongs to the exact STEP that entered the room.
+        let room_return = if let Some(delay) = encounter.return_after_ms {
+            let Ok(Some(exit)) = STEP_ORIGIN.try_with(|position| *position) else {
+                return UseDisposition::Rejected;
+            };
+            Some(RoomReturn {
+                due: self
+                    .owner_now()
+                    .get()
+                    .saturating_add(u64::from(delay) * 1_000),
+                exit,
+                scope: runtime.encounter_owner_scope(),
+            })
+        } else {
+            None
+        };
         if let Some(staged) = staged_source_boss {
             let native_scope = runtime.encounter_owner_scope();
             let result = if in_place {
@@ -1561,9 +1753,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 players,
                 capture,
                 visit: visits.as_ref().map(|_| EncounterVisit {
+                    room_return: None,
                     room: encounter.clone(),
                     participants: party,
                     creatures: Vec::new(),
+                    native_claim,
                     recovery,
                     lease,
                     follow_up: match deployment {
@@ -1613,9 +1807,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 visit.follow_up.is_some() || visit.recovery.is_some() || visit.active(runtime, now)
             });
             visits.push(EncounterVisit {
+                room_return,
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
+                native_claim,
                 recovery,
                 lease,
                 follow_up: None,
@@ -1647,7 +1843,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.owner_wake.notify_one();
         }
         drop(solo_deadline);
-        if let Some(reservation) = reservation
+        if native_koshei.is_none()
+            && let Some(reservation) = reservation
             && let Err(disposition) = reservation.publish(runtime, actors)
         {
             return disposition;
@@ -1674,6 +1871,65 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|copy| copy.read_tracks(catalogue))
                 .is_some_and(|tracks| objective.active(&tracks))
         })
+    }
+
+    pub(super) fn expire_regional_visits(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        map: &BundleMap,
+    ) {
+        let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
+            return;
+        };
+        let now = self.owner_now().get();
+        visits.retain_mut(|visit| {
+            let Some(timer) = &visit.room_return else {
+                return true;
+            };
+            let scope = runtime.encounter_owner_scope();
+            if timer.scope != scope {
+                return timer.scope.0 != scope.0;
+            }
+            if now < timer.due {
+                return true;
+            }
+            visit.creatures.retain(|actor| {
+                runtime.contains_live_creature(*actor)
+                    && runtime.remove_encounter_actor(*actor).is_err()
+            });
+            let [(actor, _)] = visit.participants.as_slice() else {
+                return !visit.creatures.is_empty();
+            };
+            if let Ok(before) = runtime.read_actor_position(*actor)
+                && room_contains(&visit.room, before.position())
+                && let Ok((session, _)) = runtime.present_player_lease(*actor)
+            {
+                let doors = crate::map::floor::BundleDoors(&map.facts);
+                let Ok(proof) = crate::map::floor::prepare_quest_encounter_ejection(
+                    runtime,
+                    self.movement_cells(),
+                    *actor,
+                    session,
+                    before,
+                    timer.exit,
+                    &doors,
+                ) else {
+                    return true;
+                };
+                let Ok(after) = runtime.commit_source_step(proof) else {
+                    return true;
+                };
+                self.project_encounter_movements(
+                    runtime,
+                    states,
+                    map,
+                    vec![(*actor, session, before)],
+                    vec![after],
+                );
+            }
+            !visit.creatures.is_empty()
+        });
     }
 
     pub(super) fn project_encounter_movements(

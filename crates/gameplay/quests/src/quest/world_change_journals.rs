@@ -348,6 +348,7 @@ fn parse(source: &'static str) -> Result<Document, String> {
                 track: counter.track,
                 gate: counter.gate,
                 maximum: counter.maximum,
+                death_area: None,
                 world_change: counter
                     .world_change
                     .or_else(|| program.reset_gate.as_ref().map(|gate| gate.key)),
@@ -485,6 +486,9 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
                 ) | (
                     "fire_from_the_earth",
                     "oteryn:quest.authored.fire_from_the_earth_mini_world_change"
+                ) | (
+                    "lumberjack",
+                    "oteryn:quest.authored.lumberjack_mini_world_change"
                 ) | ("hive_born", "oteryn:quest.authored.hive_born_world_change")
                     | (
                         "hive_outpost",
@@ -500,6 +504,24 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
                     )
             )
     })
+}
+
+/// Only the two authored NPC callbacks may write this otherwise unavailable donor mission.
+pub fn lumberjack_dialogue(callback: &super::reward_callbacks::RewardCallback) -> bool {
+    callback.quest == "oteryn:quest.authored.lumberjack_mini_world_change"
+        && matches!(
+            callback.key.as_str(),
+            "oteryn:quest-reward/worldchg-m31/lumberjack/chip"
+                | "oteryn:quest-reward/worldchg-m31/lumberjack/report"
+        )
+        && document().is_ok_and(|document| {
+            document
+                .programs
+                .iter()
+                .filter(|p| p.runtime_enabled && p.key == "lumberjack")
+                .flat_map(|p| &p.npc_callbacks)
+                .any(|row| serde_json::to_value(callback).as_ref().ok() == Some(row))
+        })
 }
 
 /// These selected personal recipes are independent of the unavailable donor missions.
@@ -565,6 +587,13 @@ pub(super) fn counters() -> Result<impl Iterator<Item = &'static Counter>, Strin
         .flat_map(|p| p.counters.iter().filter_map(|c| c.compiled.as_ref())))
 }
 
+/// Party counters that need the victim's exact position in their receipt.
+#[must_use]
+pub fn requires_death_position(transition: &str) -> bool {
+    transition.starts_with("oteryn:quest-transition/native-kills/m31/")
+        || super::native_kills::great_dragon_hunt::owns(transition)
+}
+
 pub fn required_spawn_cohort(transition: &str) -> Option<&'static str> {
     document()
         .ok()?
@@ -594,7 +623,10 @@ pub fn counter_reset_gate(transition: &str) -> Option<&'static str> {
 /// Position is captured from the actual dead actor; a player's later position is irrelevant.
 #[must_use]
 pub fn admits_position(transition: &str, position: Option<(u16, u16, i8)>) -> bool {
-    if !transition.starts_with("oteryn:quest-transition/native-kills/m31/") {
+    if super::native_kills::great_dragon_hunt::owns(transition) {
+        return super::native_kills::great_dragon_hunt::admits_position(position);
+    }
+    if !requires_death_position(transition) {
         return true;
     }
     let Ok(document) = document() else {
@@ -811,6 +843,19 @@ pub(super) fn append_journals(entries: &mut Vec<super::log::QuestLogQuest>) -> R
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn great_dragon_hunt_rejects_the_native_middle_lair_dragon_lord() {
+        let transition = "oteryn:quest-transition/native-kills/great-dragon-hunt/dragon_lord";
+        assert!(!super::admits_position(
+            transition,
+            Some((33055, 32676, -7))
+        ));
+        assert!(!super::admits_position(
+            transition,
+            Some((33055, 32676, -8))
+        ));
+    }
+
     #[test]
     fn personal_egress_requires_prior_admission_and_cannot_carry_value() -> Result<(), String> {
         let mut value: serde_json::Value = serde_json::from_str(include_str!(

@@ -46,7 +46,9 @@ pub(in crate::gameplay_transport) fn requires_corpse_provenance(
                 reward_callbacks::load()
                     .unwrap_or_default()
                     .into_iter()
-                    .filter(|callback| callback.quest == isle_of_evil::QUEST && callback.direct_corpse_use())
+                    .filter(|callback| {
+                        callback.quest == isle_of_evil::QUEST && callback.direct_corpse_use()
+                    })
                     .filter_map(|callback| callback.creature_target)
                     .collect()
             })

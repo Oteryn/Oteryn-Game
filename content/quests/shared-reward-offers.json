@@ -122,6 +122,28 @@
       ]
     },
     {
+      "npc": "oteryn:npc.a_sweaty_cyclops",
+      "keywords": [
+        "bast skirt"
+      ],
+      "crystal_keyword": true,
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/friends/program",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Did you bring three bast skirts?"
+      ]
+    },
+    {
       "npc": "oteryn:npc.ajax",
       "keywords": [
         "behemoth fang",
@@ -1156,9 +1178,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1188,9 +1212,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1220,9 +1246,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1252,9 +1280,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1284,9 +1314,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1316,9 +1348,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1348,9 +1382,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1385,9 +1421,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1422,9 +1460,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1459,9 +1499,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1496,9 +1538,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1533,9 +1577,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1570,9 +1616,11 @@
     },
     {
       "npc": "oteryn:npc.cael",
+      "crystal_keyword": true,
       "keywords": [
         "tome",
-        "knowledge"
+        "knowledge",
+        "tomes of knowledge"
       ],
       "topic": 0,
       "any_topic": true,
@@ -1846,6 +1894,92 @@
       ]
     },
     {
+      "npc": "oteryn:npc.chavis",
+      "keywords": [
+        "food"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/to_take_roots/count",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Do you have five roots ready to hand in for a Rathleton vote?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "token",
+        "tokens"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "If you have any {silver} tokens with you, let's have a look! Maybe I can offer you something in exchange."
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "reward_order": "before",
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "information"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "With pleasure. <bows> I trade {token}s. There are several ways to obtain the {token}s I am interested in - killing certain bosses, for example. In exchange for a certain amount of tokens, I can offer you some first-class items."
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "reward_order": "before",
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "talk"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Why, certainly! I'm always up for some small talk. ...",
+        "The weather continues just fine here, don't you think? Just the day for a little walk around the town! ...",
+        "Actually, I haven't been around much yet, but I'm looking forward to exploring the city once I've finished trading {token}s."
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "reward_order": "before",
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "enchant"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "I can enchant {pendulet}, {sleep shawl}, {blister ring}, {theurgic amulet}, {ring of souls}, {spiritthorn ring}, {alicorn ring}, {arcanomancer sigil}, {arboreal ring}, {turtle amulet}, {merudri brooch}, {ethereal ring}, {flamingo amulet of valor}, {flamingo amulet of precision}, {flamingo amulet of destruction}, {flamingo amulet of nature}, {swan amulet of balance}. Which item?"
+      ],
+      "any_topic": true,
+      "reward_order": "before",
+      "msg_contains": true
+    },
+    {
       "npc": "oteryn:npc.cledwyn",
       "keywords": [
         "addon"
@@ -1854,8 +1988,460 @@
       "next_topic": 3,
       "storage": [],
       "reply": [
-        "Will you help me with this task?"
+        "Ah, very good. Now choose your addon: {first} or {second}."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "addon"
+      ],
+      "topic": 1,
+      "next_topic": 3,
+      "storage": [],
+      "reply": [
+        "Ah, very good. Now choose your addon: {first} or {second}."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "alicorn ring"
+      ],
+      "topic": 1,
+      "next_topic": 107,
+      "storage": [],
+      "reply": [
+        "Should I enchant the alicorn ring for 5 silver tokens?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "arboreal ring"
+      ],
+      "topic": 1,
+      "next_topic": 109,
+      "storage": [],
+      "reply": [
+        "Should I enchant the arboreal ring for 5 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "arcanomancer sigil"
+      ],
+      "topic": 1,
+      "next_topic": 108,
+      "storage": [],
+      "reply": [
+        "Should I enchant the arcanomancer sigil for 5 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "blister ring"
+      ],
+      "topic": 1,
+      "next_topic": 103,
+      "storage": [],
+      "reply": [
+        "Should I enchant the blister ring for 2 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "ethereal ring"
+      ],
+      "topic": 1,
+      "next_topic": 112,
+      "storage": [],
+      "reply": [
+        "Should I enchant the ethereal ring for 5 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "flamingo amulet of destruction"
+      ],
+      "topic": 1,
+      "next_topic": 115,
+      "storage": [],
+      "reply": [
+        "Should I enchant the flamingo amulet of destruction for 5 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "flamingo amulet of nature"
+      ],
+      "topic": 1,
+      "next_topic": 116,
+      "storage": [],
+      "reply": [
+        "Should I enchant the flamingo amulet of nature for 5 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "flamingo amulet of precision"
+      ],
+      "topic": 1,
+      "next_topic": 114,
+      "storage": [],
+      "reply": [
+        "Should I enchant the flamingo amulet of precision for 5 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "flamingo amulet of valor"
+      ],
+      "topic": 1,
+      "next_topic": 113,
+      "storage": [],
+      "reply": [
+        "Should I enchant the flamingo amulet of valor for 5 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "merudri brooch"
+      ],
+      "topic": 1,
+      "next_topic": 111,
+      "storage": [],
+      "reply": [
+        "Should I enchant the merudri brooch for 2 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "pendulet"
+      ],
+      "topic": 1,
+      "next_topic": 101,
+      "storage": [],
+      "reply": [
+        "Should I enchant the pendulet for 2 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "ring of souls"
+      ],
+      "topic": 1,
+      "next_topic": 105,
+      "storage": [],
+      "reply": [
+        "Should I enchant the ring of souls for 2 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "sleep shawl"
+      ],
+      "topic": 1,
+      "next_topic": 102,
+      "storage": [],
+      "reply": [
+        "Should I enchant the sleep shawl for 2 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "spiritthorn ring"
+      ],
+      "topic": 1,
+      "next_topic": 106,
+      "storage": [],
+      "reply": [
+        "Should I enchant the spiritthorn ring for 5 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "swan amulet of balance"
+      ],
+      "topic": 1,
+      "next_topic": 117,
+      "storage": [],
+      "reply": [
+        "Should I enchant the swan amulet of balance for 5 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "theurgic amulet"
+      ],
+      "topic": 1,
+      "next_topic": 104,
+      "storage": [],
+      "reply": [
+        "Should I enchant the theurgic amulet for 2 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "turtle amulet"
+      ],
+      "topic": 1,
+      "next_topic": 110,
+      "storage": [],
+      "reply": [
+        "Should I enchant the turtle amulet for 2 silver tokens?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "addon"
+      ],
+      "topic": 3,
+      "next_topic": 3,
+      "storage": [],
+      "reply": [
+        "Ah, very good. Now choose your addon: {first} or {second}."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 102,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 103,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 104,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 105,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 106,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 107,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 108,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 109,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 110,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 111,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 112,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 113,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 114,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 115,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 116,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.cledwyn",
+      "keywords": [
+        "no"
+      ],
+      "topic": 117,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Alright, come back if you have changed your mind."
+      ],
+      "msg_contains": true
     },
     {
       "npc": "oteryn:npc.costello",
@@ -2893,7 +3479,9 @@
       ],
       "reply": [
         "Think carefully, human, for this mission will bring you into real danger. Are you prepared to do us that final favour?"
-      ]
+      ],
+      "msg_contains": true,
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.gabel",
@@ -2914,27 +3502,117 @@
       "requires": [],
       "reply": [
         "Have you found Fa'hradin's lamp and placed it in Malor's personal chambers?"
-      ]
+      ],
+      "msg_contains": true,
+      "any_topic": true
     },
     {
-      "npc": "oteryn:npc.gnomadness",
+      "npc": "oteryn:npc.gnomally",
       "keywords": [
-        "salvage"
+        "equipment"
       ],
       "topic": 0,
-      "next_topic": 11,
-      "storage": [
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Ask me about {minor} or {major} crystal token goods."
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "reward_order": "before",
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "major"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "For major crystal tokens I offer {gill gugel}, {gill coat}, {gill legs}, {spellbook}, {prismatic helmet}, {prismatic armor}, {prismatic legs}, {prismatic boots}, {prismatic shield}, {iron loadstone}, {glow wine}, {basic soil guardian outfit}, {basic crystal warlord outfit}."
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "reward_order": "before",
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "minor"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "For minor crystal tokens I offer {muck}, {mission}, {lamp}, {backpack}, {supply}, {addition to the soil guardian outfit}, {addition to the crystal warlord armor outfit}."
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "reward_order": "before",
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "relations"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "You are not even a recruit of the Bigfoots. Sorry I can't help you."
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "reward_order": "before",
+      "requires": [
         {
-          "track": "oteryn:quest-progress/quest/makeshift_warrior/qualification",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": -1,
+          "maximum": 24
         }
       ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "relations"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [],
+      "any_topic": true,
+      "preserve_topic": false,
+      "reward_order": "before",
+      "source_dialogue": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line",
+          "minimum": 25,
+          "maximum": 2147483647
+        }
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "items"
+      ],
+      "topic": 0,
+      "next_topic": 5,
+      "storage": [],
       "reply": [
-        "Will you help me with this task?"
-      ]
+        "Do you need to buy any mission items?"
+      ],
+      "any_topic": true,
+      "reward_order": "before",
+      "msg_contains": true
     },
     {
       "npc": "oteryn:npc.gnomally",
@@ -2946,7 +3624,8 @@
       "storage": [],
       "reply": [
         "Will you help me with this task?"
-      ]
+      ],
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.gnomally",
@@ -2958,7 +3637,21 @@
       "storage": [],
       "reply": [
         "Will you help me with this task?"
-      ]
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "backpack"
+      ],
+      "topic": 0,
+      "next_topic": 109,
+      "storage": [],
+      "reply": [
+        "Trade 15 minor crystal tokens for backpack?"
+      ],
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.gnomally",
@@ -2970,7 +3663,8 @@
       "storage": [],
       "reply": [
         "Will you help me with this task?"
-      ]
+      ],
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.gnomally",
@@ -2982,7 +3676,190 @@
       "storage": [],
       "reply": [
         "Will you help me with this task?"
-      ]
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "gill coat"
+      ],
+      "topic": 0,
+      "next_topic": 111,
+      "storage": [],
+      "reply": [
+        "Trade 10 major crystal tokens for gill coat?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "gill gugel"
+      ],
+      "topic": 0,
+      "next_topic": 110,
+      "storage": [],
+      "reply": [
+        "Trade 10 major crystal tokens for gill gugel?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "gill legs"
+      ],
+      "topic": 0,
+      "next_topic": 112,
+      "storage": [],
+      "reply": [
+        "Trade 10 major crystal tokens for gill legs?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "glow wine"
+      ],
+      "topic": 0,
+      "next_topic": 120,
+      "storage": [],
+      "reply": [
+        "Trade 20 major crystal tokens for glow wine?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "iron loadstone"
+      ],
+      "topic": 0,
+      "next_topic": 119,
+      "storage": [],
+      "reply": [
+        "Trade 20 major crystal tokens for iron loadstone?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "lamp"
+      ],
+      "topic": 0,
+      "next_topic": 108,
+      "storage": [],
+      "reply": [
+        "Trade 15 minor crystal tokens for lamp?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 107,
+      "storage": [],
+      "reply": [
+        "Trade 10 minor crystal tokens for mission?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "muck"
+      ],
+      "topic": 0,
+      "next_topic": 106,
+      "storage": [],
+      "reply": [
+        "Trade 8 minor crystal tokens for muck?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "prismatic armor"
+      ],
+      "topic": 0,
+      "next_topic": 115,
+      "storage": [],
+      "reply": [
+        "Trade 10 major crystal tokens for prismatic armor?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "prismatic boots"
+      ],
+      "topic": 0,
+      "next_topic": 117,
+      "storage": [],
+      "reply": [
+        "Trade 10 major crystal tokens for prismatic boots?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "prismatic helmet"
+      ],
+      "topic": 0,
+      "next_topic": 114,
+      "storage": [],
+      "reply": [
+        "Trade 10 major crystal tokens for prismatic helmet?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "prismatic legs"
+      ],
+      "topic": 0,
+      "next_topic": 116,
+      "storage": [],
+      "reply": [
+        "Trade 10 major crystal tokens for prismatic legs?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "prismatic shield"
+      ],
+      "topic": 0,
+      "next_topic": 118,
+      "storage": [],
+      "reply": [
+        "Trade 10 major crystal tokens for prismatic shield?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "spellbook"
+      ],
+      "topic": 0,
+      "next_topic": 113,
+      "storage": [],
+      "reply": [
+        "Trade 10 major crystal tokens for spellbook?"
+      ],
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.gnomally",
@@ -2994,6 +3871,1293 @@
       "storage": [],
       "reply": [
         "Will you help me with this task?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Let us see if I have what you need."
+      ],
+      "reward_order": "before",
+      "open_shop": true,
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "reward_order": "before",
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 101,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 102,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 103,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 104,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 105,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 106,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 107,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 108,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 109,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 110,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 111,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 112,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 113,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 114,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 115,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 116,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 117,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 118,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 119,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomally",
+      "keywords": [
+        "no"
+      ],
+      "topic": 120,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As you like."
+      ],
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "report"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Which task are you reporting?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "delivery"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/parcel/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "delivery"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/parcel/progress",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Deliver the four parcels to some of our far away outposts in the caverns."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "keywords": [
+        "kill"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "keywords": [
+        "kill"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/spike/lower/kills",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Just go out to the caves and kill at least seven drillworms."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "temperature"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/temperature/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "temperature"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/temperature/progress",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Use the gnomish temperature measurement device to locate the hottest spot at the lava pools in the cave."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 24,
+      "minimum_level": 80,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "Will you take on the local hunting task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 80,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "deliver",
+        "delivery"
+      ],
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 31,
+      "minimum_level": 80,
+      "failure_reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/parcel/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/parcel/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "Will you deliver supplies to four different gnome outposts?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "deliver",
+        "delivery"
+      ],
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 80,
+      "failure_reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/lower/parcel/progress",
+          "minimum": 1,
+          "maximum": 5,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/lower/parcel/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "temperature"
+      ],
+      "topic": 32,
+      "any_topic": true,
+      "next_topic": 32,
+      "minimum_level": 80,
+      "failure_reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/temperature/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/temperature/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "Will you find the hottest lava pool?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomargery",
+      "crystal_keyword": true,
+      "keywords": [
+        "temperature"
+      ],
+      "topic": 32,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 80,
+      "failure_reply": [
+        "Sorry, you are not on the required minimum level [80]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/temperature/progress",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/temperature/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "report"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Which task are you reporting?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "keywords": [
+        "killing"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/middle/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "keywords": [
+        "killing"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/middle/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/spike/middle/kills",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Just go out to the caves and kill at least seven crystalcrushers."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "nests"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/nests/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "nests"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/nests/progress",
+          "minimum": 1,
+          "maximum": 5,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Step into the transformer and destroy five monster nests."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 24,
+      "minimum_level": 50,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/middle/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/middle/reported_at",
+        "seconds": 72001
+      },
+      "maximum_level": 79,
+      "failure_reply": [
+        "This hunt is for levels 50 through 79."
+      ],
+      "reply": [
+        "Will you take on the local hunting task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 50,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/middle/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/middle/reported_at",
+        "seconds": 72001
+      },
+      "maximum_level": 79,
+      "failure_reply": [
+        "This hunt is for levels 50 through 79."
+      ],
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "nests"
+      ],
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 31,
+      "minimum_level": 50,
+      "maximum_level": 79,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [50-79]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/nests/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/nests/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "Will you use the gnomish transformer and destroy five monster nests?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnombold",
+      "crystal_keyword": true,
+      "keywords": [
+        "nests"
+      ],
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 50,
+      "maximum_level": 79,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [50-79]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/nests/progress",
+          "minimum": 1,
+          "maximum": 9,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/nests/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "report"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Which task are you reporting?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "keywords": [
+        "killing"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/upper/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "keywords": [
+        "killing"
+      ],
+      "crystal_keyword": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/upper/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/spike/upper/kills",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Just go out to the caves and kill at least seven demon skeletons."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "release"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/release/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "release"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/release/progress",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Take the spirit shovel and use it on the graves in the cave system."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "tracking"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/tracking/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "You have not started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "tracking"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/tracking/progress",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Gnowful! Take the tracking device in the caves and locate the residual spirit energy."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 24,
+      "minimum_level": 25,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/upper/phase",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/upper/reported_at",
+        "seconds": 72001
+      },
+      "maximum_level": 49,
+      "failure_reply": [
+        "This hunt is for levels 25 through 49."
+      ],
+      "reply": [
+        "Will you take on the local hunting task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "kill"
+      ],
+      "topic": 24,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 25,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/upper/phase",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/upper/reported_at",
+        "seconds": 72001
+      },
+      "maximum_level": 49,
+      "failure_reply": [
+        "This hunt is for levels 25 through 49."
+      ],
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "release"
+      ],
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 31,
+      "minimum_level": 25,
+      "maximum_level": 49,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/release/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/release/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "Will you release an angry spirit from an ominous mound?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "release"
+      ],
+      "topic": 31,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 25,
+      "maximum_level": 49,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/release/progress",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/release/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "track",
+        "tracking"
+      ],
+      "topic": 32,
+      "any_topic": true,
+      "next_topic": 32,
+      "minimum_level": 25,
+      "maximum_level": 49,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/tracking/progress",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/tracking/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "Will you track the malevolent presence?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnomilly",
+      "crystal_keyword": true,
+      "keywords": [
+        "track",
+        "tracking"
+      ],
+      "topic": 32,
+      "any_topic": true,
+      "next_topic": 0,
+      "minimum_level": 25,
+      "maximum_level": 49,
+      "failure_reply": [
+        "Sorry, you are not on the required range of levels [25-49]."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/spike/tracking/progress",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "cooldown": {
+        "track": "oteryn:quest-progress/spike/tracking/reported_at",
+        "seconds": 72001
+      },
+      "reply": [
+        "You have already started that mission."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
+      "keywords": [
+        "reward"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Your Spike fame makes you eligible for outfit rewards. Ask if you are worthy."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
+      "keywords": [
+        "worthy"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 20,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/constants/spike_fame_points",
+          "minimum": 100,
+          "maximum": 2147483647
+        }
+      ],
+      "reply": [
+        "The basic outfit costs 1,000 gold. The first addon costs 2,000 and the second costs 3,000."
+      ],
+      "failure_reply": [
+        "You need at least 100 Spike fame."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
+      "keywords": [
+        "basic"
+      ],
+      "topic": 20,
+      "next_topic": 21,
+      "storage": [],
+      "minimum_level": 25,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/constants/spike_fame_points",
+          "minimum": 100,
+          "maximum": 2147483647
+        }
+      ],
+      "reply": [
+        "Buy the basic outfit reward for 1,000 gold? This also costs 100 Spike fame."
+      ],
+      "failure_reply": [
+        "You need more experience or Spike fame."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
+      "keywords": [
+        "first"
+      ],
+      "topic": 20,
+      "next_topic": 22,
+      "storage": [],
+      "minimum_level": 50,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/constants/spike_fame_points",
+          "minimum": 100,
+          "maximum": 2147483647
+        }
+      ],
+      "reply": [
+        "Buy the first outfit reward for 2,000 gold? This also costs 100 Spike fame."
+      ],
+      "failure_reply": [
+        "You need more experience or Spike fame."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.gnommander",
+      "crystal_keyword": true,
+      "keywords": [
+        "second"
+      ],
+      "topic": 20,
+      "next_topic": 23,
+      "storage": [],
+      "minimum_level": 80,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_20/spike_task_quest/constants/spike_fame_points",
+          "minimum": 100,
+          "maximum": 2147483647
+        }
+      ],
+      "reply": [
+        "Buy the second outfit reward for 3,000 gold? This also costs 100 Spike fame."
+      ],
+      "failure_reply": [
+        "You need more experience or Spike fame."
       ]
     },
     {
@@ -3983,7 +6147,34 @@
         "{Dragon Goblet}, {Draken Doll}, {Emblem}, {Encyclopedia}, {Friendship Amulet}, {Frozen Heart}, {Golden Falcon}, {Golden Newspaper}",
         "{Goromaphone}, {Hand Puppets}, {Imortus}, {Jade Amulet}, {Key of Numerous Locks}, {Little Adventurer Doll}, {Loremaster Doll}, {Lucky Clover Amulet}",
         "{Mathmaster Shield}, {Medusa Skull}, {Music Box}, {Noble Sword}, {Norseman Doll}, {Old Radio}, {Orc's Jaw Shredder}, {Phoenix Statue}",
-        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}"
+        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}, {Love Elixir}, {Chaos Critical Dice}"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "souvenir"
+      ],
+      "topic": 0,
+      "next_topic": 101,
+      "storage": [],
+      "reply": [
+        "Souvenirs cost 20 silver raid tokens each. Which one do you want?",
+        "{abacus}, {assassin doll}, {bag of oriental spices}, {bookworm doll}, {citizen doll}, {crimson doll}, {doll of durin the almighty}, {dragon eye}, {dragon goblet}",
+        "{draken doll}, {emblem}, {encyclopedia}, {friendship amulet}, {frozen heart}, {golden falcon}, {golden newspaper}, {goromaphone}, {hand puppets}",
+        "{imortus}, {jade amulet}, {key of numerous locks}, {little adventurer doll}, {loremaster doll}, {lucky clover amulet}, {mathmaster shield}, {medusa skull}, {music box}",
+        "{noble sword}, {norseman doll}, {old radio}, {orc's jaw shredder}, {phoenix statue}, {pigeon trophy}, {shield of destiny}, {shield of endless search}, {the mexcalibur}",
+        "{tibiora's box}, {love elixir}, {chaos critical dice}"
+      ],
+      "any_topic": true,
+      "reward_order": "before",
+      "msg_contains": true,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2
+        }
       ]
     },
     {
@@ -4470,6 +6661,8 @@
         "legs",
         "crown legs"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 5,
       "storage": [
@@ -4490,6 +6683,8 @@
         "mail",
         "dragon scale mail"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 4,
       "storage": [
@@ -4510,6 +6705,8 @@
         "outfit",
         "addon"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 1,
       "storage": [
@@ -4536,6 +6733,8 @@
         "ring",
         "ring of the sky"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 6,
       "storage": [
@@ -4556,6 +6755,8 @@
         "shield",
         "medusa shield"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 3,
       "storage": [
@@ -4575,6 +6776,8 @@
       "keywords": [
         "yes"
       ],
+      "msg_contains": true,
+      "any_topic": false,
       "topic": 1,
       "next_topic": 2,
       "storage": [
@@ -4590,6 +6793,15 @@
           "maximum": 1,
           "set": 1
         }
+      ],
+      "exclude_keywords": [
+        "outfit",
+        "addon",
+        "shield",
+        "mail",
+        "legs",
+        "ring",
+        "task"
       ],
       "reply": [
         "Are you willing to prove your loyalty through these sacrifices?"
@@ -4755,7 +6967,9 @@
       ],
       "reply": [
         "But think carefully, human, for this mission will bring you close to certain death. Are you prepared to embark on this mission?"
-      ]
+      ],
+      "msg_contains": true,
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.malor",
@@ -4776,7 +6990,9 @@
       "requires": [],
       "reply": [
         "Have you found Fa'hradin's lamp and placed it in Malor's personal chambers?"
-      ]
+      ],
+      "msg_contains": true,
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.miraia",
@@ -6254,6 +8470,351 @@
       ]
     },
     {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "ancient bonelord santa"
+      ],
+      "topic": 0,
+      "next_topic": 126,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for ancient bonelord santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "arbaziloth santa"
+      ],
+      "topic": 0,
+      "next_topic": 125,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for arbaziloth santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "christmas cookie tray"
+      ],
+      "topic": 0,
+      "next_topic": 102,
+      "storage": [],
+      "reply": [
+        "Would you exchange 1 Christmas token for christmas cookie tray?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "draccoon santa"
+      ],
+      "topic": 0,
+      "next_topic": 124,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for draccoon santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "ferumbras' teddy santa"
+      ],
+      "topic": 0,
+      "next_topic": 117,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for ferumbras' teddy santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "frazzlemaw santa"
+      ],
+      "topic": 0,
+      "next_topic": 111,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for frazzlemaw santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "gingerbread recipe"
+      ],
+      "topic": 0,
+      "next_topic": 103,
+      "storage": [],
+      "reply": [
+        "Would you exchange 10 Christmas tokens for gingerbread recipe?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "gingerbreadman"
+      ],
+      "topic": 0,
+      "next_topic": 101,
+      "storage": [],
+      "reply": [
+        "Would you exchange 1 Christmas token for gingerbreadman?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "jewel case"
+      ],
+      "topic": 0,
+      "next_topic": 104,
+      "storage": [],
+      "reply": [
+        "Would you exchange 25 Christmas tokens for jewel case?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "leaf golem santa"
+      ],
+      "topic": 0,
+      "next_topic": 112,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for leaf golem santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "maxxen santa"
+      ],
+      "topic": 0,
+      "next_topic": 115,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for maxxen santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "nightmare beast santa"
+      ],
+      "topic": 0,
+      "next_topic": 118,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for nightmare beast santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "offers"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "I have these offers:",
+        "{gingerbreadman}, {christmas cookie tray}, {gingerbread recipe}, {jewel case}, {santa hat}, {santa backpack}, {snow flake tapestry}, {santa doll}",
+        "{snowman doll}, {snow globe}, {frazzlemaw santa}, {leaf golem santa}, {santa music box}, {santa teddy}, {maxxen santa}, {present bag}",
+        "{ferumbras' teddy santa}, {nightmare beast santa}, {orclops santa}, {raccoon santa}, {santa fox}, {santa leech}, {santa ahau}, {draccoon santa}",
+        "{arbaziloth santa}, {ancient bonelord santa}"
+      ],
+      "any_topic": true,
+      "preserve_topic": true,
+      "reward_order": "alongside",
+      "msg_contains": true
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "orclops santa"
+      ],
+      "topic": 0,
+      "next_topic": 119,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for orclops santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "present bag"
+      ],
+      "topic": 0,
+      "next_topic": 116,
+      "storage": [],
+      "reply": [
+        "Would you exchange a present bag for one Christmas token?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "raccoon santa"
+      ],
+      "topic": 0,
+      "next_topic": 120,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for raccoon santa?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "santa ahau"
+      ],
+      "topic": 0,
+      "next_topic": 123,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for santa ahau?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "santa backpack"
+      ],
+      "topic": 0,
+      "next_topic": 106,
+      "storage": [],
+      "reply": [
+        "Would you exchange 75 Christmas tokens for santa backpack?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "santa doll"
+      ],
+      "topic": 0,
+      "next_topic": 108,
+      "storage": [],
+      "reply": [
+        "Would you exchange 100 Christmas tokens for santa doll?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "santa fox"
+      ],
+      "topic": 0,
+      "next_topic": 121,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for santa fox?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "santa hat"
+      ],
+      "topic": 0,
+      "next_topic": 105,
+      "storage": [],
+      "reply": [
+        "Would you exchange 50 Christmas tokens for santa hat?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "santa leech"
+      ],
+      "topic": 0,
+      "next_topic": 122,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for santa leech?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "santa music box"
+      ],
+      "topic": 0,
+      "next_topic": 113,
+      "storage": [],
+      "reply": [
+        "Would you exchange 250 Christmas tokens for santa music box?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "santa teddy"
+      ],
+      "topic": 0,
+      "next_topic": 114,
+      "storage": [],
+      "reply": [
+        "Would you exchange 500 Christmas tokens for santa teddy?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "snow flake tapestry"
+      ],
+      "topic": 0,
+      "next_topic": 107,
+      "storage": [],
+      "reply": [
+        "Would you exchange 75 Christmas tokens for snow flake tapestry?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "snow globe"
+      ],
+      "topic": 0,
+      "next_topic": 110,
+      "storage": [],
+      "reply": [
+        "Would you exchange 150 Christmas tokens for snow globe?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "snowman doll"
+      ],
+      "topic": 0,
+      "next_topic": 109,
+      "storage": [],
+      "reply": [
+        "Would you exchange 150 Christmas tokens for snowman doll?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ruprecht",
+      "keywords": [
+        "token"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Ask me for {offers} to spend Christmas tokens or bring me a {present bag}."
+      ],
+      "msg_contains": true
+    },
+    {
       "npc": "oteryn:npc.sam",
       "keywords": [
         "old backpack",
@@ -6362,6 +8923,20 @@
       ],
       "reply": [
         "Will you help me with this task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.shirith",
+      "crystal_keyword": true,
+      "keywords": [
+        "key"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Do you want to buy a key for 50 gold?"
       ]
     },
     {
@@ -6547,6 +9122,169 @@
       ],
       "reply": [
         "Will you retrieve my favourite staff?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.skjaar",
+      "keywords": [
+        "key"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "I will give the key to the crypt only to the closest followers of my master. Would you like me to test you?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.skjaar",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [],
+      "reply": [
+        "Before we start I must ask you for a small donation of 1000 gold coins. Are you willing to pay 1000 gold coins for the test?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.skjaar",
+      "keywords": [
+        "redips"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [],
+      "reply": [
+        "Perhaps you knew him after all. Tell me - how many fingers did he have when he died?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.skjaar",
+      "keywords": [
+        "7"
+      ],
+      "topic": 4,
+      "next_topic": 5,
+      "storage": [],
+      "reply": [
+        "Also true. But can you also tell me the colour of the deamons in which master specialized?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.skjaar",
+      "keywords": [
+        "black"
+      ],
+      "topic": 5,
+      "next_topic": 6,
+      "storage": [],
+      "reply": [
+        "It seems you are worthy after all. Do you want the key to the crypt?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sven",
+      "keywords": [
+        "barbarian",
+        "barbarians"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ask me about the test to become a barbarian."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sven",
+      "keywords": [
+        "mead",
+        "barbarian mead"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Did you bring a honeycomb for the mead?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sven",
+      "keywords": [
+        "test"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Are you willing to take the barbarian test?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sven",
+      "keywords": [
+        "test"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Are you willing to take the barbarian test?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sven",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
+          "minimum": -1,
+          "maximum": -1,
+          "set": -1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Can you take ten sips of our mead without passing out?"
       ]
     },
     {
@@ -6940,6 +9678,8 @@
       "keywords": [
         "addon"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 9,
       "storage": [
@@ -6960,6 +9700,8 @@
         "orchid",
         "holy orchid"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 11,
       "storage": [
@@ -6979,6 +9721,8 @@
       "keywords": [
         "yes"
       ],
+      "msg_contains": true,
+      "any_topic": false,
       "topic": 9,
       "next_topic": 10,
       "storage": [
@@ -6988,6 +9732,12 @@
           "maximum": 5,
           "set": 6
         }
+      ],
+      "exclude_keywords": [
+        "seventh seal",
+        "spectral dress",
+        "addon",
+        "orchid"
       ],
       "reply": [
         "Could you please bring me 50 holy orchids?"
@@ -7666,6 +10416,7 @@
     },
     {
       "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
       "keywords": [
         "mission"
       ],
@@ -7683,6 +10434,287 @@
       ],
       "reply": [
         "Have you found the way which will lead us to the great gate?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you work for the resistance?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Did you find the enemy plans?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you investigate the Temple of Equilibrium?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you scout the enemy camp for food, weapons, and soldiers?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 7,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Can you disrupt their food supply?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 10,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Can you find a route north to the great gate?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "poison",
+        "poizzon"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The emperor spreads corruption through those bound to him."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "symbols",
+        "strange symbols"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 11,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 12,
+          "maximum": 12,
+          "set": 12,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/strange_symbols",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The symbols form a riddle. Will you try the levers?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "symbols",
+        "strange symbols"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 11,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/strange_symbols",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The symbols form a riddle. Will you try the levers?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "any_topic": false,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Find the enemy plans in the outpost beyond the mountains. Will you go?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "any_topic": false,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Will you give me the map?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "crystal_keyword": true,
+      "keywords": [
+        "yes"
+      ],
+      "topic": 7,
+      "any_topic": false,
+      "next_topic": 8,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Take a flask from the storeroom. Will you go to the rice fields?"
       ]
     },
     {

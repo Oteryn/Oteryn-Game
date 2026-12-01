@@ -215,17 +215,8 @@ async fn claim_material(
     .await?;
     let corpse = ItemKey::Instance(*corpse.as_bytes());
     if creature == "oteryn:creature.heoni" {
-    let recover = true;
-    let original = if recover {
-        admitted.continuity.next_command_id
-    } else {
-        command + 1
-    };
-    let mut delivery = if recover {
-        Some(hold_corpse_use(owner, admitted)?)
-    } else {
-        None
-    };
+        let original = admitted.continuity.next_command_id;
+        let mut delivery = Some(hold_corpse_use(owner, admitted)?);
     for (offset, expected) in [
         (1, UseDisposition::Committed),
         (1, UseDisposition::Committed),

@@ -159,7 +159,7 @@ mod tests {
                 .any(|pin| Some(pin.hash) != catalogue.definition_hash(&callback.quest))
         );
         for (key, stage, next) in [
-            ("liquid-black-coordinates", 1, 2),
+            ("authored-liquid-black-coordinates", 1, 2),
             ("liquid-black-spectulus-chair", 2, 3),
             ("liquid-black-shortcut", 4, 5),
             ("liquid-black-shortcut-east", 4, 5),

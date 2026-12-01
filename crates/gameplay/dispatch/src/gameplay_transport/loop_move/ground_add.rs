@@ -7,6 +7,7 @@ use crate::durability::{
 use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, ground_add};
 
+#[derive(Clone, Copy)]
 struct Recipient {
     actor: ExactActorRef,
     session: crate::foundation::GameSessionId,
@@ -145,13 +146,20 @@ pub(super) async fn commit(
                 && runtime.read_actor_position(occupant.actor) == Ok(occupant.at)
                 && runtime.bound_attacker_lease(occupant.actor, occupant.session) == Ok(lease)
                 && runtime.content_pin().frame_binding_digest() == frame
-                && prepare(admission, map, &runtime, &states, &occupant, rule.destination).is_ok()
+                && prepare(
+                    admission,
+                    map,
+                    &runtime,
+                    &states,
+                    &occupant,
+                    rule.destination,
+                )
+                .is_ok()
         })
     };
     let reset_epoch = admission.reset_epoch.try_into().ok()?;
-    let commit = || admission
-        .root
-        .commit_item_loop_ground_add(
+    let commit = || {
+        admission.root.commit_item_loop_ground_add(
             permit,
             admission.character,
             admission.holder,
@@ -168,7 +176,8 @@ pub(super) async fn commit(
                 recipient: recipient.clone(),
             },
             check,
-        );
+        )
+    };
     let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
     let result = budget.retry_durability("coal_basin_move", commit).await;
     let result = if matches!(result, Err(DurabilityError::CommitOutcomeUnknown)) {

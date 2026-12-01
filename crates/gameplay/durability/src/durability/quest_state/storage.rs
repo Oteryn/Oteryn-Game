@@ -1,6 +1,59 @@
 use super::super::db::commit_semantic_read;
 use super::*;
 
+pub(super) fn bind_world_context(
+    binding: &mut [u8; 33],
+    context: &super::super::quest_world_callback::QuestWorldToolContext,
+    callback: Option<&oteryn_gameplay_quests::quest::world_callbacks::Callback>,
+) -> Result<()> {
+    let bytes = serde_json::to_vec(&(context, callback))
+        .map_err(|_| CharacterProgressionError::InvalidInput)?;
+    let digest = Sha256::new()
+        .chain_update(*binding)
+        .chain_update(bytes)
+        .finalize();
+    binding[1..].copy_from_slice(&digest);
+    Ok(())
+}
+
+/// A later visit on another server replaces the live track value. Each fenced
+/// visit also retains its run marker at the same index as its key in the receipt.
+pub(super) async fn restore_spike_visits(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    tracks: &mut BTreeMap<String, i64>,
+) -> StoredResult<()> {
+    use oteryn_gameplay_quests::quest::spike_visits::{is_visit, run_marker};
+
+    let marker = run_marker();
+    let candidates: Vec<&str> = tracks
+        .iter()
+        .filter(|(key, value)| **value > 1 && **value != marker && is_visit(key))
+        .map(|(key, _)| key.as_str())
+        .collect();
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    let visited = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT visit.site
+         FROM game_character_quest_receipts r
+         CROSS JOIN LATERAL unnest(r.track_keys, r.values_after) AS visit(site, marker)
+         WHERE r.character_id = encode($1,'hex')::uuid
+           AND r.quest_key = 'oteryn:quest.spike_task'
+           AND $3 = ANY(r.values_after)
+           AND visit.site = ANY($2::text[]) AND visit.marker = $3",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(candidates)
+    .bind(marker)
+    .fetch_all(&mut **tx)
+    .await?;
+    for key in visited {
+        tracks.insert(key, marker);
+    }
+    Ok(())
+}
+
 impl DurabilityRoot {
     /// A memorial reads durable quest completions in its own world.
     pub async fn quest_memorial_names(
@@ -41,12 +94,64 @@ impl DurabilityRoot {
 
     /// Historical carried USE is answered by an immutable selected-tool proof and
     /// its exact ingress, without reacquiring gameplay authority.
+    /// Time used by quest SET_NOW and elapsed predicates, including the fixture override.
+    pub async fn quest_clock_seconds(&self) -> std::result::Result<i64, DurabilityError> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(clock) = self.quest_test_clock_handle() {
+            let now = clock.load(std::sync::atomic::Ordering::Acquire);
+            if now >= 0 {
+                return Ok(now);
+            }
+        }
+        self.try_issue_semantic_pass()?
+            .run(|holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+                        .fetch_one(&mut *tx)
+                        .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(now)
+                })
+            })
+            .await
+    }
+
+    /// Historical carried USE is answered only by the immutable consumed-instance
+    /// proof and its exact ingress; this never reacquires gameplay authority.
     pub async fn reconcile_quest_carried_use(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character: CharacterId,
         command: CommandRef,
         intent: Vec<u8>,
+    ) -> Result<Option<bool>> {
+        self.read_quest_tool_receipt(authority, character, command, intent, None)
+            .await
+    }
+
+    /// Wait for the original ground USE writer before interpreting an absent tool receipt.
+    pub async fn reconcile_quest_ground_use(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        request: QuestTransitionRequest,
+        intent: Vec<u8>,
+    ) -> Result<Option<bool>> {
+        let QuestCause::Use(command) = request.cause else {
+            return Err(CharacterProgressionError::InvalidInput);
+        };
+        self.read_quest_tool_receipt(authority, character, command, intent, Some(request))
+            .await
+    }
+
+    async fn read_quest_tool_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        command: CommandRef,
+        intent: Vec<u8>,
+        request: Option<QuestTransitionRequest>,
     ) -> Result<Option<bool>> {
         let recovery = authority
             .record_for(self)
@@ -97,7 +202,17 @@ impl DurabilityRoot {
                 LIMIT 2"#)
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {
-                []=>None,
+                [] => sqlx::query_scalar(
+                    "SELECT detector_intent = $4 FROM game_quest_reward_sources
+                      WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid
+                        AND cause_ordinal=$3::text::numeric AND retained_detector IS NOT NULL",
+                )
+                .bind(character.as_bytes().as_slice())
+                .bind(command.game_session_id().as_bytes().as_slice())
+                .bind(command.command_id().get().to_string())
+                .bind(&intent)
+                .fetch_optional(&mut *tx)
+                .await?,
                 [row]=>{
                     if let Some(stored) = row.try_get::<Option<Vec<u8>>, _>("ingress")? {
                         Some(stored == intent)
@@ -121,10 +236,38 @@ impl DurabilityRoot {
                 },
                 _=>return Err(DurabilityError::InvalidStoredState),
             };
+            if answer.is_none() && let Some(request) = &request
+                && load_receipt(&mut tx, character, request).await?.is_some()
+            {
+                return Err(DurabilityError::InvalidStoredState);
+            }
             commit_semantic_read(tx,deadline).await?;
             Ok(Ok(answer))
         })).await?
     }
+    /// A cancelled sundial USE may only recover its original receipt; creating a
+    /// new admission requires the Channel reservation on the staged player and boss.
+    pub async fn reconcile_tomb_entry(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character: CharacterId,
+        command: CommandRef,
+        callback: &oteryn_gameplay_quests::quest::world_callbacks::Callback,
+        context: &super::super::quest_world_callback::QuestWorldToolContext,
+    ) -> Result<Option<CommittedQuestTransition>> {
+        if callback.key != oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
+        let request = QuestTransitionRequest {
+            transition_key: callback.key.clone(),
+            cause: QuestCause::Use(command),
+        };
+        let mut binding = request_binding(character, &request);
+        bind_world_context(&mut binding, context, Some(callback))?;
+        self.reconcile_quest_binding(authority, character, request, binding)
+            .await
+    }
+
     /// Resolve an ambiguous quest commit by its receipt key. This proves only what committed and
     /// never reacquires gameplay authority.
     pub async fn reconcile_character_quest_transition(
@@ -237,6 +380,10 @@ impl DurabilityRoot {
                     .bind(id)
                     .fetch_optional(&mut *tx)
                     .await?;
+                    let pirate_repeat_reported = sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid
+                         AND quest_key='oteryn:quest.killing_in_the_name_of_quest' AND transition_key=$2)",
+                    ).bind(id).bind(PIRATE_REPEAT_REPORT).fetch_one(&mut *tx).await?;
                     let bound = |limit: usize| i64::try_from(limit + 1).unwrap_or(i64::MAX);
                     let over = |rows: &[sqlx::postgres::PgRow], limit: usize| rows.len() > limit;
                     let tracks = sqlx::query(
@@ -365,7 +512,6 @@ impl DurabilityRoot {
                     ).bind(id).bind(oteryn_gameplay_quests::quest::carried_demand::DEMONS_LULLABY.quest)
                         .fetch_optional(&mut *tx).await?;
                     let arena_journal = super::super::arena_match::journal::read(&mut tx, character).await?;
-                    commit_semantic_read(tx, deadline).await?;
                     if over(&tracks, QUESTSTATE0_RL_01.min(QUESTSTATE0_RL_08_TRACKS))
                         || over(&states, QUESTSTATE0_RL_05.min(QUESTSTATE0_RL_08_STATES))
                         || over(&counter_progress, counter_progress_limit)
@@ -377,6 +523,7 @@ impl DurabilityRoot {
                         return Err(DurabilityError::InvalidStoredState);
                     }
                     let mut copy = QuestStateCopy {
+                        pirate_repeat_reported,
                         character_revision: root
                             .as_ref()
                             .map(|row| {
@@ -394,6 +541,8 @@ impl DurabilityRoot {
                         copy.tracks
                             .insert(row.try_get("track_key")?, row.try_get("value")?);
                     }
+                    restore_spike_visits(&mut tx, character, &mut copy.tracks).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     if let Some((count, returned)) = progress {
                         copy.tracks.insert(
                             oteryn_gameplay_quests::quest::carried_demand::LULLABY_TRACK.into(),
@@ -683,6 +832,7 @@ pub(super) fn decode_receipt(
         _ => return Err(DurabilityError::InvalidStoredState),
     };
     Ok(CommittedQuestTransition {
+        hoard_reward: row.try_get("hoard_reward")?,
         reward_roll: row.try_get("reward_roll")?,
         character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
             .map_err(invalid)?,
@@ -717,6 +867,10 @@ pub(super) fn decode_receipt(
 
 /// The production session copy (QUEST-STATE-0 §7).
 impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
+    fn pirate_repeat_reported(&self) -> bool {
+        self.pirate_repeat_reported
+    }
+
     fn track_value(&self, track: &str) -> Option<i64> {
         for (quest, defaults) in &self.save_restart_defaults {
             if let Some(initial) = defaults.get(track) {
@@ -808,6 +962,59 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
 mod tests {
     use super::*;
     use oteryn_gameplay_quests::quest::log::QuestLogFacts;
+
+    #[test]
+    fn spike_visits_survive_another_process_crediting_the_same_site()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_quests::quest::spike_visits::run_marker;
+        use sqlx::Connection;
+
+        let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+            return Ok(());
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let mut conn = sqlx::PgConnection::connect(&admin).await?;
+                let mut tx = conn.begin().await?;
+                sqlx::query(
+                    "CREATE TEMP TABLE game_character_quest_receipts (
+                        character_id uuid, quest_key text, track_keys text[], values_after bigint[])",
+                )
+                .execute(&mut *tx)
+                .await?;
+
+                let character = CharacterId::from_bytes([
+                    0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1,
+                ])?;
+                let prefix = "oteryn:quest-progress/quest/u10_20/spike_task_quest/";
+                let sites = [
+                    format!("{prefix}undercover/a_wyrm"),
+                    format!("{prefix}middle_mushroom/32163-32711-11"),
+                    format!("{prefix}undercover/a_drillworm"),
+                ];
+                let current = run_marker();
+                let other = if current == 2 { 3 } else { 2 };
+                for (keys, marker) in [(&sites[..2], current), (&sites[..], other)] {
+                    sqlx::query(
+                        "INSERT INTO game_character_quest_receipts VALUES
+                         (encode($1,'hex')::uuid,'oteryn:quest.spike_task',$2,$3)",
+                    )
+                    .bind(character.as_bytes().as_slice())
+                    .bind(keys)
+                    .bind(vec![marker; keys.len()])
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                let mut tracks = sites.iter().map(|key| (key.clone(), other)).collect();
+                restore_spike_visits(&mut tx, character, &mut tracks).await?;
+                assert_eq!(tracks[&sites[0]], current);
+                assert_eq!(tracks[&sites[1]], current);
+                assert_eq!(tracks[&sites[2]], other);
+                Ok(())
+            })
+    }
 
     #[test]
     fn hive_checkpoint_shows_the_unfinished_personal_journal() -> std::result::Result<(), String> {

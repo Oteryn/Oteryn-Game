@@ -68,30 +68,7 @@
             "type": "integer"
           },
           "restore": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "x",
-              "y",
-              "floor"
-            ],
-            "properties": {
-              "x": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 65535
-              },
-              "y": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 65535
-              },
-              "floor": {
-                "type": "integer",
-                "minimum": -15,
-                "maximum": 0
-              }
-            }
+            "$ref": "#/$defs/position"
           },
           "sources": {
             "type": "array",
@@ -155,7 +132,9 @@
         "count"
       ],
       "properties": {
-        "premium": {"type": "boolean"},
+        "premium": {
+          "type": "boolean"
+        },
         "item": {
           "type": "string",
           "pattern": "^oteryn:item\\.[a-z0-9._/:-]+$",
@@ -435,7 +414,9 @@
             "maxLength": 1024
           }
         },
-        "achievement_requires_full_outfit": {"type": "boolean"},
+        "achievement_requires_full_outfit": {
+          "type": "boolean"
+        },
         "achievement": {
           "oneOf": [
             {
@@ -453,7 +434,11 @@
           "maxItems": 8,
           "items": {
             "$ref": "#/$defs/input",
-            "not": {"required": ["fluid_subtype"]}
+            "not": {
+              "required": [
+                "fluid_subtype"
+              ]
+            }
           }
         },
         "requires": {
@@ -539,22 +524,47 @@
         "blessing_purchase": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["service", "discount_gold"],
+          "required": [
+            "service",
+            "discount_gold"
+          ],
           "properties": {
-            "service": { "type": "string", "maxLength": 128, "pattern": "^oteryn:service\\.blessing\\.[a-z0-9_]+(?![\\s\\S])" },
-            "discount_gold": { "type": "integer", "minimum": 0, "maximum": 9223372036854775807 }
+            "service": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^oteryn:service\\.blessing\\.[a-z0-9_]+(?![\\s\\S])"
+            },
+            "discount_gold": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            }
           }
         },
         "blessing_turn_in": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["required", "refund_below_level"],
+          "required": [
+            "required",
+            "refund_below_level"
+          ],
           "properties": {
             "required": {
-              "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
-              "items": { "type": "string", "maxLength": 128, "pattern": "^oteryn:blessing\\.[a-z0-9_]+(?![\\s\\S])" }
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^oteryn:blessing\\.[a-z0-9_]+(?![\\s\\S])"
+              }
             },
-            "refund_below_level": { "type": "integer", "minimum": 2, "maximum": 4294967295 }
+            "refund_below_level": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 4294967295
+            }
           }
         },
         "requires_premium": {
@@ -708,12 +718,27 @@
         "corpse_target": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["appearance", "maximum_age_ms"],
+          "required": [
+            "appearance",
+            "maximum_age_ms"
+          ],
           "properties": {
-            "appearance": {"type": "integer", "minimum": 1, "maximum": 4294967295},
-            "maximum_age_ms": {"type": "integer", "minimum": 1, "maximum": 3600000},
-            "advance_decay": {"type": "boolean"},
-            "transform": {"$ref": "#/$defs/corpseTransform"}
+            "appearance": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "maximum_age_ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600000
+            },
+            "advance_decay": {
+              "type": "boolean"
+            },
+            "transform": {
+              "$ref": "#/$defs/corpseTransform"
+            }
           }
         },
         "creature_target": {
@@ -827,7 +852,8 @@
           "maximum": 100000000
         },
         "per_occurrence_mint": {
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "weighted_rewards": {
           "type": "array",
@@ -835,10 +861,19 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["chance", "reward"],
+            "required": [
+              "chance",
+              "reward"
+            ],
             "properties": {
-              "chance": {"type": "integer", "minimum": 1, "maximum": 99},
-              "reward": {"$ref": "#/$defs/give"}
+              "chance": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99
+              },
+              "reward": {
+                "$ref": "#/$defs/give"
+              }
             }
           }
         },
@@ -911,7 +946,9 @@
         },
         "requires_raid_reset": {
           "type": "object",
-          "required": ["raid_key"],
+          "required": [
+            "raid_key"
+          ],
           "additionalProperties": false,
           "properties": {
             "raid_key": {
@@ -932,10 +969,6 @@
             "maxLength": 128
           }
         },
-        "per_occurrence_mint": {
-          "type": "boolean",
-          "default": false
-        },
         "counter": {
           "$ref": "#/$defs/rewardCounter"
         },
@@ -951,21 +984,87 @@
             "maxLength": 256,
             "pattern": "^oteryn:reward-claim\\.[a-z0-9._/:-]+$"
           }
+        },
+        "clear_topic_on_refusal": {
+          "type": "boolean"
+        },
+        "msg_contains": {
+          "type": "boolean"
+        },
+        "exclude_keywords": {
+          "type": "array",
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "survey": {
+          "type": "object",
+          "required": [
+            "selection",
+            "areas"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "selection": {
+              "enum": [
+                "personal",
+                "world_reset"
+              ]
+            },
+            "areas": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/surveyArea"
+              }
+            }
+          }
+        },
+        "npc_area": {
+          "$ref": "#/$defs/surveyArea"
+        },
+        "maximum_level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "failure_topic": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
         }
       },
       "allOf": [
         {
           "if": {
             "properties": {
-              "key": {"const": "oteryn:quest-reward/unnatural-selection/firewater-return"}
+              "key": {
+                "const": "oteryn:quest-reward/unnatural-selection/firewater-return"
+              }
             }
           },
           "then": {
             "properties": {
               "take": {
                 "items": {
-                  "if": {"required": ["fluid_subtype"]},
-                  "then": {"properties": {"count": {"const": 1}}}
+                  "if": {
+                    "required": [
+                      "fluid_subtype"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "count": {
+                        "const": 1
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -1193,7 +1292,52 @@
                 "pattern": "^oteryn:npc\\.[a-z0-9_]+$"
               }
             },
-            "if": {"required": ["creature_target"], "properties": {"creature_target": {"type": "string", "pattern": "^oteryn:npc[.][a-z0-9_]+(?![\\s\\S])"}}}, "then": {"required": ["carried_item", "present"], "properties": {"keywords": {"maxItems": 0}, "take": {"maxItems": 0}, "give": {"type": "null"}, "present": {"minItems": 1}, "capture_creature": {"const": false}}, "not": {"required": ["corpse_target"]}}, "else": {"properties": {"keywords": {"minItems": 1}}}
+            "if": {
+              "required": [
+                "creature_target"
+              ],
+              "properties": {
+                "creature_target": {
+                  "type": "string",
+                  "pattern": "^oteryn:npc[.][a-z0-9_]+(?![\\s\\S])"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "carried_item",
+                "present"
+              ],
+              "properties": {
+                "keywords": {
+                  "maxItems": 0
+                },
+                "take": {
+                  "maxItems": 0
+                },
+                "give": {
+                  "type": "null"
+                },
+                "present": {
+                  "minItems": 1
+                },
+                "capture_creature": {
+                  "const": false
+                }
+              },
+              "not": {
+                "required": [
+                  "corpse_target"
+                ]
+              }
+            },
+            "else": {
+              "properties": {
+                "keywords": {
+                  "minItems": 1
+                }
+              }
+            }
           }
         }
       ]
@@ -1724,6 +1868,48 @@
           "items": {
             "$ref": "#/$defs/carriedItemRequirement"
           }
+        }
+      }
+    },
+    "surveyArea": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimum",
+        "maximum"
+      ],
+      "properties": {
+        "minimum": {
+          "$ref": "#/$defs/position"
+        },
+        "maximum": {
+          "$ref": "#/$defs/position"
+        }
+      }
+    },
+    "position": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "floor"
+      ],
+      "properties": {
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "floor": {
+          "type": "integer",
+          "minimum": -15,
+          "maximum": 0
         }
       }
     }

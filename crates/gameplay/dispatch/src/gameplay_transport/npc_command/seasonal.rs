@@ -307,8 +307,8 @@ pub(super) async fn apply(
             return rejected();
         }
     }
-    let weights = super::super::item_ref_admission::NativeItemWeights(native)
-        .with_wheel(admission.premium_coordinator);
+    let weights =
+        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     let request = SantaPresentRequest {
         command: reference,
         reset_epoch: admission.reset_epoch,

@@ -1,5 +1,10 @@
 use super::*;
 
+#[cfg(test)]
+tokio::task_local! {
+    static FIXTURE_ATTACK_TURNS: ();
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn select_attack_target(
         &self,
@@ -115,43 +120,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         advance_momentum: bool,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
-        // Momentum writes spell cooldowns under the same lane as their other writers.
-        let permit = if advance_momentum {
-            self.spell_lane_permit().await
-        } else {
-            None
-        };
-        let now = self.owner_now();
-        // ATTACK-1b lock order: runtime, spell states, attack.
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
-        attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
-        attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
-        let mut state = attack.combat_state(actor, game_session_id, now);
-        state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
-        if let Some(_permit) = permit {
-            let outside_protection_zone = state.in_fight
-                && actor_spell::qualified_protection_zone(
-                    &mut runtime,
-                    self.movement_cells(),
-                    actor,
-                ) == Some(false);
-            attack.tick_momentum(
-                &runtime,
-                &mut states,
-                (actor, game_session_id),
-                now,
-                outside_protection_zone,
-                |tick| {
-                    let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
-                        runtime.content_pin().server_artifact_digest(),
-                    );
-                    super::super::attack::momentum::seeded_roll(&root, actor, tick)
-                },
-            );
+        let mut permit = None;
+        let mut staged_generation = None;
+        let mut advance_momentum = advance_momentum;
+        loop {
+            {
+                // ATTACK-1b lock order: runtime, spell states, attack.
+                let mut runtime = self.runtime.lock().await;
+                let mut states = self.states.spell_states.lock().await;
+                let mut attack = self.states.attack.lock().await;
+                let now = self.owner_now();
+                attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
+                attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
+                let mut state = attack.combat_state(actor, game_session_id, now);
+                state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
+                if !advance_momentum
+                    || staged_generation.is_some_and(|generation| {
+                        !states.current_cooldown_transport(actor, game_session_id, generation)
+                    })
+                {
+                    return Some(state);
+                }
+                let outside_protection_zone = state.in_fight
+                    && actor_spell::qualified_protection_zone(
+                        &mut runtime,
+                        self.movement_cells(),
+                        actor,
+                    ) == Some(false);
+                let who = (actor, game_session_id);
+                let Some(trial) = attack.prepare_momentum(
+                    &runtime,
+                    &states,
+                    who,
+                    now,
+                    outside_protection_zone,
+                    |tick| {
+                        let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+                            runtime.content_pin().server_artifact_digest(),
+                        );
+                        super::super::attack::momentum::seeded_roll(&root, actor, tick)
+                    },
+                ) else {
+                    return Some(state);
+                };
+                if permit.is_some() {
+                    attack.commit_momentum(&runtime, &mut states, who, now, trial);
+                    return Some(state);
+                }
+                staged_generation =
+                    Some(states.cooldown_transport_generation(actor, game_session_id));
+            }
+            // A winning trial may have gone stale while the writer was busy.
+            // Recheck session, gear, fight status and cooldowns under the owner.
+            permit = self.spell_lane_permit().await;
+            advance_momentum = permit.is_some();
         }
-        Some(state)
     }
 
     pub(in crate::gameplay_transport) async fn tick_actor_combat(
@@ -162,9 +185,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.ensure_source_map_initialized().await {
             return None;
         }
+        self.refresh_attack_and_rewards(actor, game_session_id)
+            .await;
+        self.actor_combat_state(actor, game_session_id, true).await
+    }
+
+    pub(super) async fn refresh_attack_and_rewards(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+    ) {
+        #[cfg(test)]
+        if FIXTURE_ATTACK_TURNS.try_with(|()| ()).is_ok() {
+            return;
+        }
         self.refresh_attack_weapon(actor, game_session_id).await;
         self.drain_auto_attacks().await;
         let _ = self.drain_kill_rewards(game_session_id).await;
-        self.actor_combat_state(actor, game_session_id, true).await
+    }
+
+    /// A fixture that drives swings and reward settlement explicitly still sends
+    /// its commands through the wire. Its connection timers only observe combat.
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) async fn with_fixture_attack_turns<F: std::future::Future>(
+        fixture: F,
+    ) -> F::Output {
+        FIXTURE_ATTACK_TURNS.scope((), fixture).await
     }
 }
