@@ -97,12 +97,10 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider contains 10,769 records. Train 8 adds Item IDs 12519, 12547,
-/// 12550, 14143, 17858, 19136, 21439, 23526, 23527, 23530, 23532, 31576 and 39548.
-/// The Item supplement adds six identities, including the Sacred Antler Talisman,
-/// and the starter loadout adds ten.
-/// All providers remain subject to the byte bound.
-const MAX_ITEM_RECORDS: usize = 10_785;
+/// The base provider has 10,770 records, including Crystal's Unnatural Selection
+/// skull (10159). SRX1 adds six identities and the starter loadout adds ten.
+/// The composed section also has to fit MAX_ITEM_PROFILES.
+const MAX_ITEM_RECORDS: usize = 10_786;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,

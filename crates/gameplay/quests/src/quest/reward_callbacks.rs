@@ -2453,7 +2453,7 @@ fn later_outfit_reward(callback: &RewardCallback) -> bool {
                 | "oteryn:quest-reward/l8-hunter-gloves-sale"
                 | "oteryn:quest-reward/l8-hunter-elane-gloves-sale-free"
                 | "oteryn:quest-reward/l8-hunter-gloves-sale-free"
-                // Chondur's commissions were published after the Citizen predecessor.
+                // Chondur's held commissions are outside the Citizen predecessor.
                 | "oteryn:quest-reward/shaman-mask-accept"
                 | "oteryn:quest-reward/shaman-mask-hand-in"
                 | "oteryn:quest-reward/shaman-staff-accept"
@@ -5737,8 +5737,8 @@ mod outfit_reward_predecessor_tests {
                 .filter(|callback| callback.quest == QUEST)
                 .count(),
             // 114 retained rows, 31 QB rows, nine Hunter callbacks, 14
-            // later full-outfit branches, and four Shaman commission callbacks.
-            172
+            // later full-outfit branches. Chondur's four commission callbacks are held.
+            168
         );
         document.callbacks.retain(|callback| {
             !later_outfit_reward(callback) && !callback.key.ends_with("-full-outfit")
