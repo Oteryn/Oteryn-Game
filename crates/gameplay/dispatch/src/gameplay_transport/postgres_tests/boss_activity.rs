@@ -1110,9 +1110,11 @@ fn scenario(case: Case) -> TestResult {
                 &destination,
                 admitted,
                 &policy,
-                late,
-                case == Case::InstanceCorpse,
-                None,
+                rewards::RewardExpectations {
+                    late,
+                    require_corpse: case == Case::InstanceCorpse,
+                    radiant_scraps: None,
+                },
             )
             .await?;
             if late {

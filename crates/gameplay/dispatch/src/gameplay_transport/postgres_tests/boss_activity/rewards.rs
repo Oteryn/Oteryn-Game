@@ -74,16 +74,25 @@ fn reward_item(policy: &crate::foundation::CompiledCreaturePolicy) -> &'static s
     }
 }
 
+pub(super) struct RewardExpectations {
+    pub(super) late: bool,
+    pub(super) require_corpse: bool,
+    pub(super) radiant_scraps: Option<bool>,
+}
+
 pub(super) async fn settle_and_collect(
     h: &Harness,
     origin: &ComposedFreshAdmission<'_, '_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     policy: &crate::foundation::CompiledCreaturePolicy,
-    late: bool,
-    require_corpse: bool,
-    radiant_scraps: Option<bool>,
+    expectations: RewardExpectations,
 ) -> TestResult {
+    let RewardExpectations {
+        late,
+        require_corpse,
+        radiant_scraps,
+    } = expectations;
     let fence = admitted.item_fence.ok_or("actual Instance fence")?;
     let RuntimeScopeRefV1::Instance { instance_id, .. } = fence.runtime_scope else {
         return Err("real Instance admission required".into());

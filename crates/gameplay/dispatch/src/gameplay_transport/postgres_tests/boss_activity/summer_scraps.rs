@@ -150,9 +150,11 @@ pub(super) async fn enter_and_claim(
         &instance,
         *admitted,
         policy,
-        false,
-        false,
-        Some(level >= 5),
+        super::rewards::RewardExpectations {
+            late: false,
+            require_corpse: false,
+            radiant_scraps: Some(level >= 5),
+        },
     )
     .await
 }
