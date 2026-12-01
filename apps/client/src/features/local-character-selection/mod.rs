@@ -58,6 +58,7 @@ pub enum SelectionAction {
     Create,
     AccountServices,
     Refresh,
+    PreselectedCharacterUnavailable,
     Cancel,
 }
 
@@ -105,9 +106,20 @@ pub fn select(
     preselect: &str,
     cancellation: oteryn_foundation::CancellationToken,
 ) -> SelectionAction {
+    if cfg!(windows) || cancellation.is_cancelled() {
+        return SelectionAction::Cancel;
+    }
+    if !preselect.is_empty()
+        && rows
+            .iter()
+            .any(|row| row.available && row.character.character_id == preselect)
     {
-        let _ = (rows, preselect, cancellation);
-        SelectionAction::Cancel
+        SelectionAction::Play {
+            character_id: preselect.to_owned(),
+            channel_id: None,
+        }
+    } else {
+        SelectionAction::PreselectedCharacterUnavailable
     }
 }
 

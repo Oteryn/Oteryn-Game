@@ -210,6 +210,7 @@ fn allowed(request: &SelectionRequest, action: &SelectionAction) -> bool {
                     .as_ref()
                     .is_none_or(|id| row.channels.iter().any(|channel| &channel.id == id))
         }),
+        SelectionAction::PreselectedCharacterUnavailable => false,
         SelectionAction::Cancel
         | SelectionAction::Refresh
         | SelectionAction::Create

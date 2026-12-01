@@ -239,6 +239,9 @@ pub(super) async fn authorize(
                 token = Some(fresh);
             }
             SelectionAction::Refresh => {}
+            SelectionAction::PreselectedCharacterUnavailable => {
+                return Err(GameplayEntryError::PreselectedCharacterUnavailable);
+            }
             // The UI schedules revocation on explicit Cancel or Escape. The selector
             // also returns Cancel on timeout or shutdown, which only ends admission.
             SelectionAction::Cancel => return Err(rejected(PublicClass::RetryLogin)),

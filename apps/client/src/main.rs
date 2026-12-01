@@ -88,7 +88,7 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
 
-    let config = match oteryn_client::NativeLoginConfig::from_env(|name| std::env::var(name).ok()) {
+    let config = match oteryn_client::NativeLoginConfig::from_process_env() {
         Ok(Some(config)) => config,
         Ok(None) => {
             lprintln!("Oteryn pre-native client: Windows desktop target only");
