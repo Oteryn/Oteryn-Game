@@ -1070,25 +1070,56 @@ async fn quick_loot_suspended_featherweight(
         .map_err(debug)?
         .ok_or("base capacity")?;
     let free = capacity.saturating_sub(carried);
-    let filler_weight = weights
-        .weight_of(&TypedDefinitionRef {
-            family: "Item".into(),
-            production_key: PLATINUM_COIN.into(),
-            revision_ref: "definition-r1".into(),
-        })
-        .map_err(debug)?;
-    // Fill the backpack to the base limit, then grant Featherweight on that backpack.
+    let gold_ingot = "oteryn:item.tibia.i9058";
+    let weight = |key: &str| {
+        weights
+            .weight_of(&TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: key.into(),
+                revision_ref: "definition-r1".into(),
+            })
+            .map(u64::from)
+            .map_err(debug)
+    };
+    let ingot_weight = weight(gold_ingot)?;
+    let fillers = [
+        (gold_ingot, free / ingot_weight),
+        (PLATINUM_COIN, (free % ingot_weight) / weight(PLATINUM_COIN)?),
+    ];
+    // Ingots supply the bulk weight within the backpack's slot count.
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
-        "UPDATE game_item_instances SET quantity=$2 WHERE item_instance_id=encode($1,'hex')::uuid",
-    )
-    .bind(id(71).as_slice())
-    .bind(i64::try_from(1 + free / u64::from(filler_weight))?)
-    .execute(&mut *tx)
-    .await?;
+    let mut ordinal = 2_i64;
+    for (key, mut units) in fillers {
+        while units > 0 {
+            let count = units.min(u64::from(oteryn_gameplay_items::item_transfer::GAMEITEM01_STACK_QUANTITY_MAX));
+            sqlx::query(
+                "WITH minted AS (
+                    INSERT INTO game_item_instances(item_instance_id, world_id, definition_family,
+                        definition_production_key, definition_revision_ref, quantity, lifecycle, minted_transaction_id)
+                    VALUES(game_character_uuid_v7(), encode($1,'hex')::uuid, 'Item', $4,
+                        'definition-r1', $5, 1, game_character_uuid_v7())
+                    RETURNING item_instance_id, world_id, minted_transaction_id
+                )
+                INSERT INTO game_item_container_entries(character_id, parent_item_instance_id,
+                    item_instance_id, world_id, placement_ordinal, placed_transaction_id)
+                SELECT encode($2,'hex')::uuid, encode($3,'hex')::uuid,
+                    item_instance_id, world_id, $6, minted_transaction_id FROM minted",
+            )
+            .bind(id(42).as_slice())
+            .bind(id(41).as_slice())
+            .bind(id(70).as_slice())
+            .bind(key)
+            .bind(i64::try_from(count)?)
+            .bind(ordinal)
+            .execute(&mut *tx)
+            .await?;
+            ordinal += 1;
+            units -= count;
+        }
+    }
     sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
         .bind(id(70).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;

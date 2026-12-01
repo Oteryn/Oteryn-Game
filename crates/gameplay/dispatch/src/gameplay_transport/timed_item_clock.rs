@@ -244,23 +244,14 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        if !self
-            .checkpoint_imbuement_equipment(actor, session, fence)
+        if let Err(imbuements) = self
+            .checkpoint_imbuement_equipment_with_snapshot(actor, session, fence)
             .await
         {
-            // IMBUE-FORGE0 §4.3: an unknown checkpoint suspends installed effects.
-            // Keep only the independently fenced equipment projection until replay succeeds.
-            use super::equipment_move::equipment_effects_owner as effects;
-            if let Some(base) = (|| {
-                Some((
-                    effects::equipment_effects(&equipment, native)?,
-                    effects::equipped_armor(&equipment, native)?,
-                    effects::equipped_defence(&equipment, native)?,
-                    effects::equipped_mana_shield(&equipment, native)?,
-                    effects::equipped_offence(&equipment, native)?,
-                    equipment.clone(),
-                ))
-            })() {
+            // IMBUE-FORGE0 §4.3 suspends the pending occurrences until replay succeeds.
+            if let Ok(projection) =
+                self.project_equipment_effects(session, equipment, native, imbuements)
+            {
                 let runtime = self.runtime.lock().await;
                 if house {
                     let _ = self
@@ -269,12 +260,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                             actor,
                             session,
                             item_fence,
-                            Some(base),
+                            Some(projection),
                         )
                         .await;
                 } else {
                     let _ = self
-                        .install_admission_suppressions(&runtime, actor, session, Some(base))
+                        .install_admission_suppressions(&runtime, actor, session, Some(projection))
                         .await;
                 }
             }

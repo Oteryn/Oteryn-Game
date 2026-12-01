@@ -841,7 +841,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         house_origin: Option<[u8; 16]>,
     ) -> Result<AdmissionEffects, ()> {
         self.load_proficiency_equipment(session, &equipment).await?;
-        let mut imbuements = match house_origin {
+        let imbuements = match house_origin {
             Some(origin) => {
                 self.root
                     .read_house_worn_imbuements(self.character, self.holder, fence, origin)
@@ -854,14 +854,24 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         .map_err(|_| ())?;
-        if self
+        self.project_equipment_effects(session, equipment, native, imbuements)
+    }
+
+    pub(in crate::gameplay_transport) fn project_equipment_effects(
+        &self,
+        session: crate::foundation::GameSessionId,
+        equipment: EquipmentSnapshot,
+        native: &NativeGameplayState,
+        mut imbuements: Vec<crate::durability::imbuement::EquippedImbuement>,
+    ) -> Result<AdmissionEffects, ()> {
+        if let Some(pending) = self
             .states
             .timed_items
             .imbuement_clocks()
             .get(&session)
-            .is_some_and(|clock| clock.pending.is_some())
+            .and_then(|clock| clock.pending.as_ref())
         {
-            imbuements.clear();
+            super::super::imbuement_clock::retain_available_imbuements(&mut imbuements, pending);
         }
         let effects = equipment_effects_inner(&equipment, native, false, &imbuements).ok_or(())?;
         let armor = equipped_armor(&equipment, native).ok_or(())?;

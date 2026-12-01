@@ -27,6 +27,59 @@ fn uuid(bytes: &[u8; 16]) -> String {
     )
 }
 
+pub(super) fn retain_available_imbuements(
+    worn: &mut Vec<EquippedImbuement>,
+    pending: &ImbuementCheckpoint,
+) {
+    // Occurrences identify individual applications, including reused slots.
+    worn.retain(|imbuement| {
+        let occurrence = uuid(&imbuement.occurrence);
+        !pending
+            .changes
+            .iter()
+            .any(|change| change.occurrence == occurrence)
+    });
+}
+
+#[cfg(test)]
+#[test]
+fn failed_checkpoint_suspends_only_pending_imbuement_occurrences() {
+    let featherweight = EquippedImbuement {
+        item: [1; 16],
+        slot: 0,
+        category: 8,
+        tier: 1,
+        remaining_ms: 5_000,
+        occurrence: [2; 16],
+    };
+    let slash = EquippedImbuement {
+        item: [3; 16],
+        category: 19,
+        occurrence: [4; 16],
+        ..featherweight.clone()
+    };
+    let pending = ImbuementCheckpoint {
+        transaction_id: [5; 16],
+        changes: vec![ImbuementElapsed {
+            item: uuid(&featherweight.item),
+            occurrence: uuid(&featherweight.occurrence),
+            before_ms: 5_000,
+            after_ms: 3_000,
+        }],
+    };
+    let mut worn = vec![featherweight.clone(), slash.clone()];
+    retain_available_imbuements(&mut worn, &pending);
+    assert_eq!(worn, [slash]);
+
+    let replacement = EquippedImbuement {
+        occurrence: [6; 16],
+        ..featherweight
+    };
+    let mut worn = vec![replacement.clone()];
+    retain_available_imbuements(&mut worn, &pending);
+    assert_eq!(worn, [replacement]);
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Prove the staged read still belongs to the same actor, scope, lease and transport.
     pub(super) async fn imbuement_fence_scope(
@@ -69,20 +122,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then_some(house)
     }
 
-    /// Called under the spell lane, before and after equipment moves and on release.
+    #[cfg(test)]
     pub(super) async fn checkpoint_imbuement_equipment(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         fence: CurrentCharacterGameplayFence,
     ) -> bool {
+        self.checkpoint_imbuement_equipment_with_snapshot(actor, session, fence)
+            .await
+            .is_ok()
+    }
+
+    /// Called under the spell lane. The timed equipment owner can project the fenced sample
+    /// if the write fails.
+    /// Other failures provide no worn imbuements for the fallback projection.
+    pub(super) async fn checkpoint_imbuement_equipment_with_snapshot(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<(), Vec<EquippedImbuement>> {
         loop {
             let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
             let Some(combat) = self.observe_actor_combat_state(actor, session).await else {
-                return false;
+                return Err(Vec::new());
             };
             if fence.game_session_id != session {
-                return false;
+                return Err(Vec::new());
             }
             let item_fence = fence.item_fence();
             let timed = &self.states.timed_items;
@@ -92,7 +159,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .imbuement_fence_scope(&runtime, actor, item_fence)
                     .await
                 else {
-                    return false;
+                    return Err(Vec::new());
                 };
                 let revision = timed
                     .imbuement_clocks()
@@ -114,7 +181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             let Ok(observed) = observed else {
-                return false;
+                return Err(Vec::new());
             };
             let (pending, revision, has_equipment_effects) = {
                 let runtime = self.runtime.lock().await;
@@ -123,7 +190,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     != Some(house)
                 {
-                    return false;
+                    return Err(Vec::new());
                 }
                 let mut clocks = timed.imbuement_clocks();
                 if clocks.get(&session).map(|clock| clock.revision) != revision {
@@ -174,7 +241,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .collect::<Vec<_>>();
                     if !changes.is_empty() {
                         let Some(serial) = clock.serial.checked_add(1) else {
-                            return false;
+                            return Err(Vec::new());
                         };
                         clock.serial = serial;
                         let digest: [u8; 32] = Sha256::new()
@@ -204,7 +271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (clock.pending.clone(), revision, has_equipment_effects)
             };
             if let Some(request) = pending {
-                if self
+                let write = self
                     .root
                     .checkpoint_imbuements_in_scope(
                         self.character,
@@ -213,18 +280,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         request.clone(),
                         house_origin,
                     )
-                    .await
-                    .is_err()
-                {
-                    return false;
-                }
+                    .await;
                 let runtime = self.runtime.lock().await;
                 if self
                     .imbuement_fence_scope(&runtime, actor, item_fence)
                     .await
                     != Some(house)
                 {
-                    return false;
+                    return Err(Vec::new());
                 }
                 let mut clocks = timed.imbuement_clocks();
                 let Some(clock) = clocks
@@ -233,6 +296,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     continue;
                 };
+                if write.is_err() {
+                    return Err(observed);
+                }
                 // Replay is resolved before accepting a new baseline. Failure time is paused;
                 // a successful but unacknowledged write cannot consume a second interval.
                 clock.observed = observed;
@@ -250,7 +316,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 clock.revision = timed.next_imbuement_revision();
             }
             if !has_equipment_effects {
-                return true;
+                return Ok(());
             }
             return self
                 .refresh_clock_equipment_effects(
@@ -260,7 +326,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     house_origin.is_some(),
                 )
                 .await
-                .is_ok_and(|installed| installed || house_origin.is_some());
+                .is_ok_and(|installed| installed || house_origin.is_some())
+                .then_some(())
+                .ok_or_else(Vec::new);
         }
     }
 }

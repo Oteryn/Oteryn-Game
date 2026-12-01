@@ -147,7 +147,7 @@ pub(super) async fn exercise(
     admitted: AdmittedSession,
     actor: ExactActorRef,
 ) -> TestResult {
-    // Protection lifetimes are fixture provisioning only; equipment moves, reads and expiry
+    // Worn lifetimes are fixture provisioning only; equipment moves, reads and expiry
     // below run through the same production owners as the wire command.
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
@@ -155,7 +155,7 @@ pub(super) async fn exercise(
         .await?;
     sqlx::query("UPDATE game_item_imbuements SET category=3,imbuement_key='oteryn:imbuement.snake_skin',tier=3 WHERE item_instance_id=encode($1,'hex')::uuid")
         .bind(id(71).as_slice()).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,1,2,'oteryn:imbuement.lich_shroud','r1',3,1000,game_character_uuid_v7(),game_character_uuid_v7())")
+    sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,1,19,'oteryn:imbuement.slash','r1',3,1000,game_character_uuid_v7(),game_character_uuid_v7())")
         .bind(id(71).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     // The real imbuement dispatch reads the fixture lifetime before it enters equipment.
@@ -236,9 +236,10 @@ pub(super) async fn exercise(
         );
         assert_eq!(
             state
-                .equipped_element_protection(Kind::Death)
-                .map(|p| p.numerator),
-            Some(10)
+                .owned_skill_adjustments(owner.owner_now().get())
+                .map_err(debug)?
+                .adjust_skill(10, 2),
+            Some(14)
         );
     }
     let native = owner
@@ -315,25 +316,42 @@ pub(super) async fn exercise(
     );
     assert_eq!(budget(h, 70).await?, before, "failed commit rolls back");
     {
+        let pending = owner
+            .states
+            .timed_items
+            .imbuement_clocks()
+            .get(&admitted.game_session_id)
+            .and_then(|clock| clock.pending.clone())
+            .ok_or("retained checkpoint")?;
+        assert_eq!(pending.changes.len(), 1);
+        assert_eq!(
+            sqlx::types::Uuid::parse_str(&pending.changes[0].item)?.into_bytes(),
+            id(70),
+            "only the Featherweight backpack ticks outside combat"
+        );
+
+        use crate::content::ReferenceResistanceKind as Kind;
         let effects = owner
             .read_admission_effects(admitted.game_session_id)
             .await
             .map_err(|_| "suspended effects")?
             .ok_or("effects")?;
-        assert!(
-            !effects
-                .0
-                .protections
-                .contains_key(&crate::content::ReferenceResistanceKind::Earth)
-        );
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
+        let state = states
+            .get(&runtime, actor, admitted.game_session_id)
+            .ok_or("suspended state")?;
         assert_eq!(
-            states
-                .get(&runtime, actor, admitted.game_session_id)
-                .ok_or("suspended state")?
-                .equipped_element_protection(crate::content::ReferenceResistanceKind::Earth),
-            None
+            (
+                state.owned_skill_adjustments(owner.owner_now().get())
+                    .map_err(debug)?
+                    .adjust_skill(10, 2),
+                effects.0.imbuement_skills[2],
+                state.equipped_element_protection(Kind::Earth).map(|p| p.numerator),
+                effects.0.protections.get(&Kind::Earth).map(|p| p.numerator),
+            ),
+            (Some(14), 4, Some(15), Some(15)),
+            "the failed tick and equipment reader both retain the sword's paused lifetimes"
         );
     }
     let suspended = capacity_frame(owner, admitted).await?;
@@ -420,7 +438,14 @@ pub(super) async fn exercise(
             .get(&runtime, actor, admitted.game_session_id)
             .ok_or("expired state")?;
         assert_eq!(state.equipped_element_protection(Kind::Earth), None);
-        assert_eq!(state.equipped_element_protection(Kind::Death), None);
+        assert_eq!(
+            state
+                .owned_skill_adjustments(owner.owner_now().get())
+                .map_err(debug)?
+                .adjust_skill(10, 2),
+            Some(10),
+            "an expired Slash no longer contributes"
+        );
     }
     // A receipt replay after expiry is identical; a changed request under its key fails closed.
     let (transaction,changes):(String,serde_json::Value)=sqlx::query_as("SELECT transaction_id::text,changes FROM game_item_imbuement_checkpoints WHERE changes @> '[{\"after_ms\":0}]'::jsonb").fetch_one(&h.pool).await?;
