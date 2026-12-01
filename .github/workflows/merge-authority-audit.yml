@@ -26,9 +26,9 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      EXPECTED_MERGE_GROUP_GATE_BLOB: "a64a1a0ad2fdbdd6f8d3bdf470c66e5659b29faf"
+      EXPECTED_MERGE_GROUP_GATE_BLOB: "01996c95db48b519c752467bb7315a47a74e2f5c"
       EXPECTED_AGENT_GOVERNANCE_BLOB: "42d84c9089cdef928c6cb17268269156c87c0abb"
-      EXPECTED_MERGE_GATE_BLOB: "6064cf59f4dec0d7317b5c8a9aa8987a7d4b4711"
+      EXPECTED_MERGE_GATE_BLOB: "481a0a3916e72a1356b01d3a0d09d68481a08191"
     steps:
       - name: Validate control-plane candidate as inert data
         shell: bash
@@ -297,7 +297,7 @@ jobs:
               '              verify_registered_target_binding "$name" "$path"\n',
               '              archived_targets+=(--test "$name")\n',
               '          cargo +1.100.0 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"\n',
-              '        archive: $' + '{{ fromJSON(needs.candidate.outputs.postgres == \'false\' && \'["e2e","lib-1","lib-2","lib-3"]\' || \'["e2e","lib","lib-1","lib-2","lib-3"]\') }}\n',
+              '        archive: $' + '{{ fromJSON(needs.candidate.outputs.postgres == \'false\' && \'["e2e","lib-1","lib-2","lib-3","lib-4","lib-5","lib-6"]\' || \'["e2e","lib","lib-1","lib-2","lib-3","lib-4","lib-5","lib-6"]\') }}\n',
               "    if: needs.candidate.outputs.rust == 'true' && needs.candidate.outputs.postgres != 'false'\n",
               '          PG_REQUIRED: $' + '{{ needs.candidate.outputs.postgres }}\n',
               '            test "$DURABILITY_POSTGRES" = success\n',
@@ -310,7 +310,7 @@ jobs:
               f'          name: mq-postgres-test-inventory-{archive_matrix_expression}\n',
               '          pattern: mq-postgres-test-inventory-*\n',
               f'          name: mq-postgres-test-archives-{affinity_archive_expression}\n',
-              "          echo '84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c  tools/ci/pg_archive_affinity.py' | sha256sum -c -\n",
+              "          echo 'c6bc327d686be96ff365378a599a315e3454d4ddc20232d91c8709c0e8b4a01b  tools/ci/pg_archive_affinity.py' | sha256sum -c -\n",
               '          python3 tools/ci/pg_archive_affinity.py route "$PG_ARCHIVES" "$JOB_INDEX" "$JOB_TOTAL"\n',
               '          python3 tools/ci/pg_archive_affinity.py verify "$RUNNER_TEMP" mq \\\n',
               '            "$PG_ARCHIVES" "$SELECTED_ARCHIVE" "$EXPECTED_SHA" "$GITHUB_WORKSPACE" tools/ci/plan_pg_partitions.py\n',
@@ -324,8 +324,8 @@ jobs:
               '          test "$BUILD_RESULT" = success\n',
               '          cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst" \\\n'
               '            --workspace-remap "$GITHUB_WORKSPACE" --tool-config-file "oteryn-pg-plan:$RUNNER_TEMP/pg-plan/priority.toml" \\\n'
-              '            --no-fail-fast "${filters[@]}"\n',
-              '            cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/$archive.tar.zst" \\\n              --workspace-remap "$GITHUB_WORKSPACE" --tool-config-file "oteryn-pg-plan:$RUNNER_TEMP/pg-plan/priority.toml" \\\n              --no-fail-fast "${filters[@]}" || status=1\n',
+              '            --no-tests=fail --no-fail-fast "${filters[@]}"\n',
+              '          cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/$archive.tar.zst" \\\n            --workspace-remap "$GITHUB_WORKSPACE" --tool-config-file "oteryn-pg-plan:$RUNNER_TEMP/pg-plan/priority.toml" \\\n            --no-tests=fail --no-fail-fast "${filters[@]}"\n',
               '          run_registered_target durability_postgres apps/game-server/tests/durability_postgres.rs\n',
               '          run_registered_target character_authority_postgres apps/game-server/tests/character_authority_postgres.rs\n',
               '          run_registered_target runtime_scope_assignment_postgres apps/game-server/tests/runtime_scope_assignment_postgres.rs\n',

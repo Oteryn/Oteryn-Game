@@ -48,7 +48,7 @@ EXPECTED_MERGE_GATE_LANES_JOB_SHA256 = "3f488a4e42d3c3c61186ec6a7d38ea5528b43b85
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "1a1f98f8f2df7b981fa6a85f0f4bf3ac218247121ab330bf5348a703ce0b1e0d"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "b3423b858c7cad5c2814cef0708819f41c4b5bb328bae5450d202c2e18a92631"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "a64a1a0ad2fdbdd6f8d3bdf470c66e5659b29faf"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "01996c95db48b519c752467bb7315a47a74e2f5c"
 EXPECTED_POST_MERGE_RUST_SHA256 = "828b31452337044b0babb6e8e051b7e531d4b266e79f5668734b767cd652f4e6"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
@@ -582,8 +582,8 @@ def main() -> int:
             ),
             "durability_postgres_build": (
                 "    name: Merge Queue / Durability PostgreSQL harness build (${{ matrix.archive }})\n",
-                '        archive: ${{ fromJSON(needs.candidate.outputs.postgres == \'false\' && \'["e2e","lib-1","lib-2","lib-3"]\' || \'["e2e","lib","lib-1","lib-2","lib-3"]\') }}\n',
-                "python3 tools/repository/check_dispatch_pg_shards.py 3",
+                '        archive: ${{ fromJSON(needs.candidate.outputs.postgres == \'false\' && \'["e2e","lib-1","lib-2","lib-3","lib-4","lib-5","lib-6"]\' || \'["e2e","lib","lib-1","lib-2","lib-3","lib-4","lib-5","lib-6"]\') }}\n',
+                "python3 tools/repository/check_dispatch_pg_shards.py 6",
                 "    if: needs.candidate.outputs.rust == 'true'\n",
                 "ref: ${{ github.event.merge_group.head_sha || github.sha }}",
                 "BASE_SHA: ${{ needs.candidate.outputs.base_sha }}",
@@ -611,7 +611,7 @@ def main() -> int:
                 "run_registered_target native_admission_source_postgres apps/game-server/tests/native_admission_source_postgres.rs",
                 "cargo +1.100.0 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server ",
                 '--features oteryn-gameplay-quests/test-support --lib --archive-file "$RUNNER_TEMP/pg-archives/pg-lib.tar.zst"',
-                'export OTERYN_DISPATCH_PG_SHARD="${BASH_REMATCH[1]}/3"',
+                'export OTERYN_DISPATCH_PG_SHARD="${BASH_REMATCH[1]}/6"',
                 "-p oteryn-gameplay-dispatch --features test-support --lib",
                 '--archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst"',
                 "NEXTEST_SHA256: 682c21b777c333e96fd532e114d3a5a894e0729ab88d94c0a9f20f8419695428",
@@ -634,7 +634,7 @@ def main() -> int:
                 "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
                 "pattern: mq-postgres-test-inventory-*",
                 "name: mq-postgres-test-archives-${{ steps.affinity.outputs.archive }}",
-                "echo '84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c  tools/ci/pg_archive_affinity.py' | sha256sum -c -",
+                "echo 'c6bc327d686be96ff365378a599a315e3454d4ddc20232d91c8709c0e8b4a01b  tools/ci/pg_archive_affinity.py' | sha256sum -c -",
                 'python3 tools/ci/pg_archive_affinity.py route "$PG_ARCHIVES" "$JOB_INDEX" "$JOB_TOTAL"',
                 'python3 tools/ci/pg_archive_affinity.py verify "$RUNNER_TEMP" mq',
                 '"$PG_ARCHIVES" "$SELECTED_ARCHIVE" "$EXPECTED_SHA" "$GITHUB_WORKSPACE" tools/ci/plan_pg_partitions.py',
@@ -642,11 +642,16 @@ def main() -> int:
                 'test "$LABEL" = "$((JOB_INDEX + 1))"',
                 'JOB_INDEX="${ARCHIVE_INDEX:?missing archive worker index}"',
                 'JOB_TOTAL="${ARCHIVE_TOTAL:?missing archive worker count}"',
-                'echo "0e3cdf32579feec5d270659382d23bbe9de29b9d10d59ce994b34bcb1d4f8188  tools/ci/plan_pg_partitions.py" | sha256sum -c -',
+                'echo "1a1cfbfecffa7f36d48fb5d37ac4d2b1667a3f2d7d8f1a4425600b27e6a9dafd  tools/ci/plan_pg_partitions.py" | sha256sum -c -',
                 'python3 tools/ci/plan_pg_partitions.py "$plan" "$JOB_INDEX" "$JOB_TOTAL"',
                 'mapfile -t filters < "$RUNNER_TEMP/pg-plan/pg-e2e.filters"',
                 'cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst" ',
-                "if: ${{ !cancelled() && steps.partition.outcome == 'success' }}",
+                "if: steps.affinity.outputs.archive == 'e2e'",
+                "if: ${{ !cancelled() && steps.partition.outcome == 'success' && steps.affinity.outputs.archive != 'e2e' }}",
+                '[[ "$SELECTED_ARCHIVE" =~ ^lib(-[1-6])?$ ]]',
+                'archive="pg-$SELECTED_ARCHIVE"',
+                '(( ${#filters[@]} > 0 ))',
+                '--no-tests=fail --no-fail-fast',
                 'mapfile -t filters < "$RUNNER_TEMP/pg-plan/$archive.filters"',
                 'cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/$archive.tar.zst" ',
             ),
@@ -654,7 +659,7 @@ def main() -> int:
                 "    name: Merge Queue / Dispatch library tests without a database\n",
                 "    needs: [candidate, durability_postgres_build]\n",
                 "    if: needs.candidate.outputs.rust == 'true'\n",
-                "        shard: [1, 2, 3]\n",
+                "        shard: [1, 2, 3, 4, 5, 6]\n",
                 "name: mq-postgres-test-archives-lib-${{ matrix.shard }}",
                 'echo "$ARCHIVE_SHA256  SHA256SUMS" | sha256sum -c -',
                 'sha256sum head-sha workspace "pg-lib-$SHARD.tar.zst" "pg-lib-$SHARD.json" | cmp - SHA256SUMS',
