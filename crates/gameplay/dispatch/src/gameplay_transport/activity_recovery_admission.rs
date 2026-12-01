@@ -196,6 +196,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         supported_capabilities: attempt.supported_capabilities,
                     },
                     &mut wrote,
+                    None,
                 )
                 .await?;
             self.activity_runtimes

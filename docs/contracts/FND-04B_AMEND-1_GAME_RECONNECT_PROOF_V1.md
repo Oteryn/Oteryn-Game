@@ -199,3 +199,11 @@ session keeps its SHA-256 proof digest, expiry, ChannelId, and proof generation.
 Logout, kick, death, and shutdown leave the stored proof to expire. The terminal
 session fence blocks reuse after logout or kick. Death retains the proof on an
 otherwise eligible session, and shutdown quiescence blocks new input.
+
+The winning TLS connection can repeat the exact successor echo and receive the
+original acceptance during the bounded reconciliation window. The server checks
+the controller fence again before replaying acceptance. The registered public
+refusals are `RECONNECT_PROOF_INVALID` (1119, authentication required),
+`RECONNECT_PREPARED_EXPIRED` (1120, temporarily unavailable), and
+`RECONNECT_CAPABILITY_REQUIRED` (1117, client update required). Reauthenticated
+recovery retains `RECOVERY_CAPABILITY_REQUIRED` (1118).

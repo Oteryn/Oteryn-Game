@@ -51,6 +51,27 @@ where
         _ => None,
     };
     if let Some(frame) = incoming {
+        if let Some(replay) =
+            super::super::fast_reconnect_exchange::replay_for(frame, session.admitted)
+        {
+            if let Some((acceptance, deadline)) = replay {
+                let replay = async {
+                    if !authority
+                        .reconnect_controller_current(session.admitted)
+                        .await
+                    {
+                        return Err(ServeEnd::Disconnected);
+                    }
+                    crate::gameplay_transport::tcp_tls::write_frame(stream, &acceptance)
+                        .await
+                        .map_err(|_| ServeEnd::Disconnected)
+                };
+                if let Ok(outcome) = tokio::time::timeout_at(deadline, replay).await {
+                    outcome?;
+                }
+            }
+            return Ok(None);
+        }
         match command_session_matches(frame, session.admitted, session.require_session_binding) {
             Ok(false) => return Ok(None),
             Ok(true) => {}

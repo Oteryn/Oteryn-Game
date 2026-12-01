@@ -26,6 +26,13 @@ pub struct DepotObservation {
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
     /// Returns only the proof durably bound to this admitted controller.
+    fn reconnect_controller_current(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
     fn issue_reconnect_proof(
         &self,
         _admitted: AdmittedSession,

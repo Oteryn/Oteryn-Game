@@ -13,7 +13,9 @@ const ISSUER: &str = "urn:oteryn:game:reconnect";
 const PURPOSE: &str = "same_session_reconnect";
 pub(super) const VALIDITY_SECONDS: i64 = 86_400;
 
+#[derive(Clone)]
 pub(super) struct GameReconnectKey {
+    path: Option<std::path::PathBuf>,
     signing: SigningKey,
     key_id: String,
 }
@@ -61,19 +63,44 @@ impl GameReconnectKey {
         let Some(path) = std::env::var_os("OTERYN_GAME_RECONNECT_SIGNING_KEY_FILE") else {
             return Ok(None);
         };
-        let mut file = std::fs::File::open(path)?;
+        Self::from_file(path.into()).map(Some)
+    }
+
+    pub(super) fn from_file(path: std::path::PathBuf) -> std::io::Result<Self> {
+        if !std::fs::metadata(&path)?.is_file() {
+            return Err(std::io::ErrorKind::InvalidData.into());
+        }
+        let mut file = std::fs::File::open(&path)?;
         let mut seed = [0; 32];
         file.read_exact(&mut seed)?;
         if file.read(&mut [0; 1])? != 0 {
             return Err(std::io::ErrorKind::InvalidData.into());
         }
-        Ok(Some(Self::from_seed(seed)))
+        let mut key = Self::from_seed(seed);
+        key.path = Some(path);
+        Ok(key)
     }
 
     pub(super) fn from_seed(seed: [u8; 32]) -> Self {
         let signing = SigningKey::from_bytes(&seed);
         let key_id = URL_SAFE_NO_PAD.encode(Sha256::digest(signing.verifying_key().as_bytes()));
-        Self { signing, key_id }
+        Self {
+            path: None,
+            signing,
+            key_id,
+        }
+    }
+
+    pub(super) fn load_current(&self) -> std::io::Result<Self> {
+        match &self.path {
+            Some(path) => Self::from_file(path.clone()),
+            None => Ok(self.clone()),
+        }
+    }
+
+    pub(super) fn is_current(&self) -> bool {
+        self.load_current()
+            .is_ok_and(|key| key.key_id == self.key_id)
     }
 
     pub(super) fn key_id(&self) -> &str {
@@ -175,6 +202,34 @@ pub(super) fn digest(material: &[u8]) -> [u8; 32] {
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn reconnect_controller_is_current(
+        &self,
+        admitted: super::connection::AdmittedSession,
+    ) -> bool {
+        let Some(controller) = admitted.controller else {
+            return false;
+        };
+        let store =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone());
+        let retry = super::AdmissionRetryBudget::for_root(&admitted.game_session_id, self.root);
+        use super::connection::AdmissionRefusal::Unavailable;
+        retry
+            .retry_unavailable(async || {
+                store
+                    .reconnect_controller_current(
+                        admitted.game_session_id,
+                        admitted.world_id,
+                        admitted.channel_id,
+                        admitted.continuity.connection_generation,
+                        controller.transport,
+                    )
+                    .await
+                    .map_err(|_| Unavailable)
+            })
+            .await
+            .unwrap_or(false)
+    }
+
     pub(super) async fn issue_committed_reconnect_proof(
         &self,
         admitted: super::connection::AdmittedSession,
@@ -204,6 +259,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             generation: ConnectionGeneration::new(admitted.continuity.connection_generation)
                 .map_err(|_| Unavailable)?,
         };
+        let key = key.load_current().map_err(|_| Unavailable)?;
         let issued = key.issue(session, now).ok_or(Unavailable)?;
         let owner = ReconnectProofOwnerV1 {
             session: session.session,
@@ -219,6 +275,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         };
         if !retry
             .retry_unavailable(async || {
+                if !key.is_current() {
+                    return Ok(false);
+                }
                 store
                     .issue_reconnect_proof(owner.clone(), controller.transport, proof)
                     .await
@@ -226,6 +285,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             })
             .await?
         {
+            return Err(Unavailable);
+        }
+        if !key.is_current() {
             return Err(Unavailable);
         }
         Ok(Some(issued.bytes))

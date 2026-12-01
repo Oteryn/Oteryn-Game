@@ -44,6 +44,15 @@ enum Case {
     Replay,
     Expiry,
     OtherWorld,
+    OtherChannel,
+    RecoveryDenied,
+    KeyRotated,
+    PreparedShutdown,
+    PreparedExpiry,
+    OptionalIssuance,
+    CommitRetry,
+    Competing,
+    Capability,
     Rotate,
     Logout,
     Kick,
@@ -77,6 +86,51 @@ fn fast_reconnect_refuses_other_world_without_changing_fence_postgres() -> TestR
 }
 
 #[test]
+fn fast_reconnect_checks_recovery_scope_denial_postgres() -> TestResult {
+    scenario(Case::RecoveryDenied)
+}
+
+#[test]
+fn fast_reconnect_refuses_same_world_other_channel_postgres() -> TestResult {
+    scenario(Case::OtherChannel)
+}
+
+#[test]
+fn fast_reconnect_key_rotation_between_prepare_and_commit_postgres() -> TestResult {
+    scenario(Case::KeyRotated)
+}
+
+#[test]
+fn fast_reconnect_shutdown_drains_while_candidate_waits_postgres() -> TestResult {
+    scenario(Case::PreparedShutdown)
+}
+
+#[test]
+fn fast_reconnect_reports_prepared_expiry_on_wire_postgres() -> TestResult {
+    scenario(Case::PreparedExpiry)
+}
+
+#[test]
+fn fresh_admission_omits_unavailable_reconnect_proof_postgres() -> TestResult {
+    scenario(Case::OptionalIssuance)
+}
+
+#[test]
+fn fast_reconnect_replays_exact_commit_echo_then_serves_input_postgres() -> TestResult {
+    scenario(Case::CommitRetry)
+}
+
+#[test]
+fn fast_reconnect_rejects_inactive_successor_on_competing_stream_postgres() -> TestResult {
+    scenario(Case::Competing)
+}
+
+#[test]
+fn fast_and_platform_resume_report_distinct_capability_refusals_postgres() -> TestResult {
+    scenario(Case::Capability)
+}
+
+#[test]
 fn fast_reconnect_rotates_again_after_a_second_loss_postgres() -> TestResult {
     scenario(Case::Rotate)
 }
@@ -101,7 +155,32 @@ fn fast_reconnect_shutdown_keeps_expiry_and_refuses_input_postgres() -> TestResu
     scenario(Case::Shutdown)
 }
 
+struct SigningFixture(std::path::PathBuf);
+
+impl Drop for SigningFixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+impl SigningFixture {
+    fn new() -> TestResult<Self> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "oteryn-reconnect-test-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::write(&path, [79; 32])?;
+        Ok(Self(path))
+    }
+}
+
 fn scenario(case: Case) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "spine_reconnect_issue", true, false)
@@ -118,17 +197,22 @@ fn scenario(case: Case) -> TestResult {
             let dependencies = Dependencies::new()?;
             let mut owner = dependencies.owner(&harness, &authority);
             owner.evidence = &evidence.evidence;
+            let signing_file = SigningFixture::new()?;
+            let key = crate::gameplay_transport::game_reconnect_key::GameReconnectKey::from_file(signing_file.0.clone())?;
             std::sync::Arc::get_mut(&mut owner.states).ok_or("unique test Channel state")?
-                .game_reconnect_key = Some(std::sync::Arc::new(
-                    crate::gameplay_transport::game_reconnect_key::GameReconnectKey::from_seed([79; 32]),
-                ));
+                .game_reconnect_key = Some(std::sync::Arc::new(key));
+            if case == Case::OptionalIssuance {
+                std::fs::remove_file(&signing_file.0)?;
+            }
+            let logout = oteryn_protocol_oteryn::logout::CAPABILITY_LOGOUT_V1;
+            let supported = if matches!(case, Case::Death | Case::CommitRetry) { &[logout][..] } else { &[] };
             let grant = RecoverySource::fresh_token(FRESH_TRANSPORT)?;
             let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
                 schema_revision: 1,
                 character_id: CharacterId::decode(&id(41)).map_err(debug)?,
                 admission_material: grant.as_bytes(),
                 client_build_id: "fast-reconnect-pg",
-                supported_capabilities: &[],
+                supported_capabilities: supported,
             }).map_err(debug)?;
             let (mut server, mut client) = tokio::io::duplex(1 << 20);
             let admitted = admit_frame(&mut server, &bootstrap, &owner, &Identifiers(FRESH_TRANSPORT))
@@ -137,6 +221,14 @@ fn scenario(case: Case) -> TestResult {
             let bytes = read_frame(&mut client).await?;
             let acceptance = decode_wire_envelope(&bytes).map_err(debug)?;
             assert_eq!(acceptance.message_type(), MessageType::ServerAccepted);
+            if case == Case::OptionalIssuance {
+                assert!(acceptance.reconnect_material().map_err(debug)?.is_none());
+                let current = super::FreshAdmissionStore::from_root(harness.root.clone())
+                    .current_session(admitted.game_session_id).await?;
+                assert_eq!(current.session_state(), GameSessionState::Active);
+                assert_eq!(current.current_transport(), admitted.controller.map(|binding| binding.transport));
+                return Ok(());
+            }
             eprintln!("PG_EXECUTED spine_reconnect_issue");
             let material = acceptance.reconnect_material().map_err(debug)?.ok_or("ServerAccepted has no proof")?;
             let expiry = assert_stored_hash(&harness, admitted, material).await?;
@@ -187,6 +279,21 @@ fn scenario(case: Case) -> TestResult {
                     assert!(matches!(owner.settle_death(actor, session, death, false).await.0,
                         crate::gameplay_transport::SessionDeath::Durable));
                     assert_eq!(assert_stored_hash(&harness, admitted, material).await?, expiry);
+                    let durable_death = async {
+                        sqlx::query_scalar::<_, String>(
+                            "SELECT committed_character_revision::text FROM game_character_death_receipts
+                             WHERE character_id=encode($1,'hex')::uuid AND death_occurrence_id=encode($2,'hex')::uuid"
+                        ).bind(id(41).as_slice()).bind(death.occurrence.as_bytes().as_slice()).fetch_one(&harness.pool).await
+                    };
+                    let revision = durable_death.await?;
+                    let _ = owner.respawn_after_death(actor, session, death).await;
+                    record_loss(&owner, admitted).await;
+                    reconnect_and_logout(&owner, admitted, material, false).await?;
+                    let after: String = sqlx::query_scalar(
+                        "SELECT committed_character_revision::text FROM game_character_death_receipts
+                         WHERE character_id=encode($1,'hex')::uuid AND death_occurrence_id=encode($2,'hex')::uuid"
+                    ).bind(id(41).as_slice()).bind(death.occurrence.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
+                    assert_eq!(after, revision);
                 }
                 Case::Shutdown => {
                     let flush = crate::gameplay_transport::last_position::LastPositionFlush::default();
@@ -212,7 +319,37 @@ fn scenario(case: Case) -> TestResult {
                         .bind(digest.as_slice())
                         .bind(expired.expires_at)
                         .execute(&harness.pool).await?;
-                    refused(&harness, &owner, admitted, &expired.bytes, 92).await?;
+                    expect_refusal_code(&owner, admitted, &expired.bytes, 92, 1119).await?;
+                    assert_eq!(super::FreshAdmissionStore::from_root(harness.root.clone())
+                        .current_session(admitted.game_session_id).await?, current);
+                }
+                Case::KeyRotated | Case::PreparedShutdown | Case::PreparedExpiry | Case::Competing => {
+                    prepared_case(&harness, &owner, admitted, material, &signing_file, case).await?;
+                }
+                Case::CommitRetry => {
+                    reconnect_and_logout(&owner, admitted, material, true).await?;
+                }
+                Case::Capability => {
+                    use crate::gameplay_transport::world_required_capabilities::{BoundRequiredCapabilities, offered_for_scope};
+                    let scope = crate::foundation::RuntimeScopeRefV1::channel(owner.world_id, owner.channel_id);
+                    owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+                        &[logout], scope, 1, "policy-1", offered_for_scope(false, None)
+                    ).map_err(debug)?;
+                    let platform = RecoverySource::token(93)?;
+                    expect_refusal_code(&owner, admitted, material, 92, 1117).await?;
+                    expect_refusal_code(&owner, admitted, platform.as_bytes(), 93, 1118).await?;
+                }
+                Case::RecoveryDenied => {
+                    evidence.deny_recovery.store(true, std::sync::atomic::Ordering::SeqCst);
+                    refused(&harness, &owner, admitted, material, 92).await?;
+                    evidence.deny_recovery.store(false, std::sync::atomic::Ordering::SeqCst);
+                    reconnect(&owner, admitted, material, 93).await?;
+                }
+                Case::OtherChannel => {
+                    let mut wrong = owner.clone();
+                    wrong.channel_id = crate::foundation::ChannelId::decode(&id(99)).map_err(debug)?;
+                    refused(&harness, &wrong, admitted, material, 92).await?;
+                    reconnect(&owner, admitted, material, 93).await?;
                 }
                 Case::OtherWorld => {
                     let mut wrong = owner.clone();
@@ -232,7 +369,7 @@ fn scenario(case: Case) -> TestResult {
                         assert_stored_hash(&harness, again, &newest).await?;
                     }
                 }
-                Case::Issue => {}
+                Case::Issue | Case::OptionalIssuance => {}
             }
             eprintln!("PG_EXECUTED spine_reconnect_assertions");
             Ok(())
@@ -311,7 +448,13 @@ async fn refused_in_state(
     let frame = resume_frame(admitted, proof)?;
     let (mut server, _client) = tokio::io::duplex(1 << 20);
     let result = admit_frame(&mut server, &frame, owner, &Identifiers(transport)).await;
-    assert!(matches!(result, Err(ConnectionEnd::ResumeUnavailable)));
+    assert!(matches!(
+        result,
+        Err(ConnectionEnd::ResumeUnavailable)
+            | Err(ConnectionEnd::AdmissionRefused(
+                crate::gameplay_transport::connection::AdmissionRefusal::Classified(_)
+            ))
+    ));
     assert_eq!(
         store.current_session(admitted.game_session_id).await?,
         before
@@ -372,4 +515,195 @@ async fn reconnect(
         admitted.continuity.connection_generation + 1
     );
     Ok((resumed, rotated?))
+}
+
+async fn read_refusal(client: &mut tokio::io::DuplexStream) -> TestResult<u32> {
+    let bytes = read_frame(client).await?;
+    let envelope = decode_wire_envelope(&bytes).map_err(debug)?;
+    assert_eq!(envelope.message_type(), MessageType::ProtocolError);
+    Ok(
+        oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+            .map_err(debug)?
+            .error_code,
+    )
+}
+
+async fn expect_refusal_code(
+    owner: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    material: &[u8],
+    transport: u8,
+    expected: u32,
+) -> TestResult {
+    let frame = resume_frame(admitted, material)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    assert!(
+        admit_frame(&mut server, &frame, owner, &Identifiers(transport))
+            .await
+            .is_err()
+    );
+    drop(server);
+    assert_eq!(read_refusal(&mut client).await?, expected);
+    Ok(())
+}
+
+async fn prepared_case(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    proof: &[u8],
+    signing_file: &SigningFixture,
+    case: Case,
+) -> TestResult {
+    let first = resume_frame(admitted, proof)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serve = async move { admit_frame(&mut server, &first, owner, &Identifiers(92)).await };
+    let exchange = async {
+        let bytes = read_frame(&mut client).await?;
+        let frame = decode_wire_envelope(&bytes).map_err(debug)?;
+        assert_eq!(frame.message_type(), MessageType::ServerResumePrepared);
+        let prepared = decode_resume_prepared(frame.payload()).map_err(debug)?;
+        match case {
+            Case::KeyRotated => std::fs::write(&signing_file.0, [80; 32])?,
+            Case::PreparedShutdown => {
+                tokio::time::timeout(Duration::from_secs(1), owner.states.input_gate.quiesce())
+                    .await?;
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            Case::PreparedExpiry => {
+                assert_eq!(read_refusal(&mut client).await?, 1120);
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            Case::Competing => {
+                refused(harness, owner, admitted, prepared.reconnect_material, 93).await?;
+            }
+            _ => return Err("unexpected prepared test mode".into()),
+        }
+        write_frame(
+            &mut client,
+            &resume_frame(admitted, prepared.reconnect_material)?,
+        )
+        .await?;
+        if case == Case::KeyRotated {
+            assert_eq!(read_refusal(&mut client).await?, 1119);
+        }
+        Ok(())
+    };
+    let (outcome, exchange) = tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::join!(serve, exchange)
+    })
+    .await?;
+    exchange?;
+    if case == Case::Competing {
+        let resumed = outcome.map_err(debug)?;
+        assert_eq!(
+            resumed.continuity.connection_generation,
+            admitted.continuity.connection_generation + 1
+        );
+        assert_eq!(
+            resumed.controller.map(|binding| binding.transport),
+            Identifiers(92).transport_ref()
+        );
+    } else {
+        assert!(outcome.is_err());
+        let current = super::FreshAdmissionStore::from_root(harness.root.clone())
+            .current_session(admitted.game_session_id)
+            .await?;
+        assert_eq!(current.session_state(), GameSessionState::Reconnectable);
+        assert_eq!(
+            current.current_connection_generation().get(),
+            admitted.continuity.connection_generation
+        );
+        let released: bool = sqlx::query_scalar(
+            "SELECT prepared_attempt_ref IS NULL FROM game_durability_reconnect_sessions
+             WHERE game_session_id=encode($1,'hex')::uuid",
+        )
+        .bind(admitted.game_session_id.as_bytes().as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert!(released);
+    }
+    Ok(())
+}
+
+async fn reconnect_and_logout(
+    owner: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    proof: &[u8],
+    repeat_commit: bool,
+) -> TestResult {
+    use crate::gameplay_transport::connection::join_recovery::{JOIN_RECOVERY, JoinRecovery};
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+    let first = resume_frame(admitted, proof)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serve = JOIN_RECOVERY.scope(JoinRecovery::default(), async move {
+        let resumed = admit_frame(&mut server, &first, owner, &Identifiers(92))
+            .await
+            .map_err(debug)?;
+        let end = serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await;
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)),
+            "{end:?}"
+        );
+        Ok::<_, Box<dyn std::error::Error>>(())
+    });
+    let peer = async {
+        let bytes = read_frame(&mut client).await?;
+        let frame = decode_wire_envelope(&bytes).map_err(debug)?;
+        let prepared = decode_resume_prepared(frame.payload()).map_err(debug)?;
+        let commit = resume_frame(admitted, prepared.reconnect_material)?;
+        write_frame(&mut client, &commit).await?;
+        if repeat_commit {
+            write_frame(&mut client, &commit).await?;
+        }
+        let acceptance = read_frame(&mut client).await?;
+        let envelope = decode_wire_envelope(&acceptance).map_err(debug)?;
+        assert_eq!(envelope.message_type(), MessageType::ServerResumeAccepted);
+        let fields =
+            oteryn_protocol_oteryn::recovery::decode_server_resume_accepted(envelope.payload())
+                .map_err(debug)?;
+        assert_eq!(fields.next_command_id, admitted.continuity.next_command_id);
+        assert!(fields.current_server_sequence >= admitted.continuity.server_sequence);
+        if repeat_commit {
+            loop {
+                let next = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&next).map_err(debug)?;
+                assert_ne!(envelope.message_type(), MessageType::ProtocolError);
+                if envelope.message_type() == MessageType::ServerResumeAccepted {
+                    assert!(next == acceptance);
+                    break;
+                }
+            }
+        }
+        let logout = oteryn_protocol_oteryn::encode_client_command_for_session(
+            fields.connection_generation,
+            &oteryn_protocol_oteryn::ClientCommandValue {
+                command_id: fields.next_command_id,
+                command_type: oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT,
+                payload: &[],
+            },
+            fields.game_session_id.as_bytes(),
+        )
+        .map_err(debug)?;
+        write_frame(&mut client, &logout).await?;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            assert_ne!(envelope.message_type(), MessageType::ProtocolError);
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                    .map_err(debug)?;
+                assert_eq!(result.command_id, fields.next_command_id);
+                assert_eq!(
+                    result.status,
+                    oteryn_protocol_oteryn::CommandStatus::Accepted
+                );
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+        }
+    };
+    let (server, peer) =
+        tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(serve, peer) }).await?;
+    server?;
+    peer
 }

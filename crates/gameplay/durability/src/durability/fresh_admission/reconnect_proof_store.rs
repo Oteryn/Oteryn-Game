@@ -17,6 +17,46 @@ pub struct ReconnectProofDigestV1 {
 }
 
 impl FreshAdmissionStore {
+    /// Observe the exact active controller under the admission fence before
+    /// sending an acceptance without a proof or replaying an acceptance.
+    pub async fn reconnect_controller_current(
+        &self,
+        session: GameSessionId,
+        world: crate::foundation::WorldId,
+        channel: crate::foundation::ChannelId,
+        generation: u64,
+        transport: AuthenticatedTransportRefV1,
+    ) -> Result<bool> {
+        let backend = self.guards.backend.clone();
+        let issued = backend.try_issue_root()?;
+        backend.run_pass(issued, move |holder, deadline| Box::pin(async move {
+            let mut tx =
+                super::super::admission_journal::begin_pass_transaction(holder, deadline).await?;
+            super::super::db::lock_admission_relations(&mut tx).await?;
+            let current = sqlx::query_scalar(
+                "SELECT EXISTS (
+                    SELECT 1 FROM game_durability_reconnect_sessions s
+                    WHERE s.game_session_id=encode($1,'hex')::uuid AND s.session_state=2
+                      AND s.world_id=encode($2,'hex')::uuid
+                      AND (s.runtime_scope_kind<>1 OR s.runtime_scope_channel_id=encode($3,'hex')::uuid)
+                      AND s.current_generation=$4::text::numeric AND s.current_transport_ref=$5
+                      AND NOT game_security_session_revoked(s.game_session_id)
+                      AND NOT EXISTS (
+                          SELECT 1 FROM game_staff_disconnects d WHERE d.game_session_id=s.game_session_id
+                      )
+                )",
+            )
+            .bind(session.as_bytes().as_slice())
+            .bind(world.as_bytes().as_slice())
+            .bind(channel.as_bytes().as_slice())
+            .bind(generation.to_string())
+            .bind(transport.to_bytes().as_slice())
+            .fetch_one(&mut *tx).await?;
+            super::super::admission_journal::commit_pass_read(tx, deadline).await?;
+            Ok(current)
+        })).await
+    }
+
     /// Publish one proof for the exact controller accepted by the authoritative owner.
     /// A duplicate call never overwrites an already-published generation.
     pub async fn issue_reconnect_proof(
@@ -69,11 +109,12 @@ impl FreshAdmissionStore {
 }
 
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
-use crate::foundation::fnd04_verifier::FreshAccountSecurityObservationV1;
+use crate::foundation::fnd04_verifier::RecoveryAccountSecurityObservationV2;
 use crate::foundation::{AuthorityEvidenceFenceV1, CompleteFastReconnectDigestsV1};
 
 pub struct FastReconnectAuthorityV1 {
     pub security_generation: u64,
+    pub minimum_generation: u64,
     pub account_security: AuthorityEvidenceFenceV1,
     pub decided_at: i64,
     pub accepted_deadline: i64,
@@ -85,7 +126,7 @@ impl FreshAdmissionStore {
         custody: &NodeIncarnationProof,
         owner: ReconnectProofOwnerV1,
         proof: ReconnectProofDigestV1,
-    ) -> Result<Option<FastReconnectAuthorityV1>> {
+    ) -> Result<Option<(FastReconnectAuthorityV1, i64)>> {
         let backend = self.guards.backend.clone();
         let issued = backend.try_issue_root()?;
         let custody = custody.clone();
@@ -96,14 +137,16 @@ impl FreshAdmissionStore {
                         super::super::admission_journal::begin_pass_transaction(holder, deadline)
                             .await?;
                     super::super::db::lock_admission_relations(&mut tx).await?;
-                    let now: i64 = sqlx::query_scalar(
-                        "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint",
+                    let now_ms: i64 = sqlx::query_scalar(
+                        "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint",
                     )
                     .fetch_one(&mut *tx)
                     .await?;
-                    let result = observe_locked(&mut tx, &custody, &owner, proof, now).await?;
+                    let result =
+                        observe_locked(&mut tx, &custody, &owner, proof, now_ms.div_euclid(1000))
+                            .await?;
                     super::super::admission_journal::commit_pass_read(tx, deadline).await?;
-                    Ok(result)
+                    Ok(result.map(|authority| (authority, now_ms)))
                 })
             })
             .await
@@ -194,19 +237,22 @@ async fn observe_locked(
     let security_generation: u64 = generation
         .parse()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    let security = super::super::fresh_admission_composition::fast_reconnect_security_locked(
+    let security = super::super::recovery_evidence_composition::fast_reconnect_security_locked(
         tx,
         custody,
         &owner.account,
     )
     .await?;
-    Ok(security.and_then(|security| {
-        account_evidence(security, security_generation, now, proof.expires_at)
-    }))
+    Ok(account_evidence(
+        security,
+        security_generation,
+        now,
+        proof.expires_at,
+    ))
 }
 
 fn account_evidence(
-    security: FreshAccountSecurityObservationV1,
+    security: RecoveryAccountSecurityObservationV2,
     security_generation: u64,
     now: i64,
     expires_at: i64,
@@ -230,7 +276,7 @@ fn account_evidence(
     let account_security = AuthorityEvidenceFenceV1::new(
         &provenance.source_authority,
         "platform_security",
-        "fresh_admission",
+        "existing_actor_recovery",
         &provenance.source_revision.to_string(),
         &provenance.decision_identity,
         provenance.source_observed_at,
@@ -238,6 +284,7 @@ fn account_evidence(
     .ok()?;
     Some(FastReconnectAuthorityV1 {
         security_generation,
+        minimum_generation: security.minimum_generation,
         account_security,
         decided_at: now,
         accepted_deadline,
