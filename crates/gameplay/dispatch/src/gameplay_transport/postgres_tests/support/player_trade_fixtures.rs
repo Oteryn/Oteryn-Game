@@ -94,13 +94,15 @@ fn run_trade_case(
                     .map_err(debug)?;
                 let result = scenario(
                     &h,
-                    inspection,
-                    offer_contention,
-                    read_priority,
-                    contents,
-                    check_capacity,
-                    false,
-                    capacity_case,
+                    ScenarioParams {
+                        inspection,
+                        offer_contention,
+                        read_priority,
+                        contents,
+                        check_capacity,
+                        quest_hand_in: false,
+                        capacity_case,
+                    },
                 )
                 .await
                 .map_err(|e| e.to_string());
@@ -124,9 +126,20 @@ pub(super) fn run_quest_hand_in_trade() -> TestResult {
                 let h = Harness::create(admin, "player_trade_quest_wire", true)
                     .await
                     .map_err(debug)?;
-                let result = scenario(&h, false, false, false, false, false, true, None)
-                    .await
-                    .map_err(|e| e.to_string());
+                let result = scenario(
+                    &h,
+                    ScenarioParams {
+                        inspection: false,
+                        offer_contention: false,
+                        read_priority: false,
+                        contents: false,
+                        check_capacity: false,
+                        quest_hand_in: true,
+                        capacity_case: None,
+                    },
+                )
+                .await
+                .map_err(|e| e.to_string());
                 h.cleanup().await.map_err(debug)?;
                 result
             })
@@ -162,8 +175,7 @@ pub(super) async fn seed_trade_backpack(
     Ok(())
 }
 
-async fn scenario(
-    h: &Harness,
+struct ScenarioParams {
     inspection: bool,
     offer_contention: bool,
     read_priority: bool,
@@ -171,7 +183,18 @@ async fn scenario(
     check_capacity: bool,
     quest_hand_in: bool,
     capacity_case: Option<CapacityCase>,
-) -> TestResult {
+}
+
+async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
+    let ScenarioParams {
+        inspection,
+        offer_contention,
+        read_priority,
+        contents,
+        check_capacity,
+        quest_hand_in,
+        capacity_case,
+    } = params;
     eprintln!("TRADE-WIRE-1: PostgreSQL harness started; two native Fresh admissions");
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
