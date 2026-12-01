@@ -165,18 +165,9 @@ async fn quote(
         .iter()
         .find(|entry| entry.key == "oteryn:npc.messenger_of_santa")
         .ok_or("step 2: compiled world has no Messenger of Santa acquisition actor")?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        seller
-            .placements
-            .iter()
-            .any(|p| {
-                p.floor == at.floor
-                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)))
-                        + MESSENGER_WANDER_RADIUS <= npc::TALK_RANGE_TILES
-            })
-    })
-    .ok_or("step 2: no player-walk route to Messenger of Santa")?;
-    walk(client, world, &path).await?;
+    let path = npc_talk_route(world, tile(client.world_spatial().actor_position)?, &seller.placements, MESSENGER_WANDER_RADIUS)
+        .ok_or("step 2: no player-walk route to Messenger of Santa")?;
+    walk_town_actions(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     verdict::Harness::global().bounded_wait(deadline, "Messenger in talk range");
     let actor = loop {
