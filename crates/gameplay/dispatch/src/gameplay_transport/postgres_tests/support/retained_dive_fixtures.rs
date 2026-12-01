@@ -29,10 +29,10 @@ pub(super) fn dive(name: &str) -> Option<Dive> {
     // destination is independent of the loaded callback's teleport field.
     let (start, trigger, landing, direction, sea_serpent) = match name {
         "sea-serpent-dive-north" => (
-            pos(31937, 31041, -6),
+            pos(31938, 31042, -6),
             pos(31938, 31041, -6),
             pos(31938, 31041, -8),
-            StepDirection::East,
+            StepDirection::North,
             true,
         ),
         "sea-serpent-dive-south" => (
