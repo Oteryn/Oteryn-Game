@@ -1,0 +1,15 @@
+//! Shared session state, actor bindings and owner interfaces for gameplay dispatch.
+
+pub mod authority;
+pub mod capabilities;
+pub mod combat_continuity;
+pub mod connection;
+pub mod gameplay_drain;
+pub mod gameplay_idle;
+pub mod input_gate;
+pub mod item_continuity;
+pub mod quest_continuity;
+
+pub use oteryn_gameplay_durability::durability::item_transfer::CurrentCharacterItemFence;
+pub use oteryn_gameplay_entities::{AuthenticatedTransportRefV1, ExactActorRef, GameSessionId};
+pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};

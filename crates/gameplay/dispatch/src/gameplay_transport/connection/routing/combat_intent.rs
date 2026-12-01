@@ -1,10 +1,12 @@
 //! Combat intent command body; predicate and connection control flow stay in `connection.rs`.
 
+use super::super::CoreAuthority;
 use super::super::{
     AdmittedSession, ExactActorRef, FreshAdmissionAuthority, decode_attack_target_intent,
     decode_fight_modes_intent,
 };
 use super::Dispatch;
+use oteryn_gameplay_dispatch_core::authority::CombatAuthority;
 use oteryn_protocol_oteryn::ClientCommandView;
 
 pub(in super::super) async fn route_expert_modes<A: FreshAdmissionAuthority>(
@@ -59,7 +61,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .admit(tokio::time::Instant::now());
     match decode_attack_target_intent(command.payload) {
         Ok(target) if admitted_rate => Dispatch::Attack(
-            authority
+            CoreAuthority(authority)
                 .attack_target(actor, admitted.game_session_id, command.command_id, target)
                 .await,
         ),
@@ -81,7 +83,7 @@ pub(in super::super) async fn route_modes<A: FreshAdmissionAuthority>(
         .admit(tokio::time::Instant::now());
     match decode_fight_modes_intent(command.payload) {
         Ok(modes) if admitted_rate => Dispatch::Attack(
-            authority
+            CoreAuthority(authority)
                 .fight_modes(actor, admitted.game_session_id, modes)
                 .await,
         ),

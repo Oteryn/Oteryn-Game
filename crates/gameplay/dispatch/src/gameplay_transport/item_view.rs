@@ -35,12 +35,13 @@
 pub mod corpse_open;
 
 use super::container_view::ViewCommandWindow;
-use super::world_spatial::{
-    ActorPosition, ENTITY_IDENTITY_BYTES, EntityDetail, WorldSpatialEntity,
-};
+#[cfg(test)]
+use super::world_spatial::ENTITY_IDENTITY_BYTES;
+use super::world_spatial::{ActorPosition, EntityDetail, WorldSpatialEntity};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CharacterBackpack;
 pub use corpse_open::{CloseTrigger, OpenDecision, UseItemTarget};
+pub use oteryn_gameplay_dispatch_core::item_continuity::{ItemKey, ItemViewContinuity};
 use oteryn_protocol_oteryn::container_tree::{
     DELTA_TYPE_CONTAINER_VIEWS_V1, MAX_LIVE_ITEM_HANDLES_CONTAINER_TREE,
     SNAPSHOT_TYPE_CONTAINER_VIEWS_V1, STATE_DOMAIN_CONTAINER_VIEWS,
@@ -58,27 +59,6 @@ use std::collections::hash_map::Entry;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::NonZeroU32;
 use tokio::time::Instant;
-
-/// The server-internal identity of one viewed item. Never on the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ItemKey {
-    /// A domain-1 object (a corpse or a ground item) by its channel-wide `EntityIdentity`.
-    Entity([u8; ENTITY_IDENTITY_BYTES]),
-    /// A live item instance: the main backpack, its entries and a corpse's entries, and a Ground
-    /// item of the map view.
-    Instance([u8; 16]),
-    /// An interactive base entry of the map view, never an ItemInstance.
-    /// Captured source-container handles permit observation; pickup still checks physical facts.
-    MapBase {
-        bundle_digest: [u8; 32],
-        placement_key: u64,
-        reset_epoch: u64,
-    },
-    /// An overlay-added volatile item of the map view, by its overlay entry id.
-    MapAdded(u64),
-    /// An ephemeral tile browse view. It never names a durable item instance.
-    BrowseField { x: i32, y: i32, floor: i16 },
-}
 
 /// One item of a view, with its server-internal key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,34 +126,6 @@ pub fn inventory_from_backpack(
 pub struct ItemTargetObservation {
     pub actor: ActorPosition,
     pub target: UseItemTarget<Vec<ViewItem>>,
-}
-
-/// The item view part of one GameSession's continuity.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ItemViewContinuity {
-    /// The last handle issued in this GameSession (0: none yet).
-    pub handle_counter: u64,
-    /// The highest domain 9 revision the session may have seen.
-    pub inventory_revision: u64,
-    /// The highest domain 11 revision the session may have seen.
-    pub container_revision: u64,
-    /// The open corpse. A reconnect snapshot reopens it only if it is still in reach.
-    pub open_corpse: Option<ItemKey>,
-    /// The highest domain 14 revision the session may have seen (capability 14). The views
-    /// themselves close on every reconnect and transfer.
-    pub views_revision: u64,
-    /// `BAGS0-RL-04`: the GameSession's recent view commands (capability 14).
-    pub view_commands: ViewCommandWindow,
-}
-
-impl ItemViewContinuity {
-    /// A channel transfer closes the open corpse (§4.3) and carries the rest.
-    pub const fn across_channel_transfer(self) -> Self {
-        Self {
-            open_corpse: None,
-            ..self
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

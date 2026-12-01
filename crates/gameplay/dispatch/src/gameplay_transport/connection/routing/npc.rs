@@ -1,11 +1,13 @@
 //! Npc command body; predicate and connection control flow stay in `connection.rs`.
 
+use super::super::CoreAuthority;
 use super::super::{
     AdmittedSession, BufferedStep, ExactActorRef, FreshAdmissionAuthority, NpcTalkIntent,
     NpcUpdate, UseCommand, WireEntityRef, WorldSpatialObservation, decode_npc_talk_intent,
     newhaven_travel_transport,
 };
 use super::Dispatch;
+use oteryn_gameplay_dispatch_core::authority::NpcAuthority;
 use oteryn_protocol_oteryn::ClientCommandView;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -27,7 +29,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             text: String::new(),
         });
         let before_npc = authority.observe(actor).await;
-        let outcome = authority
+        let outcome = CoreAuthority(authority)
             .npc_talk(
                 actor,
                 UseCommand {

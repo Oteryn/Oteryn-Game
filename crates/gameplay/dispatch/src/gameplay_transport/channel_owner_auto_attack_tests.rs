@@ -14,7 +14,7 @@ use crate::content::native_gameplay::{
     NativeGameplayInput, NativeGameplayMapProfile, PinnedGameplayBytes,
 };
 use crate::content::qualify_native_source_spell_world_with_gameplay;
-use oteryn_protocol_oteryn::attack::ChaseMode;
+use oteryn_protocol_oteryn::attack::{ChaseMode, encode_actor_combat_state};
 use {
     crate::foundation::{ChannelId, ControlLossMark, NodeId, WorldId},
     oteryn_gameplay_content::content::{
@@ -1037,13 +1037,7 @@ fn each_intent_window_admits_twenty_five_per_second_and_survives_a_reconnect() {
             .admit(start + Duration::from_millis(999))
     );
     assert!(resumed.target_intents.admit(start + ATTACK_INTENT_WINDOW));
-    assert!(
-        !CombatContinuity::FRESH
-            .target_intents
-            .0
-            .iter()
-            .any(Option::is_some)
-    );
+    assert_eq!(CombatContinuity::FRESH.target_intents.recorded_count(), 0);
 }
 
 #[test]

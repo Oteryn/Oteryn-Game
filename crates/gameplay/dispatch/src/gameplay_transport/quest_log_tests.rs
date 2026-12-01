@@ -831,7 +831,10 @@ mod connection {
                         .await?;
                         assert!(frames.contains(&result(1, 1, CommandStatus::Rejected)));
                         assert!(frames.contains(&result(2, 2, CommandStatus::Accepted)));
-                        assert_eq!(ended(end)?.quest_log.missions.len, usize::from(limit));
+                        assert_eq!(
+                            ended(end)?.quest_log.missions.as_slice().len(),
+                            usize::from(limit)
+                        );
                     }
                     Ok(())
                 })

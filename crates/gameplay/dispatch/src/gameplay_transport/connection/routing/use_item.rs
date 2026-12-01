@@ -1,6 +1,7 @@
 //! Use item command body; predicate and connection control flow stay in `connection.rs`.
 
 use super::super::super as transport;
+use super::super::CoreAuthority;
 use super::super::{
     AdmittedSession, CAPABILITY_ITEM_USE_V1, ContainerObservation, ContainerViewOutcome,
     ContainerViewState, ExactActorRef, FreshAdmissionAuthority, ItemKey, OpenDecision, PendingOpen,
@@ -8,6 +9,7 @@ use super::super::{
     decode_use_intent_target,
 };
 use super::Dispatch;
+use oteryn_gameplay_dispatch_core::authority::WorldUseAuthority;
 use oteryn_protocol_oteryn::ClientCommandView;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -39,7 +41,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }) = &decoded
         && let Some(outcome) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            authority.use_event_world_object(
+            CoreAuthority(authority).use_event_world_object(
                 actor,
                 UseCommand {
                     game_session_id: admitted.game_session_id,
@@ -658,7 +660,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 use_with_map_item: None,
                 use_with_position: None,
             }) => Dispatch::Use(
-                authority
+                CoreAuthority(authority)
                     .use_object(
                         actor,
                         UseCommand {

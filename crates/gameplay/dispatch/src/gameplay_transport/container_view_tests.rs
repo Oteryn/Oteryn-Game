@@ -1112,7 +1112,7 @@ mod connection {
             );
             // The session also carries the four view commands in its rate window.
             let carried = ended(end)?.item_view;
-            assert_eq!(carried.view_commands.0.iter().flatten().count(), 4);
+            assert_eq!(carried.view_commands.recorded_count(), 4);
             assert_eq!(
                 ItemViewContinuity {
                     view_commands: ViewCommandWindow::EMPTY,

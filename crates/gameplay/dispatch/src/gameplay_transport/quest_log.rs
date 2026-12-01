@@ -23,124 +23,36 @@ use std::sync::Arc;
 
 use oteryn_gameplay_quests::quest::log::{ProjectedLine, QuestLogContent, QuestLogFacts};
 use oteryn_protocol_oteryn::quest_log::{
-    MAX_QUEST_LINE_BYTES, MAX_QUEST_LOG_QUERIES_PER_SECOND, MAX_TRACKED_MISSIONS,
-    MAX_TRACKED_QUESTS, QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView,
+    MAX_QUEST_LINE_BYTES, QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView,
     QuestMission, TrackedMission, encode_quest_log, encode_quest_log_missions,
     worst_case_line_bytes,
 };
-use tokio::time::{Duration, Instant};
+use tokio::time::Duration;
+#[cfg(test)]
+use tokio::time::Instant;
 
-/// `QUESTGATE0-RL-09`: queries per [`QUEST_LOG_QUERY_WINDOW`].
-pub const QUEST_LOG_QUERY_WINDOW: Duration = Duration::from_secs(1);
+use oteryn_gameplay_dispatch_core::quest_continuity::TrackedMissions;
+pub use oteryn_gameplay_dispatch_core::quest_continuity::{
+    QUEST_LOG_QUERY_WINDOW, QueryWindow, QuestLogContinuity, TrackedQuests,
+};
+#[cfg(test)]
+use oteryn_protocol_oteryn::quest_log::MAX_TRACKED_QUESTS;
+
 /// How often a connection looks for a changed copy.
 pub const QUEST_LOG_REFRESH: Duration = Duration::from_secs(1);
 
-/// The sliding window of `QUESTGATE0-RL-09`: the instants of the last queries. `Copy` so it
-/// travels with the session continuity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QueryWindow([Option<Instant>; MAX_QUEST_LOG_QUERIES_PER_SECOND]);
-
-impl QueryWindow {
-    pub const EMPTY: Self = Self([None; MAX_QUEST_LOG_QUERIES_PER_SECOND]);
-
-    /// Whether one more query fits the window ending at `now`; if so it is recorded.
-    pub fn admit(&mut self, now: Instant) -> bool {
-        let free = self.0.iter_mut().find(|slot| {
-            !matches!(slot, Some(at) if now.saturating_duration_since(*at) < QUEST_LOG_QUERY_WINDOW)
-        });
-        let Some(slot) = free else {
-            return false;
-        };
-        *slot = Some(now);
-        true
-    }
+fn project_missions(missions: &TrackedMissions, source: &QuestLogSource) -> Vec<QuestLine> {
+    missions
+        .as_slice()
+        .iter()
+        .filter_map(|pair| {
+            let mut line = line(source.content.0.line(&*source.copy, pair.quest_index)?);
+            line.missions
+                .retain(|mission| mission.mission_index == pair.mission_index);
+            (!line.missions.is_empty()).then_some(line)
+        })
+        .collect()
 }
-
-/// The tracked quest indexes in the order the client tracked them: at most `QUESTGATE0-RL-06`,
-/// distinct.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TrackedQuests {
-    indexes: [u32; MAX_TRACKED_QUESTS],
-    len: usize,
-}
-
-impl TrackedQuests {
-    pub const NONE: Self = Self {
-        indexes: [0; MAX_TRACKED_QUESTS],
-        len: 0,
-    };
-
-    /// `None` over the bound; the query codec already refuses it and repeated indexes.
-    fn new(indexes: &[u32]) -> Option<Self> {
-        let mut tracked = Self::NONE;
-        tracked
-            .indexes
-            .get_mut(..indexes.len())?
-            .copy_from_slice(indexes);
-        tracked.len = indexes.len();
-        Some(tracked)
-    }
-
-    pub fn as_slice(&self) -> &[u32] {
-        &self.indexes[..self.len]
-    }
-}
-
-/// The mission selection survives connection replacement like the legacy tracker.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct TrackedMissions {
-    pairs: [TrackedMission; MAX_TRACKED_MISSIONS],
-    len: usize,
-}
-
-impl TrackedMissions {
-    const NONE: Self = Self {
-        pairs: [TrackedMission {
-            quest_index: 0,
-            mission_index: 0,
-        }; MAX_TRACKED_MISSIONS],
-        len: 0,
-    };
-
-    fn new(pairs: &[TrackedMission]) -> Option<Self> {
-        let mut tracked = Self::NONE;
-        tracked.pairs.get_mut(..pairs.len())?.copy_from_slice(pairs);
-        tracked.len = pairs.len();
-        Some(tracked)
-    }
-
-    fn project(self, source: &QuestLogSource) -> Vec<QuestLine> {
-        self.pairs[..self.len]
-            .iter()
-            .filter_map(|pair| {
-                let mut line = line(source.content.0.line(&*source.copy, pair.quest_index)?);
-                line.missions
-                    .retain(|mission| mission.mission_index == pair.mission_index);
-                (!line.missions.is_empty()).then_some(line)
-            })
-            .collect()
-    }
-}
-
-/// What one GameSession keeps of its quest log across connections.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QuestLogContinuity {
-    /// The highest domain 16 revision the session may have seen.
-    pub revision: u64,
-    pub tracked: TrackedQuests,
-    missions: TrackedMissions,
-    pub queries: QueryWindow,
-}
-
-impl QuestLogContinuity {
-    pub const FRESH: Self = Self {
-        revision: 0,
-        tracked: TrackedQuests::NONE,
-        missions: TrackedMissions::NONE,
-        queries: QueryWindow::EMPTY,
-    };
-}
-
 /// Quest log content in which every quest of every revision has a worst-case line within
 /// `QUESTGATE0-RL-08-BYTES`.
 #[derive(Debug, Clone)]
@@ -340,7 +252,7 @@ impl QuestLogState {
         let mut log = project(source, view, tracked, self.include_map_marks);
         if self.mission_tracking {
             if let Some(source) = source {
-                log.tracked = continuity.missions.project(source);
+                log.tracked = project_missions(&continuity.missions, source);
             }
             encode_quest_log_missions(&log).map_err(|_| QuestLogFault)
         } else {
@@ -362,7 +274,7 @@ impl QuestLogState {
             return None;
         }
         let missions = TrackedMissions::new(pairs)?;
-        if missions.project(&source).len() != pairs.len() {
+        if project_missions(&missions, &source).len() != pairs.len() {
             return None;
         }
         let payload = self

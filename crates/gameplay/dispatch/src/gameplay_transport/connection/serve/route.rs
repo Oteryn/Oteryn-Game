@@ -1,6 +1,8 @@
 //! Execute command routing after ingress, input and capability gates.
 
+use super::super::CoreAuthority;
 use super::*;
+use oteryn_gameplay_dispatch_core::authority::MovementAuthority;
 
 pub(super) enum StepAction {
     Wait(tokio::time::Instant),
@@ -61,7 +63,7 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                 if let Some(due) = wait {
                     return StepAction::Wait(due);
                 }
-                let (outcome, duration) = authority
+                let (outcome, duration) = CoreAuthority(authority)
                     .paced_step(session.actor, session.admitted.game_session_id, direction)
                     .await;
                 // The clock starts when the step committed, so a slow owner turn never

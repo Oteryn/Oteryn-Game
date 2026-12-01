@@ -25,6 +25,11 @@
 use super::item_view::{
     ItemHandleTable, ItemKey, ItemViewDelta, ItemViewError, SessionItemView, ViewItem,
 };
+pub(super) use oteryn_gameplay_dispatch_core::item_continuity::ViewCommandWindow;
+#[cfg(test)]
+use oteryn_gameplay_dispatch_core::item_continuity::{
+    MAX_VIEW_COMMANDS_PER_WINDOW, VIEW_COMMAND_WINDOW,
+};
 use oteryn_protocol_oteryn::browse_field::{
     BROWSE_FIELD_CAPACITY, BrowseFieldIntent, BrowseFieldPage,
 };
@@ -37,16 +42,13 @@ use oteryn_protocol_oteryn::item_view::ItemEntry;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use std::collections::BTreeMap;
 use std::iter;
+#[cfg(test)]
 use tokio::time::{Duration, Instant};
 
 pub(super) mod browse_cache;
 pub(super) mod browse_projection;
 pub(super) mod browse_rules;
 pub(super) mod refresh;
-
-/// `BAGS0-RL-04`: view commands per [`VIEW_COMMAND_WINDOW`].
-pub const MAX_VIEW_COMMANDS_PER_WINDOW: usize = 10;
-pub const VIEW_COMMAND_WINDOW: Duration = Duration::from_secs(1);
 
 /// What the Channel owner observes for a container a view command or `USE` names, with reach
 /// already decided against the actor's position.
@@ -161,35 +163,6 @@ pub enum ContainerPlan {
     Decided(ContainerViewOutcome, Option<ItemViewDelta>),
     /// Observe the container, then [`ContainerViewState::apply`].
     Observe(PendingOpen),
-}
-
-/// `BAGS0-RL-04`: the instants of one GameSession's view commands still inside the sliding
-/// window. It is carried in [`super::item_view::ItemViewContinuity`], so a reconnect, resume or
-/// transfer keeps it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ViewCommandWindow([Option<Instant>; MAX_VIEW_COMMANDS_PER_WINDOW]);
-
-impl ViewCommandWindow {
-    pub const EMPTY: Self = Self([None; MAX_VIEW_COMMANDS_PER_WINDOW]);
-
-    /// Whether one more view command fits the sliding window ending at `now`; if so it is
-    /// recorded in a place that is free or has left the window.
-    pub fn admit(&mut self, now: Instant) -> bool {
-        let free = self.0.iter_mut().find(|slot| {
-            !matches!(slot, Some(at) if now.saturating_duration_since(*at) < VIEW_COMMAND_WINDOW)
-        });
-        let Some(slot) = free else {
-            return false;
-        };
-        *slot = Some(now);
-        true
-    }
-}
-
-impl Default for ViewCommandWindow {
-    fn default() -> Self {
-        Self::EMPTY
-    }
 }
 
 /// One connection's open container views.

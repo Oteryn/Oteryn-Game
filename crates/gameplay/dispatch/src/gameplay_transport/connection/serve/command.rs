@@ -1,9 +1,11 @@
 //! Decode, reserve and execute one command before producing its ordered output.
 
+use super::super::CoreAuthority;
 use super::*;
 use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
 };
+use oteryn_gameplay_dispatch_core::authority::AdmissionAuthority;
 use oteryn_protocol_oteryn::{
     chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition},
     forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Request as ForgeWorldOpenRequest},
@@ -172,10 +174,11 @@ where
     .await?;
     let forge_unavailable = forge_world_open
         && !forge_world_open_selected(&session.admitted.continuity.selected_capabilities);
+    let core_authority = CoreAuthority(authority);
     let mut input_permit = if forge_unavailable {
         None
     } else {
-        authority
+        core_authority
             .enter_input(session.admitted.game_session_id)
             .await
     };
@@ -391,7 +394,7 @@ where
         // permit per actual step, and the original action reacquires one before its retry.
         drop(input_permit.take());
         let walked = Box::pin(autowalk::walk(stream, authority, session, command, target)).await?;
-        input_permit = authority
+        input_permit = core_authority
             .enter_input(session.admitted.game_session_id)
             .await;
         match walked {

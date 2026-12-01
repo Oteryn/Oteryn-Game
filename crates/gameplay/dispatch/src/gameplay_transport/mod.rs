@@ -104,7 +104,6 @@ mod house_query;
 mod house_transfer;
 mod hunting_stamina;
 mod imbuement_clock;
-mod input_gate;
 mod inventory_capacity;
 mod item_craft;
 mod item_look;
@@ -333,6 +332,7 @@ use connection::{
 pub use fresh_evidence::{EvidenceUnavailable, FreshEvidenceSource};
 use kill_reward::{KillRelease, KillReleaseMark, ReleaseEnd};
 use oteryn_foundation::CancellationToken;
+use oteryn_gameplay_dispatch_core::input_gate;
 use oteryn_protocol_oteryn::item_look::ItemLookResult;
 use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -390,18 +390,10 @@ impl ListenerLimits {
     }
 }
 
-/// How one accepted connection ended; production ignores it.
-pub trait ConnectionObserver {
-    fn ended(&self, end: connection::ConnectionEnd);
-}
-
-impl ConnectionObserver for () {
-    fn ended(&self, _: connection::ConnectionEnd) {}
-}
-
 pub use listener::serve_listener;
 #[cfg(test)]
 use listener::{LostControl, control_loss_lifecycle};
+pub use oteryn_gameplay_dispatch_core::connection::ConnectionObserver;
 /// Output of `primary`, or `None` when `stop` completes first.
 async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = ()>) -> Option<T> {
     let mut primary = pin!(primary);
