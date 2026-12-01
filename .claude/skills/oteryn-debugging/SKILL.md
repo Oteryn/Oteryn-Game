@@ -198,7 +198,7 @@ Read a red node boot run from its causes, not its last lines.
 | node boot shard green, scenario rows red | the job only proves the node started; read the rows (`SEAM_EVIDENCE ... status=FAIL`, `failure_summary.py`) |
 | red only on the post-merge run | a job the PR gate never runs (`oteryn-dev` `references/ci-merge.md`, *Blind spot*) |
 | post-merge red for several commits, mixed with cancelled runs | the culprit is the first red after the last green of that job; bisect with dispatched runs (section 6) |
-| a Dispatch archive build runs to the 45 min job limit with no log and its 25 min stall guard silent | the runner froze in swap thrash; the job cgroup is capped (`Cap Dispatch build memory`), so it now fails with an OOM kill; `Report Dispatch build memory` prints the peak |
+| a Dispatch archive build (any shard: seen on dispatch-1 and dispatch-3) runs to the 45 min job limit with no log and its 25 min stall guard silent | suspected runner freeze in swap thrash (unproven); the build runs in the capped `oteryn-dispatch-build` cgroup (`Cap Dispatch build memory`), so a thrash should end in an OOM kill of the build; read the peak in `Report Dispatch build memory` before deciding |
 
 ## Sources
 
