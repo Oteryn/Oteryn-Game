@@ -125,20 +125,21 @@ impl Scene {
                         })?;
                     }
                 }
-                if let Some(marker) = map.markers.iter().find(|m| {
-                    m.floor == floor
-                        && (0..map.zoom).contains(&m.x.saturating_sub(tx))
-                        && (0..map.zoom).contains(&m.y.saturating_sub(ty))
-                }) {
-                    let icon = &Marker::ICONS[usize::from(marker.color)];
-                    let [x, y] = view.tile_to_screen(cell);
-                    for (dx, dy) in icon.pixels() {
-                        self.sprites.push_quad(QuadInstance {
-                            position: [x + dx as f32, y + dy as f32],
-                            size: [1.; 2],
-                            uv: color_uv(icon.palette),
-                        })?;
-                    }
+            }
+        }
+        let (width, height) = view.viewport_px();
+        for (marker, [left, top]) in map.projected_markers() {
+            let icon = &Marker::ICONS[usize::from(marker.color)];
+            let uv = color_uv(icon.palette);
+            for (dx, dy) in icon.pixels() {
+                let x = left + dx as i32;
+                let y = top + dy as i32;
+                if (0..width as i32).contains(&x) && (0..height as i32).contains(&y) {
+                    self.sprites.push_quad(QuadInstance {
+                        position: [x as f32, y as f32],
+                        size: [1.; 2],
+                        uv,
+                    })?;
                 }
             }
         }
