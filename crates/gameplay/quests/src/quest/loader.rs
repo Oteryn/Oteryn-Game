@@ -1232,15 +1232,6 @@ mod tests {
             include_str!(
                 "../../../../../content/quests/world-callbacks/dream-courts-encounters.json"
             ),
-            include_str!(
-                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
-            ),
-            include_str!(
-                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
-            ),
-            include_str!(
-                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
-            ),
             include_str!("../../../../../content/quests/world-callbacks/demon-oak.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
@@ -1292,6 +1283,18 @@ mod tests {
             include_str!(
                 "../../../../../content/quests/world-callbacks/questpc5-nomads-cabinet.json"
             ),
+            include_str!("../../../../../content/quests/world-callbacks/ancient-tomb-wall.json"),
+            include_str!("../../../../../content/quests/world-callbacks/beregar-railway.json"),
+            include_str!("../../../../../content/quests/world-callbacks/calassa-comb-door.json"),
+            include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-riddle.json"),
+            include_str!("../../../../../content/quests/world-callbacks/oramond-survey.json"),
+            include_str!("../../../../../content/quests/world-callbacks/q115-secret-library.json"),
+            include_str!("../../../../../content/quests/world-callbacks/sea-serpent.json"),
+            include_str!("../../../../../content/quests/world-callbacks/shadows-of-yalahar.json"),
+            include_str!("../../../../../content/quests/world-callbacks/spirithunters.json"),
+            include_str!("../../../../../content/quests/world-callbacks/the-first-dragon.json"),
+            include_str!("../../../../../content/quests/world-callbacks/tinder-box.json"),
+            include_str!("../../../../../content/quests/world-callbacks/what-a-foolish-quest.json"),
             // Accepted main83acbdac3 source cohorts remain independently enumerated.
             include_str!(
                 "../../../../../content/quests/world-callbacks/l6-ancient-instruments.json"
@@ -1325,7 +1328,9 @@ mod tests {
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
         ];
         let mut expected = std::collections::BTreeSet::new();
+        let mut sources = std::collections::BTreeSet::new();
         for text in registries {
+            assert!(sources.insert(text), "duplicate expected registry");
             let source: serde_json::Value =
                 serde_json::from_str(text).map_err(|e| e.to_string())?;
             for callback in source["callbacks"].as_array().ok_or("source callbacks")? {
@@ -1334,8 +1339,8 @@ mod tests {
                 }
             }
         }
-        assert!(expected.insert(crate::quest::schrodinger_island::callback().key));
-        expected.insert(crate::quest::rotten_blood::altar_callback().key);
+        assert!(expected.insert("oteryn:quest-callback/srv6-schrodinger-island".to_owned()));
+        expected.insert("oteryn:quest-callback/rotten-blood/sacrifice".to_owned());
         assert!(expected.insert("oteryn:quest-callback/cwarlock/lever".to_owned()));
         // Collector main adds these exact native World cohorts; no donor
         // exclusion becomes an automatic admission through a loaded key.
@@ -1416,6 +1421,7 @@ mod tests {
             "last-creep-native-quara-hydromancer",
             "last-creep-native-return",
             "last-creep-native-start",
+            "last-creep-native-winner",
             "last-creep-native-zombie",
             "m02/nomads-land/window",
             "m44-lions-amphora-0",
@@ -1484,7 +1490,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 95);
+        assert_eq!(expected.len() - before_qmech_native, 92);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",
@@ -1521,11 +1527,6 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
-        for route in ["egress", "entry"] {
-            assert!(expected.insert(format!(
-                "oteryn:quest-callback/worldchg-m31/down_the_drain/{route}"
-            )));
-        }
         for callback in crate::quest::world_callbacks::parse(include_str!(
             "../../../../../content/quests/world-callbacks/rathleton-civic.json"
         ))? {

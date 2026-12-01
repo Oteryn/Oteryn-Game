@@ -37,7 +37,7 @@ pub use elemental_summons::{
 
 mod floor_assembly;
 mod ground_add;
-pub use ground_add::{GroundAddReceipt, GroundAddTarget};
+pub use ground_add::{GroundAddDelivery, GroundAddReceipt, GroundAddRecipient, GroundAddTarget};
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 
@@ -2505,15 +2505,13 @@ impl DurabilityRoot {
             .await
     }
 
-    /// ITEM-LOOP-1 replay first: the loop receipt of `command`, read by its CommandRef alone.
-    /// A capture's MINT receipt also belongs to command 9. Return its exact
-    /// source claim so the map owner can finish publishing an uncertain pickup.
+    /// Read a command's durable outcome and any physical consequence still awaiting publication.
     pub async fn read_item_loop_move_receipt(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
         command: CommandRef,
-    ) -> std::result::Result<(LoopMoveReplay, Option<String>), DurabilityError> {
+    ) -> Result<(LoopMoveReplay, Option<String>, Option<GroundAddDelivery>), DurabilityError> {
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -2524,12 +2522,20 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &record).await?;
                     // Both pickup and ordinary movement hold the command lock through COMMIT.
                     lock_loop_command(&mut tx, command).await?;
-                    let rows: Vec<(sqlx::types::Uuid, Option<String>)> = sqlx::query_as(
-                        "SELECT character_id, NULL::text FROM game_item_loop_move_receipts
-                          WHERE quick_loot_ordinal = 0 AND game_session_id = $1
-                            AND command_id = $2::text::numeric
+                    let rows = sqlx::query(
+                        "SELECT m.character_id, NULL::text AS claim, uuid_send(d.recipient) AS recipient,
+                                uuid_send(d.recipient_session) AS recipient_session,
+                                d.recipient_movement_revision::text AS movement_revision,
+                                d.transition_key, d.destination, d.recipient_actor,
+                                substring(d.placement FROM 1 FOR 32) AS bundle
+                           FROM game_item_loop_move_receipts m
+                           LEFT JOIN game_quest_ground_add_receipts d ON d.move_transaction_id=m.transaction_id
+                          WHERE m.quick_loot_ordinal = 0 AND m.game_session_id = $1
+                            AND m.command_id = $2::text::numeric
                          UNION ALL
-                         SELECT character_id, claim_production_key FROM game_reward_claim_mint_receipts
+                         SELECT character_id, claim_production_key,
+                                NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                           FROM game_reward_claim_mint_receipts
                           WHERE game_session_id = $1 AND command_id = $2::text::numeric
                             AND claim_production_key LIKE 'oteryn:capture-pickup/%'",
                     )
@@ -2538,15 +2544,13 @@ impl DurabilityRoot {
                     .fetch_all(&mut *tx)
                     .await?;
                     super::db::commit_semantic_read(tx, deadline).await?;
-                    let mut rows = rows.into_iter();
-                    let replay = match (rows.next(), rows.next()) {
-                        (None, _) => (LoopMoveReplay::Absent, None),
-                        (Some((owner, claim)), None) if owner.as_bytes() == character_id.as_bytes() => {
-                            (LoopMoveReplay::Moved, claim)
+                    match rows.as_slice() {
+                        [] => Ok((LoopMoveReplay::Absent, None, None)),
+                        [row] if row.try_get::<sqlx::types::Uuid, _>("character_id")?.as_bytes() == character_id.as_bytes() => {
+                            Ok((LoopMoveReplay::Moved, row.try_get("claim")?, ground_add::decode_delivery(row)?))
                         }
-                        _ => (LoopMoveReplay::Conflicting, None),
-                    };
-                    Ok(replay)
+                        _ => Ok((LoopMoveReplay::Conflicting, None, None)),
+                    }
                 })
             })
             .await

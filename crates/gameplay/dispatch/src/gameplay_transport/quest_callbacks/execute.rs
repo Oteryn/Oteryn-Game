@@ -79,13 +79,50 @@ fn roll_world_tool(runtime: &ChannelRuntimeV1, cause: &QuestCause, key: &str, pe
     .is_ok_and(|draw| crate::spell::uniform_draw(draw, 1, 100) <= i64::from(percent))
 }
 
+struct CallbackPlacement {
+    binding: oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding,
+    lease: crate::foundation::CharacterLease,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    expected: MovementPositionSnapshot,
+    source: (u64, u64),
+}
+
+impl CallbackPlacement {
+    fn capture(
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        expected: MovementPositionSnapshot,
+        source: (u64, u64),
+    ) -> Option<Self> {
+        Some(Self {
+            binding: runtime.binding(),
+            lease: runtime.bound_attacker_lease(actor, session).ok()?,
+            actor,
+            session,
+            expected,
+            source,
+        })
+    }
+
+    fn matches(&self, runtime: &ChannelRuntimeV1, map: &BundleMap) -> bool {
+        let (key, revision) = self.source;
+        runtime.owner_fence().is_ok()
+            && runtime.binding() == self.binding
+            && runtime.bound_attacker_lease(self.actor, self.session) == Ok(self.lease)
+            && runtime.read_actor_position(self.actor) == Ok(self.expected)
+            && map.facts.object_revision(key) == revision
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn execute_quest_callback(
-        &self,
+    pub(super) async fn execute_quest_callback<'a>(
+        &'a self,
         permit: &SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        mut runtime_guard: tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+        mut states_guard: tokio::sync::MutexGuard<'a, ChannelSpellStates>,
         actor: ExactActorRef,
         session: GameSessionId,
         map: &BundleMap,
@@ -101,6 +138,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         selected_tool: Option<&([u8; 16], Vec<u8>)>,
         scene_publication: Option<&mut Option<super::scene_items::ScenePublication>>,
     ) -> UseDisposition {
+        let runtime = &mut *runtime_guard;
+        let states = &mut *states_guard;
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
         // release this placement for a new close.
@@ -1126,6 +1165,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return UseDisposition::Exhausted;
             }
+            let request = crate::durability::quest_world_callback::carried_step::Request {
+                recipe: recipe.key.into(),
+                placement,
+                object_revision: expected_revision,
+                context,
+                success: success
+                    .as_ref()
+                    .and_then(|proof| self.paid_arrival(runtime, states, session, proof)),
+                missing_prepared: missing.is_some(),
+            };
+            let Some(current) = CallbackPlacement::capture(
+                runtime,
+                actor,
+                session,
+                expected,
+                (key, expected_revision),
+            ) else {
+                return UseDisposition::StaleState;
+            };
+            drop(states_guard);
+            drop(runtime_guard);
             let result = self
                 .root
                 .commit_carried_step(
@@ -1135,18 +1195,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     fence,
                     command,
                     native,
-                    crate::durability::quest_world_callback::carried_step::Request {
-                        recipe: recipe.key.into(),
-                        placement,
-                        object_revision: expected_revision,
-                        context,
-                        success: success
-                            .as_ref()
-                            .and_then(|proof| self.paid_arrival(runtime, states, session, proof)),
-                        missing_prepared: missing.is_some(),
-                    },
+                    request,
                 )
                 .await;
+            runtime_guard = self.runtime.lock().await;
+            states_guard = self.states.spell_states.lock().await;
+            if !current.matches(&runtime_guard, map) {
+                return UseDisposition::StaleState;
+            }
             match result {
                 Ok(Some(receipt)) => {
                     #[cfg(test)]
@@ -1201,6 +1257,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => None,
             }
         };
+        let runtime = &mut *runtime_guard;
         let source_flame =
             oteryn_gameplay_quests::quest::rotten_blood::flames::by_key(&callback.key).is_some();
         if !callback.is_read_only()
@@ -1304,6 +1361,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let mut placement = map.overlay.base().digest().to_vec();
             placement.extend_from_slice(&key.to_be_bytes());
+            let Some(current) = CallbackPlacement::capture(
+                runtime,
+                actor,
+                session,
+                expected,
+                (key, expected_revision),
+            ) else {
+                return UseDisposition::StaleState;
+            };
+            drop(states_guard);
+            drop(runtime_guard);
             let result = self
                 .root
                 .activate_shared_switch(
@@ -1337,6 +1405,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                 )
                 .await;
+            runtime_guard = self.runtime.lock().await;
+            states_guard = self.states.spell_states.lock().await;
+            if !current.matches(&runtime_guard, map) {
+                return UseDisposition::StaleState;
+            }
             match result {
                 Ok(Some(receipt)) => {
                     // The response observation is current even on replay. Anchor after
@@ -1381,24 +1454,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
-        if !self
-            .admit_shared_switch_gate(
-                permit,
-                runtime,
+        if let Some(gate) = oteryn_gameplay_quests::quest::shared_switches::gate(&callback.key) {
+            let (Some(fence), QuestCause::Step(_), Some(native)) = (
+                fence,
+                cause,
+                self.active_generation.and_then(|g| g.native_gameplay()),
+            ) else {
+                return UseDisposition::Rejected;
+            };
+            let Some(current) = CallbackPlacement::capture(
+                &runtime_guard,
+                actor,
+                session,
+                expected,
+                (key, expected_revision),
+            ) else {
+                return UseDisposition::StaleState;
+            };
+            let Some(context) = self.prepare_shared_switch_gate(
+                &runtime_guard,
                 actor,
                 session,
                 map,
-                callback,
+                gate,
                 key,
                 expected_revision,
                 cause,
-                fence,
                 expected,
-            )
-            .await
-        {
-            return UseDisposition::Rejected;
+            ) else {
+                return UseDisposition::Rejected;
+            };
+            drop(states_guard);
+            drop(runtime_guard);
+            let started = self.owner_now().get();
+            let observed = self
+                .read_shared_switch_gate(permit, gate, fence, native, context)
+                .await;
+            runtime_guard = self.runtime.lock().await;
+            states_guard = self.states.spell_states.lock().await;
+            if !current.matches(&runtime_guard, map) {
+                return UseDisposition::StaleState;
+            }
+            if !self.admit_shared_switch_gate(session, gate, started, observed) {
+                return UseDisposition::Rejected;
+            }
         }
+        let runtime = &mut *runtime_guard;
+        let states = &mut *states_guard;
         if stateless_observation_required(callback) {
             let Some(observed) = observed_world else {
                 return UseDisposition::Rejected;
@@ -1491,13 +1593,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let party_context = if let Some(plan) = &party {
-            let Some(context) = self.party_context(runtime, plan).await else {
+            let Some(current) = CallbackPlacement::capture(
+                runtime,
+                actor,
+                session,
+                expected,
+                (key, expected_revision),
+            ) else {
+                return UseDisposition::StaleState;
+            };
+            drop(states_guard);
+            drop(runtime_guard);
+            let Some(fences) = self.party_fences(plan).await else {
+                return UseDisposition::Rejected;
+            };
+            runtime_guard = self.runtime.lock().await;
+            states_guard = self.states.spell_states.lock().await;
+            if !current.matches(&runtime_guard, map) {
+                return UseDisposition::StaleState;
+            }
+            let Some(context) = self.party_context(&runtime_guard, plan, fences) else {
                 return UseDisposition::Rejected;
             };
             context
         } else {
             Vec::new()
         };
+        let runtime = &mut *runtime_guard;
+        let states = &mut *states_guard;
         let durable = callback.requires_durable_commit()
             && !callback.is_read_only()
             && !(close && callback.opening_only);
@@ -2010,11 +2133,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !record.participants.is_empty() && record.participants != participants {
                     return UseDisposition::Rejected;
                 }
-                record.participants = participants;
-                Some((native, objects))
+                record.participants.clone_from(&participants);
+                // This staging validates allocation and placement. Its carrier
+                // snapshot is valid only during the current runtime turn.
+                drop(native);
+                Some((objects, participants))
             } else {
                 None
             };
+            let Some(current) = CallbackPlacement::capture(
+                runtime,
+                actor,
+                session,
+                expected,
+                (key, expected_revision),
+            ) else {
+                return UseDisposition::StaleState;
+            };
+            drop(states_guard);
+            drop(runtime_guard);
             let outcome = if let Some(input) = &flame {
                 slot.commit_rotten_flame_use(
                     self.root,
@@ -2046,7 +2183,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             };
-            if let Some((native, objects)) = deployment
+            runtime_guard = self.runtime.lock().await;
+            states_guard = self.states.spell_states.lock().await;
+            let runtime = &mut *runtime_guard;
+            let states = &mut *states_guard;
+            if !current.matches(runtime, map) {
+                return UseDisposition::StaleState;
+            }
+            if let Some((objects, participants)) = deployment
                 && matches!(
                     &outcome,
                     Ok(QuestTransitionOutcome::Committed(_)
@@ -2061,6 +2205,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .swap(false, std::sync::atomic::Ordering::AcqRel)
                 {
                     return UseDisposition::Rejected;
+                }
+                let Some(reservation) = personal_reservation.as_mut() else {
+                    return UseDisposition::Rejected;
+                };
+                let native = match self.stage_encounter_deployment(
+                    runtime,
+                    states,
+                    actor,
+                    session,
+                    map,
+                    callback,
+                    key,
+                    expected_revision,
+                    after,
+                    cause,
+                    reservation,
+                ) {
+                    Ok(native) => native,
+                    Err(disposition) => return disposition,
+                };
+                if !native.participant_sessions().eq(participants) {
+                    return UseDisposition::StaleState;
                 }
                 self.publish_staged_encounter(
                     native,
@@ -2237,11 +2403,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch
                         )))
                         && let Ok(Some(claim)) = world_callbacks::legacy_world_claim(callback)
-                        && self.root.reward_claim_is_claimed(
-                            self.character, self.holder, fence.item_fence(), claim.key.clone()
-                        ).await.is_ok_and(|claimed| claimed)
                     {
-                        return UseDisposition::NothingToUse;
+                        drop(states_guard);
+                        drop(runtime_guard);
+                        let claimed = self.root.reward_claim_is_claimed(
+                            self.character, self.holder, fence.item_fence(), claim.key.clone()
+                        ).await.is_ok_and(|claimed| claimed);
+                        if claimed {
+                            return UseDisposition::NothingToUse;
+                        }
+                        if !current.matches(&*self.runtime.lock().await, map) {
+                            return UseDisposition::StaleState;
+                        }
                     }
                     // Returning STEP callbacks emit their refusal after restoring
                     // the origin in refuse_quest_step. Only one owner emits it.
@@ -2260,6 +2433,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+        let runtime = &mut *runtime_guard;
+        let states = &mut *states_guard;
         if let Some(plan) = party {
             return self.commit_party_transfer(
                 runtime,

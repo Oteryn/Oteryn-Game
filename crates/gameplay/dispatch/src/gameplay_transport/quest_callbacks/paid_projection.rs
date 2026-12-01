@@ -6,7 +6,7 @@ use crate::foundation::SourceStepCommitProof;
 pub(super) const DREAD_LORD_SCROLL: &str = "oteryn:quest-callback/dreamer-dread-lord-scroll";
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn paid_arrival(
+    pub(in crate::gameplay_transport) fn paid_arrival(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,

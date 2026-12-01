@@ -9,6 +9,12 @@ CREATE TABLE game_quest_ground_add_receipts (
     placement BYTEA NOT NULL CHECK (octet_length(placement)=40),
     reset_epoch BIGINT NOT NULL CHECK (reset_epoch>=0),
     recipient UUID REFERENCES game_character_roots,
+    recipient_session UUID,
+    recipient_movement_revision NUMERIC(20,0),
+    recipient_actor BYTEA CHECK (octet_length(recipient_actor)=16),
+    destination BYTEA CHECK (octet_length(destination)=10),
+    CHECK ((recipient IS NULL AND recipient_session IS NULL AND recipient_movement_revision IS NULL AND recipient_actor IS NULL AND destination IS NULL)
+        OR (recipient IS NOT NULL AND recipient_session IS NOT NULL AND recipient_movement_revision IS NOT NULL AND recipient_actor IS NOT NULL AND destination IS NOT NULL)),
     occurred_at BIGINT NOT NULL CHECK (occurred_at>0),
     envelope_sha256 BYTEA NOT NULL CHECK (octet_length(envelope_sha256)=32),
     created_xact_id XID8 NOT NULL DEFAULT pg_current_xact_id()
@@ -63,7 +69,15 @@ BEGIN
             AND a.item_instance_id=i.item_instance_id AND a.envelope_sha256=r.envelope_sha256
             AND a.occurred_at=r.occurred_at AND a.created_xact_id=pg_current_xact_id()
             AND a.transaction_ordinal=1 AND a.transaction_count=1 AND a.publication_state=1)
-    THEN RAISE EXCEPTION 'ground AddItem requires retirement and atomic audit' USING ERRCODE='23514'; END IF;
+      OR (r.recipient IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM game_character_last_positions p
+          WHERE p.character_id=r.recipient AND p.world_id=i.world_id
+            AND int4send(p.tile_x)||int4send(p.tile_y)||int2send((-p.tile_floor)::smallint)=r.destination
+            AND to_jsonb(p.coordinate_frame_digest)=r.input_before->'ground'->'native_room_placement_context'
+            AND p.map_revision_digest=sha256(convert_to(r.input_before->'ground'->>'map_revision','UTF8'))
+            AND 'sha256:'||encode(p.server_artifact_digest,'hex')=r.input_before->'ground'->>'content_revision'
+      ))
+    THEN RAISE EXCEPTION 'ground AddItem requires retirement, atomic audit and any accepted landing' USING ERRCODE='23514'; END IF;
 END $$;
 
 CREATE FUNCTION game_quest_ground_add_consistent() RETURNS trigger LANGUAGE plpgsql AS $$

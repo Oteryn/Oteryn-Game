@@ -247,14 +247,54 @@ async fn scenario(admin: String) -> TestResult {
                 .interrupt_after_commit
                 .store(true, Ordering::Release);
         }
-        let result = super::item_craft_fixtures::exchange(
-            &owner,
-            admitted,
-            admitted.continuity.next_command_id,
-            &payload,
-            Some(item),
-        )
-        .await;
+        let exchange = || {
+            super::item_craft_fixtures::exchange(
+                &owner,
+                admitted,
+                admitted.continuity.next_command_id,
+                &payload,
+                Some(item),
+            )
+        };
+        let result = if count == 0 {
+            let mut blocker = h.pool.begin().await?;
+            let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut *blocker)
+                .await?;
+            sqlx::query("LOCK TABLE game_character_quest_receipts IN SHARE MODE")
+                .execute(&mut *blocker)
+                .await?;
+            let exchange = exchange();
+            tokio::pin!(exchange);
+            let waiting = tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))",
+                    ).bind(blocker_pid).fetch_one(&h.pool).await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            });
+            tokio::select! {
+                result = &mut exchange => {
+                    return Err(format!("offering USE finished before its PostgreSQL lock wait: {result:?}").into());
+                }
+                ready = waiting => ready??,
+            }
+            let runtime_available = owner.runtime.try_lock().is_ok();
+            let spells_available = owner.states.spell_states.try_lock().is_ok();
+            blocker.rollback().await?;
+            let result = exchange.await;
+            assert!(
+                runtime_available && spells_available,
+                "offering USE held the Channel runtime or spell lock during PostgreSQL I/O"
+            );
+            result
+        } else {
+            exchange().await
+        };
         if threshold_payment {
             assert!(
                 result.is_err(),
