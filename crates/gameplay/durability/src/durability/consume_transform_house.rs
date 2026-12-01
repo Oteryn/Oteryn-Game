@@ -13,6 +13,8 @@ mod decorations;
 #[path = "consume_transform_house/timed_decorations.rs"]
 mod timed_decorations;
 
+pub(in crate::durability) use decorations::native_rotation_key;
+
 /// The actual House actor owner constructs this context. Neither wire positions nor
 /// a Channel equipment fence can stand in for the current named-House lease.
 #[derive(Clone, Debug)]

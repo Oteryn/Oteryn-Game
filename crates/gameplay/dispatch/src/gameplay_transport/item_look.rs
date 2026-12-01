@@ -371,7 +371,9 @@ pub(super) async fn observe_item(
         None
     };
     let (definition, count, mut distance) = match key {
-        ItemKey::BrowseField { .. } => return Err(unavailable.into()),
+        ItemKey::Inbox | ItemKey::InboxEntry(_) | ItemKey::BrowseField { .. } => {
+            return Err(unavailable.into());
+        }
         ItemKey::Entity(_) => {
             let corpse = corpse.as_ref().ok_or(unavailable)?;
             (

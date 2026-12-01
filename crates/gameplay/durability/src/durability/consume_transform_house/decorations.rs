@@ -92,6 +92,13 @@ fn item_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
 }
 
+pub(in crate::durability) fn native_rotation_key(key: &str) -> Option<String> {
+    let id = item_id(key)?;
+    let rule = catalogue().ok()?.native_transforms.iter()
+        .find(|rule| rule.item_id == id && rule.kind == "ROTATE" && !rule.noop)?;
+    Some(format!("oteryn:item.tibia.i{}", rule.target))
+}
+
 pub(super) fn is_bed_kit(key: &str) -> Result<bool, DurabilityError> {
     let rules = catalogue()?;
     Ok(item_id(key).is_some_and(|id| rules.bed_kits.iter().any(|kit| kit.item_id == id)))
