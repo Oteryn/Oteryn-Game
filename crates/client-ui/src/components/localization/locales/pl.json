@@ -623,5 +623,11 @@
  "That object is not a Forge.": "Ten obiekt nie jest kuźnią.",
  "The Forge is out of reach.": "Kuźnia jest poza zasięgiem.",
  "The Forge is busy. You may try again.": "Kuźnia jest zajęta. Możesz spróbować ponownie.",
- "The Forge is unavailable in this session.": "Kuźnia jest niedostępna w tej sesji."
+ "The Forge is unavailable in this session.": "Kuźnia jest niedostępna w tej sesji.",
+ "No items lost": "Nie utracono przedmiotów",
+ "Items lost": "Utracone przedmioty",
+ "{} × {} (from main backpack)": "{} × {} (z głównego plecaka)",
+ "{} × {}": "{} × {}",
+ "Skills lost": "Utracone umiejętności",
+ "{} · Levels lost {} · Progress lost {}": "{} · Utracone poziomy {} · Utracony postęp {}"
 }

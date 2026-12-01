@@ -15,9 +15,11 @@ pub struct ItemSummary {
 }
 impl ItemSummary {
     pub fn display_name<'a>(&'a self, row: &'a Row) -> &'a str {
-        self.names
-            .get(&row.definition)
-            .map_or(row.definition.as_str(), String::as_str)
+        self.definition_name(&row.definition)
+    }
+
+    pub fn definition_name<'a>(&'a self, key: &'a str) -> &'a str {
+        self.names.get(key).map_or(key, String::as_str)
     }
 
     pub fn rows(&self) -> Vec<&Row> {

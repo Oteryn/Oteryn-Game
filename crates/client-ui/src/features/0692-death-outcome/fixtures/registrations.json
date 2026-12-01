@@ -3,16 +3,20 @@
     "mechanic": "0692-death-outcome",
     "kind": "handlers",
     "id": "0692-death-outcome-server-wire",
-    "status": "unsupported",
+    "status": "supported",
     "commands": [],
-    "direction": "server_to_client",
-    "reason": "The native death screen selects capability 584 and receives the base death report. Capability 692 extends that report for clients that select it.",
+    "direction": "client_to_server",
     "not_applicable": {
-      "state": "The native client retains the base report in its existing death state.",
-      "protocol": "Capability 692 extends the server reply to command 6331.",
-      "view": "The native death screen uses the capability 584 report.",
+      "state": "The native death state retains loss details for the matching death receipt.",
+      "view": "The native death screen displays the committed item and skill losses.",
       "input": "The extension uses the existing death report request.",
       "settings": "The extension is selected at session negotiation."
-    }
+    },
+    "shared_commands": [
+      6331
+    ],
+    "capability": 692,
+    "entry": "protocol.rs::decode",
+    "test": "tests.rs::death_outcome_decodes_full_and_empty_replies"
   }
 ]

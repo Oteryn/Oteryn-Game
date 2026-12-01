@@ -380,6 +380,8 @@ pub mod battle_instinct_status;
 pub mod condition_status;
 #[path = "features/0584-death-and-blessings/protocol.rs"]
 pub mod death_and_blessings;
+#[path = "features/0692-death-outcome/protocol.rs"]
+pub mod death_outcome;
 #[path = "features/0382-death-protection/mod.rs"]
 pub mod death_protection;
 #[path = "features/0384-mechanics-status/mod.rs"]
