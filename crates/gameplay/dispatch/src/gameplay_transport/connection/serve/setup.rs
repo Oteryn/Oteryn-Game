@@ -43,6 +43,7 @@ where
 {
     let generation = admitted.continuity.connection_generation;
     let revision = admitted.continuity.spatial_revision;
+    let deadline = crate::durability::holder_deadline();
     let mut staged = *admitted;
     let mut snapshot_started = false;
     let setup = join(
@@ -54,7 +55,7 @@ where
         integrity,
         &mut snapshot_started,
     );
-    let result = match crate::durability::holder_deadline() {
+    let result = match deadline {
         Some(deadline) => match tokio::time::timeout_at(deadline, setup).await {
             Ok(result) => result,
             Err(_) => Err(JoinFailure::Unprepared(
@@ -68,7 +69,7 @@ where
         Ok(setup) => {
             *admitted = staged;
             if setup.sessions.npc_active {
-                recovered_npc_reply(stream, authority, admitted).await?;
+                recovered_npc_reply(stream, authority, admitted, deadline).await?;
             }
             live(
                 authority, admitted, policy, actor, generation, revision, setup,
@@ -314,6 +315,7 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
     stream: &mut S,
     authority: &A,
     admitted: &mut AdmittedSession,
+    deadline: Option<tokio::time::Instant>,
 ) -> Result<(), ServeEnd> {
     while let Some((command, reply)) = authority.recovered_npc_reply(admitted.game_session_id) {
         let (sequence, frame, revision) = npc_conversation_delta(
@@ -323,8 +325,9 @@ pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmission
             &reply,
         )
         .ok_or(ServeEnd::Disconnected)?;
-        write_frame(stream, &frame)
+        join_stage(deadline, write_frame(stream, &frame))
             .await
+            .ok_or(ServeEnd::Disconnected)?
             .map_err(|_| ServeEnd::Disconnected)?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.npc.conversation_revision = revision;

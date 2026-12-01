@@ -32,6 +32,41 @@ fn w05d_an_event_spawn_rate_scales_the_scheduled_respawn_only_inside_its_window(
 }
 
 #[test]
+fn rapid_respawn_stacks_with_either_home_spawn_boost() {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let schedule = Schedule::parse(r#"{"events":[{"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/02/2030",
+        "ingame":{"spawnrate":500}}]}"#).expect("schedule");
+    let _clock = test_clock::set(schedule, 1_893_456_000);
+    // Improved areas halve the interval. The daily boost adds 100 percentage
+    // points to the event rate under the retained respawn policy.
+    for (improved, boosted, expected) in [
+        (true, false, SPAWN_DELAY / 10),
+        (false, true, SPAWN_DELAY / 6),
+    ] {
+        let mut runtime = spawned_runtime(den_definition());
+        runtime.apply_cyclopedia_respawn(|_, _| improved).expect("area");
+        if boosted {
+            runtime.install_daily_boost(
+                oteryn_gameplay_content::content::daily_boost::DailyBoostSelection {
+                    reset_epoch: 0,
+                    creature: "oteryn:creature/rat".into(),
+                    boss: "test:boss".into(),
+                },
+            ).expect("boost");
+        }
+        let dead = den_creature(&runtime).expect("rat");
+        kill_creature(&mut runtime, dead);
+        runtime.drive_spawn_respawns(0, reference_view).expect("observe");
+        let point = runtime.spawn_point_creatures()[0].0;
+        assert_eq!(
+            runtime.pending_respawn(point).map(|p| p.due_micros),
+            Some(expected),
+            "improved={improved}, boosted={boosted}",
+        );
+    }
+}
+
+#[test]
 fn initial_blocked_and_skipped_respawns_compose_all_rates() {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
     let schedule = Schedule::parse(r#"{"events":[{"name":"boost","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"spawnrate":200}}]}"#).expect("schedule");

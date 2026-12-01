@@ -216,7 +216,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         None => return Err(Box::new(ServeEnd::Disconnected.finish(admitted))),
     };
     if npc_active {
-        super::setup::recovered_npc_reply(stream, authority, &mut admitted)
+        super::setup::recovered_npc_reply(stream, authority, &mut admitted, join_deadline)
             .await
             .map_err(|end| Box::new(end.finish(admitted)))?;
     }
