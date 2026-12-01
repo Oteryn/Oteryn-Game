@@ -864,14 +864,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         native: &NativeGameplayState,
         mut imbuements: Vec<crate::durability::imbuement::EquippedImbuement>,
     ) -> Result<AdmissionEffects, ()> {
-        if let Some(pending) = self
-            .states
-            .timed_items
-            .imbuement_clocks()
-            .get(&session)
-            .and_then(|clock| clock.pending.as_ref())
-        {
-            super::super::imbuement_clock::retain_available_imbuements(&mut imbuements, pending);
+        if let Some(clock) = self.states.timed_items.imbuement_clocks().get(&session) {
+            clock.retain_available_imbuements(&mut imbuements);
         }
         let effects = equipment_effects_inner(&equipment, native, false, &imbuements).ok_or(())?;
         let armor = equipped_armor(&equipment, native).ok_or(())?;

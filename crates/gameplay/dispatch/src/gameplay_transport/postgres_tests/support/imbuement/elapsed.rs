@@ -140,12 +140,47 @@ async fn capacity_frame(
     }
 }
 
+pub(in super::super) enum Case {
+    Replay,
+    WornRead,
+    DeathProtection,
+}
+
+async fn enter_combat(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+) {
+    let runtime = owner.runtime.lock().await;
+    owner.states.attack.lock().await.record_hit_taken(
+        &runtime,
+        actor,
+        admitted.game_session_id,
+        owner.owner_now(),
+    );
+}
+
+async fn protection(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+    kind: crate::content::ReferenceResistanceKind,
+) -> TestResult<Option<i64>> {
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let state = states
+        .get(&runtime, actor, admitted.game_session_id)
+        .ok_or("protection state")?;
+    Ok(state.equipped_element_protection(kind).map(|p| p.numerator))
+}
+
 pub(super) async fn exercise(
     h: &Harness,
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     sword_ref: NonZeroU32,
     admitted: AdmittedSession,
     actor: ExactActorRef,
+    case: Case,
 ) -> TestResult {
     // Worn lifetimes are fixture provisioning only; equipment moves, reads and expiry
     // below run through the same production owners as the wire command.
@@ -157,6 +192,10 @@ pub(super) async fn exercise(
         .bind(id(71).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,1,19,'oteryn:imbuement.slash','r1',3,1000,game_character_uuid_v7(),game_character_uuid_v7())")
         .bind(id(71).as_slice()).execute(&mut *tx).await?;
+    if matches!(case, Case::DeathProtection) {
+        sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,2,2,'oteryn:imbuement.lich_shroud','r1',3,1000,game_character_uuid_v7(),game_character_uuid_v7())")
+            .bind(id(71).as_slice()).execute(&mut *tx).await?;
+    }
     tx.commit().await?;
     // The real imbuement dispatch reads the fixture lifetime before it enters equipment.
     let (admitted, _, reply) = exchange(
@@ -242,6 +281,46 @@ pub(super) async fn exercise(
             Some(14)
         );
     }
+    use crate::content::ReferenceResistanceKind as Kind;
+    match case {
+        Case::WornRead => {
+            let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let mut lock = h.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_item_imbuements IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *lock)
+                .await?;
+            let settled = owner
+                .root
+                .with_periodic_lock_budget(
+                    owner.checkpoint_timed_equipment(actor, admitted.game_session_id, true),
+                )
+                .await;
+            lock.rollback().await?;
+            assert!(!settled, "worn read timed out");
+            assert_eq!(
+                protection(owner, admitted, actor, Kind::Earth).await?,
+                Some(15),
+                "worn read timeout must preserve installed Snake Skin"
+            );
+            return Ok(());
+        }
+        Case::DeathProtection => {
+            assert_eq!(
+                protection(owner, admitted, actor, Kind::Death).await?,
+                Some(10)
+            );
+            enter_combat(owner, admitted, actor).await;
+            owner.clock_origin -= Duration::from_secs(2);
+            owner.tick_timed_items().await;
+            assert_eq!(protection(owner, admitted, actor, Kind::Death).await?, None);
+            let expired: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid AND category=2)")
+                .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+            assert!(expired, "expiry frees the Lich Shroud slot");
+            return Ok(());
+        }
+        Case::Replay => {}
+    }
+
     let native = owner
         .active_generation
         .and_then(|active| active.native_gameplay())
@@ -304,8 +383,8 @@ pub(super) async fn exercise(
         .ok_or("active capacity")?;
     let free = base.free % unit;
     assert!(free < unit && active.free >= unit);
-    // Inject a real transaction failure. The unchanged request is retried, with no
-    // time lost and no debit of the recovery interval.
+    // Inject a real transaction failure. Featherweight pauses while its unchanged
+    // request is retried.
     sqlx::raw_sql("CREATE FUNCTION imbuetime_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'checkpoint failure'; END $$; CREATE CONSTRAINT TRIGGER imbuetime_fail AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION imbuetime_fail();").execute(&h.pool).await?;
     owner.clock_origin -= Duration::from_secs(2);
     let before = budget(h, 70).await?;
@@ -367,6 +446,28 @@ pub(super) async fn exercise(
         ),
         "a suspended lifetime must be excluded from both capacity callers",
     );
+    // Sample an idle interval while the receipt is pending, then start combat with a hit.
+    owner.clock_origin -= Duration::from_secs(10);
+    let idle_started = std::time::Instant::now();
+    assert!(
+        !owner
+            .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
+            .await
+    );
+    let idle_finished = std::time::Instant::now();
+    assert_eq!(budget(h, 71).await?, Some(1000), "idle recovery is free");
+    enter_combat(owner, admitted, actor).await;
+    owner.clock_origin -= Duration::from_millis(200);
+    assert!(
+        !owner
+            .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
+            .await
+    );
+    assert_eq!(
+        budget(h, 71).await?,
+        Some(1000),
+        "combat debit waits for replay"
+    );
     sqlx::raw_sql("DROP TRIGGER imbuetime_fail ON game_item_imbuement_checkpoints; DROP FUNCTION imbuetime_fail();").execute(&h.pool).await?;
     // Commit the retained request without letting the owner observe its acknowledgement.
     let retained = owner
@@ -391,17 +492,39 @@ pub(super) async fn exercise(
         owner.observe_inventory_capacity(admitted).await,
         Some(suspended)
     );
-    owner.clock_origin -= Duration::from_secs(10);
+    owner.clock_origin -= Duration::from_millis(200);
+    let recovery_started = std::time::Instant::now();
     assert!(
         owner
             .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
             .await
     );
+    let recovery_finished = std::time::Instant::now();
     assert_eq!(
         budget(h, 70).await?,
         committed,
         "lost acknowledgement replays without a second debit"
     );
+    let snake_skin = budget(h, 71).await?.ok_or("Snake Skin still worn")?;
+    // The samples fall inside the call bounds. Include the two 200ms clock advances
+    // and one millisecond for truncation when comparing the durable debit.
+    let min_ms = 400 + i64::try_from((recovery_started - idle_finished).as_millis())?;
+    let max_ms = 401 + i64::try_from((recovery_finished - idle_started).as_millis())?;
+    let charged_ms = 1000 - snake_skin;
+    assert!(
+        (min_ms..=max_ms).contains(&charged_ms),
+        "Snake Skin must be charged {min_ms}..={max_ms}ms once, got {charged_ms}ms"
+    );
+    let charges: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_imbuement_checkpoints c
+         CROSS JOIN LATERAL jsonb_array_elements(c.changes) change
+         JOIN game_item_imbuements b ON b.applying_occurrence_id::text = change->>'occurrence'
+         WHERE b.item_instance_id=encode($1,'hex')::uuid AND b.slot=0",
+    )
+    .bind(id(71).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(charges, 1, "recovery records one Snake Skin debit");
     let recovered = budget(h, 70).await?.ok_or("recovered")?;
     assert!(
         (1_900..3_000).contains(&(before.ok_or("before")? - recovered)),
@@ -415,16 +538,6 @@ pub(super) async fn exercise(
         move_ingot(owner, 112, LoopTarget::MainBackpack).await,
         LoopMoveResult::Committed
     );
-    // Enter combat using the same attack-state owner as a received hit.
-    {
-        let runtime = owner.runtime.lock().await;
-        owner.states.attack.lock().await.record_hit_taken(
-            &runtime,
-            actor,
-            admitted.game_session_id,
-            owner.owner_now(),
-        );
-    }
     owner.clock_origin -= Duration::from_secs(2);
     owner.tick_timed_items().await;
     assert_eq!(budget(h, 71).await?, None, "expiry frees the occupied slot");

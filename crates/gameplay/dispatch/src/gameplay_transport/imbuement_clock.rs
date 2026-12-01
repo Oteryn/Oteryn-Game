@@ -11,6 +11,8 @@ pub(super) struct ImbuementClock {
     pub(super) revision: u64,
     at_ms: u64,
     observed: Vec<EquippedImbuement>,
+    // Sampled debits awaiting their own immutable receipt.
+    accrued: Vec<ImbuementElapsed>,
     pub(super) pending: Option<ImbuementCheckpoint>,
     serial: u64,
 }
@@ -27,18 +29,106 @@ fn uuid(bytes: &[u8; 16]) -> String {
     )
 }
 
-pub(super) fn retain_available_imbuements(
-    worn: &mut Vec<EquippedImbuement>,
-    pending: &ImbuementCheckpoint,
-) {
-    // Occurrences identify individual applications, including reused slots.
-    worn.retain(|imbuement| {
-        let occurrence = uuid(&imbuement.occurrence);
-        !pending
-            .changes
+impl ImbuementClock {
+    pub(super) fn suspended_occurrences(&self) -> impl Iterator<Item = &str> {
+        self.pending
             .iter()
-            .any(|change| change.occurrence == occurrence)
-    });
+            .flat_map(|pending| &pending.changes)
+            .chain(self.accrued.iter().filter(|change| change.after_ms == 0))
+            .map(|change| change.occurrence.as_str())
+    }
+
+    pub(super) fn retain_available_imbuements(&self, worn: &mut Vec<EquippedImbuement>) {
+        if self.pending.is_none() && self.accrued.is_empty() {
+            return;
+        }
+        // Occurrences identify individual applications, including reused slots.
+        worn.retain(|imbuement| {
+            let occurrence = uuid(&imbuement.occurrence);
+            !self.suspended_occurrences().any(|id| id == occurrence)
+        });
+    }
+
+    fn sample(&mut self, now: u64, in_fight: bool, observed: Vec<EquippedImbuement>) {
+        use oteryn_gameplay_items::imbuement::{IMBUEMENT_DURATION_MS, consumes_elapsed};
+
+        let elapsed = now.saturating_sub(self.at_ms).min(IMBUEMENT_DURATION_MS);
+        self.accrued = observed
+            .iter()
+            .filter_map(|b| {
+                let previous = self
+                    .observed
+                    .iter()
+                    .find(|old| old.item == b.item && old.occurrence == b.occurrence)?;
+                // A new lifetime or an externally committed remainder starts a fresh baseline.
+                let before_ms = b.remaining_ms;
+                if previous.remaining_ms != before_ms {
+                    return None;
+                }
+                let debit = if consumes_elapsed(b.category, in_fight) {
+                    u32::try_from(elapsed).ok()?
+                } else {
+                    0
+                };
+                if before_ms != 0 && debit == 0 && self.accrued.is_empty() {
+                    return None;
+                }
+                let occurrence = uuid(&b.occurrence);
+                if self.pending.as_ref().is_some_and(|pending| {
+                    pending
+                        .changes
+                        .iter()
+                        .any(|change| change.occurrence == occurrence)
+                }) {
+                    return None;
+                }
+                let after_ms = self
+                    .accrued
+                    .iter()
+                    .find(|change| change.occurrence == occurrence)
+                    .map_or(before_ms, |change| change.after_ms)
+                    .saturating_sub(debit);
+                (after_ms != before_ms || before_ms == 0).then(|| ImbuementElapsed {
+                    item: uuid(&b.item),
+                    occurrence,
+                    before_ms,
+                    after_ms,
+                })
+            })
+            .collect();
+        self.at_ms = now;
+        self.observed = observed;
+    }
+
+    fn stage_checkpoint(
+        &mut self,
+        session: GameSessionId,
+        registration_revision: u64,
+        connection_generation: u64,
+        now: u64,
+    ) -> Result<Option<ImbuementCheckpoint>, ()> {
+        if self.pending.is_none() && !self.accrued.is_empty() {
+            self.serial = self.serial.checked_add(1).ok_or(())?;
+            let digest: [u8; 32] = Sha256::new()
+                .chain_update(b"oteryn:imbuement-checkpoint:v2")
+                .chain_update(session.as_bytes())
+                .chain_update(registration_revision.to_be_bytes())
+                .chain_update(connection_generation.to_be_bytes())
+                .chain_update(now.to_be_bytes())
+                .chain_update(self.serial.to_be_bytes())
+                .finalize()
+                .into();
+            let mut transaction_id = [0; 16];
+            transaction_id.copy_from_slice(&digest[..16]);
+            transaction_id[6] = (transaction_id[6] & 15) | 0x70;
+            transaction_id[8] = (transaction_id[8] & 63) | 0x80;
+            self.pending = Some(ImbuementCheckpoint {
+                transaction_id,
+                changes: std::mem::take(&mut self.accrued),
+            });
+        }
+        Ok(self.pending.clone())
+    }
 }
 
 #[cfg(test)]
@@ -67,17 +157,33 @@ fn failed_checkpoint_suspends_only_pending_imbuement_occurrences() {
             after_ms: 3_000,
         }],
     };
-    let mut worn = vec![featherweight.clone(), slash.clone()];
-    retain_available_imbuements(&mut worn, &pending);
-    assert_eq!(worn, [slash]);
+    let mut clock = ImbuementClock {
+        revision: 0,
+        at_ms: 0,
+        observed: vec![featherweight.clone(), slash.clone()],
+        accrued: Vec::new(),
+        pending: Some(pending),
+        serial: 1,
+    };
+    let mut worn = clock.observed.clone();
+    clock.retain_available_imbuements(&mut worn);
+    assert_eq!(worn.as_slice(), std::slice::from_ref(&slash));
 
     let replacement = EquippedImbuement {
         occurrence: [6; 16],
         ..featherweight
     };
     let mut worn = vec![replacement.clone()];
-    retain_available_imbuements(&mut worn, &pending);
+    clock.retain_available_imbuements(&mut worn);
     assert_eq!(worn, [replacement]);
+
+    let mut worn = vec![slash];
+    clock.sample(5_000, true, worn.clone());
+    clock.retain_available_imbuements(&mut worn);
+    assert!(
+        worn.is_empty(),
+        "effects stop at zero even during another receipt's replay"
+    );
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -134,22 +240,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_ok()
     }
 
-    /// Called under the spell lane. The timed equipment owner can project the fenced sample
-    /// if the write fails.
-    /// Other failures provide no worn imbuements for the fallback projection.
+    /// Called under the spell lane. A write failure provides a fenced worn sample for
+    /// fallback projection. Without a sample, the installed effects are kept.
     pub(super) async fn checkpoint_imbuement_equipment_with_snapshot(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         fence: CurrentCharacterGameplayFence,
-    ) -> Result<(), Vec<EquippedImbuement>> {
-        loop {
+    ) -> Result<(), Option<Vec<EquippedImbuement>>> {
+        'sample: loop {
             let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
             let Some(combat) = self.observe_actor_combat_state(actor, session).await else {
-                return Err(Vec::new());
+                return Err(None);
             };
             if fence.game_session_id != session {
-                return Err(Vec::new());
+                return Err(None);
             }
             let item_fence = fence.item_fence();
             let timed = &self.states.timed_items;
@@ -159,7 +264,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .imbuement_fence_scope(&runtime, actor, item_fence)
                     .await
                 else {
-                    return Err(Vec::new());
+                    return Err(None);
                 };
                 let revision = timed
                     .imbuement_clocks()
@@ -181,16 +286,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             let Ok(observed) = observed else {
-                return Err(Vec::new());
+                return Err(None);
             };
-            let (pending, revision, has_equipment_effects) = {
+            let stage = |clock: &mut ImbuementClock| {
+                clock
+                    .stage_checkpoint(
+                        session,
+                        self.holder.fact().registration_revision(),
+                        fence.connection_generation.get(),
+                        now,
+                    )
+                    .map_err(|()| None)
+            };
+            let (mut pending, mut revision, has_equipment_effects) = {
                 let runtime = self.runtime.lock().await;
                 if self
                     .imbuement_fence_scope(&runtime, actor, item_fence)
                     .await
                     != Some(house)
                 {
-                    return Err(Vec::new());
+                    return Err(None);
                 }
                 let mut clocks = timed.imbuement_clocks();
                 if clocks.get(&session).map(|clock| clock.revision) != revision {
@@ -204,73 +319,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let clock = clocks.entry(session).or_insert_with(|| ImbuementClock {
                     at_ms: now,
                     observed: observed.clone(),
+                    accrued: Vec::new(),
                     pending: None,
                     serial: 0,
                     revision,
                 });
-                if clock.pending.is_none() {
-                    let elapsed = now.saturating_sub(clock.at_ms).min(72_000_000);
-                    let changes = observed
-                        .iter()
-                        .filter_map(|b| {
-                            let previous = clock
-                                .observed
-                                .iter()
-                                .find(|old| old.item == b.item && old.occurrence == b.occurrence)?;
-                            // New or replaced lifetimes start now. A committed external checkpoint
-                            // is authoritative; never overwrite it with an older in-memory budget.
-                            if previous.remaining_ms != b.remaining_ms
-                                || (b.remaining_ms > 0
-                                    && (elapsed == 0
-                                        || !oteryn_gameplay_items::imbuement::consumes_elapsed(
-                                            b.category,
-                                            combat.in_fight,
-                                        )))
-                            {
-                                return None;
-                            }
-                            Some(ImbuementElapsed {
-                                item: uuid(&b.item),
-                                occurrence: uuid(&b.occurrence),
-                                before_ms: b.remaining_ms,
-                                after_ms: b
-                                    .remaining_ms
-                                    .saturating_sub(u32::try_from(elapsed).ok()?),
-                            })
-                        })
-                        .collect::<Vec<_>>();
-                    if !changes.is_empty() {
-                        let Some(serial) = clock.serial.checked_add(1) else {
-                            return Err(Vec::new());
-                        };
-                        clock.serial = serial;
-                        let digest: [u8; 32] = Sha256::new()
-                            .chain_update(b"oteryn:imbuement-checkpoint:v2")
-                            .chain_update(session.as_bytes())
-                            .chain_update(self.holder.fact().registration_revision().to_be_bytes())
-                            .chain_update(fence.connection_generation.get().to_be_bytes())
-                            .chain_update(now.to_be_bytes())
-                            .chain_update(serial.to_be_bytes())
-                            .finalize()
-                            .into();
-                        let mut transaction_id = [0; 16];
-                        transaction_id.copy_from_slice(&digest[..16]);
-                        transaction_id[6] = (transaction_id[6] & 15) | 0x70;
-                        transaction_id[8] = (transaction_id[8] & 63) | 0x80;
-                        clock.pending = Some(ImbuementCheckpoint {
-                            transaction_id,
-                            changes,
-                        });
-                    }
-                }
+                // Advance the sample even during replay. Only occurrences in the
+                // unchanged request are paused, so every other eligible interval accrues once.
+                clock.sample(now, combat.in_fight, observed);
                 clock.revision = revision;
-                if clock.pending.is_none() {
-                    clock.at_ms = now;
-                    clock.observed = observed.clone();
-                }
-                (clock.pending.clone(), revision, has_equipment_effects)
+                (stage(clock)?, revision, has_equipment_effects)
             };
-            if let Some(request) = pending {
+            while let Some(request) = pending {
                 let write = self
                     .root
                     .checkpoint_imbuements_in_scope(
@@ -287,21 +347,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     != Some(house)
                 {
-                    return Err(Vec::new());
+                    return Err(None);
                 }
                 let mut clocks = timed.imbuement_clocks();
                 let Some(clock) = clocks
                     .get_mut(&session)
                     .filter(|clock| clock.revision == revision)
                 else {
-                    continue;
+                    continue 'sample;
                 };
                 if write.is_err() {
-                    return Err(observed);
+                    return Err(Some(clock.observed.clone()));
                 }
-                // Replay is resolved before accepting a new baseline. Failure time is paused;
-                // a successful but unacknowledged write cannot consume a second interval.
-                clock.observed = observed;
                 for b in &mut clock.observed {
                     if let Some(change) = request
                         .changes
@@ -312,8 +369,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
                 clock.pending = None;
-                clock.at_ms = now;
-                clock.revision = timed.next_imbuement_revision();
+                revision = timed.next_imbuement_revision();
+                clock.revision = revision;
+                // Settle elapsed accrued by other occurrences with its own immutable receipt.
+                pending = stage(clock)?;
             }
             if !has_equipment_effects {
                 return Ok(());
@@ -328,7 +387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .is_ok_and(|installed| installed || house_origin.is_some())
                 .then_some(())
-                .ok_or_else(Vec::new);
+                .ok_or(None);
         }
     }
 }
@@ -348,6 +407,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 revision: timed.next_imbuement_revision(),
                 at_ms: 0,
                 observed: Vec::new(),
+                accrued: Vec::new(),
                 pending: Some(pending),
                 serial: 1,
             },

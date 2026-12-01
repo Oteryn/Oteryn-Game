@@ -244,13 +244,14 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        if let Err(imbuements) = self
+        if let Err(snapshot) = self
             .checkpoint_imbuement_equipment_with_snapshot(actor, session, fence)
             .await
         {
-            // IMBUE-FORGE0 §4.3 suspends the pending occurrences until replay succeeds.
-            if let Ok(projection) =
-                self.project_equipment_effects(session, equipment, native, imbuements)
+            // An unavailable worn read leaves the installed effects in place.
+            if let Some(imbuements) = snapshot
+                && let Ok(projection) =
+                    self.project_equipment_effects(session, equipment, native, imbuements)
             {
                 let runtime = self.runtime.lock().await;
                 if house {

@@ -144,9 +144,8 @@ impl TimedRuntime {
     pub(super) fn suspended_imbuements(&self) -> Vec<String> {
         self.imbuement_clocks()
             .values()
-            .filter_map(|clock| clock.pending.as_ref())
-            .flat_map(|checkpoint| &checkpoint.changes)
-            .map(|change| change.occurrence.clone())
+            .flat_map(super::imbuement_clock::ImbuementClock::suspended_occurrences)
+            .map(str::to_owned)
             .collect()
     }
 

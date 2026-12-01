@@ -1,12 +1,12 @@
 //! Add the existing live Premium view to item capacity decisions.
 use super::NativeItemWeights;
-use crate::durability::imbuement::ImbuementCheckpoint;
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{ItemDefinitionFacts, ItemWeightLookup, ItemWeightRefused};
 use crate::durability::player_trade::PlayerTradeContent;
 use crate::foundation::GameSessionId;
 use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::imbuement_clock::ImbuementClock;
 use crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
 
 pub(in crate::gameplay_transport) struct WheelItemWeights<'a> {
@@ -29,21 +29,21 @@ impl<'a> NativeItemWeights<'a> {
 }
 
 impl WheelItemWeights<'_> {
-    pub(in crate::gameplay_transport) fn with_pending_imbuements(
+    pub(in crate::gameplay_transport) fn with_imbuement_clock(
         mut self,
-        pending: Option<&ImbuementCheckpoint>,
+        clock: Option<&ImbuementClock>,
     ) -> Self {
-        self.suspended_imbuements = pending
+        self.suspended_imbuements = clock
             .into_iter()
-            .flat_map(|checkpoint| &checkpoint.changes)
-            .map(|change| change.occurrence.clone())
+            .flat_map(ImbuementClock::suspended_occurrences)
+            .map(str::to_owned)
             .collect();
         self
     }
 }
 
 impl<'a> NativeItemWeights<'a> {
-    /// Pickup only needs the recipient's checkpoint. The spell lane keeps it current.
+    /// Pickup only needs the recipient's clock. The spell lane keeps it current.
     pub(in crate::gameplay_transport) fn for_pickup(
         self,
         owner: &ComposedFreshAdmission<'a, '_, '_>,
@@ -51,11 +51,7 @@ impl<'a> NativeItemWeights<'a> {
     ) -> WheelItemWeights<'a> {
         let clocks = owner.states.timed_items.imbuement_clocks();
         self.with_wheel(owner.premium_coordinator)
-            .with_pending_imbuements(
-                clocks
-                    .get(&session)
-                    .and_then(|clock| clock.pending.as_ref()),
-            )
+            .with_imbuement_clock(clocks.get(&session))
     }
 
     /// Collect the pending occurrences for all recipients. A trade uses the
