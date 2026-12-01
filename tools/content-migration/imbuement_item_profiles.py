@@ -11,6 +11,8 @@ rewrites the Crystal facts; register_spell_families.py [--check] applies the ove
 captures the qualified 15.30 imbuement application policies.
     python3 -I tools/content-migration/imbuement_item_profiles.py --publish-application-audit [--check]
 projects those policies onto the published native Item provider and its registration pins.
+    python3 -I tools/content-migration/imbuement_item_profiles.py --check-scroll-items <201189f8 items.xml>
+checks the existing Basic scroll and utility admissions against pinned item identities.
 """
 
 import argparse
@@ -627,6 +629,57 @@ def application_outputs(root):
     return outputs
 
 
+def check_scroll_items(root, crystal_xml):
+    if hashlib.sha256(crystal_xml).hexdigest() != AUDIT_SOURCE["sha256"]:
+        raise ValueError("IMBUEMENT_SCROLL_CRYSTAL_SOURCE")
+    canary_xml = (root / CANARY).read_bytes()
+    if hashlib.sha256(canary_xml).hexdigest() != CANARY_SHA256:
+        raise ValueError("IMBUEMENT_CANARY_SOURCE")
+
+    def identities(xml, ids):
+        return {
+            int(item.get("id")): (
+                item.get("name"),
+                int(item.find("attribute[@key='weight']").get("value")),
+            )
+            for item in ET.fromstring(xml).findall("item")
+            if item.get("id") in ids
+        }
+
+    utility_ids = {"51442", "51443"}
+    basic_ids = {str(i) for i in range(53751, 53775)}
+    expected = identities(crystal_xml, utility_ids | basic_ids)
+    if set(expected) != {int(i) for i in utility_ids | basic_ids} or (
+        identities(canary_xml, utility_ids) != {int(i): expected[int(i)] for i in utility_ids}
+        or identities(canary_xml, basic_ids)
+    ):
+        raise ValueError("IMBUEMENT_SCROLL_ITEM_SOURCES")
+
+    definitions = root / "content/items/definitions"
+    native = json.loads((definitions / "spell-native-profiles.json").read_bytes())
+    items = json.loads((definitions / "items-28000-28499.json").read_bytes())
+    admissions = {
+        row["production_definition"]["production_key"]: (row["admission"], row["semantics"])
+        for row in native["records"]
+        if row["production_definition"]["production_key"].rsplit(".i", 1)[-1] in basic_ids
+    }
+    for row in items["records"]:
+        definition = row["definition"]
+        key = definition["identity"]["key"]
+        if key.rsplit(".i", 1)[-1] in utility_ids:
+            admissions[key] = (definition, definition["semantics"])
+    for item_id, (name, weight) in expected.items():
+        key = f"oteryn:item.tibia.i{item_id}"
+        admission, semantics = admissions[key]
+        if (
+            admission["materializable"] is not True
+            or semantics["presentation"]["value"]["name"] != {"state": "KNOWN", "value": name}
+            or semantics["physical"]["value"]["weight"] != {"state": "KNOWN", "value": weight}
+        ):
+            raise ValueError(f"IMBUEMENT_SCROLL_ITEM_ADMISSION {key}")
+    print(f"Verified {len(admissions)} materializable imbuement item identities and weights.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -634,9 +687,13 @@ def main():
     source.add_argument("--stage-equipment-audit", type=Path)
     source.add_argument("--stage-application-audit", type=Path)
     source.add_argument("--publish-application-audit", action="store_true")
+    source.add_argument("--check-scroll-items", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
+    if args.check_scroll_items:
+        check_scroll_items(root, args.check_scroll_items.read_bytes())
+        return 0
     if args.publish_application_audit:
         for path, data in application_outputs(root).items():
             if args.check:

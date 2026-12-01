@@ -1,6 +1,7 @@
 """Tests for convert_spawns.py: the canonical spawn family is the pinned CrystalServer file minus
 the held groups (SPAWN-ADMIT-1)."""
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -28,12 +29,21 @@ class ConvertSpawnsTest(unittest.TestCase):
 
     def test_counts(self):
         # Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
-        self.assertEqual(len(self.records), 55086)
+        weighted = json.loads(self.files[cs.WEIGHTED_SHARD])["records"]
+        released = json.loads(self.files[cs.HELD_FIXED_SHARD])["records"]
+        self.assertEqual(len(self.records) - len(weighted) - len(released), 55085)
         self.assertEqual(
-            sum(len(r["declaration"]["points"]) for r in self.records), 88488
+            sum(len(r["declaration"]["points"]) for r in self.records)
+            - sum(len(r["declaration"]["points"]) for r in weighted + released),
+            88487,
         )
+        self.assertEqual(len(self.records), 55130)
+        self.assertEqual(self.index["point_count"], 88885)
         self.assertEqual(self.index["record_count"], len(self.records))
-        self.assertEqual(self.index["point_count"], 88488)
+        self.assertEqual(
+            self.index["point_count"],
+            sum(len(r["declaration"]["points"]) for r in self.records)
+        )
 
     def test_crystal_revision_delta_accounts_for_every_exact_source_point(self):
         capture = cs.crystal_capture()
@@ -95,16 +105,69 @@ class ConvertSpawnsTest(unittest.TestCase):
         )
         self.assertEqual(self.index["coordinate_frame"], "global-target-2026-09-27")
 
-    def test_held_groups_are_absent(self):
+    def test_only_reviewed_fixed_groups_reuse_held_source_keys(self):
         self.assertEqual(len(self.held), 25)
         self.assertEqual(sum(h["point_count"] for h in self.held), 417)
         keys = {r["declaration"]["identity"]["key"] for r in self.records}
-        self.assertFalse(keys & {h["key"] for h in self.held})
+        released = json.loads(self.files[cs.HELD_FIXED_SHARD])["records"]
+        released_keys = {row["declaration"]["identity"]["key"] for row in released}
+        self.assertEqual(len(released_keys), 24)
+        self.assertEqual(keys & {h["key"] for h in self.held}, released_keys - {
+            "oteryn:spawn.x33801_y31548_z8.fixed_boss",
+        })
+
+    def test_weighted_shard_releases_only_audited_alternatives(self):
+        weighted = json.loads(self.files[cs.WEIGHTED_SHARD])["records"]
+        expected = {
+            group["key"] + ".weighted": group
+            for group in self.held
+            if "SAME_CELL_SELECTION_REQUIRES_OWNING_CONTRACT" in group["reasons"]
+        }
+        self.assertEqual({r["declaration"]["identity"]["key"] for r in weighted}, expected.keys())
+        weighted_cells = set()
+        for record in weighted:
+            declaration = record["declaration"]
+            held = expected[declaration["identity"]["key"]]
+            rows = cs.weighted_rows(held["raw_points"])
+            self.assertEqual(len(declaration["points"]), len(rows))
+            centre = held["raw_attributes"]
+            choices = Counter()
+            for point, row in zip(declaration["points"], rows, strict=True):
+                cell = point["cell"]
+                choices[cell["x"], cell["y"], cell["floor"]] += 1
+                self.assertEqual(cell, {
+                    "x": int(centre["centerx"]) + int(row["x"]),
+                    "y": int(centre["centery"]) + int(row["y"]),
+                    "floor": int(row["z"]),
+                })
+                self.assertEqual(point["direction"], cs.DIRECTIONS[row.get("direction")])
+                self.assertEqual(point["weight"], int(row.get("weight", 1)))
+                self.assertEqual(point["respawn_ms"], 1000 * int(row["spawntime"]))
+                self.assertEqual(point["creature"], "oteryn:creature." + cs.slug(row["name"]))
+            self.assertTrue(all(count >= 2 for count in choices.values()))
+            self.assertTrue(weighted_cells.isdisjoint(choices))
+            weighted_cells.update(choices)
+        for record in self.records:
+            declaration = record["declaration"]
+            if declaration["identity"]["key"] in expected:
+                continue
+            for point in declaration["points"]:
+                cell = point["cell"]
+                self.assertNotIn((cell["x"], cell["y"], cell["floor"]), weighted_cells)
 
     def test_held_input_is_pinned_and_recorded(self):
-        self.assertEqual(self.index["held_groups"]["sha256"], cs.HELD_SHA256)
-        self.assertEqual(self.index["held_groups"]["group_count"], 25)
-        self.assertEqual(self.index["held_groups"]["point_count"], 417)
+        (source,) = [
+            row for row in self.index["additional_sources"]
+            if row["path"] == cs.HELD.relative_to(cs.ROOT).as_posix()
+        ]
+        self.assertEqual(source["sha256"], cs.HELD_SHA256)
+        self.assertEqual(source["record_count"], 25)
+        remaining = self.index["held_groups"]
+        self.assertEqual(remaining["group_count"], 22)
+        self.assertEqual(remaining["point_count"], 96)
+        self.assertEqual(
+            remaining["sha256"], hashlib.sha256(self.files["held-groups.json"].encode()).hexdigest()
+        )
 
     def test_canonical_tree_is_the_conversion(self):
         have = {p.name: p.read_text() for p in cs.OUT.glob("*.json")}

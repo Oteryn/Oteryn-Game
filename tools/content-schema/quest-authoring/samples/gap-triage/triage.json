@@ -65,14 +65,14 @@
  },
  "counts": {
   "unresolved_lines": 1924,
-  "unresolved_conditions": 1723,
+  "unresolved_conditions": 1721,
   "blocked_children": 466,
   "reference_gaps": 0,
-  "total_unresolved_items": 4113,
+  "total_unresolved_items": 4111,
   "by_bucket": {
    "owner_pending": 467,
    "shared_mechanism": 145,
-   "bespoke": 3501
+   "bespoke": 3499
   },
   "quests_triaged": 284,
   "quests_with_bespoke_work": 110,
@@ -459,7 +459,7 @@
    "counts": {
     "owner_pending": 20,
     "shared_mechanism": 2,
-    "bespoke": 79
+    "bespoke": 78
    },
    "owners_needed": [
     "boss_cooldown",
@@ -474,7 +474,7 @@
     "owner:condition",
     "owner:scheduler",
     "mechanism:kill_reward_fanout",
-    "bespoke:79"
+    "bespoke:78"
    ]
   },
   {
@@ -3339,7 +3339,7 @@
    "counts": {
     "owner_pending": 5,
     "shared_mechanism": 0,
-    "bespoke": 63
+    "bespoke": 62
    },
    "owners_needed": [
     "scheduler"
@@ -3347,7 +3347,7 @@
    "mechanisms_needed": [],
    "to_finish": [
     "owner:scheduler",
-    "bespoke:63"
+    "bespoke:62"
    ]
   },
   {

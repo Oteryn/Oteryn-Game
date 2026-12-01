@@ -1569,6 +1569,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
+        let publish_owner_effects = !close || callback.trigger == Trigger::StepOut;
+        let condition = if let Some(effect) = callback
+            .effects
+            .condition
+            .as_ref()
+            .filter(|_| publish_owner_effects)
+        {
+            let Some(condition) = condition::prepare(
+                &callback.key,
+                effect,
+                self.active_generation
+                    .and_then(|generation| generation.native_gameplay()),
+                runtime.content_pin().server_artifact_digest(),
+            ) else {
+                return UseDisposition::Rejected;
+            };
+            Some(condition)
+        } else {
+            None
+        };
         let durable = callback.requires_durable_commit()
             && !callback.is_read_only()
             && !(close && callback.opening_only);
@@ -2642,6 +2662,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, expected.position()),
                 underwater(map, snapshot.position()),
             );
+        }
+        if fresh_effects && publish_owner_effects {
+            if let Some(condition) = &condition {
+                // Source condition admission can decline without rolling back the quest.
+                let _ =
+                    condition::publish(runtime, states, actor, cause, condition, self.owner_now());
+            }
+            if let Some(removal) = &callback.effects.creature_removal {
+                creature_removal::publish(runtime, removal);
+            }
         }
         if callback.effects.loot_merchant {
             map.facts.emit_movement_effect(pos, 46);

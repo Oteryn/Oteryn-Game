@@ -6,10 +6,12 @@ Writes content/world/spawns/ (index.json plus spawns-*.json shards): one source 
 creature definition `oteryn:creature.<slug(name)>` and placed at the centre plus its offset.
 The reconciliation packet supplies the reviewed same-floor corrections against the pinned
 Crystal map. Reconciliation keeps every source key, centre, creature and respawn policy.
-The source is OTS_HYPOTHESIS_ONLY migration evidence: only normalized facts are written. The
-groups listed in the import's `spawns/held-groups.json` stay out until their cases are resolved.
-Fails closed on a hash other than the pinned one, an unbound name, a point off its
-source's floor, or a position outside the u16 plane.
+The source is OTS_HYPOTHESIS_ONLY migration evidence: only normalized facts are written.
+The held-group packet identifies weighted cells released in a separate shard. Fixed rows
+reviewed in `spawn-reconciliation/held-fixed-review.json` re-enter through the spawn core.
+The fixed review's remaining rows are recorded separately from the weighted release.
+The converter fails closed on a mismatched hash, an unbound name, a point off its source's
+floor, or a position outside the u16 plane.
 
     python convert_spawns.py [--xml world-monster.xml] [--check]
 """
@@ -32,9 +34,12 @@ IMPORT = ROOT / "imports/crystalserver/summer-update"
 XML = IMPORT / "raw/data-global/world/world-monster.xml"
 HELD = IMPORT / "map-content-linking/spawns/held-groups.json"
 HELD_SHA256 = "8a666c3d409edda5ac5996d6dec64cce24b30d5f43c75aa9a1175f1d07297c57"
+HELD_REVIEW = IMPORT.parent / "spawn-reconciliation/held-fixed-review.json"
+HELD_FIXED_SHARD = "spawns-held-fixed.json"
 DELTA = IMPORT.parent / "spawn-delta-201189f8.json"
 DELTA_REMOVALS = DELTA.with_name("spawn-removals-201189f8.json")
 DELTA_SHARD = "spawns-crystal-201189f8.json"
+WEIGHTED_SHARD = "spawns-crystal-weighted.json"
 BOSSES = Path(__file__).with_name("boss-spawns.json")
 BOSS_CHANCES = Path(__file__).with_name("held-boss-chances.json")
 FIRST_RECONCILIATION = Path(__file__).with_name("spawn-reconciliation-1.json")
@@ -60,7 +65,7 @@ DIRECTIONS = {None: "north", "0": "north", "1": "east", "2": "south", "3": "west
 
 # Public quest bosses retain the fixed respawn from the exact World point.
 # Crystal 201189f8 data-global/world/world-monster.xml:
-# Isle of Evil lines 751, 1984, 3883, 6693, 11407, 17706; Enusat line 58501;
+# Isle of Evil lines 751, 1984, 3883, 6693, 11407, 17706;
 # Black Knight line 139459; Ancient Tombs lines 148222, 186588–199168.
 # The pinned Summer XML agrees at these cells.
 FIXED_PUBLIC_BOSSES = {
@@ -70,7 +75,6 @@ FIXED_PUBLIC_BOSSES = {
     "oteryn:creature.dipthrah": (33097, 32589, 15, 90),
     "oteryn:creature.dirtbeard": (32747, 31460, 5, 90),
     "oteryn:creature.doctor_perhaps": (32749, 31452, 6, 90),
-    "oteryn:creature.enusat_the_onyx_wing": (33801, 31548, 8, 60),
     "oteryn:creature.evil_mastermind": (32752, 31458, 1, 90),
     "oteryn:creature.mahrdis": (33191, 32957, 15, 90),
     "oteryn:creature.mephiles": (32760, 31458, 4, 90),
@@ -394,13 +398,149 @@ def reconcile_cells(records, evidence):
         raise ValueError(f"unmatched spawn reconciliation: {next(iter(moves))}")
 
 
+def weighted_rows(group):
+    cells = Counter((row["x"], row["y"]) for row in group)
+    return [row for row in group if "weight" in row or cells[row["x"], row["y"]] > 1]
+
+
+def weighted_spawns(held_records, known):
+    """Release only alternatives; fixed rows are handled by the separate review."""
+    records = []
+    for group in held_records:
+        if "SAME_CELL_SELECTION_REQUIRES_OWNING_CONTRACT" not in group["reasons"]:
+            continue
+        centre = group["raw_attributes"]
+        cx, cy, cz = (int(centre[key]) for key in ("centerx", "centery", "centerz"))
+        points = []
+        for row in weighted_rows(group["raw_points"]):
+            creature = f"oteryn:creature.{slug(row['name'])}"
+            x, y, z = cx + int(row["x"]), cy + int(row["y"]), int(row.get("z", cz))
+            weight = int(row.get("weight", 1))  # Crystal XML loader's default for absent weight.
+            if (
+                creature not in known
+                or z != cz
+                or not (0 <= x <= 0xFFFF and 0 <= y <= 0xFFFF)
+                or not 0 < weight <= 0xFFFFFFFF
+            ):
+                raise ValueError(f"invalid weighted spawn alternative: {group['key']} {row}")
+            points.append({
+                "cell": {"floor": z, "x": x, "y": y},
+                "creature": creature,
+                "direction": DIRECTIONS[row.get("direction")],
+                "respawn_ms": int(row["spawntime"]) * 1000,
+                "weight": weight,
+            })
+        records.append({"declaration": {
+            "centre": {"floor": cz, "x": cx, "y": cy},
+            "identity": {"key": group["key"] + ".weighted", "revision": "definition-r1"},
+            "points": points,
+        }})
+    return records
+
+
+def verify_weighted_xml(donor_xml):
+    """Cross-check exact weighted rows and their order against the 15.30 Crystal pin."""
+    held = json.loads(HELD.read_bytes())["records"]
+
+    def attributes_key(attributes):
+        return tuple(sorted(attributes.items()))
+
+    expected = {
+        attributes_key(row["raw_attributes"]): row
+        for row in held
+        if "SAME_CELL_SELECTION_REQUIRES_OWNING_CONTRACT" in row["reasons"]
+    }
+    for group in ET.fromstring(donor_xml):
+        key = attributes_key(group.attrib)
+        if key in expected:
+            actual = weighted_rows([point.attrib for point in group])
+            if actual == weighted_rows(expected[key]["raw_points"]):
+                del expected[key]
+    if expected:
+        missing = next(iter(expected.values()))["key"]
+        raise ValueError(f"weighted rows differ from pinned donor: {missing}")
+
+
+def release_held_groups(held_records, review, known, boss_keys, encounter_bound):
+    """Read only the pinned cohort and normalize the reviewed fixed rows."""
+    sys.path.insert(0, str(ROOT / "tools/content-schema/map-content-linking"))
+    from fill_links import spawn_core
+
+    if {group["key"] for group in held_records} != review["real_counts"].keys():
+        raise ValueError("reviewed spawn groups differ from the pinned hold")
+    terrain_holds = {tuple(cell) for cell in review["unadmitted_ground_cells"]}
+    source_xml = ET.Element("monsters")
+    remaining, released_keys = [], []
+    for group in held_records:
+        key, attrs = group["key"], group["raw_attributes"]
+        cx, cy, cz = (int(attrs[field]) for field in ("centerx", "centery", "centerz"))
+        positions = [
+            (cx + int(point["x"]), cy + int(point["y"]), int(point.get("z", cz)))
+            for point in group["raw_points"]
+        ]
+        counts = Counter(positions)
+        fixed = ET.Element("monster", attrs)
+        held_points, reasons = [], set()
+        real_count = 0
+        for point, cell in zip(group["raw_points"], positions, strict=True):
+            if point["name"] == "Knight familiar":
+                reason = "PLAYER_SUMMON"
+            elif counts[cell] > 1 or "weight" in point:
+                reason = "SAME_CELL_SELECTION_REQUIRES_OWNING_CONTRACT"
+            else:
+                real_count += 1
+                if cell not in terrain_holds:
+                    ET.SubElement(fixed, "monster", point)
+                    continue
+                terrain_holds.remove(cell)
+                reason = "NO_ADMITTED_WALKABLE_GROUND"
+            held_points.append(point)
+            reasons.add(reason)
+        if real_count != review["real_counts"][key]:
+            raise ValueError(f"{key}: fixed spawn count differs from the audit")
+        if len(fixed):
+            source_xml.append(fixed)
+            released_keys.append(key)
+        if held_points:
+            remaining.append(
+                {
+                    **group,
+                    "point_count": len(held_points),
+                    "raw_points": held_points,
+                    "reasons": sorted(reasons),
+                }
+            )
+    if terrain_holds:
+        raise ValueError(f"unmatched held terrain cells: {sorted(terrain_holds)}")
+
+    records, unresolved, _ = spawn_core(ET.tostring(source_xml), known)
+    if unresolved or [r["declaration"]["identity"]["key"] for r in records] != released_keys:
+        raise ValueError(f"reviewed fixed spawns do not fit the spawn core: {unresolved}")
+    for record in records:
+        for point in record["declaration"]["points"]:
+            creature = point["creature"]
+            if creature in boss_keys:
+                if (
+                    creature in encounter_bound
+                    or creature != "oteryn:creature.enusat_the_onyx_wing"
+                    or point["cell"] != {"x": 33801, "y": 31548, "floor": 8}
+                    or point["respawn_ms"] != 60_000
+                ):
+                    raise ValueError(f"{creature}: fixed spawn needs a reviewed boss policy")
+                record["declaration"]["identity"]["key"] += ".fixed_boss"
+                seconds = point.pop("respawn_ms") // 1000
+                point["boss_policy"] = {"respawn": {"min_s": seconds, "max_s": seconds}}
+    return records, remaining
+
+
 def convert(xml: bytes) -> dict[str, str]:
     if hashlib.sha256(xml).hexdigest() != SOURCE["files"][0]["sha256"]:
         sys.exit("the spawn XML is not the pinned file")
     held_bytes = HELD.read_bytes()
     if hashlib.sha256(held_bytes).hexdigest() != HELD_SHA256:
         sys.exit("held-groups.json is not the pinned file")
-    held_records = json.loads(held_bytes)["records"]
+    held_input = json.loads(held_bytes)
+    held_records = held_input["records"]
     held = {r["source_group_ordinal"] for r in held_records}
     known, seen, records = creature_keys(), {}, []
     delta, unsupported, delta_source, removals = crystal_delta(known)
@@ -415,6 +555,10 @@ def convert(xml: bytes) -> dict[str, str]:
                 boss_keys.add(record["definition"]["identity"]["key"])
     held_bosses = []
     encounter_bound = encounter_bosses()
+    review_bytes = HELD_REVIEW.read_bytes()
+    released, remaining = release_held_groups(
+        held_records, json.loads(review_bytes), known, boss_keys, encounter_bound
+    )
     chances_bytes = BOSS_CHANCES.read_bytes()
     chances = json.loads(chances_bytes)["bosses"]
     scheduled_bosses = []
@@ -435,8 +579,7 @@ def convert(xml: bytes) -> dict[str, str]:
         base = f"oteryn:spawn.x{cx}_y{cy}_z{cz}"
         seen[base] = seen.get(base, 0) + 1
         key = base if seen[base] == 1 else f"{base}_{seen[base]}"
-        # Enusat was held only because its creature definition was unbound.
-        if ordinal in held and key != "oteryn:spawn.x33801_y31548_z8":
+        if ordinal in held:
             continue
         points = []
         for point in element:
@@ -636,6 +779,12 @@ def convert(xml: bytes) -> dict[str, str]:
         {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": delta}
     )
     shards.append(f"content/world/spawns/{DELTA_SHARD}")
+    files[HELD_FIXED_SHARD] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": released}
+    )
+    shards.append(f"content/world/spawns/{HELD_FIXED_SHARD}")
+    remaining_name = "held-groups.json"
+    files[remaining_name] = dump({**held_input, "records": remaining})
     unsupported_name = "unsupported-crystal-201189f8.json"
     files[unsupported_name] = dump(
         {
@@ -644,7 +793,12 @@ def convert(xml: bytes) -> dict[str, str]:
             "records": unsupported,
         }
     )
-    all_records = retained_records + bosses["records"] + delta
+    weighted = weighted_spawns(held_records, known)
+    files[WEIGHTED_SHARD] = dump(
+        {"family": "Spawn.Source", "coordinate_frame": FRAME, "records": weighted}
+    )
+    shards.append(f"content/world/spawns/{WEIGHTED_SHARD}")
+    all_records = retained_records + bosses["records"] + delta + released + weighted
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,
@@ -655,10 +809,10 @@ def convert(xml: bytes) -> dict[str, str]:
                 "sha256": hashlib.sha256(MAP_RECONCILIATION.read_bytes()).hexdigest(),
             },
             "held_groups": {
-                "group_count": len(held_records),
-                "path": "imports/crystalserver/summer-update/map-content-linking/spawns/held-groups.json",
-                "point_count": sum(r["point_count"] for r in held_records),
-                "sha256": HELD_SHA256,
+                "group_count": len(remaining),
+                "path": f"content/world/spawns/{remaining_name}",
+                "point_count": sum(r["point_count"] for r in remaining),
+                "sha256": hashlib.sha256((files[remaining_name] + "\n").encode()).hexdigest(),
             },
             "held_bosses": {
                 "path": f"content/world/spawns/{held_name}",
@@ -703,6 +857,16 @@ def convert(xml: bytes) -> dict[str, str]:
                     "record_count": len(scoped_anchors),
                 },
                 delta_source,
+                {
+                    "path": HELD.relative_to(ROOT).as_posix(),
+                    "sha256": HELD_SHA256,
+                    "record_count": len(held_records),
+                },
+                {
+                    "path": HELD_REVIEW.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(review_bytes).hexdigest(),
+                    "record_count": len(held_records),
+                },
             ],
         }
     )
@@ -719,7 +883,10 @@ def main() -> None:
     args = parser.parse_args()
     baseline = args.xml.read_bytes()
     if donor := args.verify_delta_xml or args.capture_delta_removals:
-        removed = compare_delta_capture(baseline, donor.read_bytes())
+        donor_xml = donor.read_bytes()
+        removed = compare_delta_capture(baseline, donor_xml)
+        if args.verify_delta_xml:
+            verify_weighted_xml(donor_xml)
         capture = json.loads(DELTA.read_bytes())
         packet = {
             "source": capture["source"],

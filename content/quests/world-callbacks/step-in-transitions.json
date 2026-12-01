@@ -1,0 +1,172 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/marapur-north-temple-ramp",
+      "quest": "oteryn:quest.within_the_tides_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33613,
+          "y": 32759,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33613,
+            "y": 32759,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 39721
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33614,
+        "y": 32759,
+        "floor": -8
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/movements_ramp_to_north-temple.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/movements_ramp_to_north-temple.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/marapur/movements_ramp_to_north-temple.lua:16"
+      ],
+      "effects": {
+        "step_in_transition": "floor_change"
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/shattered-isles-energy-barrier-32575",
+      "quest": "oteryn:quest.the_shattered_isles_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32091,
+          "y": 32575,
+          "floor": -8
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/the_counterspell",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:14"
+      ],
+      "failure_teleport": {
+        "x": 32093,
+        "y": 32575,
+        "floor": -8
+      },
+      "effects": {
+        "force_failure_teleport": true,
+        "failure_magic": 12
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/shattered-isles-energy-barrier-32576",
+      "quest": "oteryn:quest.the_shattered_isles_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32091,
+          "y": 32576,
+          "floor": -8
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/the_counterspell",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:14"
+      ],
+      "failure_teleport": {
+        "x": 32093,
+        "y": 32576,
+        "floor": -8
+      },
+      "effects": {
+        "force_failure_teleport": true,
+        "failure_magic": 12
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/shattered-isles-energy-barrier-32577",
+      "quest": "oteryn:quest.the_shattered_isles_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32091,
+          "y": 32577,
+          "floor": -8
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/the_shattered_isles/the_counterspell",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:13",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:14"
+      ],
+      "failure_teleport": {
+        "x": 32093,
+        "y": 32577,
+        "floor": -8
+      },
+      "effects": {
+        "force_failure_teleport": true,
+        "failure_magic": 12
+      }
+    }
+  ]
+}
