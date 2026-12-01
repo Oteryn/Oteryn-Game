@@ -768,7 +768,7 @@ pub(super) async fn apply(
         };
         if current != previous.as_ref()
             || (request.npc == super::isle_of_evil::BOAT
-                && i32::from(state.quest_dialogue.topic(&context).number) != request.topic)
+                && i32::from(state.quest_dialogue.topic(&next.context).number) != request.topic)
         {
             return rejected();
         }
