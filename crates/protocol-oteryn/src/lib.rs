@@ -938,9 +938,10 @@ pub fn encode_server_accepted_with_trace(
 /// Encodes the acceptance with its optional committed Game reconnect proof.
 pub fn encode_server_accepted_with_reconnect_material(
     value: &ServerAcceptedValue<'_>,
+    connection_trace: Option<&[u8; 16]>,
     reconnect_material: Option<&[u8]>,
 ) -> Result<Vec<u8>, FoundationProtocolError> {
-    encode_server_accepted_inner(value, None, reconnect_material)
+    encode_server_accepted_inner(value, connection_trace, reconnect_material)
 }
 
 fn encode_server_accepted_inner(

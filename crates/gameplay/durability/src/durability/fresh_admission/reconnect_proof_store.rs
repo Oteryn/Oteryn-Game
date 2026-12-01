@@ -1,0 +1,245 @@
+use super::*;
+
+#[derive(Clone)]
+pub struct ReconnectProofOwnerV1 {
+    pub session: GameSessionId,
+    pub account: String,
+    pub character: crate::foundation::CharacterId,
+    pub world: crate::foundation::WorldId,
+    pub channel: crate::foundation::ChannelId,
+    pub generation: crate::foundation::ConnectionGeneration,
+}
+
+#[derive(Clone, Copy)]
+pub struct ReconnectProofDigestV1 {
+    pub digest: [u8; 32],
+    pub expires_at: i64,
+}
+
+impl FreshAdmissionStore {
+    /// Publish one proof for the exact controller accepted by the authoritative owner.
+    /// A duplicate call never overwrites an already-published generation.
+    pub async fn issue_reconnect_proof(
+        &self,
+        owner: ReconnectProofOwnerV1,
+        transport: AuthenticatedTransportRefV1,
+        proof: ReconnectProofDigestV1,
+    ) -> Result<bool> {
+        let backend = self.guards.backend.clone();
+        let issued = backend.try_issue_root()?;
+        backend
+            .run_pass(issued, move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::admission_journal::begin_pass_transaction(holder, deadline)
+                            .await?;
+                    super::super::db::lock_admission_relations(&mut tx).await?;
+                    let updated = sqlx::query(
+                        "UPDATE game_durability_reconnect_sessions
+                         SET reconnect_proof_hash=$1, reconnect_proof_expires_at=$2,
+                             reconnect_proof_channel_id=encode($3,'hex')::uuid,
+                             reconnect_proof_generation=current_generation
+                         WHERE game_session_id=encode($4,'hex')::uuid
+                           AND account_id=$5::text::uuid
+                           AND character_id=encode($6,'hex')::uuid
+                           AND world_id=encode($7,'hex')::uuid AND session_state=2
+                           AND current_transport_ref=$8 AND current_generation=$9::text::numeric
+                           AND (runtime_scope_kind<>1 OR runtime_scope_channel_id=encode($3,'hex')::uuid)
+                           AND (reconnect_proof_generation IS DISTINCT FROM current_generation
+                                OR (reconnect_proof_hash=$1 AND reconnect_proof_expires_at=$2))
+                           AND $2>floor(extract(epoch FROM clock_timestamp()))::bigint",
+                    )
+                    .bind(proof.digest.as_slice())
+                    .bind(proof.expires_at)
+                    .bind(owner.channel.as_bytes().as_slice())
+                    .bind(owner.session.as_bytes().as_slice())
+                    .bind(&owner.account)
+                    .bind(owner.character.as_bytes().as_slice())
+                    .bind(owner.world.as_bytes().as_slice())
+                    .bind(transport.to_bytes().as_slice())
+                    .bind(owner.generation.get().to_string())
+                    .execute(&mut *tx)
+                    .await?;
+                    super::super::admission_journal::commit_pass_transaction(tx, deadline).await?;
+                    Ok(updated.rows_affected() == 1)
+                })
+            })
+            .await
+    }
+}
+
+use super::super::runtime_scope_assignment::NodeIncarnationProof;
+use crate::foundation::fnd04_verifier::FreshAccountSecurityObservationV1;
+use crate::foundation::{AuthorityEvidenceFenceV1, CompleteFastReconnectDigestsV1};
+
+pub struct FastReconnectAuthorityV1 {
+    pub security_generation: u64,
+    pub account_security: AuthorityEvidenceFenceV1,
+    pub decided_at: i64,
+    pub accepted_deadline: i64,
+}
+
+impl FreshAdmissionStore {
+    pub async fn observe_reconnect_proof(
+        &self,
+        custody: &NodeIncarnationProof,
+        owner: ReconnectProofOwnerV1,
+        proof: ReconnectProofDigestV1,
+    ) -> Result<Option<FastReconnectAuthorityV1>> {
+        let backend = self.guards.backend.clone();
+        let issued = backend.try_issue_root()?;
+        let custody = custody.clone();
+        backend
+            .run_pass(issued, move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::admission_journal::begin_pass_transaction(holder, deadline)
+                            .await?;
+                    super::super::db::lock_admission_relations(&mut tx).await?;
+                    let now: i64 = sqlx::query_scalar(
+                        "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint",
+                    )
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    let result = observe_locked(&mut tx, &custody, &owner, proof, now).await?;
+                    super::super::admission_journal::commit_pass_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await
+    }
+
+    pub(super) async fn validate_fast_reconnect_locked(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        custody: &NodeIncarnationProof,
+        recovery: &CompleteReconnectOperationV1,
+        binding: &crate::foundation::CompleteFastReconnectBindingV1,
+        now: i64,
+    ) -> Result<Option<CompleteFastReconnectDigestsV1>> {
+        let Some(digests) = binding.durable_digests.as_ref() else {
+            return Ok(None);
+        };
+        let identity = &recovery.identity;
+        if binding.proof_generation != binding.predecessor.get()
+            || binding.replacement_proof_generation
+                != recovery.original.candidate.connection_generation().get()
+            || digests.successor_hash == digests.predecessor_hash
+            || digests.successor_expires_at <= now
+        {
+            return Ok(None);
+        }
+        let owner = ReconnectProofOwnerV1 {
+            session: identity.game_session_id(),
+            account: identity.account_id().to_owned(),
+            character: identity.character_id(),
+            world: identity.world_id(),
+            channel: digests.channel,
+            generation: binding.predecessor,
+        };
+        let proof = ReconnectProofDigestV1 {
+            digest: digests.predecessor_hash,
+            expires_at: digests.predecessor_expires_at,
+        };
+        Ok(observe_locked(tx, custody, &owner, proof, now)
+            .await?
+            .filter(|evidence| {
+                evidence.security_generation == binding.compatibility.account_security_generation()
+                    && &evidence.account_security
+                        == binding.compatibility.platform_security_evidence()
+                    && recovery.original.candidate.prepared_deadline() <= evidence.accepted_deadline
+            })
+            .map(|_| digests.clone()))
+    }
+}
+
+async fn observe_locked(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    custody: &NodeIncarnationProof,
+    owner: &ReconnectProofOwnerV1,
+    proof: ReconnectProofDigestV1,
+    now: i64,
+) -> Result<Option<FastReconnectAuthorityV1>> {
+    if proof.expires_at <= now {
+        return Ok(None);
+    }
+    let generation: Option<String> = sqlx::query_scalar(
+        "SELECT admission_security_generation::text FROM game_durability_reconnect_sessions s
+         WHERE game_session_id=encode($1,'hex')::uuid AND account_id=$2::text::uuid
+           AND character_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid
+           AND reconnect_proof_channel_id=encode($5,'hex')::uuid
+           AND (runtime_scope_kind<>1 OR runtime_scope_channel_id=encode($5,'hex')::uuid)
+           AND current_generation=$6::text::numeric AND reconnect_proof_generation=current_generation
+           AND reconnect_proof_hash=$7 AND reconnect_proof_expires_at=$8
+           AND session_state=1 AND current_transport_ref IS NULL
+           AND NOT game_security_session_revoked(s.game_session_id)
+           AND NOT EXISTS (
+                SELECT 1 FROM game_staff_disconnects d WHERE d.game_session_id=s.game_session_id
+           )
+         FOR UPDATE",
+    )
+    .bind(owner.session.as_bytes().as_slice())
+    .bind(&owner.account)
+    .bind(owner.character.as_bytes().as_slice())
+    .bind(owner.world.as_bytes().as_slice())
+    .bind(owner.channel.as_bytes().as_slice())
+    .bind(owner.generation.get().to_string())
+    .bind(proof.digest.as_slice())
+    .bind(proof.expires_at)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(generation) = generation else {
+        return Ok(None);
+    };
+    let security_generation: u64 = generation
+        .parse()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let security = super::super::fresh_admission_composition::fast_reconnect_security_locked(
+        tx,
+        custody,
+        &owner.account,
+    )
+    .await?;
+    Ok(security.and_then(|security| {
+        account_evidence(security, security_generation, now, proof.expires_at)
+    }))
+}
+
+fn account_evidence(
+    security: FreshAccountSecurityObservationV1,
+    security_generation: u64,
+    now: i64,
+    expires_at: i64,
+) -> Option<FastReconnectAuthorityV1> {
+    let provenance = security.provenance;
+    if !security.allowed
+        || security.minimum_generation > security_generation
+        || now < provenance.source_observed_at
+    {
+        return None;
+    }
+    let uncertainty = i64::try_from(provenance.clock_uncertainty_seconds).ok()?;
+    let accepted_deadline = provenance
+        .source_observed_at
+        .checked_add(5)?
+        .checked_sub(uncertainty)?
+        .min(expires_at.checked_sub(1)?);
+    if now > accepted_deadline {
+        return None;
+    }
+    let account_security = AuthorityEvidenceFenceV1::new(
+        &provenance.source_authority,
+        "platform_security",
+        "fresh_admission",
+        &provenance.source_revision.to_string(),
+        &provenance.decision_identity,
+        provenance.source_observed_at,
+    )
+    .ok()?;
+    Some(FastReconnectAuthorityV1 {
+        security_generation,
+        account_security,
+        decided_at: now,
+        accepted_deadline,
+    })
+}

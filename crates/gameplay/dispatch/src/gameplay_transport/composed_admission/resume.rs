@@ -36,7 +36,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(AdmissionRefusal::Rejected);
         }
-        if let Some(admitted) = self.recover_activity_session(&budget, &attempt).await? {
+        if !super::super::game_reconnect_key::is_game_proof(attempt.recovery_material)
+            && let Some(admitted) = self.recover_activity_session(&budget, &attempt).await?
+        {
             return Ok(admitted);
         }
         // Directory lookup selects an owner only. The original recovery owner
@@ -76,14 +78,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
         // Read the committed receipt before any resume write. Its input
         // marker also resolves an ambiguous first-input acknowledgement.
-        let candidate = budget
-            .retry_unavailable(async || {
-                self.root
-                    .house_transfer_recovery(attempt.game_session_id)
-                    .await
-                    .map_err(|_| AdmissionRefusal::Unavailable)
-            })
-            .await?;
+        let candidate =
+            if super::super::game_reconnect_key::is_game_proof(attempt.recovery_material) {
+                None
+            } else {
+                budget
+                    .retry_unavailable(async || {
+                        self.root
+                            .house_transfer_recovery(attempt.game_session_id)
+                            .await
+                            .map_err(|_| AdmissionRefusal::Unavailable)
+                    })
+                    .await?
+            };
         let retained_house_input = candidate
             .as_ref()
             .filter(|receipt| receipt.ack.session == *attempt.game_session_id.as_bytes())

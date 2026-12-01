@@ -118,11 +118,16 @@ impl FreshAdmissionStore {
         let transport = candidate.transport_ref().to_bytes();
         let decided_at: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&mut *tx).await?;
-        let decision = match &custody {
-            Some(custody) => {
-                let CompleteReconnectCredentialV1::Recovery(credential) = &recovery.credential else {
+        let mut fast_digests = None;
+        let decision = match (&custody, &recovery.credential) {
+            (Some(custody), CompleteReconnectCredentialV1::Fast(binding)) => {
+                fast_digests = store.validate_fast_reconnect_locked(&mut tx, custody, recovery, binding, decided_at).await?;
+                if fast_digests.is_none() {
                     return Ok(CompleteReconnectOutcomeV1::Rejected);
-                };
+                }
+                request.validate_locked(source.as_ref(), decided_at)
+            }
+            (Some(custody), CompleteReconnectCredentialV1::Recovery(credential)) => {
                 let Some(audit) = &credential.v2 else {
                     return Ok(CompleteReconnectOutcomeV1::Rejected);
                 };
@@ -143,7 +148,8 @@ impl FreshAdmissionStore {
                 )
                 .await?
             }
-            None => request.validate_locked(source.as_ref(), decided_at),
+            (None, CompleteReconnectCredentialV1::Recovery(_)) => request.validate_locked(source.as_ref(), decided_at),
+            (None, CompleteReconnectCredentialV1::Fast(_)) => return Ok(CompleteReconnectOutcomeV1::Rejected),
         };
         let Ok(effect) = decision else {
             return Ok(CompleteReconnectOutcomeV1::Rejected);
@@ -170,22 +176,24 @@ impl FreshAdmissionStore {
             if !store.complete_prepare_exists(&mut tx, identity, epoch, &encoded).await? {
                 return Ok(CompleteReconnectOutcomeV1::Rejected);
             }
-            let CompleteReconnectCredentialV1::Recovery(credential) = &recovery.credential else {
-                return Ok(CompleteReconnectOutcomeV1::Rejected);
-            };
-            let consumed = sqlx::query("INSERT INTO game_durability_recovery_grant_consumptions (recovery_grant_nonce, game_session_id, reconnect_attempt_ref) VALUES ($1, encode($2,'hex')::uuid, $3) ON CONFLICT (recovery_grant_nonce) DO NOTHING")
+            if let Some(credential) = recovery.credential.recovery() {
+                let consumed = sqlx::query("INSERT INTO game_durability_recovery_grant_consumptions (recovery_grant_nonce, game_session_id, reconnect_attempt_ref) VALUES ($1, encode($2,'hex')::uuid, $3) ON CONFLICT (recovery_grant_nonce) DO NOTHING")
                 .bind(credential.grant_nonce.as_slice()).bind(session_id.as_bytes().as_slice()).bind(attempt.as_slice())
                 .execute(&mut *tx).await?;
-            if consumed.rows_affected() != 1 {
-                return Ok(CompleteReconnectOutcomeV1::Rejected);
+                if consumed.rows_affected() != 1 {
+                    return Ok(CompleteReconnectOutcomeV1::Rejected);
+                }
             }
             let next = effect.session();
-            let switched = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state = 2, current_generation = $2::text::numeric(20,0), current_transport_ref = $3, prepared_attempt_ref = NULL WHERE game_session_id = encode($1,'hex')::uuid AND session_state = 1 AND current_transport_ref IS NULL AND prepared_attempt_ref = $4 AND current_generation = $5::text::numeric(20,0)")
+            let switched = sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state = 2, current_generation = $2::text::numeric(20,0), current_transport_ref = $3, prepared_attempt_ref = NULL, reconnect_proof_hash=$6, reconnect_proof_expires_at=$7, reconnect_proof_channel_id=encode($8,'hex')::uuid, reconnect_proof_generation=CASE WHEN $6::bytea IS NOT NULL THEN $2::text::numeric(20,0) END WHERE game_session_id = encode($1,'hex')::uuid AND session_state = 1 AND current_transport_ref IS NULL AND prepared_attempt_ref = $4 AND current_generation = $5::text::numeric(20,0)")
                 .bind(session_id.as_bytes().as_slice())
                 .bind(next.current_connection_generation().get().to_string())
                 .bind(transport.as_slice())
                 .bind(attempt.as_slice())
                 .bind(original.session.current_connection_generation().get().to_string())
+                .bind(fast_digests.as_ref().map(|proof| proof.successor_hash.as_slice()))
+                .bind(fast_digests.as_ref().map(|proof| proof.successor_expires_at))
+                .bind(fast_digests.as_ref().map(|proof| proof.channel.as_bytes().as_slice()))
                 .execute(&mut *tx).await?;
             if switched.rows_affected() != 1 {
                 return Err(DurabilityError::InvalidStoredState);
@@ -196,13 +204,12 @@ impl FreshAdmissionStore {
         } else {
             // A grant nonce that was already consumed can never commit; do not let it
             // strand the session with a prepared attempt.
-            let CompleteReconnectCredentialV1::Recovery(credential) = &recovery.credential else {
-                return Ok(CompleteReconnectOutcomeV1::Rejected);
-            };
-            let spent: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_durability_recovery_grant_consumptions WHERE recovery_grant_nonce = $1)")
+            if let Some(credential) = recovery.credential.recovery() {
+                let spent: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_durability_recovery_grant_consumptions WHERE recovery_grant_nonce = $1)")
                 .bind(credential.grant_nonce.as_slice()).fetch_one(&mut *tx).await?;
-            if spent {
-                return Ok(CompleteReconnectOutcomeV1::Rejected);
+                if spent {
+                    return Ok(CompleteReconnectOutcomeV1::Rejected);
+                }
             }
             let reserved = sqlx::query("INSERT INTO game_durability_transport_ref_reservations (transport_ref, game_session_id, reconnect_attempt_ref, reservation_owner) VALUES ($1, encode($2,'hex')::uuid, $3, 1) ON CONFLICT (transport_ref) DO NOTHING")
                 .bind(transport.as_slice()).bind(session_id.as_bytes().as_slice()).bind(attempt.as_slice())

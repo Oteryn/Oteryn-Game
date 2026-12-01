@@ -314,7 +314,7 @@ fn reconnect_acceptances(material: Option<&[u8]>) -> Result<[Vec<u8>; 2], Founda
         selected_capabilities: &[],
     };
     Ok([
-        encode_server_accepted_with_reconnect_material(&admission, material)?,
+        encode_server_accepted_with_reconnect_material(&admission, None, material)?,
         encode_server_resume_accepted_with_reconnect_material(&resume, material)?,
     ])
 }

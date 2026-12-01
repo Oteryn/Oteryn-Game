@@ -74,9 +74,9 @@ use crate::durability::item_transfer::{
 use crate::foundation::{
     AuthenticatedTransportRefV1, ChannelId, CharacterId, ExactActorRef, FoundationProtocolError,
     GameSessionId, MessageType, ServerResumeAcceptedValue, WorldId, decode_wire_envelope,
-    encode_protocol_error, encode_protocol_error_with_trace, encode_server_accepted,
-    encode_server_accepted_with_trace, encode_server_resume_accepted,
+    encode_protocol_error, encode_protocol_error_with_trace,
 };
+pub(super) mod fast_reconnect_exchange;
 mod item_use_view_refresh;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;
 
@@ -840,7 +840,7 @@ pub async fn admit_frame<S, A, I>(
     identifiers: &I,
 ) -> Result<AdmittedSession, ConnectionEnd>
 where
-    S: AsyncWrite + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
     I: ConnectionIdentifiers,
 {
@@ -861,7 +861,7 @@ pub(super) async fn admit_frame_by<S, A, I>(
     deadline: tokio::time::Instant,
 ) -> Result<AdmittedSession, ConnectionEnd>
 where
-    S: AsyncWrite + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
     I: ConnectionIdentifiers,
 {
@@ -888,7 +888,7 @@ async fn admit_frame_inner<S, A, I>(
     deadline: tokio::time::Instant,
 ) -> Result<AdmittedSession, ConnectionEnd>
 where
-    S: AsyncWrite + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
     I: ConnectionIdentifiers,
 {
@@ -907,18 +907,31 @@ where
             let Some(transport) = identifiers.transport_ref() else {
                 return Err(ConnectionEnd::ResumeUnavailable);
             };
-            let resumed = join_stage(
-                Some(deadline),
-                Box::pin(authority.resume(ResumeAttempt {
-                    game_session_id: resume.game_session_id,
-                    recovery_material: resume.reconnect_material,
-                    transport,
-                    last_applied_server_sequence: resume.last_applied_server_sequence,
-                    supported_capabilities: resume.supported_capabilities,
-                })),
-            )
-            .await
-            .unwrap_or(Err(AdmissionRefusal::Unavailable));
+            let attempt = ResumeAttempt {
+                game_session_id: resume.game_session_id,
+                recovery_material: resume.reconnect_material,
+                transport,
+                last_applied_server_sequence: resume.last_applied_server_sequence,
+                supported_capabilities: resume.supported_capabilities,
+            };
+            let game_proof = super::game_reconnect_key::is_game_proof(resume.reconnect_material);
+            let (resumed, fast_proof) = if game_proof {
+                join_stage(
+                    Some(deadline),
+                    Box::pin(fast_reconnect_exchange::resume(
+                        stream, authority, attempt, deadline,
+                    )),
+                )
+                .await
+                .unwrap_or((Err(AdmissionRefusal::Unavailable), None))
+            } else {
+                (
+                    join_stage(Some(deadline), Box::pin(authority.resume(attempt)))
+                        .await
+                        .unwrap_or(Err(AdmissionRefusal::Unavailable)),
+                    None,
+                )
+            };
             if resumed.is_err()
                 && let Some(committed) = join_recovery::committed_join()
             {
@@ -971,14 +984,35 @@ where
                 ));
                 return Err(join_unavailable(stream, resumed, 0).await);
             };
-            let Ok(accepted) = encode_server_resume_accepted(&ServerResumeAcceptedValue {
-                game_session_id: resumed.game_session_id,
-                connection_generation: continuity.connection_generation,
-                current_server_sequence: continuity.server_sequence,
-                next_command_id: continuity.next_command_id,
-                schema_revision: SERVER_SCHEMA_REVISION,
-                selected_capabilities: continuity.selected_capabilities.as_slice(),
-            }) else {
+            let proof = if game_proof {
+                let Some(proof) = fast_proof else {
+                    return Err(join_unavailable(stream, resumed, 0).await);
+                };
+                Some(proof)
+            } else {
+                let Some(Ok(proof)) = join_stage(
+                    Some(deadline),
+                    Box::pin(authority.issue_reconnect_proof(resumed)),
+                )
+                .await
+                else {
+                    return Err(join_unavailable(stream, resumed, 0).await);
+                };
+                proof
+            };
+            let Ok(accepted) =
+                oteryn_protocol_oteryn::encode_server_resume_accepted_with_reconnect_material(
+                    &ServerResumeAcceptedValue {
+                        game_session_id: resumed.game_session_id,
+                        connection_generation: continuity.connection_generation,
+                        current_server_sequence: continuity.server_sequence,
+                        next_command_id: continuity.next_command_id,
+                        schema_revision: SERVER_SCHEMA_REVISION,
+                        selected_capabilities: continuity.selected_capabilities.as_slice(),
+                    },
+                    proof.as_deref(),
+                )
+            else {
                 return Err(join_unavailable(stream, resumed, 0).await);
             };
             write_join_frame(stream, &accepted, resumed, 0, deadline).await?;
@@ -1123,12 +1157,22 @@ where
         schema_revision: SERVER_SCHEMA_REVISION,
         selected_capabilities: selected.as_slice(),
     };
-    let Ok(accepted) = (match connection_trace().filter(|_| {
+    let Some(Ok(proof)) = join_stage(
+        Some(deadline),
+        Box::pin(authority.issue_reconnect_proof(admitted)),
+    )
+    .await
+    else {
+        return Err(join_unavailable(stream, admitted, 0).await);
+    };
+    let trace = connection_trace().filter(|_| {
         selected.contains(oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1)
-    }) {
-        Some(trace) => encode_server_accepted_with_trace(&accepted_value, &trace),
-        None => encode_server_accepted(&accepted_value),
-    }) else {
+    });
+    let Ok(accepted) = oteryn_protocol_oteryn::encode_server_accepted_with_reconnect_material(
+        &accepted_value,
+        trace.as_ref(),
+        proof.as_deref(),
+    ) else {
         return Err(join_unavailable(stream, admitted, 0).await);
     };
     let accepted =

@@ -188,3 +188,14 @@ A successor sent on a different transport can only start a new PREPARE after
 the earlier COMMIT has made it current and the session independently becomes
 reconnectable. COMMIT atomically switches the current proof and connection
 generation. `ServerResumeAccepted.8` echoes the committed successor.
+
+For Game-side qualification, each participating node reads a 32-byte Ed25519
+seed from the file named by `OTERYN_GAME_RECONNECT_SIGNING_KEY_FILE`.
+The key ID is base64url without padding of the SHA-256 digest of its public key.
+A node without a key omits proof delivery. Replacing the configured key revokes
+proofs signed by the former key. The proof lifetime is 24 hours. The durable
+session keeps its SHA-256 proof digest, expiry, ChannelId, and proof generation.
+
+Logout, kick, death, and shutdown leave the stored proof to expire. The terminal
+session fence blocks reuse after logout or kick. Death retains the proof on an
+otherwise eligible session, and shutdown quiescence blocks new input.

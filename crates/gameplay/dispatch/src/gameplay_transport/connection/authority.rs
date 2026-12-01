@@ -25,6 +25,14 @@ pub struct DepotObservation {
 /// The owning fresh-admission authority. Production composes the real owners;
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
+    /// Returns only the proof durably bound to this admitted controller.
+    fn issue_reconnect_proof(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, AdmissionRefusal>> {
+        async { Ok(None) }
+    }
+
     /// Complete only the final spell participant under this connection's admitted fence.
     fn repair_pending_spells(&self, _admitted: AdmittedSession) -> impl Future<Output = bool> {
         async { false }

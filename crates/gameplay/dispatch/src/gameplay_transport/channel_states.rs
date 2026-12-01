@@ -48,6 +48,8 @@ pub struct ChannelSessionStates {
     pub command_ingress: super::session_ingress::SessionCommands,
     /// The releases holding each write fence of the slot (CHARM-DESC-FENCE-LEASE step c).
     pub fence_holders: FenceHolders,
+    pub(super) game_reconnect_key:
+        Option<std::sync::Arc<super::game_reconnect_key::GameReconnectKey>>,
     /// IDLEKICK: operator thresholds, shared by every connection served by this owner.
     pub gameplay_idle_policy: super::connection::GameplayIdlePolicy,
     /// RAIDS-GLOBAL: copies of the idle owner's facts, removed with the session.
@@ -217,6 +219,7 @@ impl ChannelSessionStates {
             casts: self.casts.clone(),
             analyser: std::sync::Arc::clone(&self.analyser),
             boss_activity_handoff: self.boss_activity_handoff.clone(),
+            game_reconnect_key: self.game_reconnect_key.clone(),
             gameplay_idle_policy: self.gameplay_idle_policy,
             input_gate: std::sync::Arc::clone(&self.input_gate),
             server_messages: std::sync::Arc::clone(&self.server_messages),
