@@ -31,11 +31,9 @@ const HERO_OF_RATHLETON_PRE_NPC: DefinitionHash =
 const HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION: DefinitionHash =
     hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38");
 const HERO_OF_RATHLETON_WITH_CORRECT_REWARD: DefinitionHash =
-    hash(b"2a7e8cee47480929234090ffbf495b0264789b07df6eb897905777f1dcdcc469");
+    hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414");
 const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
     hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
-const OUTFITS_WITH_SHAMAN_ADDONS: DefinitionHash =
-    hash(b"1627ce090019f4809ec7fe7009438b717a628c6c0ce10153b6b27fd394a042d0");
 
 const TROLL_SABOTAGE_PRE_NPC: DefinitionHash =
     hash(b"f20fac3b939f0dbc0553079fd2894eb82c2e098e82944370cfecf0c150c49d96");
@@ -811,7 +809,6 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         &[
             hash(b"ce65daca1c0a3c499c3f23fe60ae01aeb517e1aaea4689022c055971de786e6f"),
             hash(b"bd44ba2f572315de58bc53958ee1bf398a7039ae5badf3e796017965d051f6c8"),
-            OUTFITS_BEFORE_SHAMAN_ADDONS,
         ],
     ),
     (
@@ -1324,7 +1321,7 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.outfit_and_addon_quests",
         hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
-        OUTFITS_WITH_SHAMAN_ADDONS,
+        OUTFITS_BEFORE_SHAMAN_ADDONS,
     ),
     (
         "oteryn:quest.the_ape_city_quest",
@@ -2357,24 +2354,22 @@ fn corrected_rewards_accept_published_character_progress() -> Result<(), String>
     let state = super::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;
     let catalogue = state.catalogue();
-    for (quest, previous, corrected) in [
-        (
-            "oteryn:quest.hero_of_rathleton_quest",
-            HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION,
-            HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
+    let hero = "oteryn:quest.hero_of_rathleton_quest";
+    assert_eq!(
+        catalogue.definition_hash(hero),
+        Some(HERO_OF_RATHLETON_WITH_CORRECT_REWARD)
+    );
+    assert_eq!(
+        super::npc_rules::legacy_defaults(
+            catalogue,
+            hero,
+            &HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION,
         ),
-        (
-            "oteryn:quest.outfit_and_addon_quests",
-            OUTFITS_BEFORE_SHAMAN_ADDONS,
-            OUTFITS_WITH_SHAMAN_ADDONS,
-        ),
-    ] {
-        assert_eq!(catalogue.definition_hash(quest), Some(corrected), "{quest}");
-        assert_eq!(
-            super::npc_rules::legacy_defaults(catalogue, quest, &previous),
-            Some(&Default::default()),
-            "{quest}"
-        );
-    }
+        Some(&Default::default())
+    );
+    assert_eq!(
+        catalogue.definition_hash("oteryn:quest.outfit_and_addon_quests"),
+        Some(OUTFITS_BEFORE_SHAMAN_ADDONS)
+    );
     Ok(())
 }

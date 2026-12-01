@@ -293,6 +293,27 @@ class QuestPc7QuestRewards(unittest.TestCase):
             (construct["counter"], construct["required"]),
         )
 
+    def test_maxxen_chest_reserves_five_backpack_slots_for_crystal_rewards(self):
+        callbacks = json.loads(
+            self.outputs["content/quests/questpc7-world-callbacks.json"]
+        )["callbacks"]
+        reward = next(
+            row["item_reward"]
+            for row in callbacks
+            if row["key"] == "oteryn:quest-callback/questpc7-hero-reward"
+        )
+        # The mint reserves one slot for the root and one per direct output.
+        outputs = [(reward["item"], reward["count"])] + [
+            (row["item"], row["count"]) for row in reward["backpack_outputs"]
+        ]
+        self.assertEqual(
+            outputs,
+            [
+                (f"oteryn:item.tibia.i{item}", count)
+                for item, count in [(21897, 1), (21203, 5), (3035, 4), (9058, 1), (836, 1)]
+            ],
+        )
+
     def test_hidden_native_objectives_share_quota_and_use_admitted_empty_ground(self):
         rows = json.loads(
             self.outputs["content/quests/questpc7-death-objectives.json"]

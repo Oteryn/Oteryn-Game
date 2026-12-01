@@ -1453,23 +1453,7 @@
         "backpack_outputs": [
           {
             "item": "oteryn:item.tibia.i21203",
-            "count": 1
-          },
-          {
-            "item": "oteryn:item.tibia.i21203",
-            "count": 1
-          },
-          {
-            "item": "oteryn:item.tibia.i21203",
-            "count": 1
-          },
-          {
-            "item": "oteryn:item.tibia.i21203",
-            "count": 1
-          },
-          {
-            "item": "oteryn:item.tibia.i21203",
-            "count": 1
+            "count": 5
           },
           {
             "item": "oteryn:item.tibia.i3035",

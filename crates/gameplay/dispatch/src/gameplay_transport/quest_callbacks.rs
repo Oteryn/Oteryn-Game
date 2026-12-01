@@ -3119,6 +3119,8 @@ mod native_selector_tests {
         for output in &reward.backpack_outputs {
             *outputs.entry(output.item.as_str()).or_default() += output.count;
         }
+        // The mint reserves one slot for the root and one per direct output.
+        assert_eq!(1 + reward.backpack_outputs.len(), outputs.len());
         // Crystal 201189f8 actions_reward.lua:4–8.
         assert_eq!(
             outputs,

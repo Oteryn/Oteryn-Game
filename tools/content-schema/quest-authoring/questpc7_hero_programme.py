@@ -41,11 +41,10 @@ def build(root):
                 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:4-11',
                 'https://www.tibiawiki.com.br/index.php?oldid=398690']
             row['item_reward']={'item':'oteryn:item.tibia.i21897','count':1,'contents':[],
-                'backpack_outputs': (
-                    [{'item':'oteryn:item.tibia.i21203','count':1} for _ in range(5)]
-                    + [{'item':f'oteryn:item.tibia.i{item}','count':count}
-                       for item,count in [(3035,4),(9058,1),(836,1)]]
-                )}
+                'backpack_outputs': [
+                    {'item':f'oteryn:item.tibia.i{item}','count':count}
+                    for item,count in [(21203,5),(3035,4),(9058,1),(836,1)]
+                ]}
         rows.append(row)
     objectives=[]
     for name,creature,counter,required,x,y in [('construct','glooth_golem',KILLS,10,33566,31950),('maxxen','professor_maxxen',BOSS,1,33570,31951)]:
