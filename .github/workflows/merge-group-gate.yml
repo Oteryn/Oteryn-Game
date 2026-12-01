@@ -1478,19 +1478,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "fe1f1df027a012e269fba8e8088b433ffdaff2a939be4a1a05d7827537455cb0  .github/workflows/node-boot-build.yml" | sha256sum -c -
-          echo "288a79b279ca36544338daf3834bdaec8be9f00e39072f6e8d1770e814e4daa0  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -
+          echo "83955fa99e4bd76dd95cbebbc3018f39e459f631aa028f9a21729695ab81597c  .github/workflows/node-boot-build.yml" | sha256sum -c -
+          echo "67ce63e7f5cba0f003e57be9a6fe8bece0d22795887080593b153e2b45395eb5  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -
           python3 tools/qualification/node_boot/test_matrix.py
           python3 tools/qualification/node_boot/test_prebuilt.py
           python3 tools/qualification/node_boot/test_shared_prebuilt.py
 
+      - name: Read exact Platform producer pin
+        id: platform_ref
+        run: |
+          IFS= read -r sha < tools/qualification/platform_pin.txt
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+
       - name: Plan shards
         id: plan
+        env:
+          EXPECTED_PLATFORM: ${{ steps.platform_ref.outputs.sha }}
         run: |
           set -euo pipefail
           python3 tools/qualification/node_boot/matrix.py plan --set pr > "$RUNNER_TEMP/shards.json"
           # Every shard boots against the reviewed Platform producer.
-          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = 823b967f1abe68b351a555f058a425da8198b7fc
+          test "$(python3 -c 'import json,sys; print(" ".join(sorted({s["platform_ref"] for s in json.load(open(sys.argv[1]))})))' "$RUNNER_TEMP/shards.json")" = "$EXPECTED_PLATFORM"
           printf 'shards=%s\n' "$(cat "$RUNNER_TEMP/shards.json")" >> "$GITHUB_OUTPUT"
           variants="$(python3 tools/qualification/node_boot/prebuilt.py plan "$RUNNER_TEMP/shards.json")"
           printf 'build_variants=%s\n' "$variants" >> "$GITHUB_OUTPUT"
@@ -1826,16 +1835,25 @@ jobs:
           EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
+      - name: Read exact Platform producer pin
+        id: platform_ref
+        run: |
+          IFS= read -r sha < tools/qualification/platform_pin.txt
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+
       - name: Check out exact public Platform producer
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Oteryn/Oteryn-Platform
-          ref: 823b967f1abe68b351a555f058a425da8198b7fc
+          ref: ${{ steps.platform_ref.outputs.sha }}
           path: _platform
           persist-credentials: false
 
       - name: Verify exact Platform revision
-        run: test "$(git -C _platform rev-parse HEAD)" = 823b967f1abe68b351a555f058a425da8198b7fc
+        env:
+          EXPECTED_PLATFORM: ${{ steps.platform_ref.outputs.sha }}
+        run: test "$(git -C _platform rev-parse HEAD)" = "$EXPECTED_PLATFORM"
 
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal

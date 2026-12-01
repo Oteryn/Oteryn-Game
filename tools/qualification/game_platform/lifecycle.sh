@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sourced only by node_boot's fixed-path lifecycle hook. No Platform boot copy.
 set +x
-readonly GAME_PLATFORM_SHA=823b967f1abe68b351a555f058a425da8198b7fc
+IFS= read -r GAME_PLATFORM_SHA < "$(dirname -- "${BASH_SOURCE[0]}")/../platform_pin.txt"
+readonly GAME_PLATFORM_SHA
 GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
 game_platform_retain_test_logs() {

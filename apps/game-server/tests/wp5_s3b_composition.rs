@@ -85,7 +85,8 @@ use std::{env, fs, io};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-const PLATFORM_SOURCE: &str = "823b967f1abe68b351a555f058a425da8198b7fc";
+const PLATFORM_SOURCE: &str =
+    include_str!("../../../tools/qualification/platform_pin.txt").trim_ascii();
 /// Game-owned interpretation configured by the operator procedure; the Platform
 /// intents issued by `run.sh` request exactly these revisions.
 const INTERPRETATION: [&str; 4] = [
@@ -1071,7 +1072,8 @@ async fn runtime_bound_grant(
 
 #[test]
 fn s3b_qualification_uses_the_node_boot_platform_pin() {
-    let expected = format!("readonly PLATFORM_SHA={PLATFORM_SOURCE}");
+    let expected =
+        r#"IFS= read -r PLATFORM_SHA < "$(dirname -- "${BASH_SOURCE[0]}")/../platform_pin.txt""#;
     assert!(
         include_str!("../../../tools/qualification/node_boot/run.sh")
             .lines()

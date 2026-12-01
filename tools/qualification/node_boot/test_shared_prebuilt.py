@@ -191,9 +191,9 @@ class SharedBuilds(unittest.TestCase):
             root = Path(temporary).resolve()
             platform = root / "_platform"
             platform.mkdir()
-            pin = root / "tools/qualification/game_platform/lifecycle.sh"
+            pin = root / "tools/qualification/platform_pin.txt"
             pin.parent.mkdir(parents=True)
-            pin.write_text("readonly GAME_PLATFORM_SHA=" + "c" * 40 + "\n")
+            pin.write_text("c" * 40 + "\n")
             with patch.object(prebuilt, "ROOT", root):
                 for actual, dirty in (("d" * 40, ""), ("c" * 40, "portal-rs/Cargo.toml\n")):
                     def git(command, **kwargs):

@@ -74,7 +74,8 @@ use crate::qualification_wild_spawn as wild_spawn;
 #[path = "spell_book_sweep_tests.rs"]
 mod spell_book_sweep_tests;
 
-const PLATFORM_SOURCE: &str = "823b967f1abe68b351a555f058a425da8198b7fc";
+const PLATFORM_SOURCE: &str =
+    include_str!("../../../tools/qualification/platform_pin.txt").trim_ascii();
 /// Interpretation requested by the Platform intents that `run.sh` issues.
 /// Its content revision is also the served `readiness.content_revision`: the quest and Task Board
 /// owners refuse a Character whose stored progression content differs from the served one.
@@ -3152,7 +3153,8 @@ impl<'a> OwnedGrant<'a> {
 
 #[test]
 fn seam_qualification_uses_the_node_boot_platform_pin() {
-    let expected = format!("readonly PLATFORM_SHA={PLATFORM_SOURCE}");
+    let expected =
+        r#"IFS= read -r PLATFORM_SHA < "$(dirname -- "${BASH_SOURCE[0]}")/../platform_pin.txt""#;
     assert!(
         include_str!("../../../tools/qualification/node_boot/run.sh")
             .lines()

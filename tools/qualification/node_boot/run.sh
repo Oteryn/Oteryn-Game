@@ -11,7 +11,8 @@
 set -Eeuo pipefail
 umask 077
 
-readonly PLATFORM_SHA=823b967f1abe68b351a555f058a425da8198b7fc
+IFS= read -r PLATFORM_SHA < "$(dirname -- "${BASH_SOURCE[0]}")/../platform_pin.txt"
+readonly PLATFORM_SHA
 readonly TOPOLOGY_REVISION=wp5-node-boot-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
@@ -105,7 +106,7 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && "$NODE_BOOT_KEEP_STACK/$NODE_BOOT_REUSE_
 fi
 
 GAME_SOURCE="$(git rev-parse --show-toplevel)"
-# The separately pinned portal-rs lane owns only Platform lifecycle and its stages.
+# The portal-rs lane owns only Platform lifecycle and its stages.
 # A fixed repository path prevents an environment variable from sourcing arbitrary code.
 case "${NODE_BOOT_LIFECYCLE:-}" in
   ''|native_reference)
@@ -126,7 +127,7 @@ done
 NODE_BOOT_PLATFORM_PIN="$PLATFORM_SHA"
 NODE_BOOT_TOPOLOGY="$TOPOLOGY_REVISION"
 if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
-  # portal-rs pin is owned by game_platform/lifecycle.sh (includes Platform #1833).
+  # Both paths read the shared Platform pin.
   NODE_BOOT_PLATFORM_PIN="$GAME_PLATFORM_SHA"
   NODE_BOOT_TOPOLOGY=portal-rs-game-platform-v1
 fi

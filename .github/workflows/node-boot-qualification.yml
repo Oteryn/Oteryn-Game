@@ -69,8 +69,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "fe1f1df027a012e269fba8e8088b433ffdaff2a939be4a1a05d7827537455cb0  .github/workflows/node-boot-build.yml" | sha256sum -c -
-          echo "288a79b279ca36544338daf3834bdaec8be9f00e39072f6e8d1770e814e4daa0  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -
+          echo "83955fa99e4bd76dd95cbebbc3018f39e459f631aa028f9a21729695ab81597c  .github/workflows/node-boot-build.yml" | sha256sum -c -
+          echo "67ce63e7f5cba0f003e57be9a6fe8bece0d22795887080593b153e2b45395eb5  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -
           python3 tools/qualification/node_boot/test_matrix.py
           python3 tools/qualification/node_boot/test_prebuilt.py
           python3 tools/qualification/node_boot/test_shared_prebuilt.py

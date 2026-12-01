@@ -48,7 +48,7 @@ EXPECTED_MERGE_GATE_LANES_JOB_SHA256 = "3f488a4e42d3c3c61186ec6a7d38ea5528b43b85
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "1a1f98f8f2df7b981fa6a85f0f4bf3ac218247121ab330bf5348a703ce0b1e0d"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "b3423b858c7cad5c2814cef0708819f41c4b5bb328bae5450d202c2e18a92631"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "1fd78c47dc860f207f22603d785461e58bab0dc7"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "83d3f2ab0a707e154e2a12ee25328fc707eb92eb"
 EXPECTED_POST_MERGE_RUST_SHA256 = "e14581834f2ceec245d87380e97f446ca3b06524a90b733adf20eca38380902e"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
@@ -206,8 +206,28 @@ def validate_post_merge_rust(text: str) -> list[str]:
     return []
 
 
+def validate_platform_pin() -> list[str]:
+    pin_path = "tools/qualification/platform_pin.txt"
+    try:
+        contents = (ROOT / pin_path).read_bytes()
+        if re.fullmatch(rb"[0-9a-f]{40}\n", contents) is None:
+            return [f"{pin_path} must contain exactly one lowercase SHA and newline"]
+        duplicates = subprocess.run(
+            ["git", "grep", "--untracked", "-ilF", "-e", contents[:-1].decode("ascii"), "--", ".",
+             f":(exclude){pin_path}", ":(exclude)docs/contracts/**"],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+    except OSError as error:
+        return [f"Platform pin check could not run: {error}"]
+    if duplicates.returncode == 1:
+        return []
+    if duplicates.returncode != 0:
+        return [f"Platform pin search failed with exit {duplicates.returncode}: {duplicates.stderr.strip()}"]
+    return [f"duplicate Platform pin outside {pin_path}: {path}" for path in duplicates.stdout.splitlines()]
+
+
 def main() -> int:
-    errors: list[str] = []
+    errors = validate_platform_pin()
 
     for relative in REQUIRED_FILES:
         if not (ROOT / relative).is_file():
@@ -709,10 +729,13 @@ def main() -> int:
                 "    needs: candidate\n",
                 "    if: needs.candidate.outputs.server_qualification != 'false'\n",
                 "EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}",
+                'IFS= read -r sha < tools/qualification/platform_pin.txt',
+                '[[ "$sha" =~ ^[0-9a-f]{40}$ ]]',
+                "EXPECTED_PLATFORM: ${{ steps.platform_ref.outputs.sha }}",
                 "python3 tools/qualification/node_boot/matrix.py plan --set pr > \"$RUNNER_TEMP/shards.json\"",
-                "\"$RUNNER_TEMP/shards.json\")\" = 823b967f1abe68b351a555f058a425da8198b7fc\n",
-                'echo "fe1f1df027a012e269fba8e8088b433ffdaff2a939be4a1a05d7827537455cb0  .github/workflows/node-boot-build.yml" | sha256sum -c -',
-                'echo "288a79b279ca36544338daf3834bdaec8be9f00e39072f6e8d1770e814e4daa0  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -',
+                "\"$RUNNER_TEMP/shards.json\")\" = \"$EXPECTED_PLATFORM\"\n",
+                'echo "83955fa99e4bd76dd95cbebbc3018f39e459f631aa028f9a21729695ab81597c  .github/workflows/node-boot-build.yml" | sha256sum -c -',
+                'echo "67ce63e7f5cba0f003e57be9a6fe8bece0d22795887080593b153e2b45395eb5  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -',
             ),
             "node_boot_build": (
                 "    needs: node_boot_plan\n",
@@ -776,7 +799,10 @@ def main() -> int:
                 'unpack server-seam "$SEAM_SHA256"',
                 'unpack platform "$PLATFORM_SHA256"',
                 "EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}",
-                "ref: 823b967f1abe68b351a555f058a425da8198b7fc",
+                'IFS= read -r sha < tools/qualification/platform_pin.txt',
+                '[[ "$sha" =~ ^[0-9a-f]{40}$ ]]',
+                "ref: ${{ steps.platform_ref.outputs.sha }}",
+                "EXPECTED_PLATFORM: ${{ steps.platform_ref.outputs.sha }}",
                 "WP5_QUALIFICATION=seam bash tools/qualification/wp5_s3b/run.sh | tee \"$evidence\"",
                 "grep -Fxq 'S3B_RESULT=SEAM_PASS' \"$evidence\"",
             ),

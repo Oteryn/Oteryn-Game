@@ -12,7 +12,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from matrix import ROOT, pinned_sha, validate_shard
+from matrix import ROOT, platform_pin, validate_shard
 
 
 CARGO = ("cargo", "+1.100.0")
@@ -103,7 +103,7 @@ def identity(variant, platform_source=None):
     }
     if variant == "platform":
         source = canonical(platform_source or ROOT / "_platform")
-        expected = pinned_sha(ROOT, Path("tools/qualification/game_platform/lifecycle.sh"), "GAME_PLATFORM_SHA")
+        expected = platform_pin(ROOT)
         actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
         dirty = subprocess.check_output(["git", "diff", "--name-only", "HEAD", "--"], cwd=source, text=True).strip()
         if actual != expected or dirty:

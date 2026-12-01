@@ -64,13 +64,9 @@ jobs:
         if: matrix.variant == 'platform'
         id: platform_ref
         run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          from pathlib import Path
-          import sys
-          sys.path.insert(0, 'tools/qualification/node_boot')
-          from matrix import ROOT, pinned_sha
-          print('sha=' + pinned_sha(ROOT, Path('tools/qualification/game_platform/lifecycle.sh'), 'GAME_PLATFORM_SHA'))
-          PY
+          IFS= read -r sha < tools/qualification/platform_pin.txt
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
 
       - name: Check out exact public Platform producer
         if: matrix.variant == 'platform'

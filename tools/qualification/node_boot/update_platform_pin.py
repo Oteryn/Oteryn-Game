@@ -3,8 +3,9 @@
 import argparse
 import json
 from pathlib import Path
-import re
 import subprocess
+
+from matrix import PLATFORM_PIN, SHA
 
 
 def update(root: Path, platform: Path) -> str:
@@ -15,19 +16,9 @@ def update(root: Path, platform: Path) -> str:
             raise ValueError(f"missing producer fixtures: {directory}")
         if not any(json.loads(path.read_text()).get("contract_version") == version for path in fixtures.glob("*.json")):
             raise ValueError(f"missing current producer version: {directory}")
-    for relative, name in (
-        ("tools/qualification/node_boot/run.sh", "PLATFORM_SHA"),
-        ("tools/qualification/game_platform/lifecycle.sh", "GAME_PLATFORM_SHA"),
-        ("tools/qualification/game_platform/run.sh", "GAME_PLATFORM_SHA"),
-    ):
-        path = root / relative
-        original = path.read_text()
-        updated, count = re.subn(rf"(?m)^readonly {name}=[0-9a-f]{{40}}$", f"readonly {name}={revision}", original)
-        if count != 1:
-            raise ValueError(f"expected one producer pin in {relative}")
-        path.write_text(updated)
-    readme = root / "tools/qualification/game_platform/README.md"
-    readme.write_text(re.sub(r"`[0-9a-f]{40}`", f"`{revision}`", readme.read_text(), count=1))
+    if SHA.fullmatch(revision) is None:
+        raise ValueError("invalid Platform commit SHA")
+    (root / PLATFORM_PIN).write_text(revision + "\n", encoding="ascii")
     return revision
 
 

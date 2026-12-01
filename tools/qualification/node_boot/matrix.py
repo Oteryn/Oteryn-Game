@@ -4,7 +4,7 @@
 One node boot machine runs the basic seam, every journey group and only the
 first row batch. This tool splits that work into shards. Each shard is one
 hosted machine running ``tools/qualification/node_boot/run.sh`` (or the
-separately pinned ``game_platform`` lane) with harness knobs the harness
+``game_platform`` lane) with harness knobs the harness
 already reads:
 
 * ``NODE_BOOT_WORLD=0``: the basic seam only;
@@ -35,7 +35,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 NODE_BOOT_RUN = Path("tools/qualification/node_boot/run.sh")
-GAME_PLATFORM_RUN = Path("tools/qualification/game_platform/run.sh")
+PLATFORM_PIN = Path("tools/qualification/platform_pin.txt")
 VERDICT = Path("apps/game-server/src/qualification/client_phases/verdict.rs")
 CLIENT_PHASES = Path("apps/game-server/src/qualification/client_phases")
 
@@ -91,11 +91,11 @@ def row_indices(root: Path = ROOT) -> list[int]:
     return sorted(indices)
 
 
-def pinned_sha(root: Path, relative: Path, variable: str) -> str:
-    match = re.search(rf"^readonly {variable}=([0-9a-f]{{40}})$", read(root, relative), re.MULTILINE)
-    if match is None:
-        raise PlanError(f"{variable} pin not found in {relative}")
-    return match[1]
+def platform_pin(root: Path = ROOT) -> str:
+    contents = (root / PLATFORM_PIN).read_bytes()
+    if re.fullmatch(rb"[0-9a-f]{40}\n", contents) is None:
+        raise PlanError(f"{PLATFORM_PIN} must contain exactly one lowercase SHA and newline")
+    return contents[:-1].decode("ascii")
 
 
 def group_partition(groups: list[str]) -> list[list[str]]:
@@ -156,8 +156,7 @@ def plan(
     size = int(batch)
     registry = journey_groups(root)
     indices = row_indices(root)
-    platform = pinned_sha(root, NODE_BOOT_RUN, "PLATFORM_SHA")
-    portal = pinned_sha(root, GAME_PLATFORM_RUN, "GAME_PLATFORM_SHA")
+    platform = platform_pin(root)
     world = {"NODE_BOOT_SKIP_BASIC": "1"}
 
     def group_shard(names: list[str]) -> dict:
@@ -171,7 +170,7 @@ def plan(
 
     basic_shard = shard("basic", "node_boot", platform, False, {"NODE_BOOT_WORLD": "0"})
     spells_shard = shard("spells", "node_boot", platform, False, {"NODE_BOOT_SPELLS": "1"})
-    portal_shard = shard("game-platform", "game_platform", portal, False, {})
+    portal_shard = shard("game-platform", "game_platform", platform, False, {})
 
     if set_name == "reference":
         shards = [shard("reference", "node_boot", platform, True, {})]

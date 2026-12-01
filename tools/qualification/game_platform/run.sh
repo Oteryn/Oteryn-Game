@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Separately pinned portal-rs identity lane; never delegates to the PHP topology.
+# Portal-rs identity lane; never delegates to the PHP topology.
 set -Eeuo pipefail
 set +x
 umask 077
-readonly GAME_PLATFORM_SHA=823b967f1abe68b351a555f058a425da8198b7fc
+IFS= read -r GAME_PLATFORM_SHA < "$(dirname -- "${BASH_SOURCE[0]}")/../platform_pin.txt"
+readonly GAME_PLATFORM_SHA
 readonly GAME_SOURCE="$(git rev-parse --show-toplevel)"
 fail() { printf 'GAME_PLATFORM_RESULT=FAIL flow=preflight reason=%s\n' "$1" > "$GAME_PLATFORM_RESULT_FILE"; exit 1; }
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/game-platform.XXXXXX")"

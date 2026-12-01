@@ -11,7 +11,8 @@
 set -Eeuo pipefail
 umask 077
 
-readonly PLATFORM_SHA=823b967f1abe68b351a555f058a425da8198b7fc
+IFS= read -r PLATFORM_SHA < "$(dirname -- "${BASH_SOURCE[0]}")/../platform_pin.txt"
+readonly PLATFORM_SHA
 readonly TOPOLOGY_REVISION=portal-rs-game-platform-v1
 readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002

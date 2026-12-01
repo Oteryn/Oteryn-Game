@@ -56,16 +56,25 @@ jobs:
           EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
+      - name: Read exact Platform producer pin
+        id: platform_ref
+        run: |
+          IFS= read -r sha < tools/qualification/platform_pin.txt
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+
       - name: Check out exact public Platform producer
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Oteryn/Oteryn-Platform
-          ref: 823b967f1abe68b351a555f058a425da8198b7fc
+          ref: ${{ steps.platform_ref.outputs.sha }}
           path: _platform
           persist-credentials: false
 
       - name: Verify exact Platform revision
-        run: test "$(git -C _platform rev-parse HEAD)" = 823b967f1abe68b351a555f058a425da8198b7fc
+        env:
+          EXPECTED_PLATFORM: ${{ steps.platform_ref.outputs.sha }}
+        run: test "$(git -C _platform rev-parse HEAD)" = "$EXPECTED_PLATFORM"
 
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt

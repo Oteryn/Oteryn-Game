@@ -175,9 +175,7 @@ class KnobTests(unittest.TestCase):
                     self.assertEqual(result.stdout.strip(), expected)
 
     def test_unprivileged_runner_refuses_foreign_work_ancestor_before_spell_build(self):
-        lifecycle = HERE.parent / 'game_platform' / 'lifecycle.sh'
-        pin = re.search(r'^readonly GAME_PLATFORM_SHA=([a-f0-9]{40})$', lifecycle.read_text(), re.M)
-        self.assertIsNotNone(pin)
+        pin = (HERE.parent / 'platform_pin.txt').read_text(encoding='ascii').strip()
         with tempfile.TemporaryDirectory() as temporary:
             bin_dir = self.preflight_bin(temporary)
             parent = Path(temporary, 'foreign')
@@ -194,7 +192,7 @@ class KnobTests(unittest.TestCase):
             env = {'PATH': str(bin_dir), 'NODE_BOOT_UNPRIVILEGED': '1',
                    'NODE_BOOT_SPELLS': '1', 'NODE_BOOT_WORLD': '0',
                    'RUNNER_TEMP': str(work), 'FOREIGN_WORK_ANCESTOR': str(parent),
-                   'PREFLIGHT_PLATFORM_PIN': pin[1]}
+                   'PREFLIGHT_PLATFORM_PIN': pin}
             result = bash(f'exec /bin/bash "{RUN_SH}"', env, HERE.parents[2])
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertEqual(result.stdout.strip(),

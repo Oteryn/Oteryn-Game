@@ -69,7 +69,7 @@ class CoverageTests(unittest.TestCase):
 
     def test_reference_is_one_unchanged_machine(self):
         self.assertEqual(matrix.plan("reference"), [matrix.shard(
-            "reference", "node_boot", matrix.pinned_sha(ROOT, matrix.NODE_BOOT_RUN, "PLATFORM_SHA"), True, {})])
+            "reference", "node_boot", matrix.platform_pin(), True, {})])
 
     def test_custom_set_splits_groups_and_row_ranges(self):
         shards = matrix.plan("custom", groups="core;f7clock", rows="20:45", batch="10", spells=True)
@@ -115,10 +115,22 @@ class KnobTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(matrix.PlanError):
                 matrix.export_env({**good, "name": name})
 
-    def test_pins_match_the_lanes_that_check_them(self):
-        lifecycle = (ROOT / "tools/qualification/game_platform/lifecycle.sh").read_text()
-        portal = [s for s in matrix.plan("full") if s["entry"] == "game_platform"][0]
-        self.assertIn(f"readonly GAME_PLATFORM_SHA={portal['platform_ref']}\n", lifecycle)
+    def test_every_shard_uses_the_shared_platform_pin(self):
+        expected = (ROOT / matrix.PLATFORM_PIN).read_text(encoding="ascii").strip()
+        for set_name in ("reference", "pr", "full", "custom"):
+            with self.subTest(set_name=set_name):
+                shards = matrix.plan(set_name, game_platform=True)
+                self.assertEqual({shard["platform_ref"] for shard in shards}, {expected})
+
+    def test_platform_pin_requires_one_full_sha_and_newline(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            pin = root / matrix.PLATFORM_PIN
+            pin.parent.mkdir(parents=True)
+            for value in (b"a" * 40, b"b" * 39 + b"\n", b"c" * 40 + b"\n\n"):
+                with self.subTest(value=value), self.assertRaises(matrix.PlanError):
+                    pin.write_bytes(value)
+                    matrix.platform_pin(root)
 
     def test_export_env_writes_only_validated_lines(self):
         text = matrix.export_env(matrix.plan("pr")[4])
