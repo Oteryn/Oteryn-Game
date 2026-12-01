@@ -5,7 +5,7 @@ use oteryn_gameplay_quests::quest::wrath_sleeping_dragon as quest;
 
 pub(super) enum Step {
     Refused,
-    Dialogue(quest_dialogue::Step),
+    Dialogue(Box<quest_dialogue::Step>),
 }
 
 fn is_source_greeting(intent: &NpcTalkIntent, ordinary: &NpcTalkOutcome) -> bool {
@@ -107,7 +107,7 @@ pub(super) fn prepare(
             })
         },
     )
-    .map(Step::Dialogue)
+    .map(|step| Step::Dialogue(Box::new(step)))
 }
 
 pub(super) async fn apply(
@@ -120,7 +120,7 @@ pub(super) async fn apply(
     match step {
         Step::Refused => NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
         Step::Dialogue(step) => {
-            quest_dialogue::apply(admission, actor, command, intent, step).await
+            quest_dialogue::apply(admission, actor, command, intent, *step).await
         }
     }
 }

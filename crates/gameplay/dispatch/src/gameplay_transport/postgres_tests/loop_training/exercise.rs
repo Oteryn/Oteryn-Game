@@ -319,7 +319,10 @@ fn statue_scenario(
                 .as_ref()
                 .and_then(|rates| rates.statues.get(super::world::STATUE_KEY))
                 .ok_or("configured statue skill")?;
-            assert_eq!(statue_logout_state(&h, admitted).await?, (3, 1, i16::try_from(*skill)?));
+            assert_eq!(
+                statue_logout_state(&h, admitted).await?,
+                (3, 1, i16::try_from(*skill)?)
+            );
             drop(owner);
             drop(authority);
             drop(seal);
@@ -333,7 +336,8 @@ fn statue_scenario(
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 owner.offered_capabilities(),
                 &[4, 6, 18, 21, 54, 604],
-            ).ok_or("offline choice selection")?;
+            )
+            .ok_or("offline choice selection")?;
             let (status, comparison) = exchange(&owner, &mut admitted, 2, 6369, &[]).await?;
             assert_eq!(status, CommandStatus::Accepted);
             assert_eq!(
@@ -342,22 +346,44 @@ fn statue_scenario(
                 "magic level, five weapon skills in ID order, and the 720-minute pool",
             );
             let malformed = crate::gameplay_transport::loop_training::wire::dispatch(
-                &owner, admitted, command, 6370, &[6], None,
-            ).await.ok_or("invalid skill refusal")?;
+                &owner,
+                admitted,
+                command,
+                6370,
+                &[6],
+                None,
+            )
+            .await
+            .ok_or("invalid skill refusal")?;
             assert_eq!(malformed, TrainingResult::REFUSED);
             let mut obsolete = admitted;
             obsolete.continuity.connection_generation += 1;
             let stale = crate::gameplay_transport::loop_training::wire::dispatch(
-                &owner, obsolete, command, 6370, &[choice], None,
-            ).await.ok_or("stale generation refusal")?;
+                &owner,
+                obsolete,
+                command,
+                6370,
+                &[choice],
+                None,
+            )
+            .await
+            .ok_or("stale generation refusal")?;
             assert_eq!(stale, TrainingResult::REFUSED);
             let selected_logout_count: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM game_character_training_markers WHERE cause='logout'",
-            ).fetch_one(&h.pool).await?;
-            assert_eq!(selected_logout_count, 0, "a refusal never writes the skill marker");
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(
+                selected_logout_count, 0,
+                "a refusal never writes the skill marker"
+            );
             (6370, vec![choice])
         } else {
-            (COMMAND_TYPE_OFFLINE_TRAINING, payload(&mut items, statue(world.base().digest())?)?)
+            (
+                COMMAND_TYPE_OFFLINE_TRAINING,
+                payload(&mut items, statue(world.base().digest())?)?,
+            )
         };
         let result = crate::gameplay_transport::loop_training::wire::dispatch(
             &owner,
@@ -435,9 +461,10 @@ async fn exercise_published_statue(
             let frame = decode_wire_envelope(&raw)?;
             if frame.message_type() == MessageType::SnapshotChunk {
                 let (_, domains) = decode_snapshot_chunk(frame.payload())?;
-                for domain in domains.into_iter().filter(|domain| {
-                    domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW
-                }) {
+                for domain in domains
+                    .into_iter()
+                    .filter(|domain| domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW)
+                {
                     let snapshot = decode_world_map_snapshot(domain.payload).map_err(debug)?;
                     for item in snapshot.tiles.iter().flat_map(|tile| &tile.items) {
                         if item.definition == MapDefinition::Item(statue_ref) {
@@ -474,7 +501,10 @@ async fn exercise_published_statue(
                 let result = decode_command_result(frame.payload())?;
                 assert_eq!(result.command_id, command_id);
                 assert_eq!(result.status, CommandStatus::Accepted);
-                assert!(result.payload.starts_with(&[8, 3]), "command 66 must start training");
+                assert!(
+                    result.payload.starts_with(&[8, 3]),
+                    "command 66 must start training"
+                );
                 return Ok(());
             }
         }
@@ -487,8 +517,12 @@ async fn exercise_published_statue(
                 Err("database fixture maintenance ended".into())
             }
         }
-    }).await??;
-    assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)), "{end:?}");
+    })
+    .await??;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)),
+        "{end:?}"
+    );
     Ok(())
 }
 
@@ -599,7 +633,8 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("item index")?;
-        let world = super::world::training_world(index, deps.admitted, [1, 1], u32::from(second_start))?;
+        let world =
+            super::world::training_world(index, deps.admitted, [1, 1], u32::from(second_start))?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -611,7 +646,11 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                     key: "oteryn:content.house.training-room".into(),
                     revision: "definition-r1".into(),
                 },
-                [LogicalCell { x: 1, y: 0, z: 7 }, LogicalCell { x: 2, y: 0, z: 7 }].into(),
+                [
+                    LogicalCell { x: 1, y: 0, z: 7 },
+                    LogicalCell { x: 2, y: 0, z: 7 },
+                ]
+                .into(),
                 LogicalCell { x: 0, y: 0, z: 7 },
             )
         } else {
@@ -907,7 +946,11 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             _ => None,
         };
         let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
-        let lead = if matches!(case, ExerciseCase::SplitBoundary) { 3 } else { 1 };
+        let lead = if matches!(case, ExerciseCase::SplitBoundary) {
+            3
+        } else {
+            1
+        };
         let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
         let result = crate::gameplay_transport::loop_training::wire::dispatch(
             &owner,
@@ -925,7 +968,10 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         if matches!(case, ExerciseCase::SplitBoundary) {
             let edge = boundary.ok_or("opening boundary")?;
             let _clock = test_clock::set(schedule.clone(), edge + 1);
-            owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
+            owner
+                .states
+                .test_owner_time
+                .fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
             use crate::gameplay_transport::loop_training::EXERCISE_READBACK_BARRIER;
             use std::future::{Future, poll_fn};
             use std::task::Poll;
@@ -935,15 +981,23 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
                 let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
                 let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-                let position = runtime.read_actor_position(deps.actor).map_err(debug)?.position();
-                runtime.initialize_pinned_test_position(actor, position).map_err(debug)?;
+                let position = runtime
+                    .read_actor_position(deps.actor)
+                    .map_err(debug)?
+                    .position();
+                runtime
+                    .initialize_pinned_test_position(actor, position)
+                    .map_err(debug)?;
                 actor
             };
             let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
             let stop = crate::gameplay_transport::loop_training::wire::dispatch(
                 &owner,
                 admitted,
-                UseCommand { command_id: 2, ..command },
+                UseCommand {
+                    command_id: 2,
+                    ..command
+                },
                 COMMAND_TYPE_EXERCISE_TRAINING,
                 &[8, 3],
                 Some(&items),
@@ -956,9 +1010,13 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 barrier.0.notified().await;
                 let mut blocker = h.pool.begin().await?;
                 let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-                    .fetch_one(&mut *blocker).await?;
-                sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE")
-                    .execute(&mut *blocker).await?;
+                    .fetch_one(&mut *blocker)
+                    .await?;
+                sqlx::query(
+                    "LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE",
+                )
+                .execute(&mut *blocker)
+                .await?;
                 barrier.1.notify_one();
                 loop {
                     let blocked: bool = sqlx::query_scalar(
@@ -980,9 +1038,16 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 Ok::<_, sqlx::Error>(position)
             };
             let (stopped, position) = tokio::time::timeout(Duration::from_secs(15), async {
-                tokio::join!(EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), stop), inspect)
-            }).await?;
-            assert!(matches!(position?, Poll::Ready(Some(_))), "position read must complete while checkpoint readback waits on SQL");
+                tokio::join!(
+                    EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), stop),
+                    inspect
+                )
+            })
+            .await?;
+            assert!(
+                matches!(position?, Poll::Ready(Some(_))),
+                "position read must complete while checkpoint readback waits on SQL"
+            );
             let stopped = stopped.ok_or("boundary stop")?;
             assert_eq!((stopped.disposition, stopped.charges), (2, 498));
             let receipts: Vec<(i32, i64)> = sqlx::query_as(
@@ -995,7 +1060,12 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             return h.cleanup().await;
         }
         if second_start {
-            let ItemKey::MapBase { bundle_digest, placement_key, .. } = dummy else {
+            let ItemKey::MapBase {
+                bundle_digest,
+                placement_key,
+                ..
+            } = dummy
+            else {
                 return Err("house dummy placement key".into());
             };
             let placement = placement_key.to_string();
@@ -1011,7 +1081,9 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 .bind(&placement)
                 .fetch_optional(&h.pool)
             };
-            let original = lease().await?.ok_or("first Start must reserve the house dummy")?;
+            let original = lease()
+                .await?
+                .ok_or("first Start must reserve the house dummy")?;
             assert_eq!(
                 original.0,
                 crate::gameplay_transport::canonical_uuid(admitted.game_session_id.as_bytes())
@@ -1034,7 +1106,9 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             let clock = &owner.states.test_owner_time;
             clock.fetch_add(10_000_000, std::sync::atomic::Ordering::Relaxed);
             assert!(
-                owner.training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING).await
+                owner
+                    .training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING)
+                    .await
             );
             assert_eq!(send(2, &start).await, Some(TrainingResult::REFUSED));
             assert_eq!(
@@ -1048,19 +1122,34 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             // An overdue checkpoint must still wait for cadence or an explicit Status/Stop.
             clock.fetch_add(50_000_000, std::sync::atomic::Ordering::Relaxed);
             assert!(
-                owner.training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING).await
+                owner
+                    .training_activity(admitted, COMMAND_TYPE_EXERCISE_TRAINING)
+                    .await
             );
             assert_eq!(send(4, &start).await, Some(TrainingResult::REFUSED));
-            assert_eq!(lease().await?, Some(original), "a due checkpoint must leave the lease intact on repeat Start");
+            assert_eq!(
+                lease().await?,
+                Some(original),
+                "a due checkpoint must leave the lease intact on repeat Start"
+            );
             let checkpoints: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM game_character_exercise_receipts")
                     .fetch_one(&h.pool)
                     .await?;
-            assert_eq!(checkpoints, 0, "repeat Start must leave the first checkpoint due");
+            assert_eq!(
+                checkpoints, 0,
+                "repeat Start must leave the first checkpoint due"
+            );
             let stopped = send(5, &[8, 3]).await.ok_or("explicit Stop")?;
             assert_eq!(stopped.disposition, 2);
-            assert!(stopped.charges < status.charges, "Stop settles charges due on the first run");
-            assert!(lease().await?.is_none(), "explicit Stop releases the house dummy");
+            assert!(
+                stopped.charges < status.charges,
+                "Stop settles charges due on the first run"
+            );
+            assert!(
+                lease().await?.is_none(),
+                "explicit Stop releases the house dummy"
+            );
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1157,7 +1246,10 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         }
         let held = owner.root.try_issue_semantic_pass()?;
         barrier.1.notify_one();
-        assert!(!stopping.await, "busy readback must retain the known receipt");
+        assert!(
+            !stopping.await,
+            "busy readback must retain the known receipt"
+        );
         assert_eq!(owner.idle_training(admitted).await, Some(true));
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         let committed: (i64, i64) = sqlx::query_as(
@@ -1290,7 +1382,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             },
             spent: 1,
             family: 3,
-            skill_rate: if exercise_event { 200 } else { 100 },
+            rate_at_unix_seconds: boundary.map_or(0, |edge| edge + 1),
             gain_per_charge: u64::try_from(expected_gain)?,
         };
         let context = crate::durability::loop_training::TrainingContext {
@@ -1348,9 +1440,10 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         .map_err(debug)?;
         let mut framed = u32::try_from(bytes.len())?.to_be_bytes().to_vec();
         framed.extend(bytes);
-        let (_, output) =
-            super::super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &framed)
-                .await?;
+        let (_, output) = super::super::weather_wire_fixtures::fixture_access::serve_input(
+            &owner, admitted, &framed,
+        )
+        .await?;
         let mut reader = output.as_slice();
         let mut results = 0;
         while !reader.is_empty() {
@@ -1651,14 +1744,20 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             .map_err(debug)?;
         let formula = native.training_formula().ok_or("formula")?;
         use crate::domain::character_build::BuildFormula;
-        let cumulative = |build: &crate::durability::character_build::DurableBuildState, family: usize| {
+        let cumulative = |build: &crate::durability::character_build::DurableBuildState,
+                          family: usize| {
             let (level, tries) = build.skills()[family - 1];
             crate::domain::character_build::cumulative_progress(level, tries, 10, |level| {
                 formula.required(build.vocation(), family, level)
             })
         };
         assert!(cumulative(&after, 3) >= cumulative(&before, 3) + 300);
-        let rates = owner.states.training.config.as_ref().ok_or("training rates")?;
+        let rates = owner
+            .states
+            .training
+            .config
+            .as_ref()
+            .ok_or("training rates")?;
         let shielding_gain = 2 * (600 / u64::from(rates.offline_divisors[6]));
         assert!(cumulative(&after, 6) >= cumulative(&before, 6) + shielding_gain);
         let skill: i16 = sqlx::query_scalar("SELECT offline_skill FROM game_character_build_state")

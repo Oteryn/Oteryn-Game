@@ -113,16 +113,16 @@ pub(super) fn install(app: &mut App) {
             ),
         );
 }
-// Bind before input in a newly admitted or presented scope, even ahead of HUD projection.
-fn bind_alert_dismissals(owner: NonSend<HostOwner>, mut scope: Local<Option<(u64, u64)>>) {
+// Attach the view's counter once when the connection is presented to the shell.
+fn bind_alert_dismissals(owner: NonSend<HostOwner>, mut generation: Local<Option<u64>>) {
     let Some(play) = &owner.play else {
-        *scope = None;
+        *generation = None;
         return;
     };
-    let current = Some((owner.generation(), play.view.screen_message_controls().3));
-    if *scope != current {
+    let current = Some(owner.generation());
+    if *generation != current {
         play.view.bind_tracked_drop_dismissals(&play.link);
-        *scope = current;
+        *generation = current;
     }
 }
 
@@ -184,13 +184,7 @@ fn project(
     let now = time.elapsed();
     let (banners, popups) = if let Some(play) = &owner.play {
         let generation = Some(owner.generation());
-        let (banners, popups, dismissals, namespace) = play.view.screen_message_controls();
-        if state.generation != generation
-            || state.namespace != namespace
-            || state.dismissals != dismissals
-        {
-            play.view.bind_tracked_drop_dismissals(&play.link);
-        }
+        let (banners, popups, dismissals, _) = play.view.screen_message_controls();
         if state.generation != generation {
             *state = ScreenMessages {
                 generation,

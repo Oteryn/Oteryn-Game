@@ -73,7 +73,10 @@ mod world_item_cast;
 pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::due_chain_presentations as prepare_ordinary_due_presentations;
 pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::prepare_due as prepare_ordinary_due_from_owners;
 pub(in crate::gameplay_transport) use native_combat_cast::{
-    NativeCastDispatch, replay_with_rune, rune_item_cast::current_revision as current_rune_revision,
+    NativeCastDispatch, replay_with_rune,
+    rune_item_cast::{
+        current_revision as current_rune_revision, source_context as rune_source_context,
+    },
 };
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
@@ -132,6 +135,7 @@ pub struct ChannelSpellStates {
         oteryn_gameplay_domain::domain::hireling::food::GourmetConditions,
         u64,
     )>,
+    pub(super) pending_house_clues: Vec<super::house_item_use::PendingHouseClue>,
     pub(in crate::gameplay_transport) pending_item_effects:
         Vec<super::novelty_item_use::PendingItemEffect>,
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
@@ -344,6 +348,7 @@ impl Default for ChannelSpellStates {
             native_self_heal_content: None,
             enchanting_pending: Vec::new(),
             gourmet_checkpoints: Vec::new(),
+            pending_house_clues: Vec::new(),
             pending_item_effects: Vec::new(),
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
@@ -716,6 +721,11 @@ impl ChannelSpellStates {
                 || runtime
                     .house_player_control_facts(pending.actor, pending.session)
                     .is_ok()
+        });
+        self.pending_house_clues.retain(|pending| {
+            runtime
+                .house_player_control_facts(pending.actor, pending.command.game_session_id())
+                .is_ok()
         });
         self.pending_item_effects.retain(|pending| {
             let session = pending.request.command.game_session_id();

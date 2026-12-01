@@ -35,7 +35,7 @@ pub const MAX_BOUND_QUESTS: usize = 128;
 pub const MAX_BOUND_STAGES: usize = 2048;
 // The base loader caps its registry separately, and each authored world callback uses one stage.
 const MAX_COMPOSED_WORLD_CALLBACKS: usize =
-    super::world_callbacks::MAX_RUNTIME_CALLBACKS + MAX_BOUND_STAGES;
+    super::world_callbacks::MAX_EMBEDDED_CALLBACKS + MAX_BOUND_STAGES;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -116,6 +116,8 @@ pub struct Bindings {
 pub(super) struct RuntimeBindings {
     pub(super) source: Bindings,
     pub(super) world: Vec<Callback>,
+    pub(super) gated_world_operations: Vec<QuestTransition>,
+    pub(super) rewards: Vec<RewardCallback>,
 }
 
 impl Bindings {
@@ -446,13 +448,23 @@ impl Bindings {
             if let Some(previous) = base.hashes.get(&quest.quest) {
                 digest.update(previous);
             }
+            let stampede_predecessor = stampede_pre_refresh_binding(quest)
+                .map(|previous| serde_json::to_vec(&previous))
+                .transpose()
+                .map_err(|error| error.to_string())?
+                .map(|bytes| super::NpcDefinitionPredecessor {
+                    hash: digest.clone().chain_update(bytes).finalize().into(),
+                    defaults: Default::default(),
+                });
             digest.update(serde_json::to_vec(quest).map_err(|e| e.to_string())?);
             *before = digest.finalize().into();
             if matches!(
                 quest.quest.as_str(),
-                "oteryn:quest.the_new_frontier_quest" | "oteryn:quest.the_shattered_isles_quest"
+                "oteryn:quest.the_new_frontier_quest"
+                    | "oteryn:quest.the_shattered_isles_quest"
+                    | "oteryn:quest.forgotten_knowledge_quest"
             ) {
-                // Cael and Eleonore already wrote these tracks in the published
+                // Existing NPC programs already wrote tracks in the published
                 // catalogue. Preserve explicit progress and use the new route's
                 // zero when the old donor default was an absent -1.
                 let mut accepted = catalogue
@@ -492,6 +504,11 @@ impl Bindings {
                 catalogue.npc_legacy.remove(&quest.quest);
             }
             catalogue.predecessors.remove(&quest.quest);
+            if let Some(previous) = stampede_predecessor {
+                catalogue
+                    .predecessors
+                    .insert(quest.quest.clone(), vec![previous]);
+            }
             // The first Threatened Dreams bindings extend the published NPC
             // route. Shared-track and transition validation above preserves its
             // original state and defaults, including in-progress characters.
@@ -519,11 +536,15 @@ impl Bindings {
         {
             return Err("authored/base world binding collision or bound".into());
         }
+        let gated_world_operations =
+            super::admission_binding::gated_world_operations(self.world_callbacks())?;
+        let rewards = super::reward_callbacks::compose_callbacks(self)?;
         catalogue.authored_bindings = Some(std::sync::Arc::new(RuntimeBindings {
             source: self.clone(),
             world,
+            gated_world_operations,
+            rewards,
         }));
-        super::reward_callbacks::load_for(&catalogue)?;
         Ok(catalogue)
     }
 
@@ -548,7 +569,58 @@ impl Bindings {
     }
 }
 
+// World and reward transitions exclude citations from their effect hashes. Only the
+// serialized authored binding changed when the Stampede region citation was refreshed.
+fn stampede_pre_refresh_binding(quest: &BoundQuest) -> Option<BoundQuest> {
+    const CURRENT: &str = "content/world/placements/region-z07-x128-y127.b3:sha256:d573663d82fd23e3b8a80a4ff5eff3649ed5fc679101322486a1e7caabdc1270";
+    const PREVIOUS: &str = "content/world/placements/region-z07-x128-y127.b3:sha256:efe19bb99a5dc32cdf68813184f9965f3c3e2fa3500be021fdc9207e2ff96faa";
+    if quest.quest != "oteryn:quest.stampede_mini_world_change" {
+        return None;
+    }
+    let mut previous = quest.clone();
+    let [entry, _, collector] = previous.stages.as_mut_slice() else {
+        return None;
+    };
+    let (
+        Trigger::StepIn { callback: world },
+        Trigger::NpcDialogue {
+            callback: reward, ..
+        },
+    ) = (&mut entry.trigger, &mut collector.trigger)
+    else {
+        return None;
+    };
+    for sources in [
+        &mut previous.sources,
+        &mut world.sources,
+        &mut reward.sources,
+    ] {
+        *sources
+            .iter_mut()
+            .find(|source| source.as_str() == CURRENT)? = PREVIOUS.into();
+    }
+    Some(previous)
+}
+
 impl Stage {
+    /// Match the source operation before lowering it into a hashed transition.
+    pub(super) fn owns_transition(&self, key: &str) -> bool {
+        match &self.trigger {
+            Trigger::NpcDialogue {
+                callback,
+                alternatives,
+            } => callback.key == key || alternatives.iter().any(|other| other.key == key),
+            Trigger::CarriedUse { callback } => callback.key == key,
+            Trigger::MapUse { callback } | Trigger::StepIn { callback } => callback.key == key,
+            Trigger::Kill { counter } => counter.key == key,
+            Trigger::Hit { objective } => objective.key == key,
+            Trigger::Collect { collection } => collection.key == key,
+            Trigger::TerrainUse { usage } => usage.key == key,
+            Trigger::TaskBoardUse { usage } => usage.key == key,
+            Trigger::DoorUse { usage } => usage.key == key,
+        }
+    }
+
     /// Native entry mutates the physical owner atomically and grants no quest value.
     pub(in crate::quest) fn is_native_encounter(&self) -> bool {
         matches!(&self.trigger, Trigger::MapUse { callback }

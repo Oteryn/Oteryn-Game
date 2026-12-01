@@ -38,6 +38,11 @@ const PACKAGE_CONTACTS: &[(&str, (u16, u16, i8), Direction)] = &[
     ("oteryn:npc.eathar", (33536, 31948, -13), Direction::North),
     ("oteryn:npc.eranth", (32121, 32953, -7), Direction::North),
     (
+        "oteryn:npc.gnome_trooper",
+        (32157, 32521, -15),
+        Direction::North,
+    ),
+    (
         "oteryn:npc.gnomfurry",
         (33529, 32902, -14),
         Direction::North,

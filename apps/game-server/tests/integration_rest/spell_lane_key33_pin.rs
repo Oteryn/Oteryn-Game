@@ -4,6 +4,7 @@
 //! is reviewed against the spell lane and added to the pinned inventory.
 //! Refresh Rust inventories with `python3 tools/architecture/refresh_spell_lane_key33_pin.py`;
 //! add `--reader path::function` only for a reviewed, non-writing lock site.
+//! Remove a reader with `--remove-reader path::function` once its direct site is gone.
 
 #![allow(clippy::expect_used, clippy::panic)]
 
@@ -66,7 +67,6 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/consume_transform.rs", "persist_action"),
     ("crates/gameplay/durability/src/durability/consume_transform/dispenser.rs", "prepare"),
     ("crates/gameplay/durability/src/durability/consume_transform_ground.rs", "dispenser_row"),
-    ("crates/gameplay/durability/src/durability/consume_transform_ground.rs", "read_ground_action_source"),
     ("crates/gameplay/durability/src/durability/consume_transform_ground.rs", "write"),
     ("crates/gameplay/durability/src/durability/field_removal.rs", "remove_field_in_transaction"),
     ("crates/gameplay/durability/src/durability/field_removal.rs", "retire_restarted_fields"),
@@ -76,7 +76,6 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/item_craft/event_containers.rs", "place_drop"),
     ("crates/gameplay/durability/src/durability/item_craft/harvest.rs", "write"),
     ("crates/gameplay/durability/src/durability/item_craft/sculpture.rs", "place_ground"),
-    ("crates/gameplay/durability/src/durability/item_craft/skinning.rs", "prepare"),
     ("crates/gameplay/durability/src/durability/item_craft/soulpit.rs", "place_output"),
     ("crates/gameplay/durability/src/durability/item_decay_retire.rs", "apply_retire"),
     ("crates/gameplay/durability/src/durability/item_loop_move.rs", "apply_loop_move_with_source_policy"),
@@ -96,6 +95,7 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/native_map_items/elemental_energy.rs", "adopt"),
     ("crates/gameplay/durability/src/durability/player_death_items.rs", "write"),
     ("crates/gameplay/durability/src/durability/quest_world_callback.rs", "apply_input_in_scope"),
+    ("crates/gameplay/durability/src/durability/quest_world_callback/definition_target.rs", "require"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_read.rs", "matches"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "matches"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_stack.rs", "read_requirements"),
@@ -117,8 +117,6 @@ const RUST_KEY33_SITES: &[(&str, &str)] = &[
 const NON_LANE_KEY33_READS: &[(&str, &str)] = &[
     ("crates/gameplay/durability/src/durability/consume_transform/dispenser.rs", "prepare"),
     ("crates/gameplay/durability/src/durability/consume_transform_ground.rs", "dispenser_row"),
-    ("crates/gameplay/durability/src/durability/consume_transform_ground.rs", "read_ground_action_source"),
-    ("crates/gameplay/durability/src/durability/item_craft/skinning.rs", "prepare"),
     ("crates/gameplay/durability/src/durability/item_loop_move.rs", "read_item_loop_ground_container"),
     ("crates/gameplay/durability/src/durability/item_text.rs", "lock_ground_text_item"),
     ("crates/gameplay/durability/src/durability/quest_world_callback/ground_read.rs", "matches"),

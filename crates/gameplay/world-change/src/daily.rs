@@ -169,6 +169,9 @@ pub struct DailyWorldChanges {
     pub fury_exit: DailyLayer,
     #[serde(default = "default_nightmare", deserialize_with = "deserialize_layer")]
     pub nightmare_isles: DailyLayer,
+    /// Projected from the occurrence catalogue in the same reset snapshot.
+    #[serde(skip)]
+    pub lumberjack: bool,
     pub thawing: bool,
     pub their_masters_voice: bool,
     pub oriental_trader: Option<OrientalTraderTown>,
@@ -256,6 +259,7 @@ impl DailyWorldChanges {
             stampede,
             fire_from_the_earth,
             world_counters: true,
+            lumberjack: false,
             counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1],
             counter_generations: [1; 8],
             counter_quest_occurrences: [0; 8],
@@ -311,7 +315,8 @@ pub fn roll_calendar(world: &[u8; 16], reset_epoch: u64, month: u8, day: u8) -> 
     })
 }
 
-pub(crate) fn draw_for_epoch(world: &[u8; 16], epoch: u64, purpose: &str) -> u64 {
+/// A purpose-specific world draw shared by all channels until the next reset.
+pub fn draw_for_epoch(world: &[u8; 16], epoch: u64, purpose: &str) -> u64 {
     let (root, occurrence) = decision_context(world, epoch);
     draw(&root, occurrence, purpose)
 }
@@ -411,6 +416,7 @@ mod tests {
                 stampede: true,
                 fire_from_the_earth: false,
                 world_counters: true,
+                lumberjack: false,
                 counter_stages: [1, 3, 0, 1, 1, 1, 1, 1],
                 counter_generations: [1; 8],
                 counter_quest_occurrences: [0; 8],

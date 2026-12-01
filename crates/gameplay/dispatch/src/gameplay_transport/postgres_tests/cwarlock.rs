@@ -96,6 +96,30 @@ fn cwarlock_successor_keeps_paid_cooldown_after_publication_postgres() -> TestRe
     scenario(admin, 9)
 }
 
+#[test]
+fn cwarlock_paid_wire_use_recovers_with_spare_pad_occupied() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 12)
+}
+
+#[test]
+fn cwarlock_retries_paid_publication_once_on_current_owner() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 10)
+}
+
+#[test]
+fn cwarlock_live_owner_resumes_unpublished_party_payment_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 11)
+}
+
 fn scenario(_admin: String, mode: u8) -> TestResult {
     let started = std::time::Instant::now();
     super::kill_reward_e2e_fixtures::scenario_thread::run("cwarlock", move || {
@@ -103,7 +127,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
             reset();
             let h = Harness::create_with_admission_seed(admin, "cwarlock", false, false).await?;
             // Keep the independent native source registered for genuine peer bootstrap.
-            let _source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            let recovery_source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             let fresh = prepare_current_session(&h).await?;
             let callback = oteryn_gameplay_quests::quest::world_callbacks::load()?
                 .into_iter()
@@ -114,7 +138,9 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                 .flat_map(|x| (32133..=32150).map(move |y| Position { x, y, floor: -2 }))
                 .chain([source::EXIT])
                 .collect();
-            let world = super::quest_world_callbacks_fixtures::world_with_cells(&callback, trigger, &arena)?;
+            let world = super::quest_world_callbacks_fixtures::world_with_cells(
+                &callback, trigger, &arena,
+            )?;
             let mut deps = Dependencies::new()?;
             let (controller, activated) =
                 super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -186,6 +212,9 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                 .await
                 .map_err(debug)?;
             let mut owner = deps.owner(&h, &authority);
+            if mode == 12 {
+                owner.evidence = &recovery_source.evidence;
+            }
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
             owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&room), Some(&room));
@@ -290,6 +319,18 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
             // Adjacent to the lever is insufficient: the user must stand on
             // one of the donor's five source staging squares.
             if mode == 0 {
+                let mut stale = admitted;
+                stale
+                    .item_fence
+                    .as_mut()
+                    .ok_or("initiator fence")?
+                    .connection_generation =
+                    crate::foundation::ConnectionGeneration::new(999).map_err(debug)?;
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+                assert_eq!(
+                    use_lever(&owner, &stale, &placement, 0, 2).await,
+                    UseDisposition::Rejected
+                );
                 move_to(
                     &owner,
                     &admitted,
@@ -347,7 +388,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     .map_err(debug)?;
             }
             let handoff = matches!(mode, 8 | 9);
-            let mut peer = if mode == 5 || handoff {
+            let mut peer = if matches!(mode, 5 | 10 | 12) || handoff {
                 Some(
                     Box::pin(prepare_peer(
                         &h,
@@ -365,28 +406,167 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                 None
             };
             use std::sync::atomic::Ordering;
-            let interrupted = mode == 8;
-            if interrupted {
-                owner.states.quest_callbacks.interrupt_source_boss_before_projection
+            if mode == 12 {
+                use super::source_boss_handoff_fixtures::{
+                    PaidWireLeverFixture, recover_paid_wire_use,
+                };
+                let peer = peer.as_ref().ok_or("paid peer")?;
+                Box::pin(recover_paid_wire_use(
+                    &h,
+                    &owner,
+                    admitted,
+                    (
+                        peer.runtime_actor.ok_or("peer actor")?,
+                        peer.game_session_id,
+                    ),
+                    PaidWireLeverFixture {
+                        placement,
+                        spare_pad: MovementLocalPosition {
+                            x: 33842,
+                            y: 32144,
+                            floor: 3,
+                        },
+                        destination: MovementLocalPosition {
+                            x: 33838,
+                            y: 32141,
+                            floor: 2,
+                        },
+                        lever: crate::durability::boss_encounter::SourceBossLever::CourtWarlock,
+                    },
+                ))
+                .await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
+            let interrupted = matches!(mode, 8 | 10);
+            if interrupted || mode == 11 {
+                owner
+                    .states
+                    .quest_callbacks
+                    .interrupt_source_boss_before_projection
                     .store(true, Ordering::Release);
             }
             let before = owner.owner_now().get();
-            let outcome = use_lever(&owner, &admitted, &placement, 0, 4).await;
+            let use_command = use_lever(&owner, &admitted, &placement, 0, 4);
+            let outcome = if mode == 1 {
+                super::quest_world_callbacks_fixtures::with_moving_bystander(
+                    &owner,
+                    &h,
+                    "LOCK game_source_boss_admissions IN SHARE MODE",
+                    std::time::Duration::ZERO,
+                    async { Ok(use_command.await) },
+                )
+                .await?
+            } else if mode == 5 {
+                super::source_boss_handoff_fixtures::with_unrelated_admission(
+                    &owner,
+                    MovementLocalPosition {
+                        x: 33842,
+                        y: 32144,
+                        floor: 3,
+                    },
+                    use_command,
+                )
+                .await?
+            } else if mode == 9 {
+                super::source_boss_handoff_fixtures::with_unrelated_login(&owner, use_command)
+                    .await?
+            } else {
+                use_command.await
+            };
+            if mode == 11 {
+                use super::source_boss_handoff_fixtures::{active_cooldowns, assert_paid_receipt};
+                use crate::durability::boss_encounter::SourceBossLever;
+                assert_eq!(outcome, UseDisposition::Rejected);
+                let paid = active_cooldowns(&h, SourceBossLever::CourtWarlock).await?;
+                assert_eq!(paid.len(), 1);
+                assert_eq!(
+                    crate::map::view::MapFacts::object_revision(world.facts(), key),
+                    0
+                );
+                owner.clock_origin -= std::time::Duration::from_secs(1);
+                assert_eq!(
+                    use_lever(&owner, &admitted, &placement, 0, 5).await,
+                    UseDisposition::Committed
+                );
+                assert_eq!(
+                    active_cooldowns(&h, SourceBossLever::CourtWarlock).await?,
+                    paid
+                );
+                assert_paid_receipt(&h, &paid[0].1.as_slice().try_into()?).await?;
+                assert_eq!(
+                    owner
+                        .states
+                        .spell_states
+                        .lock()
+                        .await
+                        .encounter_phases
+                        .active
+                        .lock()
+                        .map_err(|_| "phases")?
+                        .len(),
+                    1
+                );
+                assert_eq!(
+                    crate::map::view::MapFacts::object_revision(world.facts(), key),
+                    1
+                );
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let began = owner.owner_now().get();
             if interrupted {
                 assert_eq!(outcome, UseDisposition::Rejected);
-                assert!(!owner.states.quest_callbacks.interrupt_source_boss_before_projection
-                    .load(Ordering::Acquire));
+                assert!(
+                    owner
+                        .quest_callback_unresolved(admitted.game_session_id)
+                        .await
+                );
+                assert!(
+                    !owner
+                        .states
+                        .quest_callbacks
+                        .interrupt_source_boss_before_projection
+                        .load(Ordering::Acquire)
+                );
                 let runtime = owner.runtime.lock().await;
-                let peer = peer.as_ref().ok_or("staged peer")?.runtime_actor.ok_or("peer actor")?;
+                let peer = peer
+                    .as_ref()
+                    .ok_or("staged peer")?
+                    .runtime_actor
+                    .ok_or("peer actor")?;
                 for (actor, y) in [(deps.actor, 32146), (peer, 32145)] {
-                    let at = runtime.read_actor_position(actor).map_err(debug)?.position();
+                    let at = runtime
+                        .read_actor_position(actor)
+                        .map_err(debug)?
+                        .position();
                     assert_eq!((at.x, at.y, at.floor), (33842, y, 3));
                 }
-                assert_eq!(runtime.visible_entities().creatures.len(), 1, "staging did not remove the stale monster");
-                assert!(owner.states.spell_states.lock().await.encounter_phases.active
-                    .lock().map_err(|_| "phases")?.is_empty());
-                assert_eq!(crate::map::view::MapFacts::object_revision(world.facts(), key), 0);
+                assert_eq!(
+                    runtime.visible_entities().creatures.len(),
+                    1,
+                    "staging did not remove the stale monster"
+                );
+                assert!(
+                    owner
+                        .states
+                        .spell_states
+                        .lock()
+                        .await
+                        .encounter_phases
+                        .active
+                        .lock()
+                        .map_err(|_| "phases")?
+                        .is_empty()
+                );
+                assert_eq!(
+                    crate::map::view::MapFacts::object_revision(world.facts(), key),
+                    0
+                );
             } else {
                 assert_eq!(outcome, UseDisposition::Committed);
                 let runtime = owner.runtime.lock().await;
@@ -401,25 +581,88 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     "initial three-second delay"
                 );
             }
+            if mode == 10 {
+                use super::source_boss_handoff_fixtures::{active_cooldowns, assert_paid_receipt};
+                let lever = crate::durability::boss_encounter::SourceBossLever::CourtWarlock;
+                let paid = active_cooldowns(&h, lever).await?;
+                assert_eq!(paid.len(), 2);
+                owner.clock_origin = owner
+                    .clock_origin
+                    .checked_sub(std::time::Duration::from_secs(2))
+                    .ok_or("clock")?;
+                assert_eq!(
+                    use_lever(&owner, &admitted, &placement, 0, 5).await,
+                    UseDisposition::Committed
+                );
+                assert_eq!(active_cooldowns(&h, lever).await?, paid);
+                assert_paid_receipt(&h, &paid[0].1.as_slice().try_into()?).await?;
+                assert_eq!(
+                    crate::map::view::MapFacts::object_revision(world.facts(), key),
+                    1
+                );
+                assert_eq!(
+                    owner
+                        .states
+                        .spell_states
+                        .lock()
+                        .await
+                        .encounter_phases
+                        .active
+                        .lock()
+                        .map_err(|_| "phases")?
+                        .len(),
+                    1
+                );
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             if handoff {
                 if !interrupted {
                     let runtime = owner.runtime.lock().await;
-                    let peer = peer.as_ref().ok_or("published peer")?.runtime_actor.ok_or("peer actor")?;
+                    let peer = peer
+                        .as_ref()
+                        .ok_or("published peer")?
+                        .runtime_actor
+                        .ok_or("peer actor")?;
                     let at = runtime.read_actor_position(peer).map_err(debug)?.position();
                     assert_eq!((at.x, at.y, at.floor), (33838, 32141, 2));
-                    assert_eq!(owner.states.spell_states.lock().await.encounter_phases.active
-                        .lock().map_err(|_| "phases")?.len(), 1);
-                    assert_eq!(crate::map::view::MapFacts::object_revision(world.facts(), key), 1);
+                    assert_eq!(
+                        owner
+                            .states
+                            .spell_states
+                            .lock()
+                            .await
+                            .encounter_phases
+                            .active
+                            .lock()
+                            .map_err(|_| "phases")?
+                            .len(),
+                        1
+                    );
+                    assert_eq!(
+                        crate::map::view::MapFacts::object_revision(world.facts(), key),
+                        1
+                    );
                 }
                 let mut party = Vec::new();
                 for member in [&admitted, peer.as_ref().ok_or("handoff peer")?] {
-                    let fence = owner.current_quest_fence(member.game_session_id)
-                        .await.map_err(|()| "handoff party fence")?.ok_or("missing member fence")?;
+                    let fence = owner
+                        .current_quest_fence(member.game_session_id)
+                        .await
+                        .map_err(|()| "handoff party fence")?
+                        .ok_or("missing member fence")?;
                     party.push(fence.item_fence());
                 }
                 super::source_boss_handoff_fixtures::assert_paid_handoff(
-                    &h, &deps, &owner, crate::durability::boss_encounter::SourceBossLever::CourtWarlock, party,
-                ).await?;
+                    &h,
+                    &deps,
+                    &owner,
+                    crate::durability::boss_encounter::SourceBossLever::CourtWarlock,
+                    party,
+                )
+                .await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);

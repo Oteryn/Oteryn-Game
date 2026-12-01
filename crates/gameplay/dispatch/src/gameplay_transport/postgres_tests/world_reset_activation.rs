@@ -160,7 +160,9 @@ fn world_reset_atomic_activation_calendar_house_refusal_and_dispatch_remint() ->
         sqlx::query("DROP TRIGGER reject_reset_issuance ON game_content_activations")
             .execute(&harness.pool)
             .await?;
-        for _ in 0..2 {
+        sqlx::query("INSERT INTO game_captain_iglue_chest_stock(world_id,channel_id,collected_at) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
+            .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).execute(&harness.pool).await?;
+        for expected_stock_stamp in [0_i64, 2] {
             assert_eq!(
                 harness
                     .root
@@ -169,6 +171,11 @@ fn world_reset_atomic_activation_calendar_house_refusal_and_dispatch_remint() ->
                     .map_err(debug)?,
                 Some(1)
             );
+            let stamp: i64 = sqlx::query_scalar("SELECT collected_at FROM game_captain_iglue_chest_stock")
+                .fetch_one(&harness.pool).await?;
+            assert_eq!(stamp, expected_stock_stamp);
+            sqlx::query("UPDATE game_captain_iglue_chest_stock SET collected_at=2")
+                .execute(&harness.pool).await?;
         }
         assert!(harness.root.retiring_world_reset(world).await?.is_none());
         assert_eq!(

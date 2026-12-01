@@ -1,5 +1,5 @@
 /// W05d: a scheduled event spawn rate scales the respawn delay the real drive schedules
-/// (5× during Rapid Respawn) only inside its window.
+/// (`delay * 100 / rate`, Crystal `spawn_monster.cpp:443-458`) only inside its window.
 #[test]
 fn w05d_an_event_spawn_rate_scales_the_scheduled_respawn_only_inside_its_window() {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
@@ -9,7 +9,7 @@ fn w05d_an_event_spawn_rate_scales_the_scheduled_respawn_only_inside_its_window(
     let due_at = |now: Option<i64>| {
         let schedule = Schedule::parse(
             r#"{"events":[{"name":"w05d","startdate":"01/01/2030","enddate":"01/02/2030",
-                "ingame":{"spawnrate":500}}]}"#,
+                "ingame":{"spawnrate":200}}]}"#,
         )
         .expect("schedule");
         let _clock = now.map(|now| test_clock::set(schedule, now));
@@ -27,7 +27,7 @@ fn w05d_an_event_spawn_rate_scales_the_scheduled_respawn_only_inside_its_window(
         assert_eq!(due_at(Some(now)), Some(1_000 + SPAWN_DELAY), "outside");
     }
     for now in [START, END] {
-        assert_eq!(due_at(Some(now)), Some(1_000 + SPAWN_DELAY / 5), "edge");
+        assert_eq!(due_at(Some(now)), Some(1_000 + SPAWN_DELAY / 2), "edge");
     }
 }
 
@@ -37,7 +37,12 @@ fn rapid_respawn_stacks_with_either_home_spawn_boost() {
     let schedule = Schedule::parse(r#"{"events":[{"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/02/2030",
         "ingame":{"spawnrate":500}}]}"#).expect("schedule");
     let _clock = test_clock::set(schedule, 1_893_456_000);
-    for (improved, boosted) in [(true, false), (false, true)] {
+    // Improved areas halve the interval. The daily boost adds 100 percentage
+    // points to the event rate under the retained respawn policy.
+    for (improved, boosted, expected) in [
+        (true, false, SPAWN_DELAY / 10),
+        (false, true, SPAWN_DELAY / 6),
+    ] {
         let mut runtime = spawned_runtime(den_definition());
         runtime.apply_cyclopedia_respawn(|_, _| improved).expect("area");
         if boosted {
@@ -55,7 +60,8 @@ fn rapid_respawn_stacks_with_either_home_spawn_boost() {
         let point = runtime.spawn_point_creatures()[0].0;
         assert_eq!(
             runtime.pending_respawn(point).map(|p| p.due_micros),
-            Some(SPAWN_DELAY / 7)
+            Some(expected),
+            "improved={improved}, boosted={boosted}",
         );
     }
 }
@@ -63,7 +69,7 @@ fn rapid_respawn_stacks_with_either_home_spawn_boost() {
 #[test]
 fn initial_blocked_and_skipped_respawns_compose_all_rates() {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
-    let schedule = Schedule::parse(r#"{"events":[{"name":"boost","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"spawnrate":500}}]}"#).expect("schedule");
+    let schedule = Schedule::parse(r#"{"events":[{"name":"boost","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"spawnrate":200}}]}"#).expect("schedule");
     let _clock = test_clock::set(schedule, 1_893_456_000);
     for blockable in [true, false] {
         let mut runtime = spawned_runtime(den_definition().with_blockable(blockable));
@@ -96,7 +102,7 @@ fn initial_blocked_and_skipped_respawns_compose_all_rates() {
             .drive_spawn_respawns(0, reference_view)
             .expect("observe");
         let point = runtime.spawn_point_creatures()[0].0;
-        let delay = SPAWN_DELAY / 9;
+        let delay = SPAWN_DELAY / 6;
         assert_eq!(
             runtime.pending_respawn(point).map(|p| p.due_micros),
             Some(delay)

@@ -4,9 +4,18 @@
 //! these models; this module does not become a second owner of deaths or items.
 
 pub const CAPABILITY_CHARACTER_INFO_V1: u32 = 97;
+pub const CAPABILITY_CHARACTER_INFO_REFUSAL_V1: u32 = 670;
 pub const COMMAND_TYPE_CHARACTER_INFO: u32 = 113;
 pub const MAX_PAGE_SIZE: u8 = 50;
 pub const HISTORY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
+pub const PVP_KILL_HISTORY_WINDOW_MS: i64 = 70 * 24 * 60 * 60 * 1_000;
+
+/// A typed payload on a rejected Character Info command result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum CharacterInfoRefusal {
+    AuthorizationDenied = 1,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CharacterInfoOperation {
@@ -41,13 +50,19 @@ pub struct CharacterInfoPage {
 
 impl CharacterInfoPage {
     pub fn bounded(self, request: PageRequest, now_unix_ms: i64) -> Option<Self> {
-        let oldest = now_unix_ms.saturating_sub(HISTORY_WINDOW_MS);
-        let valid =
-            |entry: &HistoryEntry| (oldest..=now_unix_ms).contains(&entry.occurred_at_unix_ms);
+        let valid = |entry: &HistoryEntry, window| {
+            (now_unix_ms.saturating_sub(window)..=now_unix_ms).contains(&entry.occurred_at_unix_ms)
+        };
         (self.deaths.len() <= usize::from(request.limit)
             && self.pvp_kills.len() <= usize::from(request.limit)
-            && self.deaths.iter().all(valid)
-            && self.pvp_kills.iter().all(valid))
+            && self
+                .deaths
+                .iter()
+                .all(|entry| valid(entry, HISTORY_WINDOW_MS))
+            && self
+                .pvp_kills
+                .iter()
+                .all(|entry| valid(entry, PVP_KILL_HISTORY_WINDOW_MS)))
         .then_some(self)
     }
 }
@@ -843,6 +858,20 @@ mod tests {
         assert!(PageRequest::new(0, MAX_PAGE_SIZE).is_some());
         assert!(PageRequest::new(0, 0).is_none());
         assert!(PageRequest::new(0, MAX_PAGE_SIZE + 1).is_none());
+    }
+
+    #[test]
+    fn cyclopedia_character_tab_docs_match_global_history_windows() {
+        const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
+        let contract =
+            include_str!("../../../docs/contracts/protocol-oteryn/v1/cyclopedia-character-v1.md");
+        let windows = format!(
+            "Tab 2 pages the last {} days of participation (`HISTORY_WINDOW_MS`), and tab 3\n\
+             pages the last {} days of PvP kills (`PVP_KILL_HISTORY_WINDOW_MS`), newest first.",
+            HISTORY_WINDOW_MS / DAY_MS,
+            PVP_KILL_HISTORY_WINDOW_MS / DAY_MS,
+        );
+        assert!(contract.contains(&windows));
     }
 
     #[test]
