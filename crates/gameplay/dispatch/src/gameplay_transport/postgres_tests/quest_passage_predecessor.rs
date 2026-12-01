@@ -1,6 +1,6 @@
 use super::TestResult;
 use super::quest_world_callbacks_fixtures::{callback, literal_uses};
-use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use oteryn_gameplay_quests::quest::world_callbacks::{Position, Trigger};
 
 #[test]
 fn order_of_the_stag_use_preserves_main_era_quest_save() -> TestResult {
@@ -65,5 +65,18 @@ fn phantom_army_step_preserves_main_era_quest_save() -> TestResult {
             literal_uses::exercise(passage, appearance, 1, Some(1), true)?;
         }
         Ok(())
+    })
+}
+
+#[test]
+fn phantom_army_step_refusal_starts_stairhop_on_return_to_origin() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("phantom-army-refusal", || {
+        let passage = callback("children-of-the-revolution-battle-passage-1")?;
+        assert_eq!(passage.trigger, Trigger::StepIn);
+        assert!(passage.return_on_failure && passage.failure_teleport.is_none());
+        literal_uses::exercise(passage, 1959, 1, Some(0), true)
     })
 }

@@ -2841,10 +2841,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &closed,
         ) {
             let now = self.owner_now().get();
-            if entered.position() != snapshot.position()
-                && (callback.failure_teleport.is_some()
-                    || entered.position().floor != snapshot.position().floor)
-            {
+            // A committed return to the previous square is still a teleport.
+            if entered.position() != snapshot.position() {
                 stage_quest_step_stairhop(runtime, states, actor, session, now);
             }
             states.stage_special_movement_step(

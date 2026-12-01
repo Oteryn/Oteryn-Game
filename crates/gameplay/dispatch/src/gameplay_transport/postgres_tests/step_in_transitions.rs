@@ -5,6 +5,9 @@ use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
 use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, GameSessionId, NodeId};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
     world_callbacks::Position,
@@ -162,7 +165,29 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             runtime.initialize_pinned_test_position(other, local(landing))?;
         }
         deps.runtime = tokio::sync::Mutex::new(runtime);
+        let premium = if held {
+            let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+            h.root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await?;
+            Some(SpellPremiumCoordinator::new(
+                consumer,
+                Some(clock),
+                Some(activation),
+                Some(h.root.clone()),
+            ))
+        } else {
+            None
+        };
         let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = premium.as_ref();
+        if held {
+            owner.admit_premium(id(40), session);
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         let mut catalogue = loader::load_embedded_quest_state("content-1")
@@ -194,6 +219,29 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             let guard = callback.storage.first().ok_or("Counterspell guard")?;
             let key = "oteryn:quest-transition/fixture/counterspell-completed";
             let catalogue = owner.quest_catalogue.as_deref().ok_or("quest catalogue")?;
+            let minimum_level = catalogue
+                .authored_bindings()
+                .and_then(|bindings| {
+                    bindings
+                        .quests
+                        .iter()
+                        .find(|quest| quest.quest == callback.quest)
+                })
+                .and_then(|quest| quest.admission.as_ref())
+                .ok_or("Shattered Isles admission")?
+                .minimum_level;
+            super::qengine_outfit_stories_fixtures::earn_level(
+                &owner,
+                &admitted,
+                &authority,
+                minimum_level,
+            )
+            .await?;
+            let fence = owner
+                .current_quest_fence(session)
+                .await
+                .map_err(|()| "fence")?
+                .ok_or("leveled Counterspell fence")?;
             let catalogue = std::sync::Arc::new(
                 catalogue
                     .with_fixture_transition(QuestTransition {
@@ -212,7 +260,7 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             );
             let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
             let seeded = slot
-                .commit_quest_transition(
+                .commit_quest_transition_with_admission(
                     owner.root,
                     owner.character,
                     owner.holder,
@@ -225,10 +273,14 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
                         )),
                     },
                     catalogue.clone(),
+                    premium.as_ref().ok_or("Counterspell Premium gate")?,
                 )
                 .await
                 .map_err(debug)?;
-            assert!(matches!(seeded, QuestTransitionOutcome::Committed(_)));
+            assert!(
+                matches!(seeded, QuestTransitionOutcome::Committed(_)),
+                "Counterspell seed: {seeded:?}"
+            );
             drop(slot);
             owner.quest_catalogue = Some(catalogue);
             admitted.item_fence = Some(
