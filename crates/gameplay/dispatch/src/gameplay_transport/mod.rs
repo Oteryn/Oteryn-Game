@@ -272,6 +272,10 @@ pub use coin_market::reconcile_coin_market;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
 pub use last_position::LastPositionFlush;
 pub use npc_talk::NpcTalkBook;
+pub use oteryn_gameplay_dispatch_rest::store::{
+    StorePurchaseMode, run_retained_store_reconciliation, run_store_receipt_outbox,
+    with_store_offer,
+};
 pub use oteryn_gameplay_dispatch_npccmd::reward_offers::validate_quest_reward_offers;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use promotion_login::PremiumSessions;
@@ -282,10 +286,6 @@ pub use seam_rooms::SeamRooms;
 )]
 pub use spell_presentations::PreparedPresentation as PreparedSpellPresentation;
 pub use staff::StaffReply;
-pub use store::{
-    StorePurchaseMode, run_retained_store_reconciliation, run_store_receipt_outbox,
-    with_store_offer,
-};
 
 use crate::achievement_catalogue::AccountAchievementsRequest;
 use crate::content::NativeEntryMovementCells;

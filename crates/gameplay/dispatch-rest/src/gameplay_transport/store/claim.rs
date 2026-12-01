@@ -1,16 +1,15 @@
 //! Claim an exact native Inbox item using the Platform-issued CLAIM identity.
-use super::{ComposedFreshAdmission, gameplay_fence, receipt_outbox, uuid_text, wire};
+use super::{StoreContext, gameplay_fence, receipt_outbox, uuid_text, wire};
 use crate::foundation::{CommandId, CommandRef};
-use crate::gameplay_transport::connection::AdmittedSession;
-use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::native_admission_source::store::{OperationCursor, OperationKind};
+use oteryn_gameplay_dispatch_core::connection::AdmittedSession;
 use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
 
 const FOREGROUND_PLATFORM_BUDGET: Duration = Duration::from_secs(2);
 
 pub(super) async fn execute(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &StoreContext<'_, '_, '_>,
     admitted: AdmittedSession,
     command_id: u64,
     request: wire::StoreInboxClaimRequest,
@@ -28,7 +27,7 @@ pub(super) async fn execute(
             request.fulfilment_unit_id.clone(),
         )
     };
-    let platform = owner.store.as_ref()?;
+    let platform = owner.store?;
     let (delivery, operation, item) = if let Some(binding) = read().await.ok()? {
         binding
     } else {
@@ -82,23 +81,10 @@ pub(super) async fn execute(
         source
     } else {
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-        let native = owner.active_generation?.native_gameplay()?;
-        let permit = owner.spell_lane_permit().await?;
         owner
-            .root
-            .commit_store_inbox_retrieval(
-                &permit,
-                owner.character,
-                owner.holder,
-                fence.item_fence(),
-                command,
-                &NativeItemWeights(native).for_admission(owner),
-                item,
-                delivery,
-            )
-            .await
-            .ok()?
-            .ok()??
+            .callbacks
+            .claim_inbox_item(fence.item_fence(), command, item, delivery)
+            .await?
     };
 
     // The worker republishes from the durable move when this attempt runs out

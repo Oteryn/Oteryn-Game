@@ -6,7 +6,10 @@ use super::{
 use crate::durability::{
     DurabilityRoot,
     character_authority::ReconciledCharacterAuthority,
-    store::{DeliveryReceipt, PaidStoreCosmeticIntent, PendingStorePurchase, PurchaseRequest, StorePurchaseHistoryEntry},
+    store::{
+        DeliveryReceipt, PaidStoreCosmeticIntent, PendingStorePurchase, PurchaseRequest,
+        StorePurchaseHistoryEntry,
+    },
 };
 use crate::native_admission_source::store::{
     DeliveryIntent, OperationCursor, OperationKind, ProtocolError, PurchaseResult,
@@ -92,10 +95,7 @@ fn worker_tick() -> tokio::time::Interval {
     tick
 }
 
-pub(in crate::gameplay_transport) async fn publish_pending(
-    root: &DurabilityRoot,
-    client: &mut StoreClient,
-) {
+pub async fn publish_pending(root: &DurabilityRoot, client: &mut StoreClient) {
     let Ok(receipts) = root.list_unacknowledged_store_receipts(16).await else {
         return;
     };
@@ -352,12 +352,21 @@ async fn recover_cosmetic(
     // confirmations, and require the original Platform order and operation.
     let mut after = [0; 16];
     loop {
-        let candidates = root.unanswered_store_cosmetic_purchases(account, offer.clone(), after)
-            .await.ok()?;
+        let candidates = root
+            .unanswered_store_cosmetic_purchases(account, offer.clone(), after)
+            .await
+            .ok()?;
         after = candidates.last()?.purchase_id;
         for pending in candidates {
-            if retain_cosmetic_answer(root, client, &source, pending).await.is_some() {
-                return root.recover_paid_store_cosmetic(authority, intent()).await.ok()?.then_some(());
+            if retain_cosmetic_answer(root, client, &source, pending)
+                .await
+                .is_some()
+            {
+                return root
+                    .recover_paid_store_cosmetic(authority, intent())
+                    .await
+                    .ok()?
+                    .then_some(());
             }
         }
     }

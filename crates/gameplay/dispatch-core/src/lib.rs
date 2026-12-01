@@ -14,6 +14,7 @@ pub mod item_continuity;
 pub mod npccmd_seam;
 pub mod monsterprof_seam;
 pub mod quest_continuity;
+pub mod rest_seam;
 pub mod questcb_seam;
 
 pub use oteryn_gameplay_durability::durability::item_transfer::CurrentCharacterItemFence;

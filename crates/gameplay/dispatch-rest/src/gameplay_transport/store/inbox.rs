@@ -1,13 +1,13 @@
 //! Project the admitted buyer's unclaimed Store Inbox items.
-use super::{ComposedFreshAdmission, gameplay_fence, uuid_bytes, wire};
-use crate::gameplay_transport::connection::AdmittedSession;
+use super::{StoreContext, gameplay_fence, uuid_bytes, wire};
+use oteryn_gameplay_dispatch_core::connection::AdmittedSession;
 
 pub(super) async fn project(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &StoreContext<'_, '_, '_>,
     admitted: AdmittedSession,
     after: Option<[u8; 16]>,
 ) -> Option<wire::StoreInboxPage> {
-    owner.store.as_ref()?;
+    owner.store?;
     let account = admitted.controller?.account_id;
     let fence = gameplay_fence(owner, admitted).await?;
     let character = *fence.character_id.as_bytes();
@@ -64,25 +64,28 @@ pub(super) async fn project(
         }
         if let (Some(fulfilment_unit_id), Some(item_id)) = (
             uuid_bytes(&entitlement),
-            definition.strip_prefix("oteryn:item.tibia.i").and_then(|id| id.parse().ok()),
+            definition
+                .strip_prefix("oteryn:item.tibia.i")
+                .and_then(|id| id.parse().ok()),
         ) {
-            page.entries.push(wire::StoreInboxEntry { fulfilment_unit_id, item_id });
+            page.entries.push(wire::StoreInboxEntry {
+                fulfilment_unit_id,
+                item_id,
+            });
         }
     }
     if has_lamp
         && claims_require_channel
-        && admitted.continuity.selected_capabilities.contains(
-            oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
-        )
+        && admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1)
         && let Some(actor) = admitted.runtime_actor
     {
-        let runtime = owner.runtime.lock().await;
-        if runtime.house_actor_state(actor, admitted.game_session_id).is_ok()
-            && let Some(index) = super::super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
-            && let Some(revision) = index.revision(lamp_key)
-        {
-            page.lamp_definition = index.definition_ref("Item", lamp_key, revision);
-        }
+        page.lamp_definition = owner
+            .callbacks
+            .hireling_lamp_definition(admitted.game_session_id, actor)
+            .await;
     }
     Some(page)
 }

@@ -5228,6 +5228,7 @@ dependencies = [
  "oteryn-gameplay-dispatch-monsterprof",
  "oteryn-gameplay-dispatch-npccmd",
  "oteryn-gameplay-dispatch-questcb",
+ "oteryn-gameplay-dispatch-rest",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
  "oteryn-gameplay-economy",
@@ -5384,6 +5385,26 @@ dependencies = [
  "oteryn-protocol-oteryn",
  "serde_json",
  "sha2 0.11.1",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-rest"
+version = "0.1.0"
+dependencies = [
+ "oteryn-gameplay-content",
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-domain",
+ "oteryn-gameplay-durability",
+ "oteryn-gameplay-economy",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-items",
+ "oteryn-gameplay-native-admission-source",
+ "oteryn-protocol-oteryn",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]
