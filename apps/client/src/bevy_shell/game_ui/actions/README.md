@@ -14,13 +14,12 @@ rectangles use the operator-supplied `--ui-assets` sheet
 No reference artwork is copied into this change. Other groups and spells keep
 complete server/catalogue labels rather than inventing an image mapping.
 
-Remaining work / NEEDS-CONTRACT: `SpellCatalogEntry` provides cast indices, names,
-words and recovery groups but no verified icon binding. Missing message: `SpellIconBindingV1 { cast_index, asset_id, source_rect }`.
-Object artwork needs `ItemAppearanceBindingV1 { definition, subtype, appearance_id }`
-binding definition + subtype to a verified appearance;
-a definition index is not a sprite id. Action-slot spell/item icons remain pending
-those bindings. Docking, context menus, Multi-Action editing and presets are later
-batches.
+Action slots reuse inventory artwork for carried objects, including the projected
+stack count and subtype. Spell slots use the bundled
+`images/game/spells/spell-icons-32x32.png` sheet where the vocation preview already
+identifies a cell. Other spells keep their captions pending a verified
+spell identity (or cast index) to sheet cell mapping. `SpellCatalogEntry` carries
+the cast identity but has no icon cell or source rectangle.
 
 Transport limitation: accepted `ActorCooldownsV1` is domain 20 of capability 23.
 The capability remains unoffered and the candidate cooldown publisher has no

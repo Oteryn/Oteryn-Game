@@ -99,6 +99,8 @@ struct DockAnchor(crate::play::BarDock);
 #[derive(Component)]
 struct SlotCaption(usize);
 #[derive(Component)]
+struct SlotIcon(usize, Option<projection::SlotArtwork>);
+#[derive(Component)]
 struct SlotCooldown(usize);
 #[derive(Component)]
 struct ActionHint;
@@ -115,7 +117,7 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 close_menu,
-                projection::project,
+                projection::project.before(super::projection::prepare_item_appearances),
                 editor::project,
                 cooldown::project,
                 projection::parameter_feedback,
@@ -209,6 +211,23 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                 })
                 .observe(edit_click)
                 .observe(dragdrop::drop_slot);
+            let icon = commands
+                .spawn((
+                    SlotIcon(slot, None),
+                    ImageNode {
+                        color: Color::NONE,
+                        ..default()
+                    },
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: px(32.),
+                        height: px(32.),
+                        ..default()
+                    },
+                    bar_size(Vec2::splat(32.)),
+                    Pickable::IGNORE,
+                ))
+                .id();
             let caption = commands
                 .spawn((
                     SlotCaption(slot),
@@ -254,7 +273,7 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                 .id();
             commands
                 .entity(entity)
-                .add_children(&[overlay, caption, hotkey]);
+                .add_children(&[icon, overlay, caption, hotkey]);
             commands.entity(row).add_child(entity);
         }
         let next = arrows(&mut commands, &skins, bar, 1);

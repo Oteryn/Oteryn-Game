@@ -954,3 +954,107 @@ pub(in crate::bevy_shell::game_ui) fn secondary_click(entity: Entity) -> Pointer
         count: 1,
     }
 }
+
+#[test]
+fn action_slot_artwork_uses_inventory_appearance_and_stack_count() -> TestResult {
+    use crate::bevy_shell::game_ui::projection::ItemArtwork;
+    use crate::play::{BarAction, ItemUseMode, PlayLink};
+
+    let (mut app, _) = fixture()?;
+    let (link, _, outbox) = play_channel();
+    let item = oteryn_session::ItemEntry {
+        appearance_id: 17,
+        handle: 7.try_into()?,
+        item_definition_ref: 42.try_into()?,
+        count: 3.try_into()?,
+        sub_type: 7,
+    };
+    PlayLink::bevy_items_fixture(
+        &outbox,
+        Some(oteryn_session::CharacterInventory {
+            main_backpack: None,
+            entries: vec![item],
+            equipment: Vec::new(),
+        }),
+        Some(Default::default()),
+        true,
+        true,
+    );
+    assert!(link.assign_bar_action(
+        0,
+        BarAction::Use {
+            definition: item.item_definition_ref,
+            sub_type: Some(item.sub_type),
+            mode: ItemUseMode::Use,
+        }
+    ));
+    outbox.bevy_hotkey_equip_items(vec![item.item_definition_ref.get()]);
+    assert!(link.assign_bar_action(
+        1,
+        BarAction::Equip {
+            definition: item.item_definition_ref,
+            upgrade_tier: 0,
+        }
+    ));
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.settings.sync_bar_actions(&link);
+        owner.play.as_mut().ok_or("play")?.link = link;
+    }
+    app.update();
+    for index in [0, 1] {
+        let entity = slot(&mut app, index)?;
+        let artwork = app
+            .world_mut()
+            .query::<(&ChildOf, &ItemArtwork)>()
+            .iter(app.world())
+            .find_map(|(parent, artwork)| (parent.parent() == entity).then_some(artwork))
+            .ok_or("item artwork missing from action slot")?;
+        assert_eq!(
+            artwork.key,
+            (item.appearance_id, item.count.get(), item.sub_type)
+        );
+        assert!(artwork.show_count);
+    }
+    Ok(())
+}
+
+#[test]
+fn action_slot_artwork_uses_known_spell_cell_and_keeps_unmapped_caption() -> TestResult {
+    let (mut app, _) = fixture()?;
+    {
+        let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        assert!(link.assign_bar_action(
+            1,
+            crate::play::BarAction::Spell {
+                name: "Fierce Berserk".into(),
+                words: "exori gran".into(),
+                aim: Default::default(),
+            },
+        ));
+        owner.settings.sync_bar_actions(link);
+    }
+    app.update();
+    let known = slot(&mut app, 1)?;
+    let unknown = slot(&mut app, 0)?;
+    let mut images = app.world_mut().query::<(&ChildOf, &ImageNode)>();
+    let rect = Rect::new(21. * 32., 0., 22. * 32., 32.);
+    assert!(
+        images
+            .iter(app.world())
+            .any(|(parent, image)| { parent.parent() == known && image.rect == Some(rect) })
+    );
+    assert!(
+        !images
+            .iter(app.world())
+            .any(|(parent, image)| { parent.parent() == unknown && image.rect.is_some() })
+    );
+    assert!(
+        app.world_mut()
+            .query::<(&SlotCaption, &Text)>()
+            .iter(app.world())
+            .any(|(slot, text)| slot.0 == 0 && !text.0.is_empty())
+    );
+    Ok(())
+}
