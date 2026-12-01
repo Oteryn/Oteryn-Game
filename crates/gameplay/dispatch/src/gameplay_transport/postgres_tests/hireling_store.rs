@@ -19,9 +19,11 @@ fn exercise_sword(seed:u8)->TestResult<(u32,Vec<u8>)> {
 }
 
 #[derive(Debug,Clone,Copy)]
-enum Case{Hire,Skill,Outfit,Rename,Sex,Uncertain,Refusals,FullInbox,DeliveryRetry,Limit,LocalEncode,Modal,RetryLockOrder}
+enum Case{Hire,Skill,Outfit,Rename,Sex,Uncertain,Refusals,FullInbox,DeliveryRetry,Limit,LocalEncode,Modal,RetryLockOrder,PendingFeatherweight}
 #[path="hireling_store/modal.rs"]
 mod modal;
+#[path = "hireling_store/pending_featherweight.rs"]
+mod pending_featherweight;
 fn enabled()->bool {std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_some()}
 #[test]
 fn hireling_store_purchase_lamp_once_and_replay()->TestResult {if !enabled(){return Ok(())}super::kill_reward_e2e_fixtures::scenario_thread::run("hireling-store-hire",||scenario(Case::Hire))}
@@ -97,6 +99,7 @@ fn scenario(case:Case)->TestResult {
         let customize=|name:Option<&str>|wire::StoreHirelingCustomization{hireling_id:Some(hireling),name:name.map(str::to_owned),sex:None};
         match case {
             Case::Modal=>modal::scenario(&harness,&owner,&mut admitted,&ledger).await?,
+            Case::PendingFeatherweight => pending_featherweight::scenario(&harness, &owner, admitted, &ledger).await?,
             Case::RetryLockOrder => {
                 let command = command(52, 25440, 150, Some(new_hire("Taylor Moon")))?;
                 ledger.lock().expect("ledger").lose_next_answer = true;

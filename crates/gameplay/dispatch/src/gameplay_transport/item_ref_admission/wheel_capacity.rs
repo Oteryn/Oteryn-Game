@@ -69,20 +69,9 @@ impl ItemWeightLookup for WheelItemWeights<'_> {
         self.content.weight_of(definition)
     }
     fn imbuement_suspended(&self, occurrence: &str) -> bool {
-        let clocks = self.states.timed_items.imbuement_clocks();
-        let suspended = |clock: &crate::gameplay_transport::imbuement_clock::ImbuementClock| {
-            clock.pending.as_ref().is_some_and(|checkpoint| {
-                checkpoint
-                    .changes
-                    .iter()
-                    .any(|change| change.occurrence == occurrence)
-            })
-        };
-        if let Some(session) = self.recipient {
-            clocks.get(&session).is_some_and(suspended)
-        } else {
-            clocks.values().any(suspended)
-        }
+        self.states
+            .timed_items
+            .imbuement_suspended(self.recipient, occurrence)
     }
 
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {

@@ -141,13 +141,25 @@ impl TimedRuntime {
         self.imbuements.try_lock().is_ok()
     }
 
-    pub(super) fn suspended_imbuements(&self) -> Vec<String> {
-        self.imbuement_clocks()
-            .values()
-            .filter_map(|clock| clock.pending.as_ref())
-            .flat_map(|checkpoint| &checkpoint.changes)
-            .map(|change| change.occurrence.clone())
-            .collect()
+    pub(super) fn imbuement_suspended(
+        &self,
+        recipient: Option<GameSessionId>,
+        occurrence: &str,
+    ) -> bool {
+        let clocks = self.imbuement_clocks();
+        let suspended = |clock: &super::imbuement_clock::ImbuementClock| {
+            clock.pending.as_ref().is_some_and(|checkpoint| {
+                checkpoint
+                    .changes
+                    .iter()
+                    .any(|change| change.occurrence == occurrence)
+            })
+        };
+        if let Some(session) = recipient {
+            clocks.get(&session).is_some_and(suspended)
+        } else {
+            clocks.values().any(suspended)
+        }
     }
 
     pub(super) fn next_imbuement_revision(&self) -> u64 {
