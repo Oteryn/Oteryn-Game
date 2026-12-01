@@ -84,6 +84,7 @@ fn previous_generation_and_wrong_context_target_cannot_dispatch() -> Result {
             npc: None,
             player: None,
             attack: None,
+            follow: None,
         },
     );
     let id = host.dialogs.pending.as_ref().ok_or("context")?.id;
@@ -121,6 +122,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         browse: Some((tile, 0)),
         npc: None,
         player: Some("Bryn".into()),
+        follow: None,
         attack: Some(Box::new(AttackChoice {
             position: oteryn_session::ActorPosition {
                 x: tile.x,
@@ -180,6 +182,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         browse: None,
         npc: None,
         player: None,
+        follow: None,
         attack: Some(Box::new(AttackChoice {
             position: oteryn_session::ActorPosition {
                 x: tile.x,
@@ -451,6 +454,7 @@ fn secondary_context(look: bool) -> Result {
     };
     let mut host = HostOwner::new(None)?;
     let (link, mut commands, outbox) = play_channel();
+    outbox.bevy_target_walk_selected();
     if look {
         outbox.bevy_world_look_selected();
     }
@@ -490,6 +494,40 @@ fn secondary_context(look: bool) -> Result {
     outbox.battle_publish(None, Some(7), &[creature, other]);
     let play = host.play.as_mut().ok_or("play")?;
     play.view = PlayView::new(own, 7, &[])?.with_entities(vec![creature, other])?;
+    for (from_map, target) in [
+        (true, other.entity),
+        (false, creature.entity),
+        (false, other.entity),
+    ] {
+        use oteryn_session::target_move::{
+            CAPABILITY_TARGET_MOVE_V1, COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent,
+            decode_target_move_intent,
+        };
+
+        if from_map {
+            host.request_world_context(tile);
+        } else {
+            host.request_creature_context(target);
+        }
+        let request = host.dialogs.pending.as_ref().ok_or("creature context")?;
+        let (_, choice) = projection::context_items(&request.content, false, false)
+            .into_iter()
+            .find(|(item, _)| {
+                matches!(item, super::popup::Item::Entry { label, .. } if label == "Follow")
+            })
+            .ok_or("missing Follow row")?;
+        assert!(host.choose_dialog(request.id, choice));
+        let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+            return Err("expected follow command".into());
+        };
+        assert_eq!(command.capability, CAPABILITY_TARGET_MOVE_V1);
+        assert_eq!(command.command_type, COMMAND_TYPE_TARGET_MOVE_INTENT);
+        assert_eq!(
+            decode_target_move_intent(&command.payload).map_err(|error| format!("{error:?}"))?,
+            TargetMoveIntent::Follow(target)
+        );
+        assert!(commands.try_recv().is_err());
+    }
     for selected in [creature.entity, other.entity] {
         host.request_creature_context(selected);
         let Some(Request {
