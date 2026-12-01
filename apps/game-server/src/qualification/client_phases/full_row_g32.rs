@@ -98,7 +98,7 @@ async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult 
 }
 
 async fn bug_leg(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_world(clients, 0xdc).await?;
+    let mut client = connect_world_with_capability(clients, 0xdc, wire::CAPABILITY_PLAYER_REPORT_V1).await?;
     if !client
         .selected_capabilities()
         .contains(&wire::CAPABILITY_PLAYER_REPORT_V1)

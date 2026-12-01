@@ -73,7 +73,7 @@ fn drome_text(result: &DromeResult) -> String {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0x8d).await?;
+    let mut client = connect_world_with_capability(clients, 0x8d, wire::CAPABILITY_ARENA_V1).await?;
     if !client.selected_capabilities().contains(&wire::CAPABILITY_ARENA_V1) {
         return Err("step=capability arena-v1 not selected".into());
     }

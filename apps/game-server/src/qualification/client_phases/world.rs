@@ -3459,6 +3459,113 @@ async fn connect_world(
     connect_character(clients, tag, 1).await
 }
 
+const CAST_PLAYER_CAPABILITIES: [u32; 3] = [
+    oteryn_protocol_oteryn::cast::CAPABILITY_CAST_CONTROL_V1,
+    oteryn_protocol_oteryn::cast::CAPABILITY_CAST_CHAT_V1,
+    oteryn_protocol_oteryn::cast::CAPABILITY_CAST_CONSENT_V1,
+];
+
+async fn connect_world_with_capability(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    capability: u32,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let supported = world_join_capabilities(&[capability], &[]);
+    connect_character_with_capabilities(clients, tag, 1, &supported).await
+}
+
+async fn connect_world_without_cast(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let supported = world_join_capabilities(&[], &CAST_PLAYER_CAPABILITIES);
+    connect_character_with_capabilities(clients, tag, 1, &supported).await
+}
+
+fn world_join_capabilities(additional: &[u32], excluded: &[u32]) -> Vec<u32> {
+    let mut supported = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
+    supported.extend_from_slice(additional);
+    supported.retain(|id| !excluded.contains(id));
+    supported.sort_unstable();
+    supported.dedup();
+    supported
+}
+
+#[test]
+fn world_join_negotiates_optional_row_capabilities() -> TestResult {
+    use oteryn_protocol_oteryn::{
+        arena::CAPABILITY_ARENA_V1, boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_V1,
+        cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
+        player_report::CAPABILITY_PLAYER_REPORT_V1,
+    };
+
+    let mut missing = Vec::new();
+    for capability in [
+        CAPABILITY_PLAYER_REPORT_V1,
+        CAPABILITY_ARENA_V1,
+        CAPABILITY_CYCLOPEDIA_TRACKER_V1,
+        CAPABILITY_BOSS_DIFFICULTY_V1,
+    ] {
+        let selected =
+            select_world_join_capabilities(&world_join_capabilities(&[capability], &[]))?;
+        if !selected.contains(&capability) {
+            missing.push(capability);
+        }
+    }
+    assert!(missing.is_empty(), "missing row capabilities: {missing:?}");
+    Ok(())
+}
+
+#[test]
+fn world_join_can_omit_cast_capabilities() -> TestResult {
+    let baseline = select_world_join_capabilities(&world_join_capabilities(&[], &[]))?;
+    let selected =
+        select_world_join_capabilities(&world_join_capabilities(&[], &CAST_PLAYER_CAPABILITIES))?;
+    assert!(
+        CAST_PLAYER_CAPABILITIES
+            .iter()
+            .all(|id| baseline.contains(id))
+    );
+    let retained: Vec<_> = CAST_PLAYER_CAPABILITIES
+        .into_iter()
+        .filter(|id| selected.contains(id))
+        .collect();
+    assert!(
+        retained.is_empty(),
+        "unexpected cast capabilities: {retained:?}"
+    );
+    assert_eq!(
+        selected,
+        baseline
+            .into_iter()
+            .filter(|id| !CAST_PLAYER_CAPABILITIES.contains(id))
+            .collect::<Vec<_>>(),
+    );
+    Ok(())
+}
+
+fn select_world_join_capabilities(supported: &[u32]) -> TestResult<Vec<u32>> {
+    use crate::gameplay_transport::world_required_capabilities::{
+        BoundRequiredCapabilities, offered_for_scope_with,
+    };
+
+    let required = BoundRequiredCapabilities::for_channel_boot(
+        &[11, 18, 21, 30],
+        RuntimeScopeRefV1::channel(
+            WorldId::decode(&v7(0x71, 1))?,
+            ChannelId::decode(&v7(0x72, 1))?,
+        ),
+        1,
+        "node-boot-row-capabilities",
+        offered_for_scope_with(true, None, false),
+    )
+    .map_err(|error| format!("bundle boot requirements: {error:?}"))?;
+    let authenticated = required
+        .authenticate_support(supported)
+        .map_err(|error| format!("bundle capability selection: {error:?}"))?;
+    Ok(authenticated.selected().as_slice().to_vec())
+}
+
 fn fresh_grant_material(tag: u8) -> TestResult<([u8; 32], [u8; 16])> {
     let mut nonce = crate::node::operator_files::random_bytes::<32>()?;
     nonce[0] = tag;
