@@ -47,4 +47,4 @@ ALTER TABLE game_quest_reward_sources
                     '["oteryn:quest.ferumbras_ascension_quest"]'::jsonb
                 AND retained_detector IS NOT NULL)
         )
-    ));
+    ) IS TRUE);

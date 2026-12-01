@@ -27,4 +27,4 @@ ALTER TABLE game_quest_reward_sources ADD CONSTRAINT game_quest_reward_mount_gra
         jsonb_typeof(plan->'take') = 'array'
         AND jsonb_array_length(plan->'take') BETWEEN 1 AND 16
         AND grant_keys = game_quest_reward_grant_keys(plan)
-    ));
+    ) IS TRUE);
