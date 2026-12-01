@@ -26,6 +26,31 @@ class SelectedChestProfiles(unittest.TestCase):
         )}, keys)
 
 
+class UnnaturalSelectionProfiles(unittest.TestCase):
+    def test_both_skull_grants_have_an_exact_portable_native_item(self):
+        quest_root = ROOT / 'content/quests'
+        world = json.loads((quest_root / 'world-callbacks/unnatural-selection-journey.json').read_bytes())
+        npc = json.loads((quest_root / 'npc-callbacks/unnatural-selection-journey.json').read_bytes())
+        pickup = next(row for row in world['callbacks']
+                      if row['key'] == 'oteryn:quest-callback/unnatural-selection-skull')
+        sightseeing = next(row for row in npc['callbacks']
+                           if row['key'] == 'oteryn:quest-reward/unnatural-selection/sightseeing-start')
+        records = json.loads((ROOT / PROFILE).read_bytes())['records']
+        for reward in (pickup['effects']['item_reward'], sightseeing['give']):
+            with self.subTest(callback_reward=reward):
+                rows = [row for row in records
+                        if row['production_definition']['production_key'] == reward['item']]
+                self.assertEqual(len(rows), 1)
+                row = rows[0]
+                self.assertEqual(row['production_binding']['external_id'], '10159')
+                self.assertEqual(row['production_binding']['disposition'], 'EXACT')
+                self.assertEqual(row['admission'], {'materializable': True,
+                                 'stack_class': 'NonStackable',
+                                 'legal_destinations': ['CharacterInventory', 'Ground']})
+                self.assertEqual(row['semantics']['physical']['value']['weight'],
+                                 {'state': 'KNOWN', 'value': 2180})
+
+
 class QuestCallbackProfiles(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
