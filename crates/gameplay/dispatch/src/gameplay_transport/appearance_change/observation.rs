@@ -429,6 +429,17 @@ async fn observe_once(
                 || owned.invisible_at(now))
         {
             look = wire::Look::EmptyOutfit;
+        } else if let Some(look_type) = states.encounter_phases.nightmare_curse_look(
+            &runtime,
+            *actor,
+            target_session,
+            now / 1000,
+        ) {
+            look = wire::Look::Outfit {
+                look_type,
+                colours: [0; 4],
+                addons: 0,
+            };
         } else if let Some(temporary) = spell_look.or(owned_look) {
             look = temporary;
         }
@@ -492,9 +503,12 @@ fn temporary(
             if look_type != SWIMMING_LOOK_TYPE || *selection != swimming_selection() {
                 let native = generation.native_gameplay()?;
                 let registry = native.spell_appearances()?;
-                if !registry.for_selection(look_type, selection)
+                if !registry
+                    .for_selection(look_type, selection)
                     .is_some_and(|member| member.source_digest() == content.source_digest())
-                    && !super::super::quest_disguise::qualified_carried_disguise(native, look_type, selection)
+                    && !super::super::quest_disguise::qualified_carried_disguise(
+                        native, look_type, selection,
+                    )
                 {
                     return None;
                 }

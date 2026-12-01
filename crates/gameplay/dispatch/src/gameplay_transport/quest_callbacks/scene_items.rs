@@ -16,7 +16,11 @@ use crate::gameplay_transport::{
 use crate::map::{overlay::AddedItem, view::EntryFacts};
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, sync::Mutex, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 type SceneKey = ([u8; 32], u64, u64);
 const SCENE_RESOLUTION_BUDGET: Duration = Duration::from_secs(2);
@@ -27,15 +31,17 @@ struct SceneReceiptIntent {
     original_use: Option<CommandRef>,
     command: CommandRef,
     request: LoopMoveRequest,
-    opening: Option<SceneOpening>,
+    projection: Option<SceneReceiptProjection>,
 }
 
 #[derive(Clone)]
-struct SceneOpening {
+struct SceneReceiptProjection {
+    close: bool,
     callback: String,
     revision: u64,
-    after: EntryFacts,
+    staged: Arc<Mutex<Option<crate::map::facts::PreparedSceneClose>>>,
     generation: u64,
+    destinations: Arc<[(ItemKey, WorldTilePosition)]>,
 }
 
 #[derive(Default)]
@@ -107,7 +113,6 @@ pub(super) struct ScenePublication {
     pub(super) map: crate::map::facts::PreparedSceneClose,
     pub(super) expected: MovementPositionSnapshot,
     pub(super) revision: u64,
-    pub(super) after: EntryFacts,
     pub(super) fresh_effects: bool,
     pub(super) success_message: Option<String>,
 }
@@ -539,8 +544,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         let disposition = match self.read_scene_item_receipt(&attempt.intent).await {
-            Ok(SourceSceneReceipt::Committed) if attempt.intent.opening.is_some() => {
-                if !self.republish_scene_opening(key, &attempt.intent).await {
+            Ok(SourceSceneReceipt::Committed) if attempt.intent.projection.is_some() => {
+                if !self.republish_scene_projection(key, &attempt.intent).await {
                     return false;
                 }
                 UseDisposition::Committed
@@ -565,9 +570,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// The original actor already authorized the durable MOVE. Recovery installs
     /// only the shared map result under the same scope, map and content pins.
-    async fn republish_scene_opening(&self, key: SceneKey, intent: &SceneReceiptIntent) -> bool {
-        let (Some(opening), Some(map), LoopDestination::Ground(destination)) = (
-            &intent.opening,
+    async fn republish_scene_projection(&self, key: SceneKey, intent: &SceneReceiptIntent) -> bool {
+        let (Some(projection), Some(map), LoopDestination::Ground(destination)) = (
+            &intent.projection,
             self.bundle_map(),
             &intent.request.destination,
         ) else {
@@ -579,12 +584,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return false;
         };
-        let runtime = self.runtime.lock().await;
+        let mut runtime = self.runtime.lock().await;
         if runtime.owner_fence().is_err()
             || permit
                 .check_scope(runtime.binding().runtime_scope())
                 .is_err()
-            || runtime.binding().scope_generation().get() != opening.generation
+            || runtime.binding().scope_generation().get() != projection.generation
             || format!(
                 "sha256:{}",
                 hex(&runtime.content_pin().server_artifact_digest())
@@ -597,25 +602,84 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(callback) = self
             .callback_content()
             .iter()
-            .find(|entry| entry.key == opening.callback)
+            .find(|entry| entry.key == projection.callback)
         else {
             return false;
         };
-        let Ok(projection) = self.prepare_quest_scene(map, callback, false) else {
+        let Ok(mut states) = self.states.spell_states.try_lock() else {
             return false;
         };
-        let Some(scene) = map.facts.stage_scene(
+        self.publish_scene_receipt(
+            &mut runtime,
+            &mut states,
+            map,
+            callback,
             key.2,
-            opening.revision,
-            opening.after,
-            &[],
-            &[],
-            projection.as_ref(),
-            false,
-        ) else {
+            projection,
+            None,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "publish the same reserved scene on acknowledged and recovered commits"
+    )]
+    fn publish_scene_receipt(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        projection: &SceneReceiptProjection,
+        optional_pvp: Option<bool>,
+    ) -> bool {
+        let Ok(mut staged) = projection.staged.lock() else {
             return false;
         };
-        scene.publish();
+        if staged.is_none() {
+            return true;
+        }
+        if map.facts.object_revision(key) != projection.revision {
+            return false;
+        }
+        let Ok(relocations) =
+            self.prepare_quest_scene_moves(runtime, states, map, callback, projection.close)
+        else {
+            return false;
+        };
+        let mut publish = || {
+            let Some(scene) = staged.take() else {
+                return false;
+            };
+            scene.publish();
+            true
+        };
+        if let Some(relocations) = relocations {
+            let observations = relocations.observations();
+            let Ok(positions) = runtime.commit_source_scene_relocations(relocations, publish)
+            else {
+                return false;
+            };
+            self.publish_scene_positions(
+                runtime,
+                states,
+                map,
+                optional_pvp,
+                observations.into_iter().zip(positions),
+            );
+        } else if !publish() {
+            return false;
+        }
+        for &(item, destination) in projection.destinations.iter() {
+            self.states
+                .browse_fields
+                .committed_move(item, Some(destination));
+        }
+        for effect in &callback.effects {
+            map.facts
+                .emit_movement_effect(tile(effect.position), effect.effect);
+        }
         true
     }
 
@@ -663,11 +727,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             original_use: Some(original_use),
             command: last.command,
             request: last.request.clone(),
-            opening: (!prepared.close).then(|| SceneOpening {
+            projection: Some(SceneReceiptProjection {
+                close: prepared.close,
                 callback: callback.key.clone(),
                 revision: publication.revision,
-                after: publication.after,
+                staged: Arc::new(Mutex::new(Some(publication.map))),
                 generation: prepared.fence.scope_ownership_generation.get(),
+                destinations: prepared.destinations.into(),
             }),
         };
         let Ok(Some(mut attempt)) = self
@@ -716,7 +782,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     receipt = self.read_scene_item_receipt(&attempt.intent).await;
                 }
                 match receipt {
-                    Ok(SourceSceneReceipt::Committed) => attempt.settled = prepared.close,
+                    Ok(SourceSceneReceipt::Committed) => {}
                     Ok(SourceSceneReceipt::Absent) => {
                         self.states.loop_ground.invalidate();
                         attempt.settled = true;
@@ -754,7 +820,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             }
         };
-        attempt.settled = prepared.close;
         #[cfg(test)]
         if self
             .states
@@ -764,11 +829,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             // Hold a committed acknowledgement past the ten-second USE deadline.
             tokio::time::sleep(std::time::Duration::from_secs(11)).await;
-        }
-        for (item, destination) in prepared.destinations {
-            self.states
-                .browse_fields
-                .committed_move(item, Some(destination));
         }
         let Ok(mut runtime) =
             tokio::time::timeout(SCENE_RESOLUTION_BUDGET, self.runtime.lock()).await
@@ -791,34 +851,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
-        let Ok(proof) =
-            self.prepare_quest_scene_moves(&runtime, &states, map, callback, prepared.close)
-        else {
+        let Some(projection) = &attempt.intent.projection else {
             return UseDisposition::Rejected;
         };
-        if let Some(proof) = proof {
-            let observations = proof.observations();
-            let Ok(positions) = runtime.commit_source_scene_relocations(proof, || {
-                publication.map.publish();
-                true
-            }) else {
-                return UseDisposition::Rejected;
-            };
-            self.publish_scene_positions(
-                &mut runtime,
-                &mut states,
-                map,
-                optional_pvp,
-                observations.into_iter().zip(positions),
-            );
-        } else {
-            publication.map.publish();
+        if !self.publish_scene_receipt(
+            &mut runtime,
+            &mut states,
+            map,
+            callback,
+            key,
+            projection,
+            optional_pvp,
+        ) {
+            return UseDisposition::Rejected;
         }
         attempt.settled = true;
-        for effect in &callback.effects {
-            map.facts
-                .emit_movement_effect(tile(effect.position), effect.effect);
-        }
         if publication.fresh_effects
             && let Some(speech) = &callback.effects.player_speech
         {

@@ -179,9 +179,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(mint) => {
                 if matches!(mint, RewardClaimMintOutcome::Committed(_)) {
-                    self.states
-                        .chat
-                        .push_quest_feedback(command.game_session_id, &reward.message);
+                    let runtime = self.runtime.lock().await;
+                    if runtime
+                        .player_control_facts(actor, command.game_session_id)
+                        .is_ok()
+                        && let Some(map) = self.bundle_map()
+                        && let Some(position) = runtime
+                            .read_actor_position(actor)
+                            .ok()
+                            .and_then(|at| super::native(at.position()))
+                    {
+                        map.facts
+                            .emit_movement_speech(crate::map::facts::MovementSpeech {
+                                speaker: actor,
+                                position,
+                                talk_type: 36,
+                                text: reward.message.clone(),
+                                captured_name: None,
+                            });
+                    }
                 }
                 Ok(Some(UseOutcome {
                     reward_granted: Some(reward_occurrence(mint)),

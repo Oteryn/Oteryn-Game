@@ -241,6 +241,50 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                     super::quest_world_callbacks_fixtures::local(arrival),
                 ));
             }
+            let relocate = async |destination| -> TestResult {
+                let map = owner.bundle_map().ok_or("bundle map")?;
+                let closed = crate::map::floor::BundleDoors(&map.facts);
+                let mut runtime = owner.runtime.lock().await;
+                let expected = runtime.read_actor_position(deps.actor).map_err(debug)?;
+                let proof = crate::map::floor::prepare_quest_callback_teleport(
+                    &runtime,
+                    &cells,
+                    deps.actor,
+                    session,
+                    expected,
+                    destination,
+                    false,
+                    &closed,
+                )
+                .map_err(debug)?;
+                runtime.commit_source_step(proof).map_err(debug)?;
+                Ok(())
+            };
+            let before_repull = owner
+                .runtime
+                .lock()
+                .await
+                .current_live_creature_census()
+                .map_err(debug)?;
+            relocate(MovementLocalPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            })
+            .await?;
+            owner.states.test_owner_time.store(2, Ordering::Relaxed);
+            assert_eq!(use_lever(2, 1).await, UseDisposition::Occupied);
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .current_live_creature_census()
+                    .map_err(debug)?,
+                before_repull,
+                "an occupied lever leaves the original room actors intact"
+            );
+            relocate(super::quest_world_callbacks_fixtures::local(arrival)).await?;
             for (index, form) in forms.iter().enumerate() {
                 let target = {
                     let runtime = owner.runtime.lock().await;
@@ -252,27 +296,41 @@ fn wrath_payback_use_clears_room_and_advances_exact_boss_forms_postgres() -> Tes
                 };
                 kill(&owner, &admitted, target, form, 100 + u64::try_from(index)?).await?;
             }
-            assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(),
-                       monster_count - 1);
-            {
-                let map = owner.bundle_map().ok_or("bundle map")?;
-                let closed = crate::map::floor::BundleDoors(&map.facts);
-                let mut runtime = owner.runtime.lock().await;
-                let expected = runtime.read_actor_position(deps.actor).map_err(debug)?;
-                let proof = crate::map::floor::prepare_quest_callback_teleport(
-                    &runtime, &cells, deps.actor, session, expected,
-                    MovementLocalPosition { x: 100, y: 100, floor: 7 }, false, &closed,
-                ).map_err(debug)?;
-                runtime.commit_source_step(proof).map_err(debug)?;
-            }
-            owner.states.test_owner_time.store(lease_us, Ordering::Relaxed);
-            assert_eq!(use_lever(2, 1).await, UseDisposition::Occupied);
-            assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(),
-                       monster_count - 1);
-            owner.states.test_owner_time.store(lease_us + 1, Ordering::Relaxed);
-            assert_eq!(use_lever(3, 1).await, UseDisposition::Committed);
-            assert_eq!(owner.runtime.lock().await.current_live_creature_census().map_err(debug)?.len(),
-                       monster_count);
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .current_live_creature_census()
+                    .map_err(debug)?
+                    .len(),
+                monster_count - 1
+            );
+            relocate(MovementLocalPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            })
+            .await?;
+            owner
+                .states
+                .test_owner_time
+                .store(lease_us - 1, Ordering::Relaxed);
+            assert_eq!(
+                use_lever(3, 1).await,
+                UseDisposition::Committed,
+                "final death releases the lease"
+            );
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .current_live_creature_census()
+                    .map_err(debug)?
+                    .len(),
+                monster_count
+            );
             drop(owner);
             drop(authority);
             drop(seal);

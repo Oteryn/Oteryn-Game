@@ -636,6 +636,7 @@ struct CaskCollisionPin {
 #[derive(Debug, Default)]
 pub struct LoopGroundCache {
     state: Mutex<CacheState>,
+    arrivals: Mutex<std::collections::HashMap<CommandRef, ground_add::PendingArrival>>,
 }
 
 /// Cancellation after a COMMIT must also discard any pre-commit map projection.
@@ -1022,6 +1023,9 @@ pub(super) async fn committed_loop_move(
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, fence.character_id, command).await
     {
+        return None;
+    }
+    if !ground_add::reconcile(admission, fence.character_id, command, replay).await {
         return None;
     }
     Some(replay)

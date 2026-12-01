@@ -53,10 +53,49 @@ pub(super) async fn exercise(
             runtime.read_actor_position(*actor).is_ok_and(|value| value.position() == local(source.position))
         }).ok_or("Kroazur spawned")?
     };
+    let session = admitted.game_session_id;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .record_control_loss(
+                actor,
+                session,
+                crate::foundation::ControlLossMark {
+                    epoch: 1,
+                    grace_deadline: i64::MAX,
+                },
+            )
+            .map_err(debug)?;
+        runtime
+            .fence_player_writes(
+                actor,
+                session,
+                crate::foundation::ChannelRuntimeV1::grace_expiry_fence(1),
+            )
+            .map_err(debug)?;
+        assert!(runtime.bound_attacker_lease(actor, session).is_err());
+        assert_eq!(
+            runtime.present_player_lease(actor).map_err(debug)?.0,
+            session
+        );
+    }
+    owner.drain_quest_encounter_deadlines().await;
+    assert_eq!(position(owner, actor).await?, local(member.to));
+    assert!(
+        owner.runtime.lock().await.contains_live_creature(boss),
+        "disconnect must preserve the visit"
+    );
     advance(owner, u64::from(timeout.seconds))?;
     owner.drain_quest_encounter_deadlines().await;
     assert_eq!(position(owner, actor).await?, local(timeout.exit));
     assert!(!owner.runtime.lock().await.contains_live_creature(boss));
+    owner
+        .runtime
+        .lock()
+        .await
+        .restore_control(actor, session, 1)
+        .map_err(debug)?;
+    assert_eq!(position(owner, actor).await?, local(timeout.exit));
     let approach = oteryn_gameplay_quests::quest::world_callbacks::Position {
         y: member.from.y + 1,
         ..member.from

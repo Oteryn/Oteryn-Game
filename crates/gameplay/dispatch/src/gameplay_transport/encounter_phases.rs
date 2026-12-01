@@ -67,6 +67,7 @@ enum Fight {
     BossForms {
         actor: Option<ExactActorRef>,
         next: usize,
+        completed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     },
     WardWaves(Box<ward_waves::FightState>),
     RoomDeaths(Box<RoomDeaths>),
@@ -78,6 +79,55 @@ enum Fight {
     KingZelos(Box<KingZelosEncounter>),
     Sequence(Box<sequence::Fight>),
     Timed(Box<TimedFight>),
+}
+
+fn payback_form_speech(
+    runtime: &ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    speaker: ExactActorRef,
+    transition: usize,
+) {
+    #[derive(serde::Deserialize)]
+    struct Source {
+        rules: Vec<Rule>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Rule {
+        actions: Vec<Action>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Action {
+        kind: String,
+        text: Option<String>,
+    }
+
+    static SOURCE: std::sync::OnceLock<Option<Source>> = std::sync::OnceLock::new();
+    let source = SOURCE.get_or_init(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../tools/content-schema/encounter-authoring/samples/zalamon/encounter.json"
+        ))
+        .ok()
+    });
+    let Some(text) = source
+        .as_ref()
+        .and_then(|source| source.rules.get(transition))
+        .and_then(|rule| rule.actions.iter().find(|action| action.kind == "say"))
+        .and_then(|action| action.text.as_deref())
+    else {
+        return;
+    };
+    let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+        cells.index()
+    else {
+        return;
+    };
+    if let Some(speech) =
+        crate::map::facts::MovementSpeech::capture_monster(runtime, speaker, 36, text)
+    {
+        index.map().facts.emit_movement_speech(speech);
+    }
 }
 
 impl Fight {
@@ -362,6 +412,9 @@ impl Registry {
         key: u64,
     ) -> Result<std::sync::MutexGuard<'a, Vec<ActivePhase>>, CarrierError> {
         let mut active = self.active.lock().map_err(|_| CarrierError::PlanConflict)?;
+        active.retain(|phase| {
+            !matches!(phase.fight, Fight::BossForms { .. }) || phase.fight.is_current(runtime)
+        });
         if active.len() >= MAX_ENCOUNTERS
             || active
                 .iter()
@@ -373,6 +426,28 @@ impl Registry {
             .try_reserve(1)
             .map_err(|_| CarrierError::AllocationFailed)?;
         Ok(active)
+    }
+
+    pub(super) fn retire_group_forms(&self, runtime: &mut ChannelRuntimeV1, key: u64) -> bool {
+        let Ok(mut phases) = self.active.lock() else {
+            return false;
+        };
+        let Some(index) = phases
+            .iter()
+            .position(|p| p.key == key && matches!(p.fight, Fight::BossForms { .. }))
+        else {
+            return true;
+        };
+        if let Fight::BossForms {
+            actor: Some(actor), ..
+        } = phases[index].fight
+            && runtime.contains_live_creature(actor)
+            && runtime.remove_encounter_actor(actor).is_err()
+        {
+            return false;
+        }
+        phases.remove(index);
+        true
     }
 
     pub(super) fn has_passive_actor(&self, actor: ExactActorRef) -> bool {
@@ -396,25 +471,27 @@ impl Registry {
             if let Fight::BossForms {
                 actor: current,
                 next,
+                completed,
             } = &mut phase.fight
             {
                 let Ok((_, at)) = runtime.borrow_combat_death().projected_death(actor) else {
                     continue;
                 };
                 *current = None;
-                if !super::quest_callbacks::room_contains(&phase.room, at)
-                    || !placement(&phase.cells, runtime, at)
-                {
-                    continue;
-                }
                 let Some(form) = phase
                     .room
                     .group_lease
                     .as_ref()
                     .and_then(|group| group.boss_forms.get(*next))
                 else {
+                    completed.store(true, std::sync::atomic::Ordering::Relaxed);
                     continue;
                 };
+                if !super::quest_callbacks::room_contains(&phase.room, at)
+                    || !placement(&phase.cells, runtime, at)
+                {
+                    continue;
+                }
                 if let Ok(policy) = runtime.companion_policy(form)
                     && let Ok(spawned) = runtime.commit_quest_creature_spawn(&[(
                         form.as_str(),
@@ -424,6 +501,9 @@ impl Registry {
                 {
                     *current = spawned.first().copied();
                     *next += 1;
+                    if let Some(speaker) = *current {
+                        payback_form_speech(runtime, &phase.cells, speaker, *next - 2);
+                    }
                 }
                 continue;
             }
@@ -818,6 +898,7 @@ pub(super) fn bind(
             fight: Fight::BossForms {
                 actor: Some(actor),
                 next: 1,
+                completed: Default::default(),
             },
             room: encounter.clone(),
             participants: players.to_vec(),
@@ -1211,6 +1292,15 @@ pub(super) fn placement(
 }
 
 impl ActivePhase {
+    pub(super) fn boss_forms_completion(
+        &self,
+    ) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        match &self.fight {
+            Fight::BossForms { completed, .. } => Some(completed.clone()),
+            _ => None,
+        }
+    }
+
     fn retire_abandoned_arbaziloth(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
@@ -1299,6 +1389,9 @@ impl ActivePhase {
             return cradle::facts(&self.cells)
                 .and_then(|map| fight.clear_terrain(map, self.key))
                 .is_ok();
+        }
+        if let Fight::Timed(fight) = &mut self.fight {
+            return fight.clear_catcher(&self.cells);
         }
         self.clear_fire()
     }

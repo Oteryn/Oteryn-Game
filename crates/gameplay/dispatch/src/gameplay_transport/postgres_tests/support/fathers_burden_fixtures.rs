@@ -178,7 +178,7 @@ async fn claim_material(
     let corpse_cell = Position {
         x: u16::try_from(position.x)?,
         y: u16::try_from(position.y)?,
-        floor: i8::try_from(position.floor)?,
+        floor: -i8::try_from(position.floor)?,
     };
     super::questpc7_goblin_fixtures::stalker_death(owner, admitted, creature, corpse_cell, command)
         .await?;

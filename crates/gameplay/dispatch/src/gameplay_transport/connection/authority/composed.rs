@@ -1536,6 +1536,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         if let Some(outcome) = self
+            .use_dream_catcher(actor, command, &intent, source, visible_target)
+            .await
+        {
+            return Ok(Some(outcome));
+        }
+        if let Some(outcome) = self
             .use_bundle_dropdown(
                 actor,
                 command,

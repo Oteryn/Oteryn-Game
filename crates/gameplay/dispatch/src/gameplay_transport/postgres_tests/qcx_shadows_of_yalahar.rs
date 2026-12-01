@@ -64,20 +64,66 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
         .await
         .map_err(debug)?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
-    let (controller, pin) =
+    let (controller, activated) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
-    let deps = Dependencies::with_content_and_capacity(
-        pin.into_channel_pin(),
-        crate::content::qualify_native_entry_room(world).map_err(debug)?,
+    let generation = controller.active().ok_or("active generation")?;
+    let native = generation.native_gameplay().ok_or("native profiles")?;
+    let source = through_disassembly
+        .then(|| super::qc_pinned_world::world_near(native, &[]))
+        .transpose()?;
+    let (pin, room) = if let Some(source) = &source {
+        let start = source.start();
+        let start = crate::content::NativeEntryStart {
+            x: i32::from(start.x),
+            y: i32::from(start.y),
+            floor: -i16::from(start.floor),
+        };
+        let frame = source.frame_binding_digest(world);
+        let map = source.map_revision_digest();
+        let cells = source
+            .movement_cells(activated.qualified_room().movement_cells())
+            .map_err(debug)?;
+        let room = activated
+            .qualified_room()
+            .bundle_view(cells, frame, map, start)
+            .ok_or("bundle room")?;
+        let pin = crate::content::channel_content_pin::ChannelContentPin::from_activation(
+            world,
+            1,
+            generation.identity().server_artifact_digest(),
+            generation.identity().client_artifact_digest(),
+            frame,
+            map,
+            (start.x, start.y, start.floor),
+        );
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice())
+            .bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice())
+            .bind(frame.as_slice()).execute(&h.pool).await?;
+        (pin, room)
+    } else {
+        (
+            activated.into_channel_pin(),
+            crate::content::qualify_native_entry_room(world).map_err(debug)?,
+        )
+    };
+    let mut deps = Dependencies::with_content_and_capacity(
+        pin,
+        room,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
         7,
     )?;
+    if through_disassembly {
+        deps.combat_room = Some(deps.room.clone());
+    }
     deps.runtime
         .lock()
         .await
         .initialize_first_entry_position(deps.actor)
         .map_err(debug)?;
-    let generation = controller.active().ok_or("active generation")?;
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     owner.quest_catalogue = Some(Arc::new(
@@ -87,6 +133,12 @@ async fn exercise(h: &Harness, through_disassembly: bool) -> TestResult {
             .clone(),
     ));
     let mut admitted = deps.admitted;
+    if through_disassembly {
+        admitted.first_entry = super::FirstEntryOutcome::Positioned;
+        owner.admit_progression_session(&mut admitted).await;
+        deps.initialize(&owner).await;
+    }
+    owner.admit_premium(id(40), admitted.game_session_id);
     owner
         .refresh_quest_session(admitted.game_session_id, true)
         .await;

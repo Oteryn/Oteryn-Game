@@ -330,7 +330,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             original_use: None,
             command: last.command,
             request: last.request.clone(),
-            opening: None,
+            projection: None,
         };
         let Ok(Some(mut attempt)) = self
             .states

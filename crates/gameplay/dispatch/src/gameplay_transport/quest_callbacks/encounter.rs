@@ -72,6 +72,7 @@ struct VisitRecovery {
 impl EncounterVisit {
     pub(super) fn next_due_us(&self) -> Option<u64> {
         self.deadline
+            .or_else(|| self.lease.as_ref().map(|lease| lease.deadline))
     }
 
     pub(super) fn recovery_due_us(&self) -> Option<u64> {
@@ -82,18 +83,22 @@ impl EncounterVisit {
     }
 }
 
-#[derive(Clone, Copy)]
 struct RoomLease {
     source: u64,
     deadline: u64,
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     content: [u8; 32],
+    completion: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl EncounterVisit {
     fn active(&self, runtime: &ChannelRuntimeV1, now: u64) -> bool {
-        if let Some(lease) = self.lease {
-            return now < lease.deadline
+        if let Some(lease) = &self.lease {
+            return !lease
+                .completion
+                .as_ref()
+                .is_some_and(|done| done.load(std::sync::atomic::Ordering::Relaxed))
+                && now < lease.deadline
                 && lease.scope == runtime.encounter_owner_scope()
                 && lease.content == runtime.content_pin().server_artifact_digest();
         }
@@ -420,7 +425,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         position: MovementLocalPosition,
     ) -> bool {
-        if self.states.grizzly_boss.has_pending(session) {
+        if self.states.grizzly_boss.has_pending(session)
+            || self.states.loop_ground.has_pending_arrival(session)
+        {
             return true;
         }
         let callbacks = &self.states.quest_callbacks;
@@ -459,6 +466,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         visits.retain_mut(|visit| {
+            if let Some(lease) = &visit.lease {
+                if visit.active(runtime, now) {
+                    return true;
+                }
+                if lease.scope != runtime.encounter_owner_scope()
+                    || lease.content != runtime.content_pin().server_artifact_digest()
+                    || lease
+                        .completion
+                        .as_ref()
+                        .is_some_and(|done| done.load(std::sync::atomic::Ordering::Relaxed))
+                {
+                    return false;
+                }
+                if visit.deadline.is_some_and(|retry| now < retry) {
+                    return true;
+                }
+                let retired = states
+                    .encounter_phases
+                    .retire_group_forms(runtime, lease.source);
+                visit.creatures.retain(|&actor| {
+                    runtime.contains_live_creature(actor)
+                        && runtime.remove_encounter_actor(actor).is_err()
+                });
+                let retry = !retired || !visit.creatures.is_empty();
+                visit.deadline = retry.then(|| now.saturating_add(100_000));
+                return retry;
+            }
             let Some((timeout, deadline)) = visit.room.visit_timeout.zip(visit.deadline) else {
                 return true;
             };
@@ -469,7 +503,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return false;
             };
             let occupant = runtime.read_actor_position(actor).ok().filter(|expected| {
-                runtime.bound_attacker_lease(actor, session).is_ok()
+                runtime
+                    .present_player_lease(actor)
+                    .is_ok_and(|(held, _)| held == session)
                     && room_contains(&visit.room, expected.position())
             });
             if let Some(expected) = occupant {
@@ -477,19 +513,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return true;
                 }
                 let doors = crate::map::floor::BundleDoors(&map.facts);
-                let moved = crate::map::floor::prepare_quest_callback_teleport_facing(
+                let moved = crate::map::floor::prepare_quest_encounter_ejection(
                     runtime,
                     self.movement_cells(),
                     actor,
                     session,
                     expected,
                     local(timeout.exit),
-                    false,
                     &doors,
-                    None,
                 )
                 .ok()
-                .and_then(|proof| runtime.commit_source_step(proof).ok());
+                .and_then(|proof| runtime.commit_quest_relocation(vec![proof], || true).ok());
                 let Some(snapshot) = moved else {
                     visit.deadline = Some(now.saturating_add(100_000));
                     return true;
@@ -499,7 +533,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     states,
                     map,
                     vec![(actor, session, expected)],
-                    vec![snapshot],
+                    snapshot,
                 );
             }
             visit.creatures.retain(|actor| {
@@ -567,7 +601,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if visits.iter().any(|visit| {
             visit.active(runtime, now)
-                && (visit.lease.is_some_and(|lease| lease.source == key)
+                && (visit
+                    .lease
+                    .as_ref()
+                    .is_some_and(|lease| lease.source == key)
                     || encounter.overlaps_room(&visit.room))
         }) {
             return UseDisposition::Occupied;
@@ -987,11 +1024,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Rejected;
         };
         let group = encounter.group_lease.as_ref();
-        let lease = group.map(|group| RoomLease {
+        let mut lease = group.map(|group| RoomLease {
             source: key,
             deadline: now.saturating_add(u64::from(group.duration_ms) * 1000),
             scope: runtime.encounter_owner_scope(),
             content: runtime.content_pin().server_artifact_digest(),
+            completion: None,
         });
         let has_phase = encounter.phase.is_some()
             || encounter.sequence.is_some()
@@ -1426,7 +1464,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut visits = if phases.is_none() && !monsters.is_empty() {
+        let mut visits = if (phases.is_none() || lease.is_some()) && !monsters.is_empty() {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
@@ -1541,6 +1579,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             capture.publish_encounter(prepared, roster);
         }
         if let (Some(phases), Some(phase)) = (&mut phases, phase) {
+            if let Some(lease) = &mut lease {
+                lease.completion = phase.boss_forms_completion();
+            }
             phases.push(phase);
         }
         drop(phases);

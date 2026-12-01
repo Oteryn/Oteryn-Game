@@ -14,7 +14,7 @@ fn faceless_bane_lever_spawns_protected_boss_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario("faceless-bane")
+    scenario("faceless-bane", false)
 }
 
 #[test]
@@ -22,18 +22,31 @@ fn nightmare_beast_lever_ejects_expired_curse_holder_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    scenario("the-nightmare-beast")
+    scenario("the-nightmare-beast", false)
 }
 
 fn local(pos: Position) -> MovementLocalPosition {
     MovementLocalPosition { x: i32::from(pos.x), y: i32::from(pos.y), floor: -i16::from(pos.floor) }
 }
 
-fn scenario(name: &'static str) -> TestResult {
+#[test]
+fn nightmare_beast_pole_creates_a_catcher_before_any_curse_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario("the-nightmare-beast", true)
+}
+
+fn scenario(name: &'static str, use_pole: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
         run(async |admin| {
             let h = Harness::create_with_admission_seed(admin, "q115_dream_courts", false, false).await?;
             let fresh = prepare_current_session(&h).await?;
+            if use_pole {
+                h.seed_pvp_target().await?;
+                super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&h)
+                    .await?;
+            }
             let mut deps = Dependencies::new()?;
             let (controller, activated) =
                 super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -114,21 +127,251 @@ fn scenario(name: &'static str) -> TestResult {
                     runtime.commit_quest_relocation(vec![proof], || true).map_err(debug)?;
                 }
             }
+            let peer = if use_pole {
+                let actor = super::appearance_change_postgres_fixtures::observer_visibility_tests::initialize(&deps, &owner).await?;
+                let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+                let fence = owner
+                    .current_quest_fence(session)
+                    .await
+                    .map_err(debug)?
+                    .ok_or("peer item fence")?
+                    .item_fence();
+                Some((actor, session, fence))
+            } else {
+                None
+            };
+            if !use_pole {
             let key = oteryn_world_bundle::bundle::placement_key(at.floor, at.x, at.y, selector.ordinal)
                 .ok_or("lever placement")?;
-            let mut placement = world.base().digest().to_vec();
-            placement.extend_from_slice(&key.to_be_bytes());
-            let outcome = owner.use_object(deps.actor, UseCommand {
-                game_session_id: admitted.game_session_id, command_id: 1,
-                item_fence: admitted.item_fence,
-            }, WorldObjectTarget { placement, expected_revision: 0 }).await;
-            assert_eq!(outcome.disposition, UseDisposition::Committed);
-            let paid: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM game_source_boss_admissions WHERE octet_length(party)=16",
-            ).fetch_one(&h.pool).await?;
-            assert_eq!(paid, 1);
-
-            {
+                let mut placement = world.base().digest().to_vec();
+                placement.extend_from_slice(&key.to_be_bytes());
+                let outcome = owner
+                    .use_object(
+                        deps.actor,
+                        UseCommand {
+                            game_session_id: admitted.game_session_id,
+                            command_id: 1,
+                            item_fence: admitted.item_fence,
+                        },
+                        WorldObjectTarget {
+                            placement,
+                            expected_revision: 0,
+                        },
+                    )
+                    .await;
+                assert_eq!(outcome.disposition, UseDisposition::Committed);
+                let paid: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_source_boss_admissions WHERE octet_length(party)=$1",
+                )
+                .bind(if peer.is_some() { 32_i32 } else { 16 })
+                .fetch_one(&h.pool)
+                .await?;
+                assert_eq!(paid, 1);
+            }
+            if let Some((peer_actor, peer_session, peer_fence)) = peer {
+                let TimedMechanic::Curse {
+                    pole,
+                    pole_reuse_ms,
+                    cast_interval_ms,
+                    ..
+                } = &config.mechanic
+                else {
+                    return Err("Nightmare Beast curse pole".into());
+                };
+                let spawn = Position {
+                    y: pole.position.y + 1,
+                    ..pole.position
+                };
+                move_player(&owner, deps.actor, admitted.game_session_id, pole.position).await?;
+                move_player(&owner, peer_actor, peer_session, spawn).await?;
+                // This case begins with the native encounter already admitted.
+                // Both pole USE and the player-targeted Item USE use the real world owners.
+                {
+                    let mut runtime = owner.runtime.lock().await;
+                    let states = owner.states.spell_states.lock().await;
+                    let boss = room.monsters.first().ok_or("Nightmare Beast")?;
+                    let health = runtime
+                        .companion_policy(&boss.creature)
+                        .map_err(debug)?
+                        .maximum_health;
+                    let actors = runtime
+                        .commit_quest_creature_spawn(&[(
+                            boss.creature.as_str(),
+                            health,
+                            local(boss.position),
+                        )])
+                        .map_err(debug)?;
+                    let phase = crate::gameplay_transport::encounter_phases::bind(
+                        &mut runtime,
+                        room,
+                        &callback.key,
+                        1,
+                        &actors,
+                        &[
+                            (deps.actor, admitted.game_session_id),
+                            (peer_actor, peer_session),
+                        ],
+                        Vec::new(),
+                        None,
+                        cells.clone(),
+                        owner.owner_now().get(),
+                    )
+                    .map_err(debug)?;
+                    states
+                        .encounter_phases
+                        .active
+                        .lock()
+                        .map_err(debug)?
+                        .push(phase);
+                }
+                owner.clock_origin -= std::time::Duration::from_secs(2);
+                let key = oteryn_world_bundle::bundle::placement_key(
+                    pole.position.floor,
+                    pole.position.x,
+                    pole.position.y,
+                    pole.ordinal,
+                )
+                .ok_or("curse pole placement")?;
+                let mut placement = world.base().digest().to_vec();
+                placement.extend_from_slice(&key.to_be_bytes());
+                let result = owner
+                    .use_object(
+                        deps.actor,
+                        UseCommand {
+                            game_session_id: admitted.game_session_id,
+                            command_id: 2,
+                            item_fence: admitted.item_fence,
+                        },
+                        WorldObjectTarget {
+                            placement,
+                            expected_revision: 0,
+                        },
+                    )
+                    .await;
+                assert_eq!(
+                    result.disposition,
+                    UseDisposition::Committed,
+                    "pole USE creates a Dream Catcher before anybody is cursed"
+                );
+                use crate::gameplay_transport::item_view::{ItemKey, SessionItemView};
+                use crate::map::view::EntrySource;
+                use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget};
+                let map = owner.bundle_map().ok_or("curse map")?;
+                let reference = native
+                    .item_index()
+                    .and_then(|index| {
+                        index.definition_ref("Item", "oteryn:item.tibia.i29276", "definition-r1")
+                    })
+                    .ok_or("Dream Catcher definition")?;
+                let (_, catcher) = map
+                    .facts
+                    .movement_item_entries()
+                    .into_iter()
+                    .find(|(_, entry)| {
+                        entry.facts.definition
+                            == oteryn_protocol_oteryn::world_map::MapDefinition::Item(reference)
+                    })
+                    .ok_or("published Dream Catcher")?;
+                let EntrySource::Added(catcher) = catcher.source else {
+                    return Err("Dream Catcher handle source".into());
+                };
+                let item = ItemKey::MapAdded(catcher.get());
+                let mut view = SessionItemView::resume(Default::default()).with_map_view();
+                let handle = view
+                    .map_view(&[item], |table| Ok(table.handle(&item)))
+                    .map_err(debug)?
+                    .ok_or("issued Dream Catcher handle")?;
+                let cast = owner.owner_now().get() + u64::from(*cast_interval_ms) * 1_000;
+                owner
+                    .states
+                    .test_owner_time
+                    .store(cast, std::sync::atomic::Ordering::Relaxed);
+                let cursed = {
+                    let mut runtime = owner.runtime.lock().await;
+                    let states = owner.states.spell_states.lock().await;
+                    crate::gameplay_transport::encounter_phases::tick(&mut runtime, &states, cast)
+                        .first()
+                        .map(|(session, _)| *session)
+                        .ok_or("initial cursed participant")?
+                };
+                let (recipient, donor, donor_session, donor_fence) = if cursed == peer_session {
+                    (
+                        peer_actor,
+                        deps.actor,
+                        admitted.game_session_id,
+                        admitted.item_fence,
+                    )
+                } else {
+                    (deps.actor, peer_actor, peer_session, Some(peer_fence))
+                };
+                let entity = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .visible_entities()
+                    .players
+                    .into_iter()
+                    .find(|player| player.actor == recipient)
+                    .ok_or("visible cursed target")?;
+                let used = owner
+                    .use_event_item(
+                        donor,
+                        UseCommand {
+                            game_session_id: donor_session,
+                            command_id: 3,
+                            item_fence: donor_fence,
+                        },
+                        UseIntent {
+                            target: UseTarget::Item(handle),
+                            use_with: Some(
+                                oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                                    identity: recipient.placement_identity(),
+                                    generation: entity.generation,
+                                },
+                            ),
+                            use_with_map_item: None,
+                            use_with_position: None,
+                        },
+                        view.resolve(handle),
+                        true,
+                    )
+                    .await
+                    .map_err(debug)?
+                    .ok_or("targeted Dream Catcher dispatch")?;
+                assert_eq!(used.disposition, UseDisposition::Committed);
+                use crate::map::view::MapFacts;
+                assert!(
+                    map.facts.movement_item(catcher.get()).is_none(),
+                    "transfer consumes the exact catcher"
+                );
+                let now = cast / 1000;
+                let runtime = owner.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                assert_eq!(
+                    states.encounter_phases.nightmare_curse_look(
+                        &runtime,
+                        donor,
+                        donor_session,
+                        now
+                    ),
+                    Some(235)
+                );
+                assert_eq!(
+                    states
+                        .encounter_phases
+                        .nightmare_curse_look(&runtime, recipient, cursed, now),
+                    None
+                );
+                drop(states);
+                drop(runtime);
+                map.facts
+                    .expire_movement_items(cast + u64::from(*pole_reuse_ms) * 1000);
+                assert_eq!(
+                    map.facts.object_revision(key),
+                    2,
+                    "pole resets after its authored interval"
+                );
+            } else {
                 let mut runtime = owner.runtime.lock().await;
                 let states = owner.states.spell_states.lock().await;
                 assert_eq!(runtime.read_actor_position(deps.actor).map_err(debug)?.position(), local(station.to));
@@ -162,4 +405,29 @@ fn scenario(name: &'static str) -> TestResult {
             Ok(())
         })
     })
+}
+
+async fn move_player(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    to: Position,
+) -> TestResult {
+    let map = owner.bundle_map().ok_or("room map")?;
+    let doors = crate::map::floor::BundleDoors(&map.facts);
+    let mut runtime = owner.runtime.lock().await;
+    let expected = runtime.read_actor_position(actor).map_err(debug)?;
+    let proof = crate::map::floor::prepare_quest_callback_teleport(
+        &runtime,
+        owner.movement_cells(),
+        actor,
+        session,
+        expected,
+        local(to),
+        false,
+        &doors,
+    )
+    .map_err(debug)?;
+    runtime.commit_source_step(proof).map_err(debug)?;
+    Ok(())
 }
