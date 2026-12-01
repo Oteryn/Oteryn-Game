@@ -15,7 +15,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_items::reward_bag::{reward_bag_conversion, reward_bag_draw};
 use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
+    CAPABILITY_RUNE_USE_V1, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
 
 #[test]
@@ -216,15 +216,22 @@ fn scenario(bag_key: &str, source_quantity: u32, output_count: usize, nested: bo
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        let with_rune_use = !nested && bag_key == "oteryn:item.tibia.i6506";
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),
             if nested {
                 &[4, 6, 11, 12, 14, 15, 18]
+            } else if with_rune_use {
+                &[4, 6, 11, 15, 18, CAPABILITY_RUNE_USE_V1]
             } else {
                 &[4, 6, 11, 15, 18]
             },
         )
         .ok_or("reward bag offer selectable")?;
+        assert_eq!(
+            admitted.continuity.selected_capabilities.contains(CAPABILITY_RUNE_USE_V1),
+            with_rune_use
+        );
 
         let bag_definition = crate::gameplay_transport::item_look::typed_definition(
             index,
