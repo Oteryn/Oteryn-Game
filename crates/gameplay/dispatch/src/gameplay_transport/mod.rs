@@ -96,6 +96,8 @@ mod guild_emblem;
 mod guild_war;
 mod highscores;
 mod hive_shared_kills;
+#[cfg(test)]
+mod holder_fifo_contract_tests;
 mod house_base_decorations;
 mod house_destroy;
 mod house_furnishing;

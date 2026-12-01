@@ -1661,6 +1661,17 @@ impl DurabilityRoot {
         self.ready_demand.store(true, Ordering::Release);
     }
 
+    /// Start one maintenance turn after a pass loses the only holder. The
+    /// root maintenance mutex coalesces this with foreground and node recovery.
+    /// A failed pass's deadline does not bound replacement of its connection.
+    fn recover_retired_holder(&self) {
+        self.request_ready();
+        let root = self.clone();
+        drop(self.spawn_on_runtime(async move {
+            let _ = root.maintain_ready_once_inner().await;
+        }));
+    }
+
     /// Observe a real ready holder before continuing a multi-pass owner operation.
     /// A completed pass can retire its holder while returning a valid result. Blind
     /// backoff cannot replenish that connection in an owner without a node pump.
@@ -2351,7 +2362,8 @@ impl IssuedSemanticPass {
                 self.owner.caller
             );
             self.holder.close_on_drop();
-            self.root.request_ready();
+            drop(self.holder);
+            self.root.recover_retired_holder();
             return result;
         }
 
@@ -2365,7 +2377,7 @@ impl IssuedSemanticPass {
                     "DURABILITY_PASS_RETIRED caller={} reason=closed",
                     self.owner.caller
                 );
-                self.root.request_ready();
+                self.root.recover_retired_holder();
                 result
             }
             PoolConnectionReturnDisposition::NoEvidence => {
@@ -2373,6 +2385,7 @@ impl IssuedSemanticPass {
                     "DURABILITY_PASS_RETIRED caller={} reason=no_evidence",
                     self.owner.caller
                 );
+                self.root.recover_retired_holder();
                 Err(DurabilityError::InvalidStoredState)
             }
         }

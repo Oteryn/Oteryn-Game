@@ -21,6 +21,40 @@ async fn ready_root(database_url: &str) -> Result<super::DurabilityRoot, Box<dyn
 }
 
 #[test]
+fn postgres_transaction_timeout_reestablishes_the_single_holder() -> TestResult {
+    run_postgres_test(async {
+        let (database, url) = migrated_database("holder_transaction_timeout").await?;
+        let root = ready_root(&url).await?;
+        let result = root.try_issue_semantic_pass()?.run(|holder, deadline| {
+            Box::pin(async move {
+                let mut tx = super::begin_semantic_transaction(holder, deadline).await?;
+                sqlx::query("SET LOCAL transaction_timeout = '100ms'")
+                    .execute(&mut *tx).await?;
+                sqlx::query("SELECT pg_sleep(1)").execute(&mut *tx).await?;
+                Ok(())
+            })
+        }).await;
+        assert!(matches!(
+            result,
+            Err(crate::durability::DurabilityError::Database(
+                crate::durability::SqlxFailureClass::RetryableStatement
+            ))
+        ), "expected PostgreSQL transaction termination, got {result:?}");
+        // Observe autonomous recovery without another checkout or readiness demand.
+        tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
+            while !root.is_ready() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await?;
+        let value: i32 = root.try_issue_semantic_pass()?.run(|holder, _| {
+            Box::pin(async move { Ok(sqlx::query_scalar("SELECT 1").fetch_one(&mut **holder).await?) })
+        }).await?;
+        assert_eq!(value, 1);
+        database.cleanup().await
+    })
+}
+
+#[test]
 fn foreground_admission_recovers_a_holder_retired_after_a_successful_pass() -> TestResult {
     run_postgres_test(async {
         let (database, url) = migrated_database("holder_foreground_retired").await?;

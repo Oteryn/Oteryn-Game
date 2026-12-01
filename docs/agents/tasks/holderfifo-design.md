@@ -22,8 +22,15 @@
    House `effects` invokes a required `spatial` refresh after dispatch.
    Appearance observation retries the refresh within one deadline, leaving
    the command and any emitted frames out of the retry. Periodic refreshes
-   keep their opportunistic behavior. SQL retains its own deadline error.
+   keep their opportunistic behavior. Initial join appearance uses a bounded
+   required observation inside the join deadline. SQL retains its own error.
+
+When a semantic pass retires its holder, `IssuedSemanticPass::return_result`
+schedules one maintenance turn on the root runtime. The maintenance mutex
+serializes replacement with node and foreground recovery. The failed pass
+returns its original outcome and replacement uses an independent deadline.
 
 Verify the House ACL lock conflict, kept-logout contention, field-step
 fence after a detached read, overlapping carried and equipped inspection,
-and the closed movement rejection schema.
+the closed movement rejection schema, autonomous root recovery after a
+transaction timeout, and initial join appearance when the holder returns.

@@ -7,6 +7,10 @@ use oteryn_protocol_oteryn::appearance as wire;
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
 use std::collections::BTreeMap;
 
+// Leave time in the join window to assemble and transmit the snapshot, or
+// fall back to deferred appearance if checkout stays busy.
+const JOIN_APPEARANCE_WINDOW: std::time::Duration = std::time::Duration::from_secs(3);
+
 fn note_none<T>(value: Option<T>, class: &'static str) -> Option<T> {
     if value.is_none() {
         crate::gameplay_transport::operator_event(&format!(
@@ -165,15 +169,21 @@ impl SessionAppearance {
             self.select_hirelings(channel);
             let mut players = self.players(&snapshot.entities);
             use super::super::appearance_change::observation::ObservationError;
-            let projected = authority
-                .appearance_observation_projected_result(
-                    actor,
-                    admitted.game_session_id,
-                    self.empty_outfit,
-                    players.clone(),
-                    crate::durability::holder_deadline().is_some(),
-                )
-                .await;
+            let projected = authority.appearance_observation_projected_result(
+                actor,
+                admitted.game_session_id,
+                self.empty_outfit,
+                players.clone(),
+                false,
+            );
+            let projected = match crate::durability::holder_deadline() {
+                Some(deadline) => {
+                    let appearance_deadline =
+                        deadline.min(tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW);
+                    crate::durability::with_holder_deadline(appearance_deadline, projected).await
+                }
+                None => projected.await,
+            };
             let observation = note_none(
                 match projected {
                     Ok(observation) => Some(observation),
