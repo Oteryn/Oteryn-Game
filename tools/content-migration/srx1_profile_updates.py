@@ -224,8 +224,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         for row in enriched["records"]
         if original.get(row["production_definition"]["production_key"]) != row
     ]
-    if not updates or len(updates) > 128:
-        raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
+    add_sacred_antler_profile(root, updates, order)
     # Ground-only decoration records can omit unknown field conditions.
     # Keep the separate source records used by exact policy witnesses intact.
     decoration_keys = {
@@ -259,10 +258,13 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     if len(base) > MAX_ITEM_PROFILES:
         raise ValueError("SRX1_ITEM_PROVIDER_SIZE")
     generated[profile_path] = base
+    updates = with_condition_ring_updates(root, original_document, updates, order)
+    if not updates or len(updates) > 128:
+        raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     document = {
         "schema": "OTERYN_NATIVE_ITEM_UPDATES/v1",
         "base_sha256": hashlib.sha256(base).hexdigest(),
-        "records": with_condition_ring_updates(root, original_document, updates, order),
+        "records": updates,
     }
 
     def encode_updates():
@@ -300,45 +302,64 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     generated[manifest_path] = canonical(manifest)
 
 
+def add_sacred_antler_profile(root, records, order):
+    from qengine_reward_item_profiles import capture
+
+    # Crystal 201189f8 data/items/items.xml:43832–43836 and the pinned client facts.
+    (profile,) = capture(root, {22009})["records"]
+    if profile["admission"]["stack_class"] != "NonStackable":
+        raise ValueError("Sacred Antler Talisman must be nonstackable")
+    omit_unknown_attributes(profile)
+    key = profile["production_definition"]["production_key"]
+    existing = [row for row in records if row["production_definition"]["production_key"] == key]
+    if existing:
+        if existing != [profile]:
+            raise ValueError("conflicting Sacred Antler Talisman update")
+    else:
+        records.append(profile)
+        records.sort(key=order)
+
+
 if __name__ == "__main__":
-    # Scoped refresh for ring-only changes against the existing profile supplement.
     import argparse
     from pathlib import Path
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from import_spell_families import canonical_bytes
+    from register_spell_families import NATIVE_MANIFEST, provider_order
 
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
     mode.add_argument("--write-rings", action="store_true")
     mode.add_argument("--check-rings", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    manifest_path = root / "content/spells.manifest.json"
-    manifest = json.loads(manifest_path.read_bytes())
     update_path = root / PATH
-    base_bytes = (root / "content" / manifest["item_profiles"]["path"]).read_bytes()
+    manifest_path = root / NATIVE_MANIFEST
     current = update_path.read_bytes()
     updates = json.loads(current)
-    if hashlib.sha256(base_bytes).hexdigest() != updates["base_sha256"]:
-        raise ValueError("SRX1_ITEM_UPDATE_BASE")
-    if hashlib.sha256(current).hexdigest() != manifest["item_profile_updates"]["sha256"]:
-        raise ValueError("SRX1_ITEM_UPDATE_PIN")
-
-    def order(row):
-        number = int(row["production_definition"]["production_key"].rsplit(".i", 1)[1])
-        return number == 40450, number
-
-    def canonical(value):
-        return (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
-
-    updates["records"] = with_condition_ring_updates(
-        root, json.loads(base_bytes), updates["records"], order
-    )
-    data = canonical(updates)
+    manifest = json.loads(manifest_path.read_bytes())
+    if updates["base_sha256"] != manifest["item_profiles"]["sha256"]:
+        raise ValueError("Item updates do not bind the current provider")
+    if args.write_rings or args.check_rings:
+        base_bytes = (root / "content" / manifest["item_profiles"]["path"]).read_bytes()
+        if hashlib.sha256(base_bytes).hexdigest() != updates["base_sha256"]:
+            raise ValueError("SRX1_ITEM_UPDATE_BASE")
+        if hashlib.sha256(current).hexdigest() != manifest["item_profile_updates"]["sha256"]:
+            raise ValueError("SRX1_ITEM_UPDATE_PIN")
+        updates["records"] = with_condition_ring_updates(
+            root, json.loads(base_bytes), updates["records"], provider_order
+        )
+    else:
+        add_sacred_antler_profile(root, updates["records"], provider_order)
+    data = canonical_bytes(updates)
     if len(data) > 200_000 or len(updates["records"]) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
-    if args.write_rings:
-        manifest["item_profile_updates"]["sha256"] = hashlib.sha256(data).hexdigest()
-        update_path.write_bytes(data)
-        manifest_path.write_bytes(canonical(manifest))
-    elif data != current:
-        raise SystemExit("Condition ring profiles need regeneration")
-    print("Condition ring profiles and manifest pin verified")
+    manifest["item_profile_updates"]["sha256"] = hashlib.sha256(data).hexdigest()
+    for path, expected in ((update_path, data), (manifest_path, canonical_bytes(manifest))):
+        if args.check or args.check_rings:
+            if path.read_bytes() != expected:
+                raise SystemExit(f"stale SRX1 Item updates: {path}")
+        else:
+            path.write_bytes(expected)

@@ -39,7 +39,7 @@
     "Service.Trade": 326,
     "Service.Travel": 57,
     "StarterKit": 1,
-    "item_conversion": 130
+    "item_conversion": 131
   },
   "item_authoring_counts": {
     "authoring": 1153,
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 10769,
+          "record_count": 10770,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "42a917be80b870d490ec74ee34ed9ca7da1450b27e060b34d15cf5a33b69e306"
+          "sha256": "8125160758063e25d5fb13363f929a45348a5f1ca76023a4d0d1abea39070600"
         },
         {
           "creates_canonical_identities": false,

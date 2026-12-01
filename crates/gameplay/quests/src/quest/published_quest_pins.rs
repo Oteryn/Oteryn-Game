@@ -28,6 +28,12 @@ const PUBLISHED_GRAVE_DANGER_LIVE: DefinitionHash =
 
 const HERO_OF_RATHLETON_PRE_NPC: DefinitionHash =
     hash(b"cab96523f101dda9dea22ea0b0c6b3a88054c5c5f71949e5f93f205fac1495f6");
+const HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION: DefinitionHash =
+    hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38");
+const HERO_OF_RATHLETON_WITH_CORRECT_REWARD: DefinitionHash =
+    hash(b"29ad7080dc98161483e8a68130dfc5b3ca8178e4f5ec3b631f87d5d584fb1414");
+const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
+    hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
 
 const TROLL_SABOTAGE_PRE_NPC: DefinitionHash =
     hash(b"f20fac3b939f0dbc0553079fd2894eb82c2e098e82944370cfecf0c150c49d96");
@@ -506,6 +512,11 @@ const NEW_FRONTIER_NATIVE_PREDECESSORS: GameplayPredecessors = (
 // These definitions changed gameplay. Preserve their exact saved pins and keep the
 // new rules bound to the new hash. Existing absent-track defaults did not change.
 const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
+        &[HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION],
+    ),
     // Current main at e2750951e and the exact restored World route successors.
     (
         "oteryn:quest.authored.magic_sword_quest",
@@ -1090,6 +1101,11 @@ const SOURCE_ROUTE_PREDECESSORS: &[(&str, DefinitionHash)] = &[
         "oteryn:quest.spike_task",
         hash(b"faa7ff22960c832126327a8d5f696fc32298fe8352d67e0cc6969dd5b6c1cc56"),
     ),
+    // Main afb49efefe2978a8 before the skull journey added new transitions.
+    (
+        "oteryn:quest.unnatural_selection_quest",
+        hash(b"6143e0af775791216c91763ca6ad944051c5000aa610ebd1a30b9d2c0d99e7c1"),
+    ),
 ];
 
 const BIGFOOT: &str = "oteryn:quest.bigfoot_s_burden_quest";
@@ -1189,7 +1205,7 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.hero_of_rathleton_quest",
         HERO_OF_RATHLETON_PRE_NPC,
-        hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
+        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
     ),
     (
         "oteryn:quest.mad_mage_room_quest",
@@ -1305,7 +1321,7 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
         "oteryn:quest.outfit_and_addon_quests",
         hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
-        hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831"),
+        OUTFITS_BEFORE_SHAMAN_ADDONS,
     ),
     (
         "oteryn:quest.the_ape_city_quest",
@@ -1415,8 +1431,16 @@ fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionH
         || is_content_train_successor(quest, current, active)
 }
 
-// Canonical loader output for the stable Farmine topic and its prior routes.
+// Exact successors and predecessors captured with quest_definition_hashes.
 const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash])] = &[
+    // Temporal Tides before and after the two lion-statue Uses (dc87a3518).
+    (
+        "oteryn:quest.25_years_of_tibia_quest",
+        hash(b"62e672254ec06c84abe3dcff27345a1e760ec4db6d623054e6c6d264ab13fc42"),
+        &[hash(
+            b"b3c9c00ad772fce24335d2ce5574b2bb7c80721921c575c49657370acf499800",
+        )],
+    ),
     (
         "oteryn:quest.forgotten_knowledge_quest",
         FORGOTTEN_KNOWLEDGE_PREMIUM,
@@ -1455,8 +1479,8 @@ const NPC_SNAPSHOT_PREDECESSORS: &[(&str, DefinitionHash, DefinitionHash, Defini
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",
-        hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
-        hash(b"cab96523f101dda9dea22ea0b0c6b3a88054c5c5f71949e5f93f205fac1495f6"),
+        HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
+        HERO_OF_RATHLETON_PRE_NPC,
         hash(b"aec1fbb66d6cbb19a6d3d9fa5c3a51999d1f159c8d1cee8d427ad3075adea0a5"),
     ),
     (
@@ -1479,10 +1503,10 @@ fn retain_npc_snapshot_predecessors(catalogue: &mut QuestStateCatalogue) {
                 .map(|track| (track.key.clone(), track.initial))
                 .collect(),
             "oteryn:quest.hero_of_rathleton_quest" => {
-                let revised =
-                    hash(b"ff35b12cadbb49906f18eb3bc278667569849055d3a1ae1ad753720b86fcd025");
-                let Some(defaults) = super::npc_rules::legacy_defaults(catalogue, quest, &saved)
-                    .or_else(|| super::npc_rules::legacy_defaults(catalogue, quest, &revised))
+                let Some(defaults) = super::npc_rules::legacy_definition_hash(catalogue, quest)
+                    .and_then(|latest| {
+                        super::npc_rules::legacy_defaults(catalogue, quest, &latest)
+                    })
                 else {
                     continue;
                 };
@@ -2006,10 +2030,7 @@ mod tests {
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
         let catalogue = loaded.catalogue();
         let quest = "oteryn:quest.hero_of_rathleton_quest";
-        assert_eq!(
-            npc_rules::legacy_definition_hash(catalogue, quest),
-            Some(HERO_OF_RATHLETON_PRE_NPC)
-        );
+        let pre_npc = npc_rules::legacy_definition_hash(catalogue, quest).ok_or(quest)?;
         let expected = [
             ("chosen-source/hero_of_rathleton_quest/s1", 0),
             ("chosen-source/hero_of_rathleton_quest/s1/visited/entry", 0),
@@ -2025,10 +2046,12 @@ mod tests {
         .into_iter()
         .map(|(track, value)| (format!("oteryn:quest-progress/{track}"), value))
         .collect();
-        assert_eq!(
-            npc_rules::legacy_defaults(catalogue, quest, &HERO_OF_RATHLETON_PRE_NPC),
-            Some(&expected)
-        );
+        for pin in [pre_npc, HERO_OF_RATHLETON_PRE_NPC] {
+            assert_eq!(
+                npc_rules::legacy_defaults(catalogue, quest, &pin),
+                Some(&expected)
+            );
+        }
         Ok(())
     }
 
@@ -2331,4 +2354,30 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn corrected_rewards_accept_published_character_progress() -> Result<(), String> {
+    let state = super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = state.catalogue();
+    let hero = "oteryn:quest.hero_of_rathleton_quest";
+    assert_eq!(
+        catalogue.definition_hash(hero),
+        Some(HERO_OF_RATHLETON_WITH_CORRECT_REWARD)
+    );
+    assert_eq!(
+        super::npc_rules::legacy_defaults(
+            catalogue,
+            hero,
+            &HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION,
+        ),
+        Some(&Default::default())
+    );
+    assert_eq!(
+        catalogue.definition_hash("oteryn:quest.outfit_and_addon_quests"),
+        Some(OUTFITS_BEFORE_SHAMAN_ADDONS)
+    );
+    Ok(())
 }

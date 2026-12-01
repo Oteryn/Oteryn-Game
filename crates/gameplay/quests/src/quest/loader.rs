@@ -1302,6 +1302,9 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/step-in-transitions.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
+            ),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
             include_str!("../../../../../content/quests/world-callbacks/wrath-city.json"),
         ];

@@ -97,11 +97,10 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider contains 10,769 records. Train 8 adds Item IDs 12519, 12547,
-/// 12550, 14143, 17858, 19136, 21439, 23526, 23527, 23530, 23532, 31576 and 39548.
-/// The Item supplement adds five identities and the starter loadout adds ten.
-/// All providers remain subject to the byte bound.
-const MAX_ITEM_RECORDS: usize = 10_784;
+/// The base provider has 10,770 records, including Crystal's Unnatural Selection
+/// skull (10159). SRX1 adds six identities and the starter loadout adds ten.
+/// The composed section also has to fit MAX_ITEM_PROFILES.
+const MAX_ITEM_RECORDS: usize = 10_786;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -3436,6 +3435,45 @@ mod tests {
     }
 
     #[test]
+    fn imbuement_policy_admits_green_backpack() -> Result<(), ContentError> {
+        use super::super::{
+            ReferenceImbuementAllowance, ReferenceImbuementFamily, ReferenceImbuementTier,
+            ReferenceItemField as Field,
+        };
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let supplied =
+            NativeGameplayInput::from_manifest(&root.join("content/spells.manifest.json"))?;
+        let world = test_source(1)?.world_id;
+        let (controller, _) = try_activate_input(world, &supplied)
+            .map_err(|_| invalid("green backpack imbuement activation"))?;
+        let generation = controller
+            .active()
+            .ok_or_else(|| invalid("active content"))?;
+        let native = generation
+            .native_gameplay()
+            .ok_or_else(|| invalid("native content"))?;
+        let policy = native
+            .item_policy("oteryn:item.tibia.i2865", "definition-r1")
+            .ok_or_else(|| invalid("green backpack policy"))?;
+        let record = policy.record();
+        assert!(record.admission.materializable);
+        let Field::Known(profile) = &record.semantics.imbuement else {
+            return Err(invalid("green backpack imbuement"));
+        };
+        assert_eq!(profile.slot_count, Field::Known(1));
+        assert_eq!(
+            profile.allowed_family_tiers,
+            Field::Known(vec![ReferenceImbuementAllowance {
+                family: ReferenceImbuementFamily::IncreaseCapacity,
+                tier: ReferenceImbuementTier::Three,
+            }])
+        );
+        assert_eq!(profile.excluded_families, Field::Known(vec![]));
+        Ok(())
+    }
+
+    #[test]
     fn m18_exit_carpet_uses_validated_native_collision_and_ground_custody() {
         // Crystal201189f items.xml:35502-35504 and the pinned appearance's
         // clip/unmove flags: the source timeout exit is carpet17400, not a wall.
@@ -6013,6 +6051,7 @@ mod tests {
         let production_private = production_rewards.row(creature).unwrap();
         let production_corpse = production_rewards.reward_boss_corpse(creature).unwrap();
         let missing_key = "oteryn:item.tibia.i43946";
+        // The complete private table includes the figurine restored by train 8.
         assert_eq!(production_private.loot_table.entries.len(), 27);
         assert!(production_private.loot_table.entries.iter().any(|entry| {
             entry.item

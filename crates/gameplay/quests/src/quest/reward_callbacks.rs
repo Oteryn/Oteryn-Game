@@ -787,6 +787,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../../content/quests/npc-callbacks/too-hot-to-handle.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tower-defence.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json"),
     include_str!("../../../../../content/quests/npc-callbacks/vampire-hunter.json"),
 ];
 
@@ -2452,6 +2453,11 @@ fn later_outfit_reward(callback: &RewardCallback) -> bool {
                 | "oteryn:quest-reward/l8-hunter-gloves-sale"
                 | "oteryn:quest-reward/l8-hunter-elane-gloves-sale-free"
                 | "oteryn:quest-reward/l8-hunter-gloves-sale-free"
+                // Chondur's held commissions are outside the Citizen predecessor.
+                | "oteryn:quest-reward/shaman-mask-accept"
+                | "oteryn:quest-reward/shaman-mask-hand-in"
+                | "oteryn:quest-reward/shaman-staff-accept"
+                | "oteryn:quest-reward/shaman-staff-hand-in"
         )
 }
 
@@ -5730,8 +5736,8 @@ mod outfit_reward_predecessor_tests {
                 .iter()
                 .filter(|callback| callback.quest == QUEST)
                 .count(),
-            // 114 retained rows, 31 QB rows, nine Hunter callbacks, and 14
-            // later full-outfit branches outside the QB cohort.
+            // 114 retained rows, 31 QB rows, nine Hunter callbacks, 14
+            // later full-outfit branches. Chondur's four commission callbacks are held.
             168
         );
         document.callbacks.retain(|callback| {

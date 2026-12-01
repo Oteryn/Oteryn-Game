@@ -704,6 +704,7 @@ fn crystal_public_quest_bosses_keep_their_fixed_spawn_clocks() -> TestResult {
         ("boogey", 32749, 31457, 3, 90),
         ("dirtbeard", 32747, 31460, 5, 90),
         ("doctor_perhaps", 32749, 31452, 6, 90),
+        ("enusat_the_onyx_wing", 33801, 31548, 8, 60),
         ("evil_mastermind", 32752, 31458, 1, 90),
         ("mephiles", 32760, 31458, 4, 90),
         ("monstor", 32754, 31459, 2, 90),

@@ -336,6 +336,22 @@
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/chest.lua#L402",
         "content/world/placements/region-z03-x127-y124.b3:sha256:419ed104a313cf6f29347036375b2f94c2bbfdef9721d264d9d442d2792e2b1a selector 32648,31905,3 ordinal 1 has appearance 2472 and the tile has no unique tags."
       ]
+    },
+    {
+      "claim": "oteryn:reward-claim.quest.u8_54.tomes_of_knowledge.top_tower",
+      "expected_revision": "reward-claim-r1",
+      "expected_source_uid": 6104,
+      "project_position": {
+        "x": 33154,
+        "y": 31297,
+        "z": 3
+      },
+      "appearance": 2472,
+      "ordinal": 1,
+      "sources": [
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/chest.lua#L1375-L1381",
+        "content/world/placements/region-z03-x129-y122.b3:sha256:e20191b6411f973516122a03205335cdc29359a2b6573128a19c714519e15907 selector 33154,31297,3 ordinal 1 has appearance 2472 and the tile has no unique tags."
+      ]
     }
   ]
 }

@@ -1,4 +1,4 @@
-//! The authored anniversary entrance and free return through ordinary network USE.
+//! The anniversary machine and flower-gated statue passages through network USE.
 use super::qengine_m03_use_fixtures::{ENTRY, NAME};
 
 use super::TestResult;

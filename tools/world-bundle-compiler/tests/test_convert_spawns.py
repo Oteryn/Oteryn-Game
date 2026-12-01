@@ -30,11 +30,15 @@ class ConvertSpawnsTest(unittest.TestCase):
     def test_counts(self):
         # Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
         weighted = json.loads(self.files[cs.WEIGHTED_SHARD])["records"]
-        ordinary = [record for record in self.records if record not in weighted]
-        self.assertEqual(len(ordinary), 55109)
+        released = json.loads(self.files[cs.HELD_FIXED_SHARD])["records"]
+        self.assertEqual(len(self.records) - len(weighted) - len(released), 55085)
         self.assertEqual(
-            sum(len(r["declaration"]["points"]) for r in ordinary), 88808
+            sum(len(r["declaration"]["points"]) for r in self.records)
+            - sum(len(r["declaration"]["points"]) for r in weighted + released),
+            88487,
         )
+        self.assertEqual(len(self.records), 55130)
+        self.assertEqual(self.index["point_count"], 88885)
         self.assertEqual(self.index["record_count"], len(self.records))
         self.assertEqual(
             self.index["point_count"],
@@ -101,7 +105,7 @@ class ConvertSpawnsTest(unittest.TestCase):
         )
         self.assertEqual(self.index["coordinate_frame"], "global-target-2026-09-27")
 
-    def test_only_audited_fixed_groups_are_released(self):
+    def test_only_reviewed_fixed_groups_reuse_held_source_keys(self):
         self.assertEqual(len(self.held), 25)
         self.assertEqual(sum(h["point_count"] for h in self.held), 417)
         released = json.loads(self.files[cs.HELD_FIXED_SHARD])["records"]
@@ -109,7 +113,9 @@ class ConvertSpawnsTest(unittest.TestCase):
         self.assertEqual(len(released_keys), 24)
         self.assertEqual(sum(len(r["declaration"]["points"]) for r in released), 321)
         keys = {r["declaration"]["identity"]["key"] for r in self.records}
-        self.assertEqual(keys & {h["key"] for h in self.held}, released_keys)
+        self.assertEqual(keys & {h["key"] for h in self.held}, released_keys - {
+            "oteryn:spawn.x33801_y31548_z8.fixed_boss",
+        })
 
     def test_weighted_shard_releases_only_audited_alternatives(self):
         weighted = json.loads(self.files[cs.WEIGHTED_SHARD])["records"]
@@ -169,6 +175,7 @@ class ConvertSpawnsTest(unittest.TestCase):
         hold_text = self.files[Path(hold_index["path"]).name]
         remaining = json.loads(hold_text)["records"]
         self.assertEqual(hold_index["sha256"], hashlib.sha256(hold_text.encode()).hexdigest())
+        # Train 8 removes the released weighted points from the held residual.
         self.assertEqual(hold_index["group_count"], 9)
         self.assertEqual(hold_index["point_count"], 19)
         self.assertEqual(len(remaining), 9)
@@ -211,6 +218,28 @@ class ConvertSpawnsTest(unittest.TestCase):
             points[0]["boss_policy"], {"respawn": {"min_s": 90, "max_s": 90}}
         )
         self.assertNotIn("respawn_ms", points[0])
+
+    def test_enusat_resolves_its_source_hold_as_a_fixed_boss(self):
+        held = next(
+            row for row in self.held
+            if row["reasons"] == ["UNBOUND_CREATURE:Enusat the Onyx Wing"]
+        )
+        points = [
+            (record["declaration"]["identity"]["key"], point)
+            for record in self.records
+            for point in record["declaration"]["points"]
+            if point["creature"] == "oteryn:creature.enusat_the_onyx_wing"
+        ]
+        self.assertEqual(len(points), 1)
+        key, point = points[0]
+        self.assertEqual(key, f"{held['key']}.fixed_boss")
+        self.assertEqual(point["cell"], {
+            axis: int(held["raw_attributes"][attribute])
+            for axis, attribute in (("floor", "centerz"), ("x", "centerx"), ("y", "centery"))
+        })
+        seconds = int(held["raw_points"][0]["spawntime"])
+        self.assertEqual(point["boss_policy"], {"respawn": {"min_s": seconds, "max_s": seconds}})
+        self.assertNotIn("respawn_ms", point)
 
     def test_public_pharaohs_retain_their_exact_spawn_and_respawn(self):
         points = [

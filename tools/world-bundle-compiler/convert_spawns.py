@@ -530,8 +530,11 @@ def release_held_groups(held_records, review, known, boss_keys, encounter_bound)
                 if (
                     creature in encounter_bound
                     or creature != "oteryn:creature.enusat_the_onyx_wing"
+                    or point["cell"] != {"x": 33801, "y": 31548, "floor": 8}
+                    or point["respawn_ms"] != 60_000
                 ):
                     raise ValueError(f"{creature}: fixed spawn needs a reviewed boss policy")
+                record["declaration"]["identity"]["key"] += ".fixed_boss"
                 seconds = point.pop("respawn_ms") // 1000
                 point["boss_policy"] = {"respawn": {"min_s": seconds, "max_s": seconds}}
     return records, remaining

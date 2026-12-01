@@ -3130,6 +3130,54 @@ mod native_selector_tests {
     }
 
     #[test]
+    fn q5_rathleton_use_selects_the_crystal_reward_payload() -> Result<(), String> {
+        let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = world_callbacks::load_for(state.catalogue())?;
+        let candidates = callbacks.iter().filter(|callback| {
+            callback.trigger == Trigger::Use
+                && callback.selector.appearance == Some(1855)
+                && callback.selector.matches_position(Position {
+                    x: 33571,
+                    y: 31952,
+                    floor: -14,
+                })
+        });
+        let mut tracks = [
+            ("questpc7/hero/programme", 3),
+            ("questpc7/hero/constructs", 10),
+            ("questpc7/hero/maxxen", 1),
+            ("hero_rathleton/access_door", 0),
+        ]
+        .into_iter()
+        .map(|(key, value)| (format!("oteryn:quest-progress/{key}"), value))
+        .collect();
+        let callback =
+            unique_eligible(candidates.clone(), &tracks, None).ok_or("Maxxen chest Use")?;
+        let reward = callback.item_reward().as_ref().ok_or("Maxxen reward")?;
+        let mut outputs = std::collections::BTreeMap::from([(reward.item.as_str(), reward.count)]);
+        for output in &reward.backpack_outputs {
+            *outputs.entry(output.item.as_str()).or_default() += output.count;
+        }
+        // The mint reserves one slot for the root and one per direct output.
+        assert_eq!(1 + reward.backpack_outputs.len(), outputs.len());
+        // Crystal 201189f8 actions_reward.lua:4–8.
+        assert_eq!(
+            outputs,
+            std::collections::BTreeMap::from([
+                ("oteryn:item.tibia.i21203", 5),
+                ("oteryn:item.tibia.i3035", 4),
+                ("oteryn:item.tibia.i21897", 1),
+                ("oteryn:item.tibia.i9058", 1),
+                ("oteryn:item.tibia.i836", 1),
+            ])
+        );
+        tracks.insert("oteryn:quest-progress/questpc7/hero/programme".into(), 4);
+        assert!(unique_eligible(candidates, &tracks, None).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn orchid_cooldown_leaves_the_staging_door_usable() -> Result<(), String> {
         let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("asura")
             .map_err(|error| format!("{error:?}"))?;
@@ -3166,6 +3214,192 @@ mod native_selector_tests {
                     Some(expected)
                 );
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn q8_unnatural_selection_selects_ordered_skull_viewpoints()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::map::boot::{BootPins, BundleCollisionIndexExt, boot, tests};
+        use oteryn_world_bundle::{bundle, writer};
+
+        let id = |tag| [1, 0, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
+        let world_id = crate::foundation::WorldId::decode(&id(1))?;
+        let channel = crate::foundation::ChannelId::decode(&id(2))?;
+        let (bytes, mut pins) =
+            tests::bundle_with_items("oteryn:item.tibia.i1629", "oteryn:item.tibia.i10205");
+        let mut source = bundle::read(&bytes)?;
+        let mut bones = source.sectors[0].tiles[6].clone();
+        // Crystal corpse.lua:69-73, with the top-level stack retained by the shipped map.
+        bones.x = 33054;
+        bones.y = 31312;
+        bones
+            .items
+            .insert(1, source.sectors[0].tiles[4].items[1].clone());
+        source.manifest.world.max_x = bones.x + 1;
+        source.manifest.world.max_y = bones.y + 1;
+        source.manifest.world.floors.insert(0, -8);
+        source.sectors.insert(
+            0,
+            bundle::Sector {
+                floor: -8,
+                sx: bones.x / 32,
+                sy: bones.y / 32,
+                tiles: vec![bones],
+            },
+        );
+        let bytes = writer::write(&source.manifest, &source.sectors, &source.spawns)?;
+        pins.digest = bundle::read(&bytes)?.digest;
+        let digest = pins
+            .digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let world = boot(
+            &bytes,
+            &BootPins {
+                map_revision: format!("sha256:{digest}"),
+                bundle: pins,
+                start: TilePos {
+                    x: 2,
+                    y: 0,
+                    floor: -7,
+                },
+            },
+            world_id,
+            channel,
+            |key| {
+                if key == "oteryn:item.tibia.i10205" {
+                    return Some(crate::map::facts::ItemDefinition {
+                        reference: std::num::NonZeroU32::new(2)?,
+                        solid: Some(false),
+                        blocks_projectile: false,
+                        pickupable: false,
+                        door: false,
+                    });
+                }
+                tests::door_items(key)
+            },
+        )?;
+        let room = crate::content::qualify_native_entry_room(world_id)?;
+        let cells = world.movement_cells(room.movement_cells())?;
+        let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            cells.index()
+        else {
+            return Err("bundle index".into());
+        };
+        let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("q8")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = world_callbacks::load_for(loaded.catalogue())?;
+        let position = TilePos {
+            x: 33054,
+            y: 31312,
+            floor: -8,
+        };
+        let skull = callbacks
+            .iter()
+            .find(|callback| {
+                callback.trigger == Trigger::Use
+                    && callback.key == "oteryn:quest-callback/unnatural-selection-skull"
+            })
+            .ok_or("skull pickup callback")?;
+        assert!(matches(
+            index.map(),
+            skull,
+            placement_key(position, 2).ok_or("pile of bones")?
+        ));
+        assert!(!matches(
+            index.map(),
+            skull,
+            placement_key(position, 1).ok_or("tile below the bones")?
+        ));
+        let reward = skull.item_reward().as_ref().ok_or("source skull reward")?;
+        assert_eq!(
+            (reward.item.as_str(), reward.count),
+            ("oteryn:item.tibia.i10159", 1)
+        );
+        let [pickup] = skull.storage.as_slice() else {
+            return Err("expected one skull pickup guard".into());
+        };
+        assert!(pickup.track.ends_with("/mission01"));
+        assert_eq!((pickup.minimum, pickup.maximum, pickup.set), (1, 1, 2));
+        let views = callbacks
+            .iter()
+            .filter(|callback| {
+                callback
+                    .key
+                    .starts_with("oteryn:quest-callback/unnatural-selection-view-")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            views
+                .iter()
+                .map(|view| view.storage[0].minimum)
+                .collect::<std::collections::BTreeSet<_>>(),
+            (1..=11).collect()
+        );
+        // Crystal movements_mission2_all_around_the_world.lua:20-36 registers
+        // these two edges under the same fifth stage.
+        for (x, y, floor, stage) in [
+            (33263, 31834, -1, 1),
+            (32711, 31668, -1, 2),
+            (32537, 31772, -1, 3),
+            (33216, 32450, -1, 4),
+            (33149, 32841, -2, 5),
+            (33153, 32845, -2, 5),
+            (32689, 32742, -4, 6),
+            (32346, 32808, -2, 7),
+            (32789, 31238, -3, 8),
+            (32236, 31096, -2, 9),
+            (32344, 32265, 0, 10),
+            (32316, 31752, 0, 11),
+        ] {
+            let position = tile(Position { x, y, floor });
+            let ground = placement_key(position, 0).ok_or("viewpoint ground")?;
+            let above = placement_key(position, 1).ok_or("object above viewpoint")?;
+            let found = views
+                .iter()
+                .copied()
+                .filter(|callback| matches(index.map(), callback, ground))
+                .collect::<Vec<_>>();
+            let [callback] = found.as_slice() else {
+                return Err(format!("expected one callback for stage {stage}").into());
+            };
+            assert_eq!(callback.trigger, Trigger::StepIn);
+            let [guard] = callback.storage.as_slice() else {
+                return Err("expected one stage guard".into());
+            };
+            assert_eq!(
+                (guard.minimum, guard.maximum, guard.set),
+                (stage, stage, stage + 1)
+            );
+            let [skull] = callback.present.as_slice() else {
+                return Err("expected exactly one carried-item prerequisite".into());
+            };
+            assert_eq!(
+                (skull.item.as_str(), skull.count),
+                ("oteryn:item.tibia.i10159", 1)
+            );
+            let catalogue = loaded.catalogue();
+            let transition = catalogue
+                .transition(&callback.key)
+                .ok_or("lowered viewpoint")?;
+            let mut tracks = std::collections::BTreeMap::from([(guard.track.clone(), stage)]);
+            let changes = catalogue
+                .evaluate(transition, &tracks, 0)
+                .map_err(|error| format!("{error:?}"))?;
+            let [change] = changes.as_slice() else {
+                return Err("expected exactly one mission change".into());
+            };
+            assert_eq!((change.before, change.after), (stage, stage + 1));
+            tracks.insert(guard.track.clone(), stage + 1);
+            assert_eq!(
+                catalogue.evaluate(transition, &tracks, 0),
+                Err(oteryn_gameplay_quests::quest::QuestRefusal::StageMismatch)
+            );
+            assert!(!matches(index.map(), callback, above));
+            assert!(!callback.return_on_failure);
         }
         Ok(())
     }
