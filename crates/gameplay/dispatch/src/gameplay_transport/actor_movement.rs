@@ -193,11 +193,9 @@ pub(in crate::gameplay_transport) fn spell_state_speed(
     equipment_delta: Option<i32>,
     qualified_ground: bool,
 ) -> Option<u16> {
-    let equipment = match equipment_delta {
-        Some(delta) => i64::from(delta),
-        None if qualified_ground => return None,
-        None => 0,
-    };
+    if equipment_delta.is_none() && qualified_ground {
+        return None;
+    }
     let runtime_delta = runtime
         .actor_active_speed_delta(
             actor,
@@ -205,12 +203,16 @@ pub(in crate::gameplay_transport) fn spell_state_speed(
             SemanticTimeMicros::from_micros(now_us),
         )
         .ok()?;
-    Some(actor_conditions::movement_speed_with(
-        state,
-        now_us,
-        runtime_delta,
-        equipment + i64::from(runtime.actor_motion(actor).map_or(0, |motion| motion.3)),
-    ))
+    let motion = i64::from(runtime.actor_motion(actor).map_or(0, |motion| motion.3));
+    Some(match equipment_delta {
+        Some(equipment) => actor_conditions::movement_speed_with_worn_equipment(
+            state,
+            now_us,
+            runtime_delta,
+            i64::from(equipment) + motion,
+        ),
+        None => actor_conditions::movement_speed_with(state, now_us, runtime_delta, motion),
+    })
 }
 
 /// Read-only forecast using the same destination proof and speed calculation as

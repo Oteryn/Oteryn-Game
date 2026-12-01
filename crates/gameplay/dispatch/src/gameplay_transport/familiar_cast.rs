@@ -1227,7 +1227,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         owned: &OwnedCastFacts,
         content: &NativeGameplayState,
         budget: Option<&AdmissionRetryBudget<'_>>,
-    ) -> Result<i32, FamiliarLoginError> {
+    ) -> Result<
+        super::super::equipment_move::equipment_effects_owner::WornEquipmentSpeed,
+        FamiliarLoginError,
+    > {
         let item_fence = fence.item_fence();
         let read = loop {
             if let Some(budget) = budget {
@@ -1262,6 +1265,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             read.equipment(),
             content,
             read.imbuements(),
+            self.imbuement_availability(Some(fence.game_session_id)),
         )
         .ok_or(FamiliarLoginError::Refused("equipment_speed"))
     }
@@ -1420,11 +1424,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 premium: Some(caster.premium.is_current()),
                 level: caster.level,
                 account_at_least_god: value.account_at_least_god,
-                current_speed: i32::from(crate::spell::actor_conditions::movement_speed(
-                    state,
-                    now.get(),
-                    equipment_speed,
-                )),
+                current_speed: i32::from(
+                    crate::spell::actor_conditions::movement_speed_with_worn_equipment(
+                        state,
+                        now.get(),
+                        0,
+                        equipment_speed.current(),
+                    ),
+                ),
                 familiar_minutes: value.familiar_minutes,
                 vip: value.vip,
                 vip_reduction_minutes: value.vip_reduction_minutes,
@@ -2415,10 +2422,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 | FamiliarOwnerEvent::OwnerDeath { .. }
         );
         let speed = if is_end {
-            Ok(0)
+            Ok(None)
         } else {
             self.read_familiar_equipment_speed(&fence, owned, content, login_budget)
                 .await
+                .map(Some)
         };
         let now = self.owner_now();
         let mut runtime = self.runtime.lock().await;
@@ -2518,11 +2526,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 premium,
                 level: caster.as_ref().map_or(0, |c| c.level),
                 account_at_least_god: settings.value.account_at_least_god,
-                current_speed: i32::from(crate::spell::actor_conditions::movement_speed(
-                    state,
-                    now.get(),
-                    equipment_speed,
-                )),
+                current_speed: i32::from(
+                    crate::spell::actor_conditions::movement_speed_with_worn_equipment(
+                        state,
+                        now.get(),
+                        0,
+                        equipment_speed.as_ref().map_or(0, |speed| speed.current()),
+                    ),
+                ),
                 familiar_minutes: settings.value.familiar_minutes,
                 vip: settings.value.vip,
                 vip_reduction_minutes: settings.value.vip_reduction_minutes,
