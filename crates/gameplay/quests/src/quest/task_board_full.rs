@@ -475,7 +475,15 @@ fn apply_inner(
     let mut effects = TaskBoardEffects::default();
     match action {
         TaskBoardAction::SetElite { enabled } => {
-            data.bounty.elite = *enabled;
+            let board = &mut data.bounty;
+            if matches!(board.state, BountyStatus::Active | BountyStatus::Completed) {
+                return Err(TaskBoardRefusal::WrongState);
+            }
+            let policy = elite::Policy::checked_in()?;
+            for offer in &mut board.offers {
+                offer.set_elite(*enabled, policy)?;
+            }
+            board.elite = *enabled;
         }
         TaskBoardAction::Query => {}
         TaskBoardAction::RefuseLegacy { .. } => return Err(TaskBoardRefusal::RetiredAction),
@@ -770,6 +778,38 @@ fn fill_weekly(
     Ok(())
 }
 
+impl BountyTask {
+    fn set_elite(&mut self, enabled: bool, policy: &elite::Policy) -> Result<(), TaskBoardRefusal> {
+        if self.elite == enabled {
+            return Ok(());
+        }
+        if enabled {
+            let dust = policy
+                .dust_by_difficulty
+                .get(usize::from(self.difficulty))
+                .filter(|_| self.grade <= 3)
+                .ok_or(TaskBoardRefusal::InvalidInput)?;
+            self.dust = dust
+                .checked_mul(1 << self.grade)
+                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
+            self.experience = self
+                .experience
+                .checked_mul(2)
+                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
+        } else {
+            // Generated Elite XP is exactly double. Refuse an inconsistent snapshot
+            // instead of silently rounding away a previously stored reward.
+            if !self.experience.is_multiple_of(2) {
+                return Err(TaskBoardRefusal::InvalidInput);
+            }
+            self.experience /= 2;
+            self.dust = 0;
+        }
+        self.elite = enabled;
+        Ok(())
+    }
+}
+
 fn generate_bounty(
     board: &mut BountyBoard,
     creatures: &[TaskBoardCreature],
@@ -820,22 +860,14 @@ fn generate_bounty(
             random(draw, 1, 10_000)?,
         );
         let grade_multiplier = 1_u32 << grade;
-        let dust = if board.elite {
-            policy.dust_by_difficulty[usize::from(board.difficulty)]
-                .checked_mul(grade_multiplier)
-                .ok_or(TaskBoardRefusal::ArithmeticOverflow)?
-        } else {
-            0
-        };
         let experience = creature
             .experience
             .checked_mul(u64::from(experience_multiplier))
             .and_then(|value| value.checked_mul(u64::from(grade_multiplier)))
-            .and_then(|value| value.checked_mul(if board.elite { 2 } else { 1 }))
             .ok_or(TaskBoardRefusal::ArithmeticOverflow)?;
-        board.offers.push(BountyTask {
-            elite: board.elite,
-            dust,
+        let mut offer = BountyTask {
+            elite: false,
+            dust: 0,
             race: creature.race.clone(),
             required,
             current: 0,
@@ -844,7 +876,9 @@ fn generate_bounty(
             grade,
             difficulty: board.difficulty,
             slot,
-        });
+        };
+        offer.set_elite(board.elite, policy)?;
+        board.offers.push(offer);
     }
     board.active = None;
     board.state = BountyStatus::Selection;
