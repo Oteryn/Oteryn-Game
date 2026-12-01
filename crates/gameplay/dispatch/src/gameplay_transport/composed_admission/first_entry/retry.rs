@@ -1,69 +1,31 @@
 use super::*;
+use oteryn_gameplay_dispatch_composedadm::first_entry_retry;
+pub(super) use oteryn_gameplay_dispatch_composedadm::first_entry_retry::EntryPhase;
+use oteryn_gameplay_dispatch_core::composedadm_seam::FirstEntryRetryBudget;
 
-/// Diagnostic state only; the lock is never held across an await.
-pub(super) struct EntryPhase(std::sync::Mutex<(&'static str, Option<u64>)>);
-
-impl Default for EntryPhase {
-    fn default() -> Self {
-        Self(std::sync::Mutex::new(("resolve_session", None)))
+impl FirstEntryRetryBudget for AdmissionRetryBudget<'_> {
+    async fn retry_unavailable(&self) -> bool {
+        self.retries_unavailable(AdmissionRefusal::Unavailable)
+            .await
     }
 }
 
-impl EntryPhase {
-    pub(super) fn set(&self, phase: &'static str) {
-        *self.0.lock().unwrap_or_else(|error| error.into_inner()) = (phase, None);
-    }
-
-    pub(super) fn set_familiar_login_attempts(&self, attempts: u64) {
-        self.0.lock().unwrap_or_else(|error| error.into_inner()).1 = Some(attempts);
-    }
-}
-
-pub(super) type EntryResult = (
-    FirstEntryOutcome,
-    Option<CurrentCharacterItemFence>,
-    Option<last_position::AdmissionPosition>,
-);
+pub(super) type EntryResult = first_entry_retry::EntryResult<last_position::AdmissionPosition>;
 
 pub(super) async fn enter_with_retry(
     budget: &AdmissionRetryBudget<'_>,
     phase: &EntryPhase,
-    mut initialize: impl AsyncFnMut() -> EntryResult,
+    initialize: impl AsyncFnMut() -> EntryResult,
 ) -> EntryResult {
-    let started = tokio::time::Instant::now();
-    let mut attempts = 0_u64;
-    let mut stale_rounds = 1;
-    let result = loop {
-        attempts = attempts.saturating_add(1);
-        let result = initialize().await;
-        match result.0 {
-            FirstEntryOutcome::RefusedUnavailable
-                if result.2.is_none()
-                    && budget
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await => {}
-            FirstEntryOutcome::RefusedStaleAuthority if stale_rounds < RECONCILE_ATTEMPTS => {
-                stale_rounds += 1;
-                tokio::time::sleep(RECONCILE_BACKOFF).await;
-            }
-            _ => break result,
-        }
-    };
-    let outcome = match result.0 {
-        FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled => "playable",
-        FirstEntryOutcome::RefusedUnavailable | FirstEntryOutcome::RefusedStaleAuthority => {
-            "retries_exhausted"
-        }
-        _ => "unplayable",
-    };
-    let (phase, phase_attempts) = *phase.0.lock().unwrap_or_else(|error| error.into_inner());
-    record_entry_decision(
-        outcome,
-        phase_attempts.unwrap_or(attempts),
-        started.elapsed(),
+    first_entry_retry::enter_with_retry(
+        budget,
         phase,
-    );
-    result
+        RECONCILE_ATTEMPTS,
+        RECONCILE_BACKOFF,
+        initialize,
+        record_entry_decision,
+    )
+    .await
 }
 
 #[cfg(test)]

@@ -642,7 +642,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-mod familiar_login;
 mod retry;
 mod starter;
 

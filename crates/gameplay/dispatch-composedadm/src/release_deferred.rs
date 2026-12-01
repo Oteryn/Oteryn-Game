@@ -1,6 +1,7 @@
 //! LOGDBG-C: why an expired grace was not released on this attempt. Diagnostics only: the
 //! release loop decides exactly as before, and a report never awaits or blocks it.
 
+use oteryn_gameplay_dispatch_core::composedadm_seam::AdmissionDiagnostics;
 use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant};
 
@@ -10,7 +11,7 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 
 /// Closed set of the steps that put off the release of an expired grace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::gameplay_transport) enum DeferReason {
+pub enum DeferReason {
     SessionMoved,
     FactsUnavailable,
     InFight,
@@ -90,10 +91,10 @@ fn admit(slots: &mut [Slot; REASONS], reason: DeferReason, now: Instant) -> Opti
 
 /// The expired grace being released: its fixed deadline and the generations it ran under.
 #[derive(Clone, Copy)]
-pub(in crate::gameplay_transport) struct ExpiredGrace {
-    pub(in crate::gameplay_transport) grace_deadline: i64,
-    pub(in crate::gameplay_transport) control_loss_epoch: u64,
-    pub(in crate::gameplay_transport) connection_generation: u64,
+pub struct ExpiredGrace {
+    pub grace_deadline: i64,
+    pub control_loss_epoch: u64,
+    pub connection_generation: u64,
 }
 
 fn release_deferred_line(
@@ -139,7 +140,7 @@ fn release_deferred_line(
 
 /// Reports one deferral of an expired grace release, rate-limited per reason. `waited_ms`
 /// counts from the grace deadline, so it keeps growing across the lifecycle's re-runs.
-pub(in crate::gameplay_transport) fn report_release_deferred(
+pub fn report_release_deferred<D: AdmissionDiagnostics>(
     reason: DeferReason,
     grace: Option<ExpiredGrace>,
     attempts: u32,
@@ -157,8 +158,7 @@ pub(in crate::gameplay_transport) fn report_release_deferred(
         return;
     };
     let now_unix_ms = oteryn_error_codes::unix_ms();
-    let trace = super::super::connection::diagnostic_connection_trace()
-        .map(super::super::format_connection_trace);
+    let trace = D::connection_trace();
     let mut line = release_deferred_line(reason, grace, attempts, suppressed, now_unix_ms);
     if let Some(trace) = trace.as_deref() {
         line = line.trace(trace);

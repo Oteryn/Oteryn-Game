@@ -2,6 +2,18 @@
 
 use super::*;
 
+pub(super) use oteryn_gameplay_dispatch_composedadm::{familiar_login, house_hireling_view};
+
+struct DispatchAdmissionDiagnostics;
+
+impl oteryn_gameplay_dispatch_core::composedadm_seam::AdmissionDiagnostics
+    for DispatchAdmissionDiagnostics
+{
+    fn connection_trace() -> Option<String> {
+        connection::diagnostic_connection_trace().map(format_connection_trace)
+    }
+}
+
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static FRESH_ENTRY_BARRIER: std::sync::Arc<FreshEntryBarrier>;
@@ -46,6 +58,8 @@ mod death;
 mod familiar;
 mod first_entry;
 mod grace_expiry;
+#[path = "house_hireling_view.rs"]
+mod hireling_projection;
 mod items;
 mod npc;
 mod objects;
@@ -53,7 +67,6 @@ mod premium;
 mod progression;
 mod quest;
 mod release;
-mod release_deferred;
 mod resume;
 mod spells;
 mod training;

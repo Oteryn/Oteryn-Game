@@ -5221,6 +5221,7 @@ dependencies = [
  "oteryn-gameplay-combat",
  "oteryn-gameplay-combat-rules",
  "oteryn-gameplay-content",
+ "oteryn-gameplay-dispatch-composedadm",
  "oteryn-gameplay-dispatch-core",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-durability",
@@ -5260,6 +5261,24 @@ dependencies = [
  "syn 3.0.10",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "oteryn-gameplay-dispatch-composedadm"
+version = "0.1.0"
+dependencies = [
+ "oteryn-error-codes",
+ "oteryn-gameplay-combat",
+ "oteryn-gameplay-content",
+ "oteryn-gameplay-dispatch-core",
+ "oteryn-gameplay-durability",
+ "oteryn-gameplay-entities",
+ "oteryn-gameplay-items",
+ "oteryn-gameplay-progression",
+ "oteryn-gameplay-social",
+ "oteryn-gameplay-world",
+ "oteryn-protocol-oteryn",
+ "tokio",
 ]
 
 [[package]]

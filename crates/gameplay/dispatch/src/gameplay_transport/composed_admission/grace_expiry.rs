@@ -1,5 +1,7 @@
-use super::release_deferred::{DeferReason, ExpiredGrace, report_release_deferred};
 use super::*;
+use oteryn_gameplay_dispatch_composedadm::release_deferred::{
+    DeferReason, ExpiredGrace, report_release_deferred,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// CHARM-DESC-FENCE-LEASE: grace expiry fences the slot's damage writes under the runtime
@@ -62,7 +64,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut attempts = 0;
         // LOGDBG-C: the expired grace this loop releases, once observed; reports only.
         let mut expired: Option<ExpiredGrace> = None;
-        let deferred = report_release_deferred;
+        let deferred = report_release_deferred::<DispatchAdmissionDiagnostics>;
         while attempts < EXPIRY_ATTEMPTS {
             // Timeout/defeat may return an offline actor while its original
             // grace timer sleeps. Retry through the shared registry, retaining

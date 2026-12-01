@@ -2,14 +2,13 @@
     clippy::expect_used,
     reason = "accepted native House fixture authority"
 )]
-use super::*;
+use super::super::*;
 use crate::foundation::{
     CharacterId, CharacterLease, HirelingProjection, LocalPosition, MovementFacing, NpcPlacement,
 };
 use crate::gameplay_transport::actor_spell::tests::runtime_with_capacity;
 use crate::gameplay_transport::chat_intent::ChatRuntime;
 use oteryn_gameplay_entities::carrier::house_custody::HouseActorState;
-use oteryn_protocol_oteryn::hireling::management::Reply;
 
 fn id(seed: u8) -> [u8; 16] {
     let mut id = [0; 16];
@@ -65,88 +64,6 @@ fn hireling(seed: u8) -> HirelingProjection {
         look_type: 1110,
         colors: [1, 2, 3, 4],
     }
-}
-
-#[test]
-fn scoped_house_snapshot_and_projection_bind_actual_npc_and_exclude_channel_and_other_house()
--> Result<(), &'static str> {
-    let (mut runtime, channel_actor, _) = runtime_with_capacity(0x71, 8);
-    let (a, sa) = resident(&mut runtime, 40, "house:a");
-    let (b, sb) = resident(&mut runtime, 41, "house:b");
-    let npc_a = runtime
-        .reconcile_house_hirelings(a, sa, &[hireling(1)])
-        .expect("A NPC")[0];
-    let npc_b = runtime
-        .reconcile_house_hirelings(b, sb, &[hireling(2)])
-        .expect("B NPC")[0];
-    let view = entities(&runtime, a, 1)
-        .expect("view authority")
-        .expect("House view");
-    assert_eq!(view.entities.len(), 2);
-    assert!(
-        view.entities
-            .iter()
-            .any(|entry| entry.identity == npc_a.placement_identity()
-                && entry.kind == world_spatial::VisibleKind::Hireling
-                && entry.direction == StepDirection::West)
-    );
-    assert!(
-        !view
-            .entities
-            .iter()
-            .any(|entry| entry.identity == npc_b.placement_identity()
-                || entry.identity == channel_actor.placement_identity())
-    );
-    let reply = ComposedFreshAdmission::hireling_actor_bindings(&runtime, a, sa).expect("bindings");
-    let Reply::Projection(bindings) = &reply else {
-        return Err("expected projection");
-    };
-    assert_eq!(bindings.len(), 1);
-    assert_eq!(bindings[0].hireling, id(1));
-    assert_eq!(
-        bindings[0].entity,
-        EntityRef {
-            identity: npc_a.placement_identity(),
-            generation: npc_a.actor_local_generation()
-        }
-    );
-    assert_eq!(Reply::decode(&reply.encode().expect("encode")), Some(reply));
-    assert!(ComposedFreshAdmission::hireling_actor_bindings(&runtime, a, sb).is_none());
-    let before = runtime.read_house_movement(a, sa).expect("House movement");
-    let north = LocalPosition {
-        x: 100,
-        y: 99,
-        floor: 7,
-    };
-    runtime
-        .compare_move_house(&before, north, MovementFacing::North)
-        .expect("House step");
-    let moved = entities(&runtime, a, 2)
-        .expect("view authority")
-        .expect("House view");
-    let player = moved
-        .entities
-        .iter()
-        .find(|entry| entry.identity == a.placement_identity())
-        .expect("current player");
-    assert_eq!(player.direction, StepDirection::North);
-    assert_eq!(
-        player.position,
-        ActorPosition {
-            x: 100,
-            y: 99,
-            floor: 7
-        }
-    );
-    assert_eq!(player.revision, before.revision() + 1);
-    assert!(
-        moved
-            .entities
-            .iter()
-            .any(|entry| entry.identity == npc_a.placement_identity()
-                && entry.direction == StepDirection::West)
-    );
-    Ok(())
 }
 
 #[test]

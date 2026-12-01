@@ -1,6 +1,6 @@
 //! Familiar Login runs after placement, so its retries stay within that step.
 
-pub(super) async fn run<E>(
+pub async fn run<E>(
     mut initialize: impl AsyncFnMut() -> Result<(), E>,
     retryable: impl Fn(&E) -> bool,
     mut wait: impl AsyncFnMut() -> bool,

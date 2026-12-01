@@ -9,17 +9,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Option<crate::durability::item_transfer::CommittedItemTransfer>,
         crate::durability::item_transfer::ItemTransferError,
     > {
-        let Some(fence) = command.item_fence else {
-            return Ok(None);
-        };
-        let command_id = crate::foundation::CommandId::new(command.command_id)
-            .map_err(|_| crate::durability::item_transfer::ItemTransferError::InvalidInput)?;
-        self.root
-            .read_item_transfer_receipt(
-                self.character,
-                fence.character_id,
-                crate::foundation::CommandRef::new(command.game_session_id, command_id),
-            )
-            .await
+        oteryn_gameplay_dispatch_composedadm::items::read_committed_item_move(
+            self.root,
+            self.character,
+            command,
+        )
+        .await
     }
 }

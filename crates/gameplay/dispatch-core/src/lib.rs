@@ -3,6 +3,7 @@
 pub mod authority;
 pub mod capabilities;
 pub mod combat_continuity;
+pub mod composedadm_seam;
 pub mod connection;
 pub mod gameplay_drain;
 pub mod gameplay_idle;
