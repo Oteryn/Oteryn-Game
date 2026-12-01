@@ -365,7 +365,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             self.holder,
                             fence,
                             request,
-                            &NativeItemWeights(native),
+                            &NativeItemWeights(native).with_suspended_imbuements(self, None),
                         )
                         .await?;
                     self.root
@@ -375,7 +375,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             fence,
                             &mut candidate,
                             Some(self.achievements.len()),
-                            &NativeItemWeights(native),
+                            &NativeItemWeights(native).with_suspended_imbuements(self, None),
                         )
                         .await
                 }

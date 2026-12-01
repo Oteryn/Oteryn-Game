@@ -129,7 +129,7 @@ pub trait ItemWeightLookup: Send + Sync {
     fn wheel_premium_current(&self, _account: [u8; 16]) -> bool {
         false
     }
-    /// Whether the current runtime is holding an unresolved checkpoint for this application.
+    /// Whether the runtime still has an unresolved checkpoint for this application.
     fn imbuement_suspended(&self, _occurrence: &str) -> bool {
         false
     }

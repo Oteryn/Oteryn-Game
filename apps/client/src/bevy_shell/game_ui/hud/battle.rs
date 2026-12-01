@@ -1,6 +1,7 @@
-//! The Battle List widget (BattleList.qml): a row of 20x20 filter buttons, a menu with the
-//! saved lists and the list editor (which holds the sort order), and 22 px creature rows. Live rows retain both the
-//! admitted session and target generation.
+//! The Battle List widget (BattleList.qml): a row of 20x20 filter buttons, a menu with the saved lists and
+//! the list editor (which holds the sort order), and 22 px creature rows. Live rows retain both the admitted session and target generation.
+#[path = "battle/live_status.rs"]
+pub(super) mod live_status;
 #[path = "battle/marks.rs"]
 pub(super) mod marks;
 #[path = "battle/portrait.rs"]
@@ -10,13 +11,15 @@ mod row_widget;
 #[derive(Component)]
 pub(super) struct RowCaption(EntityRef);
 use super::*;
-use crate::play::feature_0017_attack::view::BattleListPreferences;
+use crate::play::feature_0017_attack::view::{BattleListPreferences, GuildFilter};
 use oteryn_session::WorldSpatialEntity;
+use std::borrow::Cow;
 #[derive(Default)]
 pub(super) struct Snapshot {
     generation: Option<u64>,
     rows: Vec<WorldSpatialEntity>,
     group_lengths: Vec<usize>,
+    live_status: (bool, bool),
     active: usize,
     lists: Vec<BattleListPreferences>,
     menu: bool,
@@ -29,6 +32,11 @@ pub(super) struct Menu(pub bool);
 pub(super) enum Filter {
     Players,
     Monsters,
+    Npcs,
+    NonSkull,
+    Party,
+    Guild,
+    Summons,
 }
 /// The size of a filter button and of the creature icon.
 const FILTER: f32 = 20.;
@@ -201,6 +209,9 @@ pub(super) fn project(
     };
     let generation = owner.generation();
     let panel = play.link.battle_panel();
+    let (player_status, _) = play.link.player_status_panel();
+    let (actor_status, follow, _) = play.link.actor_live_state();
+    let live_status = (player_status, actor_status);
     let pvp = play.link.pvp_expert_panel();
     let active = play.link.active_battle_list();
     let groups: Vec<_> = (0..owner.settings.preferences.battle_lists.len())
@@ -210,27 +221,22 @@ pub(super) fn project(
     let rows: Vec<_> = groups.iter().flatten().copied().collect();
     let modal = owner.modal_active() || play.view.gameplay_input_blocked(&play.link);
     let lists = owner.settings.preferences.battle_lists.clone();
-    let disabled =
-        panel.pending || pvp.pending || panel.combat.is_none() || panel.shutdown || modal;
+    let blocked = panel.shutdown || modal;
+    let combat_busy = panel.pending || pvp.pending || panel.combat.is_none();
+    let row_disabled = blocked || combat_busy && !play.link.use_with_armed();
     for (entity, action, was_disabled) in &actions {
-        let disabled = disabled
-            || matches!(action.command, Command::Secure(_) | Command::Expert(_))
-                && pvp.confirmed.filter(|_| pvp.selected).is_none();
-        if matches!(
-            action.command,
-            Command::Attack(_)
-                | Command::Stop
-                | Command::Fight(_)
-                | Command::Chase(_)
-                | Command::Secure(_)
-                | Command::Expert(_)
-        ) {
-            if disabled && !was_disabled {
-                commands.entity(entity).insert(InteractionDisabled);
+        let disabled = match action.command {
+            Command::Attack(_) => row_disabled,
+            Command::Stop | Command::Fight(_) | Command::Chase(_) => blocked || combat_busy,
+            Command::Secure(_) | Command::Expert(_) => {
+                blocked || combat_busy || !pvp.selected || pvp.confirmed.is_none()
             }
-            if !disabled && was_disabled {
-                commands.entity(entity).remove::<InteractionDisabled>();
-            }
+            _ => continue,
+        };
+        if disabled && !was_disabled {
+            commands.entity(entity).insert(InteractionDisabled);
+        } else if !disabled && was_disabled {
+            commands.entity(entity).remove::<InteractionDisabled>();
         }
     }
     let by_entity = rows
@@ -257,6 +263,8 @@ pub(super) fn project(
             .is_some_and(|combat| combat.target == Some(frame.0));
         let next = BorderColor::all(if selected {
             Color::srgb_u8(220, 40, 40)
+        } else if follow == Some(frame.0) {
+            Color::srgb_u8(30, 188, 68)
         } else {
             Color::NONE
         });
@@ -264,10 +272,19 @@ pub(super) fn project(
             *border = next;
         }
     }
+    let combat_feedback = panel.feedback.unwrap_or("");
+    let pvp_feedback = if pvp.selected {
+        pvp.feedback.as_str()
+    } else {
+        ""
+    };
+    let feedback_text = match (combat_feedback, pvp_feedback) {
+        (line, "") | ("", line) => Cow::Borrowed(line),
+        (combat, expert) => Cow::Owned(format!("{combat}\n{expert}")),
+    };
     for mut text in &mut feedback {
-        let next = panel.feedback.unwrap_or("");
-        if text.0 != next {
-            text.0 = next.into();
+        if text.0 != feedback_text {
+            text.0 = feedback_text.to_string();
         }
     }
     let same_rows = shown.rows.len() == rows.len()
@@ -276,6 +293,7 @@ pub(super) fn project(
         });
     if shown.generation == Some(generation)
         && shown.group_lengths == lengths
+        && shown.live_status == live_status
         && same_rows
         && shown.active == active
         && shown.lists == lists
@@ -288,32 +306,74 @@ pub(super) fn project(
     let filters = commands
         .spawn(Node {
             width: percent(100.),
-            height: px(FILTER),
+            min_height: px(FILTER),
             flex_shrink: 0.,
-            column_gap: px(2.),
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(1.),
+            row_gap: px(1.),
             ..default()
         })
         .id();
     commands.entity(regions.battle).add_child(filters);
-    for (command, key, on) in [
+    for (command, key, on, caption) in [
         (
             Command::BattleFilter(Filter::Players),
             "battle-filter-players",
             current.is_some_and(|list| list.players),
+            None,
+        ),
+        (
+            Command::BattleFilter(Filter::Npcs),
+            "battle-filter-npcs",
+            current.is_some_and(|list| list.hide_npcs),
+            Some((tr!("NPC filter abbreviation"), tr!("Hide NPCs"))),
         ),
         (
             Command::BattleFilter(Filter::Monsters),
             "battle-filter-monsters",
             current.is_some_and(|list| list.creatures),
+            None,
         ),
-        (Command::BattleMenu, "battle-sort", menu.0),
+        (
+            Command::BattleFilter(Filter::NonSkull),
+            "battle-filter-non-skull",
+            current.is_some_and(|list| list.hide_non_skull),
+            Some((
+                tr!("Non-skull filter abbreviation"),
+                tr!("Hide non-skulled players"),
+            )),
+        ),
+        (
+            Command::BattleFilter(Filter::Party),
+            "battle-filter-party",
+            current.is_some_and(|list| list.hide_party),
+            Some((tr!("Party filter abbreviation"), tr!("Hide party members"))),
+        ),
+        (
+            Command::BattleFilter(Filter::Guild),
+            "battle-filter-guild",
+            current.is_some_and(|list| list.guild == GuildFilter::OutsideGuild),
+            Some((tr!("Guild filter abbreviation"), tr!("Hide guild members"))),
+        ),
+        (
+            Command::BattleFilter(Filter::Summons),
+            "battle-filter-summons",
+            current.is_some_and(|list| list.hide_summons),
+            Some((tr!("Summon filter abbreviation"), tr!("Hide summons"))),
+        ),
+        (Command::BattleMenu, "battle-sort", menu.0, None),
     ] {
         if matches!(command, Command::BattleFilter(_))
             && current.is_some_and(|list| list.filters_collapsed)
         {
             continue;
         }
-        let slot = super::super::art::fixed(&mut commands, &skins.font, key, Vec2::splat(FILTER));
+        let size = Vec2::splat(FILTER);
+        let slot = if let Some((fallback, _)) = caption {
+            super::super::art::spawn(&mut commands, &skins.font, key, fallback, size)
+        } else {
+            super::super::art::fixed(&mut commands, &skins.font, key, size)
+        };
         commands.entity(slot).insert((
             HudAction {
                 generation,
@@ -326,6 +386,13 @@ pub(super) fn project(
                 Color::NONE
             }),
         ));
+        if let Some((_, label)) = caption {
+            commands
+                .entity(slot)
+                .insert(bevy::input_focus::tab_navigation::TabIndex(0))
+                .entry::<bevy::a11y::AccessibilityNode>()
+                .and_modify(move |mut node| node.set_label(label));
+        }
         let menu_button = matches!(command, Command::BattleMenu);
         commands
             .entity(slot)
@@ -394,8 +461,9 @@ pub(super) fn project(
                 &skins,
                 generation,
                 row,
-                disabled,
+                row_disabled,
                 &panel,
+                live_status,
                 regions.battle,
             );
         }
@@ -404,7 +472,7 @@ pub(super) fn project(
         .spawn((
             Feedback,
             source::text(
-                panel.feedback.unwrap_or(""),
+                feedback_text.into_owned(),
                 source::font(skins.font.clone(), false),
             ),
         ))
@@ -413,6 +481,7 @@ pub(super) fn project(
     commands.entity(regions.battle).add_child(label);
     shown.generation = Some(generation);
     shown.group_lengths = lengths;
+    shown.live_status = live_status;
     shown.rows = rows;
     shown.active = active;
     shown.lists = lists;
@@ -516,3 +585,11 @@ mod combat_tests {
 #[cfg(test)]
 #[path = "../../../features/0017-attack/tests/bevy_health.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "battle/live_state_tests.rs"]
+mod live_state_tests;
+
+#[cfg(test)]
+#[path = "../../../features/0087-pvp-expert/tests/bevy_feedback.rs"]
+mod pvp_feedback_tests;

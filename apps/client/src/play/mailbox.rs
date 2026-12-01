@@ -139,6 +139,9 @@ pub(super) const MAX_PUSHED_MARKERS: usize = 1024;
 pub(super) struct ConnectionInputs {
     #[cfg(bevy_shell)]
     session_task: Option<tokio::task::AbortHandle>,
+    #[cfg(bevy_shell)]
+    pub(super) analyser_dismissals:
+        Option<std::sync::Weak<dyn AsRef<std::sync::atomic::AtomicU64> + Send + Sync>>,
     pub(super) channel_character: String,
     pub(super) channel_current: Option<[u8; 16]>,
     pub(super) channel_rows: Vec<oteryn_client_ui::channel_switch::ChannelRow>,
@@ -148,7 +151,9 @@ pub(super) struct ConnectionInputs {
 
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
-    pub(super) capture_attackers: std::collections::BTreeSet<Option<oteryn_session::EntityRef>>,
+    pub(super) capture_player_hits: crate::screenshots::PlayerHits,
+    /// Armed at enable, with eligibility recorded when a status request is sent.
+    pub(super) capture_pvp_reports: Option<crate::screenshots::PvpCaptureReports>,
     pub(super) capture_boss_tracker:
         Option<oteryn_client_runtime::cyclopedia_tracker::TrackerSnapshot>,
     pub(super) combat_capture: crate::screenshots::CombatCaptureFacts,
@@ -217,7 +222,9 @@ pub(super) struct Mailbox {
     /// Tibia Global's Manual Sort Mode of this session (capability 510).
     pub(super) container_manual_sort: oteryn_client_ui::container_manual_sort::ManualSort,
     pub(super) equipment_selected: bool,
+    pub(super) actor_live_state: oteryn_client_ui::actor_live_state::state::ActorLiveState,
     pub(super) battle: oteryn_client_ui::battle::BattlePanel,
+    pub(super) player_status: oteryn_client_ui::player_status::state::PlayerStatusState,
     pub(super) death: super::feature_local_death_respawn::protocol::DeathState,
     pub(super) death_reset_commands: bool,
     pub(super) server_modal: super::feature_0450_server_modal::protocol::SharedModal,
@@ -377,9 +384,21 @@ impl Mailbox {
             party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),
             ..Default::default()
         };
+        #[cfg(bevy_shell)]
+        self.bind_analyser_dismissals();
+    }
+
+    #[cfg(bevy_shell)]
+    pub(super) fn bind_analyser_dismissals(&mut self) {
+        if let Some(source) = &self.connection.analyser_dismissals {
+            self.analyser
+                .pending_drop_alerts
+                .bind_dismissals(source.clone());
+        }
     }
 
     pub(super) fn reset_server_message_namespace(&mut self) {
+        self.analyser.pending_drop_alerts.clear();
         #[cfg(bevy_shell)]
         self.window_notices.clear();
         self.before.server_messages = ServerMessageInbox::default();

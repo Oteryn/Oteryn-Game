@@ -7,6 +7,7 @@ use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_combat_rules::resolution::{MeleeSkill, SwingWeapon};
+use oteryn_gameplay_foundation::scheduled_events::{NEUTRAL_RATE, current_rates, scale_gain};
 use oteryn_gameplay_progression::hit_training::{HitBlock, HitTrainingCounters, SkillFamily};
 
 /// The players whose banked tries reach a level in this owner pass.
@@ -69,10 +70,13 @@ pub(in crate::gameplay_transport) fn train_hit(
     let Some(state) = states.get_mut(runtime, actor, session) else {
         return;
     };
-    let rate = oteryn_gameplay_foundation::scheduled_events::current_rates().skill;
-    let Ok(trained) = state.train_skill(family, now, formula, |hits| {
-        oteryn_gameplay_foundation::scheduled_events::scale_gain(rule(hits), rate)
-    }) else {
+    let rate = if family == SkillFamily::Fishing {
+        NEUTRAL_RATE
+    } else {
+        current_rates().skill
+    };
+    let Ok(trained) = state.train_skill(family, now, formula, |hits| scale_gain(rule(hits), rate))
+    else {
         return;
     };
     if trained.checkpoint_due && !due.contains(&(actor, session)) {
@@ -94,6 +98,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+    use oteryn_gameplay_foundation::scheduled_events::{
+        EventRates, Schedule, content_schedule, test_clock,
+    };
 
     const fn melee(skill: MeleeSkill) -> SwingWeapon {
         SwingWeapon::Melee {
@@ -140,16 +147,21 @@ mod tests {
         assert_eq!(hits.block_hit(true), 1);
     }
 
-    /// Whether `tries` banked by one real `train_hit` reach the next sword level of a fresh
-    /// player while `now` reads a W05d event schedule (skill rate 200%) on this thread.
-    fn tries_reach_a_level(tries: u64, now: i64) -> bool {
-        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
-        let schedule = Schedule::parse(
+    fn double_skill_schedule() -> Schedule {
+        Schedule::parse(
             r#"{"events":[{"name":"w05d","startdate":"01/01/2030","enddate":"01/02/2030",
                 "ingame":{"skillrate":200}}]}"#,
         )
-        .expect("schedule");
-        let _clock = test_clock::set(schedule, now);
+        .expect("schedule")
+    }
+
+    fn player_with_training() -> (
+        ChannelRuntimeV1,
+        ExactActorRef,
+        GameSessionId,
+        ChannelSpellStates,
+        CompiledTrainingFormula,
+    ) {
         let formula = CompiledTrainingFormula::from_profile(
             include_bytes!(
                 "../../../../../../tools/content-schema/native-gameplay/build-training.json"
@@ -179,6 +191,12 @@ mod tests {
             .expect("live player")
             .enable_owned_training(&build, &formula)
             .expect("owned training");
+        (runtime, actor, session, states, formula)
+    }
+
+    /// Whether one real `train_hit` reaches the next sword level of a fresh player.
+    fn tries_reach_a_level(tries: u64) -> bool {
+        let (runtime, actor, session, mut states, formula) = player_with_training();
         let mut due = TrainingDue::new();
         train_hit(
             &mut states,
@@ -200,17 +218,104 @@ mod tests {
         const START: i64 = 1_893_456_000;
         const END: i64 = 1_893_628_799;
         let baseline = START - 1;
+        let schedule = double_skill_schedule();
+        let _neutral = test_clock::set(schedule.clone(), baseline);
         let needed = (1..=10_000)
-            .find(|&tries| tries_reach_a_level(tries, baseline))
+            .find(|&tries| tries_reach_a_level(tries))
             .expect("a reachable sword level");
         assert!(needed >= 2, "one try below the level is a positive count");
         let short = needed - 1;
-        assert!(!tries_reach_a_level(short, baseline), "no event: no level");
+        assert!(!tries_reach_a_level(short), "no event: no level");
         for now in [START - 1, END + 1] {
-            assert!(!tries_reach_a_level(short, now), "outside the window");
+            let _clock = test_clock::set(schedule.clone(), now);
+            assert!(!tries_reach_a_level(short), "outside the window");
         }
         for now in [START, END] {
-            assert!(tries_reach_a_level(short, now), "doubled at an edge");
+            let _clock = test_clock::set(schedule.clone(), now);
+            assert!(tries_reach_a_level(short), "doubled at an edge");
         }
+    }
+
+    #[test]
+    fn scheduled_skill_rate_excludes_fishing() {
+        use crate::durability::character_build::BuildOccurrence;
+        use oteryn_gameplay_progression::hit_training::FISHING_TRIES_PER_USE;
+
+        let _clock = test_clock::set(double_skill_schedule(), 1_893_456_000);
+        let (runtime, actor, session, mut states, formula) = player_with_training();
+        let mut due = TrainingDue::new();
+        train_hit(
+            &mut states,
+            &runtime,
+            Some(&formula),
+            actor,
+            session,
+            swing_family(melee(MeleeSkill::Sword)),
+            2,
+            |hits| hits.melee_hit(HitBlock::Unblocked),
+            &mut due,
+        );
+        train_hit(
+            &mut states,
+            &runtime,
+            Some(&formula),
+            actor,
+            session,
+            SkillFamily::Fishing,
+            2,
+            |_| FISHING_TRIES_PER_USE,
+            &mut due,
+        );
+        let occurrence =
+            BuildOccurrence::from_bytes([0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1])
+                .expect("training occurrence");
+        let checkpoint = states
+            .get_mut(&runtime, actor, session)
+            .expect("live player")
+            .prepare_training_checkpoint(2, &formula, occurrence, true)
+            .expect("valid checkpoint")
+            .expect("banked training");
+        let skills = checkpoint.request.after.skills();
+        assert_eq!(skills[SkillFamily::Sword.index()].1, 2);
+        assert_eq!(
+            skills[SkillFamily::Fishing.index()].1,
+            FISHING_TRIES_PER_USE
+        );
+    }
+
+    #[test]
+    fn event_schedule_announced_rows_load() -> Result<(), &'static str> {
+        let doubled = EventRates {
+            experience: 200,
+            skill: 200,
+            ..EventRates::default()
+        };
+        let schedule = content_schedule();
+        let _neutral = test_clock::set(schedule.clone(), 0);
+        let needed = (1..=10_000)
+            .find(|&tries| tries_reach_a_level(tries))
+            .ok_or("a reachable sword level")?;
+        // Both notices use the opening and closing server saves. Oteryn saves at
+        // 06:00 Europe/Berlin (migration 0562), 04:00 UTC in CEST and 05:00 UTC in CET.
+        for (start, end_exclusive) in [
+            (1_788_494_400, 1_788_753_600), // CipSoft news 8924: September 4–7.
+            (1_795_150_800, 1_795_410_000), // CipSoft news 9050: November 20–23.
+        ] {
+            for (now, rates) in [
+                (start - 1, EventRates::default()),
+                (start, doubled),
+                (end_exclusive - 1, doubled),
+                (end_exclusive, EventRates::default()),
+            ] {
+                let _clock = test_clock::set(schedule.clone(), now);
+                assert_eq!(current_rates(), rates, "UTC {now}");
+                assert_eq!(
+                    tries_reach_a_level(needed - 1),
+                    rates == doubled,
+                    "UTC {now}"
+                );
+            }
+        }
+        Ok(())
     }
 }

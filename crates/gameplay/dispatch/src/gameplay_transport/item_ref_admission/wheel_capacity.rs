@@ -43,19 +43,42 @@ impl WheelItemWeights<'_> {
 }
 
 impl<'a> NativeItemWeights<'a> {
-    /// The move's spell lane keeps this checkpoint snapshot current through commit.
-    pub(in crate::gameplay_transport) async fn for_pickup(
+    /// Pickup only needs the recipient's checkpoint. The spell lane keeps it current.
+    pub(in crate::gameplay_transport) fn for_pickup(
         self,
         owner: &ComposedFreshAdmission<'a, '_, '_>,
         session: GameSessionId,
     ) -> WheelItemWeights<'a> {
-        let clocks = owner.states.timed_items.imbuements.lock().await;
+        let clocks = owner.states.timed_items.imbuement_clocks();
         self.with_wheel(owner.premium_coordinator)
             .with_pending_imbuements(
                 clocks
                     .get(&session)
                     .and_then(|clock| clock.pending.as_ref()),
             )
+    }
+
+    /// Collect the pending occurrences for all recipients. A trade uses the
+    /// same lookup for both participants.
+    pub(in crate::gameplay_transport) fn for_admission<'w>(
+        self,
+        owner: &'w ComposedFreshAdmission<'_, '_, '_>,
+    ) -> WheelItemWeights<'w>
+    where
+        'a: 'w,
+    {
+        let content: NativeItemWeights<'w> = self;
+        content.with_suspended_imbuements(owner, owner.premium_coordinator)
+    }
+
+    pub(in crate::gameplay_transport) fn with_suspended_imbuements(
+        self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        premium: Option<&'a SpellPremiumCoordinator>,
+    ) -> WheelItemWeights<'a> {
+        let mut weights = self.with_wheel(premium);
+        weights.suspended_imbuements = owner.states.timed_items.suspended_imbuements();
+        weights
     }
 }
 

@@ -32,9 +32,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let has_imbuement_clock = self
             .states
             .timed_items
-            .imbuements
-            .lock()
-            .await
+            .imbuement_clocks()
             .contains_key(&session);
         if !has_timed_items && !has_imbuement_clock {
             return true;
@@ -44,12 +42,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         };
         let settled = self.checkpoint_timed_equipment(actor, session, true).await;
         if settled {
-            self.states
-                .timed_items
-                .imbuements
-                .lock()
-                .await
-                .remove(&session);
+            self.states.timed_items.imbuement_clocks().remove(&session);
         }
         settled
     }
@@ -72,9 +65,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let tracked_imbuements = self
             .states
             .timed_items
-            .imbuements
-            .lock()
-            .await
+            .imbuement_clocks()
             .contains_key(&session);
         if tracked_items || tracked_imbuements {
             self.checkpoint_timed_equipment(actor, session, true).await
@@ -96,10 +87,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(destination_items);
         drop(source_items);
-        let mut source_imbuements = self.states.timed_items.imbuements.lock().await;
-        let mut destination_imbuements = destination.states.timed_items.imbuements.lock().await;
-        if let Some(clock) = source_imbuements.remove(&old) {
-            destination_imbuements.insert(new, clock);
+        let clock = self.states.timed_items.imbuement_clocks().remove(&old);
+        if let Some(mut clock) = clock {
+            let destination = &destination.states.timed_items;
+            let mut clocks = destination.imbuement_clocks();
+            clock.revision = destination.next_imbuement_revision();
+            clocks.insert(new, clock);
         }
     }
 
@@ -142,9 +135,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .retain(|session, _| present.contains(session));
         self.states
             .timed_items
-            .imbuements
-            .lock()
-            .await
+            .imbuement_clocks()
             .retain(|session, _| present.contains(session));
         let converters: Vec<GameSessionId> = {
             let mut active = self.states.timed_items.magic_converters.lock().await;
@@ -169,10 +160,14 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         if house && !(index - 2).is_multiple_of(2) {
                             return;
                         }
+                        let equipment = (index - 2).is_multiple_of(2);
+                        if equipment && !self.root.await_scheduled_holder_turn().await {
+                            return;
+                        }
                         let Some(_permit) = self.spell_lane_permit().await else {
                             return;
                         };
-                        if (index - 2).is_multiple_of(2) {
+                        if equipment {
                             let checkpoint = self.checkpoint_timed_equipment(actor, session, false);
                             self.root.with_periodic_lock_budget(checkpoint).await;
                         } else {

@@ -92,6 +92,19 @@ fn snapshot(content: &NativeGameplayState, key: &str, slot: u8) -> EquipmentSnap
     }
 }
 
+pub(in crate::gameplay_transport) fn momentum_equipment(
+    tiered_helmet: bool,
+) -> TestResult<EquippedOffence> {
+    let content = native(&input()?)?;
+    let mut gear = snapshot(&content, "oteryn:item.tibia.i3351", 1);
+    gear.items[0].tier = u8::from(tiered_helmet);
+    let mut boots = snapshot(&content, "oteryn:item.tibia.i3551", 4);
+    boots.items[0].tier = 1;
+    boots.items[0].item_instance_id = [3; 16];
+    gear.items.extend(boots.items);
+    equipped_offence(&gear, &content).ok_or_else(|| "Momentum equipment".into())
+}
+
 fn fixture_input(
     modifiers: serde_json::Value,
     speed: Option<i32>,
@@ -562,6 +575,31 @@ fn wheel_ascetic_mantra_uses_positive_items_in_the_six_source_slots() -> TestRes
         Some(0),
         "only a positive item's Mantra contributes"
     );
+    Ok(())
+}
+
+#[test]
+fn elemental_melee_conversion_requires_the_items_own_allowance() -> TestResult {
+    use crate::content::ProjectV2RangedElement as E;
+    use crate::durability::imbuement::EquippedImbuement;
+
+    let content = native(&input()?)?;
+    let scorch = EquippedImbuement {
+        item: [2; 16],
+        slot: 0,
+        category: 20,
+        tier: 3,
+        remaining_ms: 1,
+        occurrence: [3; 16],
+    };
+    // Crystal items.xml:8263 and :82792. Sword allows conversion and Inferniarch Battleaxe
+    // has intrinsic fire with slots for other imbuements.
+    for (item, expected) in [("i3264", Some((E::Fire, 50))), ("i49523", None)] {
+        let equipment = snapshot(&content, &format!("oteryn:item.tibia.{item}"), 5);
+        let offence = equipped_offence_inner(&equipment, &content, std::slice::from_ref(&scorch))
+            .ok_or("worn offence")?;
+        assert_eq!(offence.elemental_conversion, expected, "{item}");
+    }
     Ok(())
 }
 

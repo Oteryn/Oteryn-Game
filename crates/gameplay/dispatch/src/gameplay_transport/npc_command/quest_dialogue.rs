@@ -221,6 +221,7 @@ pub(super) struct Step {
     context: Context,
     topic: Topic,
     next_topic: Option<Topic>,
+    clear_topic_before_transition: bool,
     transition: Option<String>,
     reply: Vec<String>,
     failure_reply: Vec<String>,
@@ -231,6 +232,19 @@ pub(super) struct Step {
 }
 
 impl Step {
+    pub(super) fn retire_offer_on_topic_exit(mut self, offer: &str) -> Self {
+        if self.topic.value.as_deref() == Some(offer)
+            && self
+                .next_topic
+                .as_ref()
+                .is_none_or(|next| next == &Topic::default())
+        {
+            self.next_topic = Some(Topic::default());
+            self.clear_topic_before_transition = true;
+        }
+        self
+    }
+
     pub(super) fn append_reply(&mut self, lines: &[&str]) {
         self.reply
             .extend(lines.iter().map(|line| (*line).to_owned()));
@@ -342,6 +356,7 @@ pub(super) fn prepare(
         context,
         topic,
         next_topic: choice.next_topic,
+        clear_topic_before_transition: false,
         transition: choice.transition,
         reply: choice.reply,
         failure_reply: Vec::new(),
@@ -773,6 +788,12 @@ pub(super) async fn apply(
         if state.quest_dialogue.topic(&step.context) != step.topic {
             return rejected();
         }
+        // Switching away from an offer retires it even if the writer refuses.
+        if step.clear_topic_before_transition {
+            state
+                .quest_dialogue
+                .apply_topic(step.context.clone(), Some(Topic::default()));
+        }
         state.quest_dialogue.pending = Some(Pending {
             local_chat: step.local_chat,
             actor,
@@ -806,8 +827,8 @@ pub(super) async fn apply(
             finish(admission, command.game_session_id, Completion::Refused);
             return rejected();
         };
-        let weights = super::super::item_ref_admission::NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator);
+        let weights =
+            super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
         slot.commit_quest_reward(
             admission.root,
             admission.character,

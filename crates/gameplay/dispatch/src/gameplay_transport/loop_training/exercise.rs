@@ -5,7 +5,9 @@ use crate::durability::exercise_training::{
     ExerciseCheckpoint, ExerciseCommitted, ExerciseDummyKey, TrainingWeapon,
 };
 use crate::durability::item_timed_state::TimedDefinitionFacts;
-use oteryn_gameplay_foundation::scheduled_events::{rates_at, scale_gain};
+use oteryn_gameplay_foundation::scheduled_events::{
+    NEUTRAL_RATE, current_unix_micros, rates_at, scale_gain,
+};
 use oteryn_protocol_oteryn::loop_training::{COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent};
 
 pub(super) struct Run {
@@ -14,14 +16,15 @@ pub(super) struct Run {
     weapon: [u8; 16],
     definition: TimedDefinitionFacts,
     family: usize,
-    base_gain_per_charge: u64,
+    base_gain: u64,
+    earned_rate: u32,
     rate_at_unix_seconds: i64,
+    rate_boundary: bool,
     dummy: ItemKey,
     house_dummy: Option<ExerciseDummyKey>,
     durable: TrainingWeapon,
     spent: u32,
     next_tick: u64,
-    next_tick_unix_seconds: i64,
     checkpoint_due: u64,
     pending: Option<Checkpoint>,
 }
@@ -172,6 +175,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
     }
     async fn advance_exercise(&self, run: &mut Run, stop: bool, now: u64) -> Option<bool> {
+        let unix_now = current_unix_micros();
+        let mut ticks_left = 30;
+        loop {
+            let running = self
+                .advance_exercise_batch(run, stop, now, unix_now, &mut ticks_left)
+                .await?;
+            if !running || !run.rate_boundary {
+                return Some(running);
+            }
+            if run.pending.is_some() {
+                return (!stop).then_some(true);
+            }
+            run.rate_boundary = false;
+        }
+    }
+
+    async fn advance_exercise_batch(
+        &self,
+        run: &mut Run,
+        stop: bool,
+        now: u64,
+        unix_now: i64,
+        ticks_left: &mut u32,
+    ) -> Option<bool> {
         let context = self.training_context()?;
         let permit = self.spell_lane_permit().await?;
         let mut slot = self
@@ -193,12 +220,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .and_then(|target| context.rates.dummies.get(&target.production_key))
             .is_some_and(|percentage| {
-                context.rates.exercise_gain(run.family, *percentage) == Ok(run.base_gain_per_charge)
+                context
+                    .rates
+                    .exercise_gain(run.family, *percentage)
+                    .is_ok_and(|base| base == run.base_gain)
             });
         if matches!(run.pending, Some(Checkpoint::Committed { .. })) {
-            return self
-                .finish_exercise_checkpoint(run, stop && run.next_tick > now, qualified)
-                .await;
+            let stop = stop && !run.rate_boundary && run.next_tick > now;
+            return self.finish_exercise_checkpoint(run, stop, qualified).await;
         }
         let current = self.training_fence_durable(run.fence).await.ok()?;
         if current.is_none() && run.pending.is_none() {
@@ -230,26 +259,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 build.skills()[run.family - 1].0
             };
-            if run.spent == 0 {
-                run.rate_at_unix_seconds = run.next_tick_unix_seconds;
-            }
-            let rate = rates_at(run.rate_at_unix_seconds).skill;
-            let gain_per_charge = scale_gain(run.base_gain_per_charge, rate);
-            // A receipt has one gain per charge. Bank the old rate before accruing at a new one.
-            let mut rate_changed = false;
             // At most one 60-second checkpoint interval is materialized in one cadence.
-            for _ in 0..30 {
-                if now < run.next_tick || run.spent >= run.durable.charges {
+            while *ticks_left > 0 && now >= run.next_tick && run.spent < run.durable.charges {
+                let elapsed = i64::try_from(now - run.next_tick).ok()?;
+                let tick_unix_seconds = unix_now.saturating_sub(elapsed).div_euclid(1_000_000);
+                let rate = rates_at(tick_unix_seconds).skill;
+                if run.spent > 0 && run.earned_rate != rate {
+                    // Durable receipts record one gain per charge. Bank the earlier
+                    // charges before earning the first charge at the new rate.
+                    run.rate_boundary = true;
                     break;
                 }
-                if rates_at(run.next_tick_unix_seconds).skill != rate {
-                    rate_changed = true;
-                    break;
+                if run.spent == 0 {
+                    run.rate_at_unix_seconds = tick_unix_seconds;
                 }
-                run.next_tick_unix_seconds = run.next_tick_unix_seconds.checked_add(2)?;
+                run.earned_rate = rate;
                 run.spent += 1;
+                *ticks_left -= 1;
                 run.next_tick = run.next_tick.checked_add(2_000_000)?;
-                let gain = gain_per_charge.checked_mul(u64::from(run.spent))?;
+                let gain = scale_gain(run.base_gain, rate).checked_mul(u64::from(run.spent))?;
                 let next = oteryn_gameplay_progression::loop_training::add_gain(
                     &build,
                     &context.formula,
@@ -266,7 +294,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     break;
                 }
             }
-            let gain = gain_per_charge.checked_mul(u64::from(run.spent))?;
+            let gain =
+                scale_gain(run.base_gain, run.earned_rate).checked_mul(u64::from(run.spent))?;
             let level_due = if gain > 0 {
                 let next = oteryn_gameplay_progression::loop_training::add_gain(
                     &build,
@@ -284,7 +313,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false
             };
             if !stop
-                && !rate_changed
+                && !run.rate_boundary
                 && !level_due
                 && run.spent < run.durable.charges
                 && now < run.checkpoint_due
@@ -308,11 +337,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     before: run.durable.clone(),
                     spent: run.spent,
                     family: run.family,
-                    gain_per_charge: scale_gain(
-                        run.base_gain_per_charge,
-                        rates_at(run.rate_at_unix_seconds).skill,
-                    ),
                     rate_at_unix_seconds: run.rate_at_unix_seconds,
+                    gain_per_charge: scale_gain(run.base_gain, run.earned_rate),
                 },
             ));
         }
@@ -360,9 +386,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let finished = self
-            .finish_exercise_checkpoint(run, stop && run.next_tick > now, qualified)
-            .await;
+        let stop = stop && !run.rate_boundary && run.next_tick > now;
+        let finished = self.finish_exercise_checkpoint(run, stop, qualified).await;
         drop(permit);
         finished
     }
@@ -382,18 +407,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return None;
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if runtime.owner_fence().is_err()
-            || runtime
-                .player_control_facts(run.actor, run.fence.game_session_id)
-                .is_err()
-            || runtime.binding().runtime_scope() != run.fence.runtime_scope
-            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
-        {
-            return Some(false);
-        }
-        let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;
         let Some(current) = self.training_fence_durable(run.fence).await.ok()? else {
             return Some(false);
         };
@@ -432,6 +445,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(false);
         }
+        // The training owner, spell lane and Character revision slot still
+        // serialize this receipt. Requalify the live actor after durable I/O.
+        let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
+        if runtime.owner_fence().is_err()
+            || runtime
+                .player_control_facts(run.actor, run.fence.game_session_id)
+                .is_err()
+            || runtime.binding().runtime_scope() != run.fence.runtime_scope
+            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
+            || !states.current_cooldown_transport(
+                run.actor,
+                run.fence.game_session_id,
+                run.fence.connection_generation.get(),
+            )
+        {
+            return Some(false);
+        }
+        let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;
         state.rebase_after_death(&result.build);
         run.durable = result.weapon.clone();
         run.spent = 0;
@@ -489,7 +520,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(TrainingResult::REFUSED);
             };
             let now = self.owner_now().get();
-            let next_tick_unix_seconds = super::super::unix_seconds()?.checked_add(2)?;
             let mut sessions = self.states.training.sessions.lock().await;
             let state = sessions.entry(admitted.game_session_id).or_default();
             if now < state.ready_at_us {
@@ -527,7 +557,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(TrainingResult::REFUSED);
             };
-            let Some(gain_per_charge) = context
+            let Some(base_gain) = context
                 .rates
                 .dummies
                 .get(&target.production_key)
@@ -585,13 +615,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 weapon,
                 definition,
                 family,
-                base_gain_per_charge: gain_per_charge,
+                base_gain,
+                earned_rate: NEUTRAL_RATE,
                 rate_at_unix_seconds: 0,
+                rate_boundary: false,
                 dummy,
                 house_dummy: target.house_dummy,
                 durable,
                 spent: 0,
-                next_tick_unix_seconds,
                 next_tick: now.checked_add(2_000_000)?,
                 checkpoint_due: now.checked_add(60_000_000)?,
                 pending: None,

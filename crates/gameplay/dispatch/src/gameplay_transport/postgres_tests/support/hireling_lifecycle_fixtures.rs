@@ -101,6 +101,7 @@ pub(super) enum Case {
     Cook,
     CookBank,
     Steward,
+    StewardSuspendedCapacity,
     Furniture,
     LampPending,
     Store,
@@ -133,8 +134,9 @@ pub(super) fn run_case(case: Case) -> TestResult {
 }
 
 pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
+    let stack_mib = if matches!(case, Case::StewardSuspendedCapacity) { 64 } else { 256 };
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(stack_mib << 20)
         .spawn(move || {
             run(async move |_| {
                 // The fresh-relog composition case obtains its progression from the
@@ -928,8 +930,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::CookBank) {
         return cook::bank_only_scenario(h, &owner, admitted, deps.actor, hireling).await;
     }
-    if matches!(case, Case::Steward) {
-        return steward::scenario(h, &owner, admitted, deps.actor, hireling).await;
+    if matches!(case, Case::Steward | Case::StewardSuspendedCapacity) {
+        return steward::scenario(h, &owner, admitted, deps.actor, hireling, matches!(case, Case::StewardSuspendedCapacity)).await;
     }
     if matches!(case, Case::Furniture) {
         return furniture::scenario(h, &owner, admitted, deps.actor, hireling).await;

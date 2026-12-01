@@ -30,6 +30,24 @@ pub trait FreshAdmissionAuthority {
         async { false }
     }
 
+    #[doc(hidden)]
+    fn settle_unpublished_join(
+        &self,
+        pending: &UnpublishedJoin,
+        ended: AdmittedSession,
+    ) -> impl Future<Output = Result<AdmittedSession, ()>> {
+        let _ = pending;
+        async move { Ok(ended) }
+    }
+
+    fn deferred_appearance(
+        &self,
+        _empty_outfit: bool,
+        _entities: &[WireEntityRef],
+    ) -> Option<super::super::appearance_change::observation::Observation> {
+        None
+    }
+
     /// One bounded cadence body; production retains its root's fairness grant across passes.
     fn background_operation<F: Future>(&self, future: F) -> impl Future<Output = F::Output> {
         future
@@ -1333,6 +1351,14 @@ pub trait FreshAdmissionAuthority {
         async { QuestLogObservation::Unavailable }
     }
 
+    /// Chat and NPC dialogue share a speaker entry required for the join.
+    fn prepare_chat(
+        &self,
+        _session: GameSessionId,
+    ) -> impl Future<Output = Result<(), AdmissionRefusal>> {
+        async { Ok(()) }
+    }
+
     /// CHAT-WIRE-1: a session with capability 7 starts chatting. Returns the rooms it has open
     /// (CHAT-2B); the authority loads the speaker name and drops undelivered lines.
     fn chat_admit(
@@ -1728,6 +1754,16 @@ pub trait FreshAdmissionAuthority {
         _intent: SpellCastIntent,
     ) -> impl Future<Output = SpellCastOutcome> {
         async { SpellCastOutcome::rejected() }
+    }
+
+    fn cast_core_spell_completion(
+        &self,
+        actor: ExactActorRef,
+        admitted: &AdmittedSession,
+        command_id: u64,
+        intent: SpellCastIntent,
+    ) -> impl Future<Output = Option<SpellCastOutcome>> {
+        self.cast_spell_completion(actor, admitted.game_session_id, command_id, intent)
     }
 
     /// None keeps an ambiguously committed original spell outstanding. It is

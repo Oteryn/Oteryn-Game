@@ -532,7 +532,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(turn) => turn,
             Err(disposition) => return Ok(Some(outcome(disposition))),
         };
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         let use_ = QuestCarriedUse {
             recipe_target: None,
             source,

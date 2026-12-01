@@ -2,6 +2,8 @@ use super::{CharacterTab, CyclopediaCharacterPanel, Tab};
 use oteryn_client_ui::cyclopedia_character as model;
 pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String> {
     match tab {
+        // The shared character titles form projects its own rows.
+        Tab::Titles => Vec::new(),
         Tab::General | Tab::Character(CharacterTab::GeneralStats) => model::overview_cards(panel)
             .into_iter()
             .map(|(name, value)| format!("{name}: {value}"))
@@ -27,6 +29,13 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
                 })
                 .collect()
         }
+        Tab::KillCredits => panel
+            .kill_credits
+            .rows()
+            .into_iter()
+            .flatten()
+            .map(oteryn_client_ui::cyclopedia_death_details::kill_credit_label)
+            .collect(),
         Tab::Character(CharacterTab::Achievements) => {
             let Some(page) = &panel.achievements.page else {
                 return Vec::new();
@@ -65,7 +74,10 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             .collect(),
         Tab::Character(CharacterTab::Appearances) | Tab::Familiars => gallery_entries(tab, panel)
             .into_iter()
-            .map(|r| format!("{:?}: {}", r.kind, r.key))
+            .map(|r| match panel.gallery.ownership_label(r) {
+                Some(ownership) => format!("{:?}: {} ({ownership})", r.kind, r.key),
+                None => format!("{:?}: {}", r.kind, r.key),
+            })
             .collect(),
         Tab::Character(CharacterTab::StoreSummary) => {
             let mut rows: Vec<_> = model::store_cards(panel)

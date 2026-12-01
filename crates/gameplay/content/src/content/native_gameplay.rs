@@ -989,6 +989,26 @@ impl NativeGameplayInput {
             }
             None => native_cosmetics::unavailable(),
         };
+        let item_keys = manifest
+            .item_keys
+            .map(|pin| load(pin, MAX_PROFILES))
+            .transpose()?;
+        let item_profiles = starting_loadout_input::merge(
+            item_profile_updates::merge(
+                manifest
+                    .item_profiles
+                    .map(|pin| load(pin, MAX_ITEM_PROFILES))
+                    .transpose()?,
+                manifest
+                    .item_profile_updates
+                    .map(|pin| load(pin, MAX_PROFILES))
+                    .transpose()?,
+            )?,
+            manifest
+                .starting_loadout_item_profiles
+                .map(|pin| load(pin, MAX_PROFILES))
+                .transpose()?,
+        )?;
         Ok(Self {
             cosmetics,
             native_map_profile: manifest.native_map_profile,
@@ -1012,10 +1032,7 @@ impl NativeGameplayInput {
                 .progression
                 .map(|pin| load(pin, MAX_PROGRESSION_SECTION_BYTES))
                 .transpose()?,
-            item_keys: manifest
-                .item_keys
-                .map(|pin| load(pin, MAX_PROFILES))
-                .transpose()?,
+            item_keys,
             loot_tables: manifest
                 .loot_tables
                 .map(|pin| load(pin, MAX_PROFILES))
@@ -1024,22 +1041,7 @@ impl NativeGameplayInput {
             source_selection: load(manifest.source_selection, MAX_SELECTION)?,
             creature_profiles: load(manifest.creature_profiles, MAX_CREATURE_PROFILES)?,
             presentation_profiles: load(manifest.presentation_profiles, MAX_PROFILES)?,
-            item_profiles: starting_loadout_input::merge(
-                item_profile_updates::merge(
-                    manifest
-                        .item_profiles
-                        .map(|pin| load(pin, MAX_ITEM_PROFILES))
-                        .transpose()?,
-                    manifest
-                        .item_profile_updates
-                        .map(|pin| load(pin, MAX_PROFILES))
-                        .transpose()?,
-                )?,
-                manifest
-                    .starting_loadout_item_profiles
-                    .map(|pin| load(pin, MAX_PROFILES))
-                    .transpose()?,
-            )?,
+            item_profiles,
             spell_appearances: manifest
                 .spell_appearances
                 .map(|pin| load(pin, MAX_PROFILES))
@@ -3004,12 +3006,32 @@ mod tests {
                     ("extradef", "extra_defense"),
                 ] {
                     let expected = match (id, field) {
+                        // Global Cyclopedia base defence supersedes the older Crystal values.
+                        // Line numbers refer to docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl.
+                        (3417, "defense") => 43, // 764
+                        (3422, "defense") => 50, // 769
+                        (3423, "defense") => 52, // 770
+                        (3427, "defense") => 36, // 774
+                        (3437, "defense") => 42, // 784
+                        (3438, "defense") => 42, // 785
+                        (3444, "defense") => 29, // 791
+                        (3445, "defense") => 34, // 792
                         // Current Global Cyclopedia supersedes the Crystal defence.
                         (6390 | 6432, "defense") => 49,
                         (16107 | 16116, "defense") => global[&id]["Defence"]
                             .as_str()
                             .and_then(|value| value.parse().ok())
                             .expect("captured defence"),
+                        (8076, "defense") => 20,  // 1433
+                        (8090, "defense") => 26,  // 1442
+                        (9372, "defense") => 13,  // 1694
+                        (9377, "defense") => 11,  // 1699
+                        (9380, "defense") => 11,  // 1702
+                        (9401, "defense") => 33,  // 1723
+                        (11688, "defense") => 47, // 2114
+                        (11691, "defense") => 23, // 2117
+                        (14769, "defense") => 31, // 2425
+                        (17810, "defense") => 37, // 2564
                         _ => number(name).unwrap_or_default(),
                     };
                     assert_eq!(weapon[field]["value"], expected, "{key} {field}");
@@ -4621,10 +4643,19 @@ mod tests {
                     _ => &weapon.extra_defense,
                 };
                 let expected = match (id, field) {
+                    // Global Cyclopedia base defence supersedes the older Crystal values.
+                    // Line numbers refer to docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl.
+                    (17810, "defense") => 37, // 2564
                     // The approved Global Cyclopedia capture supersedes the
                     // Crystal defence for these two quest shields.
                     (19363, "defense") => 41,
                     (19373, "defense") => 45,
+                    (20088, "defense") => 23, // 2741
+                    (20089, "defense") => 26, // 2742
+                    (20090, "defense") => 32, // 2743
+                    (21401, "defense") => 15, // 2877
+                    (22755, "defense") => 29, // 3099
+                    (22758, "defense") => 50, // 3102
                     _ => points.parse()?,
                 };
                 assert_eq!(
@@ -6953,6 +6984,22 @@ mod equipment_projection_tests {
                     return Err("expected Crystal weapon defense".into());
                 };
                 weapon.extra_defense = Field::Known(ReferenceSignedPoints(0));
+            }
+            // Global Cyclopedia base defence supersedes the older Crystal values.
+            // Line numbers refer to docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl.
+            let global_defence = match expected.production_binding.external_id.as_str() {
+                "40594" => Some(32), // 4753
+                "52355" => Some(34), // 6121
+                "52356" => Some(34), // 6122
+                "52357" => Some(52), // 6123
+                "52649" => Some(54), // 6137
+                _ => None,
+            };
+            if let Some(defence) = global_defence {
+                let Field::Known(weapon) = &mut expected.semantics.weapon else {
+                    return Err(format!("expected Crystal weapon defense for {key}").into());
+                };
+                weapon.defense = Field::Known(ReferenceSignedPoints(defence));
             }
             assert_eq!(actual.admission, expected.admission, "{key}");
             assert_eq!(

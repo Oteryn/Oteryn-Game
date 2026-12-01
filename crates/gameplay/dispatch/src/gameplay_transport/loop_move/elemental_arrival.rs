@@ -348,7 +348,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CommandId::new(command.command_id).ok()?,
         );
         let map = self.bundle_map()?;
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         let corpse = match self
             .root
             .item_loop_elemental_corpse(

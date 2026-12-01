@@ -38,7 +38,6 @@ struct SpawnPointDefinition {
     base_creature: String,
     enabled: bool,
     world_change: Option<(String, u64)>,
-    /// Oteryn default, not Reference-qualified: standalone area factor (no event composition).
     /// Assigned only by the admitted map owner.
     cyclopedia_improved: bool,
     /// D115: 60,000,000 (60 s, in the owner clock's microsecond unit).
@@ -877,9 +876,22 @@ impl ChannelRuntimeV1 {
         let mut timing = definition.timing(ordinal)?;
         use oteryn_gameplay_foundation::scheduled_events;
         let mut rate = scheduled_events::current_rates().spawn;
-        if self.daily_boost.as_ref().is_some_and(|choice| {
-            choice.creature == definition.points[ordinal].creature_target_identity
-        }) {
+        let point = &definition.points[ordinal];
+        // A World change can project a reward boss onto an existing home point.
+        if rate > scheduled_events::NEUTRAL_RATE
+            && point.world_change.is_some()
+            && self
+                .companion_policy(&point.creature_target_identity)
+                .is_ok_and(|policy| policy.reward_boss == Some(true))
+        {
+            timing.respawn_delay_micros = point.respawn_delay_micros;
+            return Ok(timing);
+        }
+        if self
+            .daily_boost
+            .as_ref()
+            .is_some_and(|choice| choice.creature == point.creature_target_identity)
+        {
             rate = rate.saturating_add(100);
         }
         timing.respawn_delay_micros =

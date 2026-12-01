@@ -20,11 +20,13 @@ pub(super) enum Tab {
     General,
     Character(CharacterTab),
     Items,
+    KillCredits,
     Familiars,
     Badges,
+    Titles,
 }
 impl Tab {
-    pub(super) const ALL: [Self; 13] = [
+    pub(super) const ALL: [Self; 14] = [
         Self::General,
         Self::Character(CharacterTab::Offence),
         Self::Character(CharacterTab::Defence),
@@ -38,16 +40,21 @@ impl Tab {
         Self::Character(CharacterTab::StoreSummary),
         Self::Character(CharacterTab::Inspection),
         Self::Badges,
+        Self::Titles,
     ];
-    pub(super) fn intent(self) -> Intent {
-        match self {
+    fn intent(self) -> Option<Intent> {
+        Some(match self {
             Self::General => Intent::SelectTab(CharacterTab::GeneralStats),
             Self::Character(CharacterTab::Appearances) | Self::Familiars => Intent::Appearances,
             Self::Character(CharacterTab::Inspection) => Intent::ProfileInspection,
             Self::Character(tab) => Intent::SelectTab(tab),
             Self::Items => Intent::Items,
+            Self::KillCredits => {
+                Intent::KillCredits(oteryn_client_ui::combat_occurrences::Page::First)
+            }
             Self::Badges => Intent::Badges,
-        }
+            Self::Titles => return None,
+        })
     }
     fn label(self) -> &'static str {
         match self {
@@ -62,8 +69,10 @@ impl Tab {
             Self::Character(CharacterTab::StoreSummary) => "Store summary",
             Self::Character(CharacterTab::Inspection) => "Character profile",
             Self::Items => "Item summary",
+            Self::KillCredits => "Player kill credits",
             Self::Familiars => "Familiars",
             Self::Badges => "Badges",
+            Self::Titles => tr!("Titles"),
         }
     }
     fn can_page(self, next: bool, panel: &CyclopediaCharacterPanel) -> bool {
@@ -88,10 +97,14 @@ impl Tab {
                 }
             });
         }
+        if self == Self::KillCredits {
+            return panel.kill_credits.can_page(credit_page(next));
+        }
         self.page(next).is_some()
     }
     fn page(self, next: bool) -> Option<Intent> {
         Some(match self {
+            Self::KillCredits => Intent::KillCredits(credit_page(next)),
             Self::Items => {
                 if next {
                     Intent::ItemsNext
@@ -117,6 +130,11 @@ impl Tab {
         })
     }
 }
+fn credit_page(next: bool) -> oteryn_client_ui::combat_occurrences::Page {
+    use oteryn_client_ui::combat_occurrences::Page;
+    if next { Page::Next } else { Page::Previous }
+}
+
 #[derive(Clone, Copy, Component)]
 pub(super) struct Control {
     generation: u64,
@@ -131,6 +149,7 @@ pub(super) enum Kind {
     Wheel,
     XpBoost,
     Blessings,
+    GallerySource(Option<oteryn_client_runtime::cyclopedia_character::gallery::owned::Source>),
     HoldingsLayout,
     HoldingsFilter,
     HoldingsLocation(Option<oteryn_client_runtime::cyclopedia_character::items::Location>),
@@ -156,13 +175,16 @@ struct State {
     pending_filter: Option<(Control, Entity)>,
     widgets: Option<widgets::Widgets>,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SystemSet)]
+pub(super) struct Projection;
+
 pub(super) fn install(app: &mut App) {
     artwork::install(app);
     app.init_resource::<super::cyclopedia_navigation::History>()
         .add_systems(Last, super::cyclopedia_navigation::update_history)
         .init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project).chain())
+        .add_systems(Update, (keyboard, project.in_set(Projection)).chain())
         .add_systems(
             PostUpdate,
             finish_filter.after(bevy::text::EditableTextSystems),
@@ -241,7 +263,7 @@ fn project(
         return;
     };
     if state.widgets.is_none() {
-        state.unsent = Some(state.tab.intent());
+        state.unsent = state.tab.intent();
     }
     if let Some(intent) = state.unsent
         && panel.selected
@@ -353,8 +375,17 @@ fn perform(
     }
     let intent = match control.kind {
         Kind::Tab(tab) => {
+            let entering_titles = tab == Tab::Titles && state.tab != Tab::Titles;
             state.tab = tab;
-            tab.intent()
+            if entering_titles {
+                play.link.request_own_character_title();
+            }
+            let Some(intent) = tab.intent() else {
+                state.unsent = None;
+                state.snapshot = None;
+                return;
+            };
+            intent
         }
         Kind::HoldingsLayout if state.tab == Tab::Items => {
             state.grid = !state.grid;
@@ -387,15 +418,29 @@ fn perform(
             }
             return;
         }
-        Kind::Refresh => state.tab.intent(),
+        Kind::GallerySource(source) => Intent::GallerySource(source),
+        Kind::Refresh => {
+            let Some(intent) = state.tab.intent() else {
+                return;
+            };
+            intent
+        }
         Kind::Previous => {
-            let Some(intent) = state.tab.page(false) else {
+            let Some(intent) = state
+                .tab
+                .page(false)
+                .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(false, &panel))
+            else {
                 return;
             };
             intent
         }
         Kind::Next => {
-            let Some(intent) = state.tab.page(true) else {
+            let Some(intent) = state
+                .tab
+                .page(true)
+                .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(true, &panel))
+            else {
                 return;
             };
             intent

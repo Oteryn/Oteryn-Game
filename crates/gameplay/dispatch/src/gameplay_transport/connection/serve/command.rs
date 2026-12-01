@@ -1,8 +1,13 @@
 //! Decode, reserve and execute one command before producing its ordered output.
 
 use super::*;
-use crate::gameplay_transport::hotkey_equip::RejectionStage;
-use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
+use crate::gameplay_transport::{
+    forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
+};
+use oteryn_protocol_oteryn::{
+    chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition},
+    forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Request as ForgeWorldOpenRequest},
+};
 
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
@@ -111,6 +116,13 @@ where
             .ok_or(ServeEnd::Disconnected)?;
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
+    let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
+    if forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none() {
+        // Ingress already handled retained and pending IDs. This refusal consumes the
+        // first new ID on resume, so the Bank lookup must not move to its successor.
+        session.reconcile_original_bank = false;
+        return reject_malformed_forge(stream, session, command).await;
+    }
     let selected_hotkey = command.command_type
         == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
         && session
@@ -122,7 +134,11 @@ where
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
         }
-        let mut dispatch = integrity::refusal(session, command.command_type);
+        let mut dispatch = if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
+            routing::forge_world_open::refusal(session.admitted, command.payload)
+        } else {
+            integrity::refusal(session, command.command_type)
+        };
         session.sequence = session
             .sequence
             .checked_add(1)
@@ -154,9 +170,15 @@ where
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
     .await?;
-    let mut input_permit = authority
-        .enter_input(session.admitted.game_session_id)
-        .await;
+    let forge_unavailable = forge_world_open
+        && !forge_world_open_selected(&session.admitted.continuity.selected_capabilities);
+    let mut input_permit = if forge_unavailable {
+        None
+    } else {
+        authority
+            .enter_input(session.admitted.game_session_id)
+            .await
+    };
     let guard_deferred =
         input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
@@ -283,6 +305,7 @@ where
             .is_ok())
             || (command.command_type == 11 && decode_attack_target_intent(command.payload).is_ok())
             || (command.command_type == 23 && decode_logout_intent(command.payload).is_ok())
+            || forge_world_open
             || walk_target.is_some())
     {
         session.target_walk = None;
@@ -296,6 +319,8 @@ where
             },
             outcome.inventory_changed,
         )
+    } else if forge_world_open && input_permit.is_none() {
+        routing::forge_world_open::refusal(session.admitted, command.payload)
     } else if input_permit.is_none()
         || !session
             .admitted
@@ -495,6 +520,28 @@ where
     Ok(())
 }
 
+async fn reject_malformed_forge(
+    stream: &mut (impl AsyncWrite + Unpin),
+    session: &mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Result<(), ServeEnd> {
+    let mut dispatch = routing::forge_world_open::refusal(session.admitted, command.payload);
+    session.sequence = session
+        .sequence
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    session.admitted.continuity.server_sequence = session.sequence;
+    let result = result::encode(session, command, &mut dispatch)?;
+    session
+        .commands
+        .terminalize_with(command.command_id, &result, || {})
+        .ok_or(ServeEnd::Disconnected)?;
+    session.admitted.continuity.next_command_id = session.commands.next_command_id();
+    outbound::write_frame(stream, &result)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
 async fn bank_inventory<A>(
     authority: &A,
     session: &mut ServeState,
@@ -539,10 +586,17 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<bool, ServeEnd> {
+    use crate::gameplay_transport::charm_progression::observe_guard;
+
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
-            let result = authority.house_transfer_input(*admitted).await;
+            let result = observe_guard(
+                command.command_type,
+                "house_transfer_input",
+                authority.house_transfer_input(*admitted),
+            )
+            .await;
             if pending == Some(true) && result.is_ok() {
                 admitted.continuity.house_input_pending = Some(false);
             }
@@ -551,11 +605,14 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     };
     let failure = match house_input {
         Err(error) => Some(("house_transfer_input", error)),
-        Ok(()) => authority
-            .activity_transfer_input(*admitted)
-            .await
-            .err()
-            .map(|error| ("activity_transfer_input", error)),
+        Ok(()) => observe_guard(
+            command.command_type,
+            "activity_transfer_input",
+            authority.activity_transfer_input(*admitted),
+        )
+        .await
+        .err()
+        .map(|error| ("activity_transfer_input", error)),
     };
     let Some((guard, error)) = failure else {
         return Ok(true);

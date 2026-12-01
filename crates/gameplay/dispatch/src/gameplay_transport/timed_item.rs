@@ -1,26 +1,161 @@
 //! ITEM-TIMED-1: real command, admitted content and server-owned duration cadence.
+use super::furniture_catalog::WRAP_TRANSFORMS;
 use super::item_ref_admission::{generation_item_facts, pinned_index};
 pub(super) use super::timed_item_content::facts;
 use super::{ComposedFreshAdmission, connection::UseCommand, item_view::ItemKey};
+use crate::content::{
+    ReferenceItemField as F, item_ref::ItemDefinitionIndex, native_gameplay::NativeGameplayState,
+};
+use crate::domain::hireling::catalogue::DECORATION_KIT_ITEM_ID;
+use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_fee_burn::FeeChangeFacts;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_timed_runtime::{TimedOperation, TimedRequest};
 use crate::durability::item_timed_state::{
     TimedDefinitionFacts, TimedExpiryTarget, TimedWriteError,
 };
+use crate::durability::item_transfer::{CharacterBackpack, ItemTransferError};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use oteryn_protocol_oteryn::timed_item::*;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, HashSet},
+    num::NonZeroU32,
+};
 
 #[derive(Default)]
 pub(super) struct TimedRuntime {
-    pub(super) imbuements:
-        tokio::sync::Mutex<HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
+    imbuements: std::sync::Mutex<HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
+    imbuement_revision: std::sync::atomic::AtomicU64,
     pub(super) magic_converters: tokio::sync::Mutex<HashMap<GameSessionId, MagicConverterClock>>,
     pub(super) sessions: tokio::sync::Mutex<HashMap<GameSessionId, SessionClock>>,
     pub(super) next_tick_ms: std::sync::atomic::AtomicU64,
+    refusal_rows: std::sync::Mutex<Option<TimedRowEligibility>>,
 }
+
+// Cache on the Channel owner and replace the set if its active generation changes.
+struct TimedRowEligibility {
+    digest: [u8; 32],
+    without_timed_rows: HashSet<NonZeroU32>,
+}
+
+impl TimedRuntime {
+    fn can_have_timed_row(
+        &self,
+        native: &NativeGameplayState,
+        definition: &TypedDefinitionRef,
+    ) -> bool {
+        let Some(index) = native.item_index() else {
+            return true;
+        };
+        let Some(reference) = index.definition_ref(
+            &definition.family,
+            &definition.production_key,
+            &definition.revision_ref,
+        ) else {
+            return true;
+        };
+        let Ok(mut eligibility) = self.refusal_rows.lock() else {
+            return true;
+        };
+        if eligibility
+            .as_ref()
+            .is_none_or(|cached| cached.digest != native.source_digest())
+        {
+            *eligibility = Some(TimedRowEligibility::from_native(native, index));
+        }
+        eligibility
+            .as_ref()
+            .is_none_or(|cached| !cached.without_timed_rows.contains(&reference))
+    }
+}
+
+impl TimedRowEligibility {
+    fn from_native(native: &NativeGameplayState, index: &ItemDefinitionIndex) -> Self {
+        let mut without_timed_rows = HashSet::new();
+        let mut transform_targets = HashSet::new();
+        for profile in native.item_profiles() {
+            let source = &profile.production_definition;
+            let semantics = &profile.semantics;
+            if semantics.temporal == F::NotApplicable
+                && semantics.charges == F::NotApplicable
+                && let Some(reference) = index.definition_ref(
+                    &source.family,
+                    &source.production_key,
+                    &source.revision_ref,
+                )
+            {
+                without_timed_rows.insert(reference);
+            }
+            // A same-instance transform can retain a timed row under an untimed definition.
+            if let F::Known(temporal) = &semantics.temporal
+                && let F::Known(target) = &temporal.decay_target
+            {
+                transform_targets.extend(index.definition_ref(
+                    "Item",
+                    &target.key,
+                    &target.revision,
+                ));
+            }
+            if let F::Known(transforms) = &semantics.use_transform {
+                transform_targets.extend(transforms.targets.iter().filter_map(|entry| {
+                    let F::Known(target) = &entry.target else {
+                        return None;
+                    };
+                    index.definition_ref("Item", &target.key, &target.revision)
+                }));
+            }
+        }
+        // House wraps also change the definition in place. Their outputs come from the
+        // furniture catalogue and the shared decoration kit used by the native wrap route.
+        let wrap_targets: HashSet<_> = std::iter::once(DECORATION_KIT_ITEM_ID)
+            .chain(WRAP_TRANSFORMS.iter().map(|&(_, _, target)| target))
+            .collect();
+        for target in wrap_targets {
+            let key = format!("oteryn:item.tibia.i{target}");
+            if let Some(revision) = index.revision(&key) {
+                transform_targets.extend(index.definition_ref("Item", &key, revision));
+            }
+        }
+        without_timed_rows.retain(|reference| !transform_targets.contains(reference));
+        Self {
+            digest: native.source_digest(),
+            without_timed_rows,
+        }
+    }
+}
+
+impl TimedRuntime {
+    pub(super) fn imbuement_clocks(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>
+    {
+        self.imbuements
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[cfg(test)]
+    pub(super) fn imbuement_clocks_available(&self) -> bool {
+        self.imbuements.try_lock().is_ok()
+    }
+
+    pub(super) fn suspended_imbuements(&self) -> Vec<String> {
+        self.imbuement_clocks()
+            .values()
+            .filter_map(|clock| clock.pending.as_ref())
+            .flat_map(|checkpoint| &checkpoint.changes)
+            .map(|change| change.occurrence.clone())
+            .collect()
+    }
+
+    pub(super) fn next_imbuement_revision(&self) -> u64 {
+        self.imbuement_revision
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
 /// A session whose player switched a magic gold converter on (Canary keeps a per-player loop).
 pub(super) struct MagicConverterClock {
     /// The switching transaction; a later switch-on never reuses an earlier tick command.
@@ -112,7 +247,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                 }
-                return encode_timed_item_result(result).ok();
+                return encode_timed_item_result_with_refusal_revision(result).ok();
             }
         }
         let Some(ItemKey::Instance(item)) = target else {
@@ -126,8 +261,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return refusal(TimedDisposition::Rejected);
         }
-        let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id).await else {
-            return None;
+        let fence = match self.current_quest_fence(command.game_session_id).await {
+            Ok(Some(fence)) => fence,
+            Ok(None) => return None,
+            Err(()) => return refusal(TimedDisposition::Rejected),
         };
         if command.item_fence != Some(fence.item_fence()) {
             return refusal(TimedDisposition::Rejected);
@@ -176,15 +313,96 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             *slot = Some(now);
         }
+        AdmittedTimedCommand {
+            native,
+            runtime: &self.states.timed_items,
+            clock_origin: self.clock_origin,
+            command,
+            intent,
+            item,
+            binding,
+            server_use,
+            transaction_id,
+        }
+        .execute(&FencedTimedStore { owner: self, fence })
+        .await
+    }
+}
+
+struct FencedTimedStore<'a, 'b, 'f, 's> {
+    owner: &'a ComposedFreshAdmission<'b, 'f, 's>,
+    fence: CurrentCharacterGameplayFence,
+}
+
+trait TimedCommandStore {
+    async fn backpack(&self) -> Result<Option<CharacterBackpack>, ItemTransferError>;
+    async fn equipment(&self) -> Option<EquipmentSnapshot>;
+    async fn revision(&self, item: [u8; 16]) -> Result<Option<u64>, TimedWriteError>;
+    async fn commit(&self, request: TimedRequest) -> Result<TimedItemResult, TimedWriteError>;
+}
+
+impl TimedCommandStore for FencedTimedStore<'_, '_, '_, '_> {
+    async fn backpack(&self) -> Result<Option<CharacterBackpack>, ItemTransferError> {
+        self.owner
+            .root
+            .read_character_backpack(self.owner.character, self.fence.character_id)
+            .await
+    }
+
+    async fn equipment(&self) -> Option<EquipmentSnapshot> {
+        super::equipment_move::read_current_equipment(self.owner, self.fence.game_session_id).await
+    }
+
+    async fn revision(&self, item: [u8; 16]) -> Result<Option<u64>, TimedWriteError> {
+        self.owner
+            .root
+            .read_timed_row(self.owner.character, self.owner.holder, self.fence, item)
+            .await
+            .map(|row| row.map(|row| row.revision))
+    }
+
+    async fn commit(&self, request: TimedRequest) -> Result<TimedItemResult, TimedWriteError> {
+        self.owner
+            .root
+            .commit_timed_action(self.owner.character, self.owner.holder, self.fence, request)
+            .await
+    }
+}
+
+struct AdmittedTimedCommand<'a> {
+    native: &'a NativeGameplayState,
+    runtime: &'a TimedRuntime,
+    clock_origin: std::time::Instant,
+    command: UseCommand,
+    intent: TimedItemIntent,
+    item: [u8; 16],
+    binding: [u8; 32],
+    server_use: bool,
+    transaction_id: [u8; 16],
+}
+
+impl AdmittedTimedCommand<'_> {
+    async fn execute(self, store: &impl TimedCommandStore) -> Option<Vec<u8>> {
+        let Self {
+            native,
+            runtime,
+            clock_origin,
+            command,
+            intent,
+            item,
+            binding,
+            server_use,
+            transaction_id,
+        } = self;
+        let id = |tag: &[u8]| {
+            super::npc_trade_command::derived(tag, command.game_session_id, command.command_id)
+        };
         // Read only this Character's bounded carried tree. Item UUIDs and definitions never
         // come from the payload; the transaction revalidates ownership under its root lock.
-        let inventory = self
-            .root
-            .read_character_backpack(self.character, fence.character_id)
-            .await
-            .ok()?;
-        let equipment =
-            super::equipment_move::read_current_equipment(self, command.game_session_id).await;
+        let Ok(inventory) = store.backpack().await else {
+            return refusal(TimedDisposition::Rejected);
+        };
+        let equipment = store.equipment().await;
         let definition = inventory
             .as_ref()
             .and_then(|bag| {
@@ -250,6 +468,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         } else {
             let Some((full, target)) = facts(native, &definition) else {
+                if intent.action == TimedAction::Inspect
+                    && super::timed_item_wire::refusal_revision_selected()
+                    && runtime.can_have_timed_row(native, &definition)
+                {
+                    let revision = store.revision(item).await;
+                    return inspect_refusal(revision);
+                }
                 return refusal(TimedDisposition::Rejected);
             };
             (
@@ -263,8 +488,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         // The same session clock lock serializes equipment stops, charge use and the owner tick.
-        let mut clocks = self.states.timed_items.sessions.lock().await;
-        let now = u64::try_from(self.clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+        let mut clocks = runtime.sessions.lock().await;
+        let now = u64::try_from(clock_origin.elapsed().as_millis()).unwrap_or(u64::MAX);
         let operation = if matches!(operation, TimedOperation::Use { .. }) {
             let elapsed = match clocks
                 .get(&command.game_session_id)
@@ -287,11 +512,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             binding,
             item,
             expected_revision: if server_use {
-                self.root
-                    .read_timed_row(self.character, self.holder, fence, item)
-                    .await
-                    .ok()?
-                    .map_or(0, |row| row.revision)
+                let Ok(revision) = store.revision(item).await else {
+                    return refusal(TimedDisposition::Rejected);
+                };
+                revision.unwrap_or_default()
             } else {
                 intent.expected_revision
             },
@@ -310,11 +534,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // this exact request before any later owner tick can consume its interval.
             lane.pending = Some((request.clone(), now));
         }
-        match self
-            .root
-            .commit_timed_action(self.character, self.holder, fence, request)
-            .await
-        {
+        match store.commit(request).await {
             Ok(result) => {
                 if is_use
                     && let Some(clock) = clocks
@@ -326,7 +546,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     clock.pending = None;
                 }
-                encode_timed_item_result(result).ok()
+                encode_timed_item_result_with_refusal_revision(result).ok()
             }
             Err(TimedWriteError::Unavailable(_)) => None,
             Err(error) => {
@@ -348,3 +568,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
+
+fn inspect_refusal<E>(revision: Result<Option<u64>, E>) -> Option<Vec<u8>> {
+    let revision = revision.ok().flatten().unwrap_or_default();
+    encode_timed_item_result_with_refusal_revision(TimedItemResult {
+        revision,
+        ..TimedItemResult::refused(TimedDisposition::Rejected)
+    })
+    .ok()
+}
+
+#[cfg(test)]
+#[test]
+fn inspect_refusal_returns_stored_revision_and_rejects_read_errors() -> Result<(), String> {
+    for (read, revision) in [(Ok(Some(23)), 23), (Ok(None), 0), (Err("read failed"), 0)] {
+        let bytes = inspect_refusal(read).ok_or("missing refusal")?;
+        let reply = decode_timed_item_result_with_refusal_revision(&bytes)
+            .map_err(|err| format!("{err:?}"))?;
+        assert_eq!(reply.disposition, TimedDisposition::Rejected);
+        assert_eq!(reply.revision, revision);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "timed_item_command_tests.rs"]
+mod command_tests;

@@ -2599,6 +2599,24 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             None => {
+                // Recheck live conditions only for fresh runes, after resolving retained work.
+                if rune.is_some()
+                    && states.get(&runtime, actor, session).is_some_and(|state| {
+                        super::cast_condition_gate(
+                            &runtime,
+                            actor,
+                            session,
+                            state,
+                            spell,
+                            self.owner_now(),
+                        )
+                        .is_some()
+                    })
+                {
+                    return NativeCastDispatch::RuneRefused(
+                        oteryn_protocol_oteryn::world_object::UseDisposition::RequirementNotMet,
+                    );
+                }
                 if legacy.as_ref().is_some_and(|l| {
                     l.fence
                         != CurrentCharacterItemFence {
@@ -2611,6 +2629,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         }
                 }) {
                     return rejected();
+                }
+                if let Some(legacy) = legacy.as_ref()
+                    && let Err(disposition) =
+                        self.reprove_offensive_rune_tile(&runtime, &states, actor, spell, legacy)
+                {
+                    return NativeCastDispatch::RuneRefused(disposition);
                 }
                 if reconcile_only
                     || states.pending_native.len() >= MAX_PENDING_NATIVE
@@ -3089,6 +3113,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             attack.record_committed_shared_experience_batch(&runtime,content,
                 attempt.prepared.batch(),&batch,attempt.prepared.party.as_ref());
             if let Some(at) = attempt.prepared.batch().now_us && batch.applied {
+                if spell.aggressive {
+                    attack.record_in_fight(&runtime, actor, session, at);
+                }
                 for effect in &batch.effects {
                     if effect.health.is_some_and(|h| h.committed_health_loss().is_some())
                         && let Ok(snapshot) = runtime.companion_snapshot_including_dead(effect.target)

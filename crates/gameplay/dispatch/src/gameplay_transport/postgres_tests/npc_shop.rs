@@ -84,3 +84,10 @@ fn seasonal_merchant_offers_support_buy_and_look() -> TestResult {
         scenario_for(ShopScenario::Seasonal)
     })
 }
+
+#[test]
+fn suspended_featherweight_refuses_npc_purchase() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-buy-suspended", || {
+        scenario_for(ShopScenario::SuspendedCapacity)
+    })
+}

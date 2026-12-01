@@ -140,8 +140,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .require()
             .is_ok();
         let weights = super::item_ref_admission::NativeItemWeights(content)
-            .for_pickup(self, fence.game_session_id)
-            .await;
+            .for_pickup(self, fence.game_session_id);
         let result = self
             .root
             .commit_quick_loot(

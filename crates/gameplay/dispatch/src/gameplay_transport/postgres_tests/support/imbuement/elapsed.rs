@@ -11,6 +11,9 @@ use crate::gameplay_transport::item_move::{
 };
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    DeltaSidecar, EntityFields, decode_world_spatial_entities_delta_with_sidecar,
+};
 
 use crate::gameplay_transport::item_view::ItemKey;
 
@@ -46,7 +49,7 @@ async fn capacity_read_releases_clock(
                 .await?;
                 if waiting {
                     return Ok::<_, sqlx::Error>(
-                        owner.states.timed_items.imbuements.try_lock().is_ok(),
+                        owner.states.timed_items.imbuement_clocks_available(),
                     );
                 }
             }
@@ -102,6 +105,39 @@ async fn equip(
         "{result:?}"
     );
     Ok(())
+}
+
+async fn capacity_frame(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<InventoryCapacity> {
+    use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
+    let fields = EntityFields::selected(admitted.continuity.selected_capabilities.as_slice());
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let reading = async {
+        loop {
+            let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() != MessageType::StateDelta {
+                continue;
+            }
+            let delta = decode_state_delta(envelope.payload())?;
+            if delta.domain_id
+                == oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+                && delta.delta_type == 2
+                && let (_, _, Some(DeltaSidecar::InventoryCapacity(capacity))) =
+                    decode_world_spatial_entities_delta_with_sidecar(delta.payload, fields)
+                        .map_err(debug)?
+            {
+                return Ok(capacity);
+            }
+        }
+    };
+    tokio::select! {
+        result = tokio::time::timeout(Duration::from_secs(10), reading) => result?,
+        end = serving => Err(format!("connection ended before sending capacity: {end:?}").into()),
+    }
 }
 
 pub(super) async fn exercise(
@@ -300,10 +336,7 @@ pub(super) async fn exercise(
             None
         );
     }
-    let suspended = owner
-        .observe_inventory_capacity(admitted)
-        .await
-        .ok_or("suspended capacity")?;
+    let suspended = capacity_frame(owner, admitted).await?;
     let pickup = move_ingot(owner, 111, LoopTarget::MainBackpack).await;
     assert_eq!(
         (suspended, pickup),
@@ -321,9 +354,7 @@ pub(super) async fn exercise(
     let retained = owner
         .states
         .timed_items
-        .imbuements
-        .lock()
-        .await
+        .imbuement_clocks()
         .get(&admitted.game_session_id)
         .and_then(|clock| clock.pending.clone())
         .ok_or("retained checkpoint")?;
@@ -469,7 +500,7 @@ pub(super) async fn exercise(
     owner.clock_origin -= Duration::from_secs(3600);
     // Reconstruct the volatile clock as after logout/restart. The first sample is a baseline,
     // never elapsed offline wall time; the durable remainder is the only source of truth.
-    owner.states.timed_items.imbuements.lock().await.clear();
+    owner.states.timed_items.imbuement_clocks().clear();
     assert!(
         owner
             .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
