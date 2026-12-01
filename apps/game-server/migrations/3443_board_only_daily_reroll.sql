@@ -17,6 +17,7 @@ DECLARE
     old_count text := 'expected:=1 + CASE';
     old_quantity text := 'WHEN ''BOUNTY_REROLL'' THEN 1 ELSE';
     old_ledger text := 'OR NOT EXISTS(SELECT 1 FROM public.game_character_bounty_reroll_token_entries WHERE claim_id=c.transaction_id)';
+    inbox_proof text := 'IF NEW.kind IN(''ITEM'',''TEMPLE_SCROLL'')';
 BEGIN
     IF strpos(body, old_count) = 0 OR strpos(body, old_quantity) = 0 OR strpos(body, old_ledger) = 0 THEN
         RAISE EXCEPTION 'unexpected daily reward delivery guard';
@@ -26,4 +27,16 @@ BEGIN
     body := replace(body, old_ledger,
         'OR (((c.reward_spec->>5)::integer = 1) <> EXISTS(SELECT 1 FROM public.game_character_bounty_reroll_token_entries WHERE claim_id=c.transaction_id))');
     EXECUTE body;
+
+    -- The command proof runs once. Enforce the frozen spec on later line inserts too.
+    body := pg_get_functiondef('public.game_daily_reward_line_guard()'::regprocedure);
+    IF strpos(body, inbox_proof) = 0 THEN
+        RAISE EXCEPTION 'unexpected daily reward line guard';
+    END IF;
+    EXECUTE replace(body, inbox_proof, $proof$IF NEW.kind='BOUNTY_REROLL' AND (
+        c.reward_version<>2 OR NEW.quantity IS DISTINCT FROM (c.reward_spec->>5)::integer
+        OR NEW.delivering_transaction_id IS DISTINCT FROM c.transaction_id) THEN
+        RAISE EXCEPTION 'daily bounty token line differs from frozen claim' USING ERRCODE='23514';
+    END IF;
+    $proof$ || inbox_proof);
 END $migration$;

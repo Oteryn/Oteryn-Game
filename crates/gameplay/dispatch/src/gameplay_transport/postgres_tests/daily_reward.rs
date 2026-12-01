@@ -411,7 +411,26 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         let first_id = values[3].2[4..20].to_vec();
         assert_eq!(values[5].2, [8, 2]);
         let receipt: (i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_character_daily_reward_claims),(SELECT count(*) FROM game_character_daily_reward_lines),(SELECT count(*) FROM game_item_bindings),(SELECT count(*) FROM game_item_character_inbox_locations)").fetch_one(&harness.pool).await?;
-        assert_eq!(receipt, (1, 2, 0, 0));
+        assert_eq!(receipt, (1, 1, 0, 0));
+        // Adding a line later still has to match the frozen zero-token specification.
+        let mut tx = harness.pool.begin().await?;
+        let line = sqlx::query(
+            "INSERT INTO game_character_daily_reward_lines
+                (claim_id,line,kind,quantity,status,delivering_transaction_id)
+             VALUES(encode($1,'hex')::uuid,1,'BOUNTY_REROLL',1,'DELIVERED',encode($1,'hex')::uuid)",
+        )
+        .bind(first_id.as_slice())
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(line.rows_affected(), 1);
+        let error = tx
+            .commit()
+            .await
+            .err()
+            .ok_or("a zero-token receipt must reject a later bounty token line")?;
+        let error = error.as_database_error().ok_or("expected line guard error")?;
+        assert_eq!(error.code().as_deref(), Some("23514"));
+        assert_eq!(error.message(), "daily bounty token line differs from frozen claim");
         // Recreate the pre-0913 pending scroll shape inside a rollback-only transaction and
         // exercise the migration backfill before restoring its CHECKs.
         let mut legacy = harness.pool.begin().await?;
@@ -674,7 +693,7 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             rollback,
             (
                 31,
-                i64::try_from(expected.len())? + 2,
+                i64::try_from(expected.len())? + 1,
                 scroll_count + 1,
                 scroll_count + 1
             )
