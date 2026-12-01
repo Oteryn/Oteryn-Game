@@ -58,6 +58,7 @@ struct ForgeAuthority {
     input_calls: Cell<usize>,
     calls: Cell<usize>,
     training_calls: Cell<usize>,
+    terminalized: Cell<Option<u64>>,
     walk: Option<WalkProbe>,
 }
 
@@ -76,6 +77,10 @@ impl FreshAdmissionAuthority for ForgeAuthority {
 
     fn session_commands(&self) -> Option<&SessionCommands> {
         Some(&self.commands)
+    }
+
+    fn player_trade_terminalized(&self, _: GameSessionId, command_id: u64) {
+        self.terminalized.set(Some(command_id));
     }
 
     async fn enter_input(&self, _: GameSessionId) -> Option<InputPermit<'_>> {
@@ -273,6 +278,7 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
+                        terminalized: Cell::new(None),
                         walk: None,
                     };
                     let mut admitted = positioned()?;
@@ -367,6 +373,7 @@ fn resumed_malformed_forge(
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
+                        terminalized: Cell::new(None),
                         walk: None,
                     };
                     let mut admitted = resumed_positioned()?;
@@ -416,6 +423,7 @@ fn resumed_malformed_forge(
                         );
                     }
                     assert!(results.next().is_none());
+                    assert_eq!(authority.terminalized.get(), Some(command_id));
                     assert_eq!(authority.input_calls.get(), 0, "entered gameplay input");
                     assert_eq!(authority.training_calls.get(), 0);
                     assert_eq!(authority.calls.get(), 0);
@@ -501,6 +509,7 @@ fn forge_world_open_cancels_target_walk() -> Result<(), Box<dyn Error + Send + S
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
+                        terminalized: Cell::new(None),
                         walk: Some(WalkProbe {
                             position,
                             steps: Cell::new(0),
