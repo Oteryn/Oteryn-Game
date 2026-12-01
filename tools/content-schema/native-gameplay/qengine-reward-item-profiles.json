@@ -5308,10 +5308,7 @@
         "blocks_projectile": false,
         "has_height": false,
         "immovable_block_solid": false,
-        "spell_augments": [],
-        "field_replaceable": null,
-        "field_condition": null,
-        "rune_consumption": null
+        "spell_augments": []
       },
       "admission": {
         "materializable": true,

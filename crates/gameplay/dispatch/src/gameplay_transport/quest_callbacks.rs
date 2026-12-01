@@ -2840,12 +2840,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             blocked,
             &closed,
         ) {
+            let now = self.owner_now().get();
+            if entered.position() != snapshot.position()
+                && (callback.failure_teleport.is_some()
+                    || entered.position().floor != snapshot.position().floor)
+            {
+                stage_quest_step_stairhop(runtime, states, actor, session, now);
+            }
             states.stage_special_movement_step(
                 runtime,
                 map,
                 actor,
                 session,
-                self.owner_now().get(),
+                now,
                 Some(entered.position()),
                 snapshot.position(),
                 optional_pvp,
@@ -2854,7 +2861,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime,
                 actor,
                 session,
-                self.owner_now().get(),
+                now,
                 underwater(map, entered.position()),
                 underwater(map, snapshot.position()),
             );
@@ -2870,6 +2877,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(message) = &callback.failure_message {
             self.states.chat.push_quest_feedback(session, message);
         }
+    }
+}
+
+fn stage_quest_step_stairhop(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    now: u64,
+) {
+    use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
+    // Crystal player.cpp:11698 applies pacification on teleport or a floor change.
+    if let Some(state) = states.get_mut(runtime, actor, session) {
+        let until = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(
+            now.saturating_add(STAIRHOP_MICROS),
+        );
+        state
+            .cooldowns
+            .groups
+            .insert(STAIRHOP_COOLDOWN_KEY.into(), until);
     }
 }
 

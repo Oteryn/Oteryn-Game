@@ -9,6 +9,7 @@ use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
     world_callbacks::Position,
 };
+use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
 use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
     encode_step_intent,
@@ -249,6 +250,7 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
             .read_character_quest_state(&authority, fence.character_id)
             .await?;
         let command = admitted.continuity.next_command_id;
+        let before_step = owner.owner_now().get();
         let response = wire(
             &owner,
             &mut admitted,
@@ -270,6 +272,24 @@ fn exercise(name: &str, eligible: bool) -> TestResult {
                 .position(),
             local(expected)
         );
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let cooldown = states
+                .get(&runtime, deps.actor, session)
+                .ok_or("StepIn spell state")?
+                .cooldowns
+                .group_ready_at(STAIRHOP_COOLDOWN_KEY);
+            if expected != source {
+                let deadline = cooldown.ok_or("StepIn relocation did not start stairhop")?;
+                assert!(
+                    (before_step + STAIRHOP_MICROS..=owner.owner_now().get() + STAIRHOP_MICROS)
+                        .contains(&deadline.get())
+                );
+            } else {
+                assert_eq!(cooldown, None);
+            }
+        }
         let after = h
             .root
             .read_character_quest_state(&authority, fence.character_id)

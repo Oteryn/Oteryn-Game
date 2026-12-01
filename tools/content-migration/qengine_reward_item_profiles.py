@@ -817,6 +817,14 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
             record = questpc7_physical_custody_join.observation(
                 prior, record, accepted.accepted_first
             )
+            if item_id == 3456:
+                # The mining owner already has the pick's attributes. Preserve
+                # its omitted defaults without discarding observed physical facts.
+                record["attributes"] = {
+                    key: value
+                    for key, value in record["attributes"].items()
+                    if key in prior["attributes"] or value is not None
+                }
         # Older native profiles inferred a combat kind from the replica's equip slot.
         # Replay the canonical field so recapture cannot feed that inference back in.
         if item_id == 25982:
@@ -981,7 +989,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
         manifest_path,
         order,
         canonical,
-        packet["records"] + packet["custody_promotions"] + capture_taming_custody(root),
+        packet["records"] + packet["custody_promotions"],
     )
 
 

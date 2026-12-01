@@ -1,10 +1,11 @@
 {
-  "quest_callbacks": "content/quests/questpc7-world-callbacks.json",
+  "npc_callbacks": "content/quests/npc-callbacks/questpc7-programmes.json",
   "shops": [
     {
       "npc": "oteryn:npc.domizian",
-      "unlock_callback": "oteryn:quest-callback/questpc7-grimvale-ritual",
-      "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+      "unlock_callback": "oteryn:quest-reward/questpc7-grimvale-domizian",
+      "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+      "initial": -1,
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=49184&oldid=401878",
         "English TibiaWiki archive Grimvale Quest, 2025-04-04T19:18:34Z, An Ancient Feud reward",
