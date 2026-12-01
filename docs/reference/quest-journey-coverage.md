@@ -6,13 +6,18 @@ The 261 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 33 selected journeys, 14
+Server evidence covers 38 selected journeys, 21
 slices and 2 quests assigned to other lanes.
-The remaining 303 definitions have no mapped journey.
+The remaining 291 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
-native-client journey coverage require separate evidence.
+native-client journey coverage require separate evidence. The existing
+[native-client Quest Log tests](../../apps/client/src/features/0016-quest-log/tests/play.rs)
+exercise journal behavior.
+
+The [Summer 2026 Radiant run](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/summer_radiant_full_run.rs) belongs to its event lane, outside
+the indexed Quest definitions.
 
 | Quest key | Name | Server coverage | Test | Scope or gap |
 | --- | --- | --- | --- | --- |
@@ -32,7 +37,7 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.authored.20_years_a_cook_quest` | 20 Years a Cook Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.a_pirate_s_death_to_me` | A Pirate's Death to Me | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.annual_autumn_vintage` | Annual Autumn Vintage | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.asura_palace_quest` | Asura Palace Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.asura_palace_quest` | Asura Palace Quest | Slice | [`engenc_asura_dispatch::engenc_postgres_orchid_death_and_treasure`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engenc_asura_dispatch.rs) | Orchid death and treasure after a seeded predecessor. Separate cases cover chamber admission. |
 | `oteryn:quest.authored.bank_robbery_mini_world_change` | Bank Robbery Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.bewitched` | Bewitched | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.braindeath_quest` | Braindeath Quest | Journey | [`questpc8_authored_programmes::questpc8_braindeath_exploration_native_death_coffin_and_replay`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_authored_programmes.rs) | Exploration, creature death and the chosen coffin claim. |
@@ -46,7 +51,7 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.authored.down_the_drain_mini_world_change` | Down the Drain Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.draccoon_herald_outfits_quest` | Draccoon Herald Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.dragon_slayer_outfits_quest` | Dragon Slayer Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.elvenbane_quest` | Elvenbane Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.elvenbane_quest` | Elvenbane Quest | Journey | [`elvenbane_treasure::elvenbane_source_treasure_exit_and_journal_via_wire`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/elvenbane_treasure.rs) | Source exploration, defenders, four claims, exit and journal. |
 | `oteryn:quest.authored.fire_from_the_earth_mini_world_change` | Fire from the Earth Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.hive_born_world_change` | Hive Born World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.hive_outpost_mini_world_change` | Hive Outpost Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
@@ -54,13 +59,13 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.authored.insectoid_invasion_world_change` | Insectoid Invasion World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.insectoid_outfits_quest` | Insectoid Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.jungle_camp_mini_world_change` | Jungle Camp Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.kingdom_of_kormarak_quest` | Kingdom of Kormarak Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.kingdom_of_kormarak_quest` | Kingdom of Kormarak Quest | Slice | [`questpc8_kormarak::questpc8_kormarak_native_guardian_body_and_four_outputs`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_kormarak.rs) | Native cache guardian and four outputs. |
 | `oteryn:quest.authored.kingsday_mini_world_change` | Kingsday Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.kissing_a_pig_quest` | Kissing a Pig Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.last_creep_standing` | Last Creep Standing | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.lumberjack_mini_world_change` | Lumberjack Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.magic_sword_quest` | Magic Sword Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.make_believe_quest` | Make Believe Quest | Slice | [`questpc7_wayland::questpc7_wayland_callbacks_require_premium_and_level_without_make_believe`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_wayland.rs) | Selected contact and crafting interactions. The final report and access binding remain held. |
+| `oteryn:quest.authored.make_believe_quest` | Make Believe Quest | Slice | [`questpc7_wayland::questpc7_wayland_callbacks_require_premium_and_level_without_make_believe`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_wayland.rs) | Wayland eligibility. The final report and access binding remain held. |
 | `oteryn:quest.authored.mastermind_potion_quest` | Mastermind Potion Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.measuring_tibia_quest` | Measuring Tibia Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.mystery_of_the_valley_quest` | Mystery of the Valley Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
@@ -79,7 +84,7 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.authored.royal_bounacean_advisor_outfits_quest` | Royal Bounacean Advisor Outfits Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.shards_of_a_broken_moon_quest` | Shards of a Broken Moon Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.small_ruby_quest` | Small Ruby Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.small_sapphire_quest` | Small Sapphire Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.small_sapphire_quest` | Small Sapphire Quest | Slice | [`qh_authored_cases::qh_small_sapphire_premium_chest_mints_bag_once_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qh_authored_cases.rs) | Premium chest and its once claim from the island approach. |
 | `oteryn:quest.authored.spider_nest_mini_world_change` | Spider Nest Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.spirit_grounds_mini_world_change` | Spirit Grounds Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.spring_into_life` | Spring into Life | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
@@ -89,7 +94,7 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.authored.the_lightbearer` | The Lightbearer | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.the_repenters_quest` | The Repenters Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.tibia_anniversary` | Tibia Anniversary | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.top_of_the_city_quest` | Top of the City Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.top_of_the_city_quest` | Top of the City Quest | Journey | [`top_of_the_city_journey::top_of_the_city_earns_the_final_reward_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/top_of_the_city_journey.rs) | Opening, pursuit, door, deaths, dig, rope, crate and final exchange in one character. Travel between sites uses fixture relocation. |
 | `oteryn:quest.authored.torch_quest` | Torch Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.twisted_waters_world_change` | Twisted Waters World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
 | `oteryn:quest.authored.venore_daily_tasks_quest` | Venore Daily Tasks Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
@@ -146,9 +151,9 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.devil_helmet_quest` | Devil Helmet Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.double_hero_quest` | Double Hero Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.doublet_quest` | Doublet Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
-| `oteryn:quest.draconia_quest` | Draconia Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.draconia_quest` | Draconia Quest | Slice | [`classic_quest_native::classic_quest_native_draconia_bags_complete_in_either_order`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/classic_quest_native.rs) | Final pyramid bags. Separate cases cover keys, doors, levers and escape. |
 | `oteryn:quest.dragon_corpse_quest` | Dragon Corpse Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.dragon_tower_quest` | Dragon Tower Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.dragon_tower_quest` | Dragon Tower Quest | Slice | [`classic_quest_native::classic_quest_native_dragon_tower_backpacks_complete_in_either_order`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/classic_quest_native.rs) | Final supply boxes. Shadowthorn approach and tower ascent are outside the case. |
 | `oteryn:quest.dream_warden_outfits_quest` | Dream Warden Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.dream_warrior_outfits_quest` | Dream Warrior Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.dreamer_s_challenge_quest` | Dreamer's Challenge Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
@@ -183,7 +188,7 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.glooth_engineer_outfits_quest` | Glooth Engineer Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.goblin_merchant_quest` | Goblin Merchant Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.goblin_temple_quest` | Goblin Temple Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.golden_outfits_quest` | Golden Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.golden_outfits_quest` | Golden Outfits Quest | Journey | [`questpc7_golden::questpc7_golden_full_commission_charges_exactly_once`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_golden.rs) | Selected commission and each charged milestone. |
 | `oteryn:quest.grave_danger_quest` | Grave Danger Quest | Journey | [`questpc7_grave::questpc7_grave_whole_native_journey_and_reward`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_grave.rs) | Selected route through native world, death and reward owners. |
 | `oteryn:quest.griffin_shield_quest` | Griffin Shield Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.grimvale_mini_world_change` | Grimvale Mini World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
@@ -194,7 +199,7 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.hero_of_rathleton_quest` | Hero of Rathleton Quest | Journey | [`questpc7_hero::questpc7_hero_full_native_investigation`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_hero.rs) | Selected investigation and native death settlement. |
 | `oteryn:quest.hidden_threats_quest` | Hidden Threats Quest | Journey | [`questpc7_native_deaths::questpc7_hidden_full_native_route_and_atomic_valuables`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc7_native_deaths.rs) | Native route and atomic valuables. |
 | `oteryn:quest.horse_station_world_change` | Horse Station World Change | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.hot_cuisine_quest` | Hot Cuisine Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.hot_cuisine_quest` | Hot Cuisine Quest | Slice | [`m42_hot_cuisine::m42_final_menu_and_culinary_master_use_real_typed_receipts`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/m42_hot_cuisine.rs) | Final menu and Culinary Master receipts after seeded progress. |
 | `oteryn:quest.hunter_outfits_quest` | Hunter Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.hunting_for_tokens` | Hunting for Tokens Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.hydra_egg_quest` | Hydra Egg Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
@@ -212,7 +217,7 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.knight_outfits_quest` | Knight Outfits Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.koshei_the_deathless_quest` | Koshei the Deathless Quest | Journey | [`koshei_the_deathless_journey::koshei_the_deathless_full_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/koshei_the_deathless_journey.rs) | Native Koshei route through its terminal reward. |
 | `oteryn:quest.krailos_quest` | Krailos Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.life_ring_quest` | Life Ring Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.life_ring_quest` | Life Ring Quest | Journey | [`questpc8_life_ring::questpc8_life_ring_pick_descent_exact_rewards_and_replay`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/questpc8_life_ring.rs) | Native exploration, pick, descent, cache and once reward. |
 | `oteryn:quest.lion_trophy_quest` | Lion Trophy Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.lions_rock` | Lion's Rock Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.liquid_black_quest` | Liquid Black Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
@@ -322,7 +327,7 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.the_order_of_the_stag_quest` | The Order of the Stag Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.the_outlaw_camp_quest` | The Outlaw Camp Quest | Journey | [`outlaw_camp_journey::outlaw_camp_full_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/outlaw_camp_journey.rs) | Chosen route on the shipped map through USE, STEP and journal. |
 | `oteryn:quest.the_paradox_tower_quest` | The Paradox Tower Quest | Journey | [`paradox_tower_journey::paradox_tower_full_journey`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/paradox_tower_journey.rs) | Native route including riddles and reward. |
-| `oteryn:quest.the_pits_of_inferno_quest` | The Pits of Inferno Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.the_pits_of_inferno_quest` | The Pits of Inferno Quest | Slice | [`qengine_m03_pits::m03_pits_native_step_enforces_live_premium_level_and_replay_postgres`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qengine_m03_pits.rs) | Premium and level at the entrance. The seven thrones, shortcut and final rewards are outside the case. |
 | `oteryn:quest.the_postman_missions_quest` | The Postman Missions Quest | Slice | [`postman_npc::crystal_kevin_postgres_requires_the_full_tour_briefing_and_takes_all_bones`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/postman_npc.rs) | Kevin's tour briefing and bone exchange. |
 | `oteryn:quest.the_queen_of_the_banshees_quest` | The Queen of the Banshees Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.the_rookie_guard_quest` | The Rookie Guard Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
@@ -355,7 +360,7 @@ native-client journey coverage require separate evidence.
 | `oteryn:quest.troll_cave_quest` | Troll Cave Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.troll_sabotage_quest` | Troll Sabotage Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.tutorial` | Tutorial | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.twenty_miles_beneath_the_sea_quest` | Twenty Miles Beneath the Sea Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.twenty_miles_beneath_the_sea_quest` | Twenty Miles Beneath the Sea Quest | Journey | [`qc_twenty_miles::qc_twenty_miles_live_chain`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qc_twenty_miles.rs) | Native main chain through completed durable state. |
 | `oteryn:quest.unnatural_selection_quest` | Unnatural Selection Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.vampire_hunter_quest` | Vampire Hunter Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.vampire_shield_quest` | Vampire Shield Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
