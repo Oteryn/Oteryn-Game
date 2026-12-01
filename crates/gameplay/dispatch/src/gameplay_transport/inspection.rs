@@ -61,16 +61,26 @@ pub(super) async fn inspect(
     request: Request,
     views: Option<&SessionItemView>,
 ) -> Option<Reply> {
-    let mut retry = false;
-    if owner.spell_lane.runtime_scope().channel_id().is_some()
-        || !matches!(request, Request::Item(_) | Request::Player(_))
-    {
-        return inspect_once(owner, admitted, id, request, views, &mut retry).await;
-    }
-    retry_inspection(&super::AdmissionRetryBudget::for_command(owner.root), async |retry| {
-        inspect_once(owner, admitted, id, request, views, retry).await
-    })
+    inspect_with_retry(
+        owner.spell_lane.channel_id().is_some(),
+        request,
+        || super::AdmissionRetryBudget::for_command(owner.root),
+        async |retry| inspect_once(owner, admitted, id, request, views, retry).await,
+    )
     .await
+}
+
+async fn inspect_with_retry<'r>(
+    channel: bool,
+    request: Request,
+    budget: impl FnOnce() -> super::AdmissionRetryBudget<'r>,
+    mut attempt: impl AsyncFnMut(&mut bool) -> Option<Reply>,
+) -> Option<Reply> {
+    if matches!(request, Request::Item(_)) || (!channel && matches!(request, Request::Player(_))) {
+        retry_inspection(&budget(), attempt).await
+    } else {
+        attempt(&mut false).await
+    }
 }
 
 async fn retry_inspection<T>(
@@ -80,6 +90,7 @@ async fn retry_inspection<T>(
     budget
         .retry_unavailable(async || {
             let mut retry = false;
+            // The attempt drops its Channel lane permit before the budget waits.
             let reply = attempt(&mut retry).await;
             if retry {
                 Err(super::connection::AdmissionRefusal::Unavailable)
@@ -1829,6 +1840,105 @@ mod sources_tests;
 mod item_lookup_tests {
     use super::*;
     use crate::durability::{DurabilityError, item_transfer::ItemTransferError};
+
+    #[test]
+    fn channel_item_inspection_retries_busy_initial_and_verification_lookups()
+    -> Result<(), Box<dyn std::error::Error>> {
+        channel_item_inspection_with_busy_holder(false)
+    }
+
+    #[test]
+    fn channel_item_inspection_refuses_when_holder_stays_busy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        channel_item_inspection_with_busy_holder(true)
+    }
+
+    fn channel_item_inspection_with_busy_holder(
+        stays_busy: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use crate::durability::spell_owner_commit::SpellLane;
+        use crate::foundation::{ChannelId, WorldId};
+        use std::{
+            future::{Future, poll_fn},
+            task::Poll,
+        };
+
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()?
+            .block_on(async {
+                let id = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1];
+                let session = GameSessionId::decode(&id).map_err(|error| format!("{error:?}"))?;
+                let lane = SpellLane::new(
+                    WorldId::decode(&id).map_err(|error| format!("{error:?}"))?,
+                    ChannelId::decode(&id).map_err(|error| format!("{error:?}"))?,
+                );
+                let mut statuses = Vec::new();
+                for failing_read in 0..2 {
+                    let holder = tokio::sync::Semaphore::new(1);
+                    let busy = holder.try_acquire()?;
+                    let start = tokio::time::Instant::now();
+                    let window = super::super::COMMAND_HOLDER_WINDOW;
+                    let mut inspect = std::pin::pin!(inspect_with_retry(
+                        lane.channel_id().is_some(),
+                        Request::Item(std::num::NonZeroU64::MIN),
+                        || super::super::AdmissionRetryBudget {
+                            deadline: start + window,
+                            backoff: super::super::RECONCILE_BACKOFF,
+                            ..super::super::AdmissionRetryBudget::new(&session)
+                        },
+                        async |retry| {
+                            let _read = InspectionRead::Channel {
+                                _permit: lane.acquire().await.ok()?,
+                            };
+                            for read in 0..2 {
+                                let observation = if read == failing_read {
+                                    holder.try_acquire().map(drop).map_err(|_| {
+                                        ItemObservationError::carried_read(
+                                            DurabilityError::RootUnavailable,
+                                        )
+                                    })
+                                } else {
+                                    Ok(())
+                                };
+                                item_observation(observation, retry)?;
+                            }
+                            Some(Reply {
+                                status: 1,
+                                requests: Vec::new(),
+                                catalogue: None,
+                                items: Vec::new(),
+                            })
+                        },
+                    ));
+
+                    let first_poll = poll_fn(|cx| Poll::Ready(inspect.as_mut().poll(cx))).await;
+                    assert!(
+                        lane.try_observe_read_fence().is_some(),
+                        "lane held across backoff"
+                    );
+                    let reply = match first_poll {
+                        Poll::Ready(reply) => reply,
+                        Poll::Pending if stays_busy => inspect.await,
+                        Poll::Pending => {
+                            drop(busy);
+                            inspect.await
+                        }
+                    }
+                    .unwrap_or_else(|| Reply::refused(2));
+
+                    assert!(start.elapsed() <= window);
+                    statuses.push(reply.status);
+                }
+                assert_eq!(
+                    statuses,
+                    if stays_busy { [2, 2] } else { [1, 1] },
+                    "initial and verification reply status",
+                );
+                Ok(())
+            })
+    }
 
     #[test]
     fn inspection_retries_busy_item_observations() -> Result<(), Box<dyn std::error::Error>> {
