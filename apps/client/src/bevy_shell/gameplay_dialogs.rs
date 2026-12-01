@@ -29,12 +29,6 @@ struct AttackChoice {
     from_row: bool,
 }
 
-struct FollowChoice {
-    target: oteryn_session::EntityRef,
-    /// Map clicks must still resolve to the same actor at the originating tile.
-    tile: Option<TileCoord>,
-}
-
 enum Content {
     Logout,
     StalledLogout(std::time::Instant),
@@ -52,7 +46,7 @@ enum Content {
         player: Option<String>,
         /// The clicked opponent and the attack state displayed when the menu opened.
         attack: Option<Box<AttackChoice>>,
-        follow: Option<Box<FollowChoice>>,
+        follow: Option<Box<oteryn_session::EntityRef>>,
     },
 }
 #[derive(Clone, Copy, Component)]
@@ -191,12 +185,7 @@ impl HostOwner {
         });
         let follow = creature
             .filter(|(play, target)| play.view.can_follow_context(&play.link, *target))
-            .map(|(_, target)| {
-                Box::new(FollowChoice {
-                    target,
-                    tile: (!from_row).then_some(tile),
-                })
-            });
+            .map(|(_, target)| Box::new(target));
         if self.phase == Phase::Playing
             && (attack.is_some()
                 || follow.is_some()
@@ -261,7 +250,7 @@ impl HostOwner {
         let follow = play
             .view
             .can_follow_context(&play.link, target)
-            .then(|| Box::new(FollowChoice { target, tile: None }));
+            .then(|| Box::new(target));
         if menu.is_some() || attack.is_some() || follow.is_some() {
             self.dialogs.open(
                 self.generation(),
@@ -389,7 +378,7 @@ impl HostOwner {
             }),
             (
                 Content::Context {
-                    follow: Some(follow),
+                    follow: Some(target),
                     ..
                 },
                 Choice::Follow,
@@ -397,12 +386,9 @@ impl HostOwner {
                 if self.modal_active() {
                     return false;
                 }
-                let FollowChoice { target, tile } = *follow;
-                self.play.as_mut().is_some_and(|play| {
-                    tile.is_none_or(|tile| {
-                        play.view.world_context_target(tile) == Some(Target::Creature(target))
-                    }) && play.view.follow_context(&play.link, target)
-                })
+                self.play
+                    .as_mut()
+                    .is_some_and(|play| play.view.follow_context(&play.link, *target))
             }
             (
                 Content::Context {
