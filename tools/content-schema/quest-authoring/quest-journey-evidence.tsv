@@ -43,6 +43,7 @@ killing_in_the_name_of_quest	Journey	killing_in_the_name_of_journey::killing_in_
 kilmaresh_quest	Slice	qcx_kilmaresh::alyxo_requires_both_item_hand_ins_before_granting_sunray_emblem	Alyxo's two item hand-ins and emblem only.
 koshei_the_deathless_quest	Journey	koshei_the_deathless_journey::koshei_the_deathless_full_journey	Native Koshei route through its terminal reward.
 life_ring_quest	Journey	questpc8_life_ring::questpc8_life_ring_pick_descent_exact_rewards_and_replay	Native exploration, pick, descent, cache and once reward.
+noble_armor_quest	Journey	noble_armor_journey::noble_armor_from_skjaar_quiz_through_both_crypt_rewards	Skjaar paid quiz and numbered key, native level door and crypt lock, both once-only rewards.
 orc_fortress_quest	Journey	orc_fortress_journey::orc_fortress_from_expertise_door_through_all_three_rewards	Level gate, treasury approach and all three once-only source claims.
 panpipe_quest	Slice	quest_reward_claims::quest_reward_claims_panpipe_locked_door_to_reward_and_replay	Locked door, reward and replay. A separate case acquires the source key.
 pilgrimage_of_ashes	Journey	qbind_terminal::qbind_terminal_pilgrimage_final_report_completes	Native guided route through durable completion.
@@ -85,5 +86,6 @@ travora_ticket	Slice	travora_ticket_and_return::travora_ticket_and_last_port_sur
 treasure_island_quest	Journey	questpc8_remaining_routes::questpc8_remaining_treasure_island_paid_ship_tools_cave_return	Paid ship, tools, cave and return.
 twenty_miles_beneath_the_sea_quest	Journey	qc_twenty_miles::qc_twenty_miles_live_chain	Native main chain through completed durable state.
 vampire_hunter_quest	Slice	source_quest_parity::vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks	Storkus gate and ranks. Separate death test checks one boss token.
+waterfall_quest	Journey	waterfall_journey::waterfall_from_cliff_through_pirate_chest_and_exit	Cliff jump, splash, cave entry, pirate chest contents and exit. Transfer to the lower water uses fixture relocation.
 winterlight_solstice	Slice	questpc8_winterlight::questpc8_winterlight_native_disguise_four_fires_queen_and_base_outfit	Native disguise, fires, Queen and the base outfit.
 wrath_of_the_emperor_quest	Slice	questpc8_wrath_hunt::questpc8_wrath_imperial_hunt_native_exact_quotas_and_replay	Imperial hunt slice. Separate tests prove the opening and crystals.

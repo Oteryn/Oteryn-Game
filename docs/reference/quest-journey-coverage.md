@@ -6,9 +6,9 @@ The 261 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 45 selected journeys, 36
+Server evidence covers 47 selected journeys, 36
 slices and 2 quests assigned to other lanes.
-The remaining 269 definitions have no mapped journey.
+The remaining 267 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -238,7 +238,7 @@ the indexed Quest definitions.
 | `oteryn:quest.nightmare_outfits_quest` | Nightmare Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.nightmare_teddy_quest` | Nightmare Teddy Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.no_rest_for_the_wicked_quest` | No Rest for the Wicked Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.noble_armor_quest` | Noble Armor Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
+| `oteryn:quest.noble_armor_quest` | Noble Armor Quest | Journey | [`noble_armor_journey::noble_armor_from_skjaar_quiz_through_both_crypt_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/noble_armor_journey.rs) | Skjaar paid quiz and numbered key, native level door and crypt lock, both once-only rewards. |
 | `oteryn:quest.nobleman_outfits_quest` | Nobleman Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.obsidian_knife_quest` | Obsidian Knife Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.opticording_sphere_quest` | Opticording Sphere Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
@@ -365,7 +365,7 @@ the indexed Quest definitions.
 | `oteryn:quest.vampire_hunter_quest` | Vampire Hunter Quest | Slice | [`source_quest_parity::vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/source_quest_parity.rs) | Storkus gate and ranks. Separate death test checks one boss token. |
 | `oteryn:quest.vampire_shield_quest` | Vampire Shield Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.warmaster_outfits_quest` | Warmaster Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.waterfall_quest` | Waterfall Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.waterfall_quest` | Waterfall Quest | Journey | [`waterfall_journey::waterfall_from_cliff_through_pirate_chest_and_exit`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/waterfall_journey.rs) | Cliff jump, splash, cave entry, pirate chest contents and exit. Transfer to the lower water uses fixture relocation. |
 | `oteryn:quest.wayfarer_outfits_quest` | Wayfarer Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.wedding_ring_quest` | Wedding Ring Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.what_a_foolish_quest` | What a Foolish Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |

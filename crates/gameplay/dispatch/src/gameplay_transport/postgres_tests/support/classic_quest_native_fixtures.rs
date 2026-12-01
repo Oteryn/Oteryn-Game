@@ -37,12 +37,18 @@ const BLACK_KNIGHT_LOCK: Position = p(32824, 31969, 8);
 const BLACK_KNIGHT_GATE: Position = p(32874, 31974, 12);
 const BLACK_KNIGHT_PORTAL: Position = p(32874, 31941, 12);
 const BLACK_KNIGHT_REWARD_PORTAL: Position = p(32874, 31955, 11);
+const SKJAAR: Position = p(32450, 32039, 8);
+const NOBLE_ARMOR_GATE: Position = p(32448, 32042, 8);
+const NOBLE_ARMOR_CRYPT: Position = p(32450, 32044, 8);
+const WATERFALL_APPROACH: Position = p(32965, 32626, 5);
 const ORC_FORTRESS_GATE: Position = p(32981, 31760, 9);
 
 fn start(route: &str) -> TestResult<Position> {
     Ok(match route {
         "black-knight-journey" => p(32800, 31960, 7),
+        "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
+        "waterfall-journey" => WATERFALL_APPROACH,
         "portals" => p(32670, 31653, 10),
         "keys" => p(32793, 31572, 7),
         "puzzle" => p(32804, 31587, 1),
@@ -171,7 +177,9 @@ pub(super) fn world(
             (BLACK_KNIGHT_GATE.x, BLACK_KNIGHT_GATE.y),
             (BLACK_KNIGHT_PORTAL.x, BLACK_KNIGHT_PORTAL.y),
         ],
+        "noble-armor-journey" => &[(SKJAAR.x, SKJAAR.y)],
         "orc-fortress-journey" => &[(ORC_FORTRESS_GATE.x, ORC_FORTRESS_GATE.y)],
+        "waterfall-journey" => &[(WATERFALL_APPROACH.x, WATERFALL_APPROACH.y)],
         _ => &[],
     };
     if !sites.is_empty() {
@@ -755,7 +763,9 @@ pub(super) async fn exercise(
     );
     match route {
         "black-knight-journey" => black_knight(owner, admitted, h).await?,
+        "noble-armor-journey" => noble_armor(owner, admitted, h).await?,
         "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,
+        "waterfall-journey" => waterfall(owner, admitted, h).await?,
         "portals" => {
             for (from, direction, destination) in PORTALS {
                 relocate(owner, admitted, from).await?;
@@ -885,6 +895,78 @@ async fn black_knight(
     Ok(())
 }
 
+async fn noble_armor(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::classic_quests_fixtures::{install_positions, talk};
+    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+    use oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1;
+
+    let mut selected = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    selected.push(CAPABILITY_NPC_SERVICE_V1);
+    selected.sort_unstable();
+    selected.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &selected,
+        )
+        .ok_or("Skjaar talk capability")?;
+    let [npc] = install_positions(owner, admitted, ["oteryn:npc.skjaar"], [SKJAAR]).await?;
+    let coins = Offering {
+        position: at(owner, admitted).await?,
+        item: "oteryn:item.tibia.i3035".into(),
+        count: 10,
+    };
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        admitted.item_fence.ok_or("Skjaar fence")?,
+        &coins,
+        620,
+        true,
+    )
+    .await?;
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING")
+        .execute(&h.pool)
+        .await?;
+    for (index, phrase) in ["hi", "key", "yes", "yes", "redips", "7", "black", "yes"]
+        .into_iter()
+        .enumerate()
+    {
+        talk(owner, admitted, npc, 50 + u64::try_from(index)?, phrase).await?;
+    }
+    let numbered_keys: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_item_keys WHERE key_number=3142")
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(
+        numbered_keys, 1,
+        "Skjaar issues the key after the paid quiz"
+    );
+
+    super::questpc6_fibula_route_fixtures::level(owner, admitted, 35).await?;
+    walk_to(owner, admitted, NOBLE_ARMOR_GATE, 1).await?;
+    assert_eq!(
+        use_object(owner, admitted, NOBLE_ARMOR_GATE, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(at(owner, admitted).await?, NOBLE_ARMOR_GATE);
+    walk_to(owner, admitted, NOBLE_ARMOR_CRYPT, 1).await?;
+    use_carried_key(owner, admitted, h, NOBLE_ARMOR_CRYPT, 3142).await?;
+    walk_to(owner, admitted, NOBLE_ARMOR_CRYPT, 0).await?;
+    for chest in [p(32451, 32048, 8), p(32455, 32048, 8)] {
+        walk_to(owner, admitted, chest, 1).await?;
+        reward(owner, admitted, chest, 1).await?;
+    }
+    assert_minted(h, &["oteryn:item.tibia.i3380", "oteryn:item.tibia.i3385"]).await
+}
+
 async fn orc_fortress(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -916,6 +998,55 @@ async fn orc_fortress(
         ],
     )
     .await
+}
+
+async fn waterfall(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    step(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, p(32968, 32626, 5));
+
+    // The mountain and lower water are separate approaches in this fixture.
+    // Enter the splash tile and the cave using the source STEP callbacks.
+    relocate(owner, admitted, p(32967, 32630, 7)).await?;
+    step(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, p(32968, 32630, 7));
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, p(32968, 32631, 8));
+
+    let chest = p(32970, 32646, 8);
+    walk_to(owner, admitted, chest, 1).await?;
+    reward(owner, admitted, chest, 1).await?;
+    let bag: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_reward_claim_mint_receipts r
+           JOIN game_item_instances i USING (item_instance_id)
+          WHERE i.definition_production_key='oteryn:item.tibia.i5926'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(bag, 1, "the pirate chest mints one container");
+    let contents: Vec<String> = sqlx::query_scalar(
+        "SELECT child.definition_production_key
+           FROM game_reward_claim_mint_receipts r
+           JOIN game_item_instances parent USING (item_instance_id)
+           JOIN game_item_nested_entries e ON e.parent_item_instance_id=parent.item_instance_id
+           JOIN game_item_instances child ON child.item_instance_id=e.item_instance_id
+          WHERE parent.definition_production_key='oteryn:item.tibia.i5926'
+          ORDER BY child.definition_production_key",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        contents,
+        ["oteryn:item.tibia.i3097", "oteryn:item.tibia.i6096"]
+    );
+
+    walk_to(owner, admitted, p(32967, 32631, 8), 0).await?;
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, p(32971, 32620, 8));
+    Ok(())
 }
 
 async fn assert_minted(h: &Harness, expected: &[&str]) -> TestResult {
