@@ -188,11 +188,15 @@ that owner's damage. The generated bounty XP reward doubles. Silver, Gold and
 Platinum multiply the usual task rewards by 2, 4 and 8, respectively.
 
 A completed Elite bounty pays a separate `oteryn:taskboard/bounty/elite-points`
-balance when claimed, for Free and Premium accounts. Newly rolled offers grant
-1/10/30/60 Elite points and (Premium only) dust at Beginner/Adept/Expert/Master;
-Silver, Gold and Platinum multiply both by 2, 4 and 8. Previously selected Elite
-tasks retain their frozen dust award. The claim owner credits points in the same
-fenced quest receipt as the original bounty points and XP obligation.
+balance when claimed, for Free and Premium accounts. Newly rolled offers award
+1/10/30/60 Elite points at Beginner/Adept/Expert/Master. Premium accounts
+receive the same amount of dust. Silver, Gold and Platinum multiply both
+amounts by 2, 4 and 8. The completing kill settles the stored dust amount,
+including for offers rolled before the update.
+The claim owner credits Elite points in the same fenced quest receipt as the
+ordinary bounty points and XP obligation. The rolled tier determines the Elite
+points even if a player changed difficulty before selecting the offer.
+[Winter release reward table](https://www.tibiawiki.com.br/index.php?title=Bounty_Tasks&oldid=451990)
 
 The bounded table `content/combat/bounty_elite_v1.json` keeps `PARITY_PENDING`
 for rarity rolls. The caps are 7500/2000/500 basis points (sum 10000: a creature

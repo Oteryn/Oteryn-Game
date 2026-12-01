@@ -14,6 +14,14 @@ fn elite_points_accept_the_pre_winter_pin_and_default_only_the_new_balance() {
     let previous = super::super::published_quest_pins::hash(
         b"36845d4c6bb4ecd42e6cfe44997804d4a8359c230a39e9f4dff0eefb3fa3016c",
     );
+    let old_tracks = tracks()
+        .into_iter()
+        .filter(|track| track.key != ELITE_BOUNTY_POINTS)
+        .collect();
+    let old_board = empty
+        .with_quest(old_tracks, transitions())
+        .expect("pre-Winter board");
+    assert_eq!(old_board.definition_hash(QUEST), Some(previous));
     assert_ne!(board.definition_hash(QUEST), Some(previous));
     let defaults = super::super::npc_rules::legacy_defaults(&board, QUEST, &previous)
         .expect("exact predecessor");
