@@ -39,7 +39,7 @@ async fn report(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world_with_capability(clients, 0xae, wire::CAPABILITY_PLAYER_REPORT_V1).await?;
+    let mut client = connect_world(clients, 0xae).await?;
     let request = wire::PlayerReportRequest {
         kind: wire::KIND_BUG,
         category: 3,

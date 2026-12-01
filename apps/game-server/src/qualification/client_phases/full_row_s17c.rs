@@ -7,7 +7,7 @@
 //!
 //! The row then reports the missing precondition.
 use super::*;
-use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::{DevClientSession, SessionError};
 use oteryn_dev_client::client_runtime::CastViewerSession;
 use oteryn_protocol_oteryn::cast;
 use tokio_rustls::rustls::pki_types::ServerName;
@@ -33,6 +33,13 @@ async fn viewer_join(clients: &SeamClients<'_>) -> TestResult<String> {
     }
 }
 
+const MODERATE_MUTE: cast::Message = cast::Message::Moderate {
+    revision: 0,
+    subject: [1; 16],
+    action: 1, // Mute.
+    key: [1; 16],
+};
+
 /// A gated cast command from the admitted player session must fail before the wire.
 async fn refused_by_session(
     client: &mut DevClientSession,
@@ -43,20 +50,24 @@ async fn refused_by_session(
     let payload = message
         .encode()
         .map_err(|error| format!("step=encode;observed={error:?}"))?;
+    expect(
+        !client.selected_capabilities().contains(&capability),
+        "cast-capability",
+        capability,
+    )?;
     let reply = client
         .session_mut()
         .gated_command(capability, command, &payload)
         .await;
-    let error = reply
-        .err()
-        .map(|error| format!("{error:?}"))
-        .ok_or("step=cast-command;observed=accepted-without-capability")?;
-    expect(
-        error.contains("CapabilityNotSelected"),
-        "cast-command",
-        &error,
-    )?;
-    Ok(error)
+    match reply {
+        Err(error @ SessionError::CapabilityNotSelected { capability: refused })
+            if refused == capability =>
+        {
+            Ok(format!("{error:?}"))
+        }
+        Err(error) => Err(format!("step=cast-command;observed={error:?}").into()),
+        Ok(_) => Err("step=cast-command;observed=accepted-without-capability".into()),
+    }
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
@@ -73,12 +84,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         &mut client,
         cast::CAPABILITY_CAST_CONTROL_V1,
         cast::COMMAND_TYPE_CAST_MODERATE,
-        &cast::Message::Moderate {
-            revision: 0,
-            subject: [0; 16],
-            action: 0,
-            key: [0; 16],
-        },
+        &MODERATE_MUTE,
     )
     .await?;
     logout(&mut client).await?;
@@ -141,6 +147,17 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moderation_intent_round_trips() -> TestResult {
+        let payload = MODERATE_MUTE
+            .encode()
+            .map_err(|error| format!("moderation encode: {error:?}"))?;
+        let decoded = cast::Message::decode(&payload)
+            .map_err(|error| format!("moderation decode: {error:?}"))?;
+        assert_eq!(decoded, MODERATE_MUTE);
+        Ok(())
+    }
 
     #[test]
     fn token_has_no_whitespace_and_is_bounded() {
