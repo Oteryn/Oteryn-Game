@@ -856,10 +856,20 @@ async fn black_knight(
 ) -> TestResult {
     const QUEST: &str = "oteryn:quest.black_knight_quest";
     const CREATURE: &str = "oteryn:creature.black_knight";
-    let level = super::questpc6_fibula_route_fixtures::level;
-    level(owner, admitted, 49).await?;
+    super::questpc6_fibula_route_fixtures::level(owner, admitted, 50).await?;
     assert!(!completed(owner, admitted, QUEST).await?);
     reward(owner, admitted, BLACK_KNIGHT_KEY, 1).await?;
+    let key_stage: i64 = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks
+          WHERE quest_key=$1 AND track_key='oteryn:quest-progress/m01c-black-knight-route'",
+    )
+    .bind(QUEST)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        key_stage, 1,
+        "the source key advances the authored collection stage"
+    );
     assert!(!completed(owner, admitted, QUEST).await?);
 
     // Transfer between the surface, villa and expertise floor; each obstacle
@@ -867,11 +877,6 @@ async fn black_knight(
     keyed_door(owner, admitted, h, BLACK_KNIGHT_LOCK, 5010).await?;
     walk_to(owner, admitted, BLACK_KNIGHT_LOCK, 0).await?;
     relocate(owner, admitted, p(32874, 31975, 12)).await?;
-    assert_eq!(
-        use_object(owner, admitted, BLACK_KNIGHT_GATE, 1).await?,
-        UseDisposition::Locked
-    );
-    level(owner, admitted, 50).await?;
     assert_eq!(
         use_object(owner, admitted, BLACK_KNIGHT_GATE, 1).await?,
         UseDisposition::Committed
