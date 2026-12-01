@@ -766,7 +766,10 @@ pub(super) async fn apply(
             Some(Pending::Topic(p)) => Some(p),
             _ => None,
         };
-        if current != previous.as_ref() {
+        if current != previous.as_ref()
+            || (request.npc == super::isle_of_evil::BOAT
+                && i32::from(state.quest_dialogue.topic(&context).number) != request.topic)
+        {
             return rejected();
         }
         state.catalogue = Some(Pending::Commit {
