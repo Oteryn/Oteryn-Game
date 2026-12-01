@@ -31,6 +31,7 @@ pub(crate) struct DeathState {
     details_death: Option<u64>,
     selected: bool,
     report_selected: bool,
+    retained_report_queried: bool,
     occurrence_selected: bool,
     occurrence_due: bool,
     report: Option<(DeathType, u64)>,
@@ -80,6 +81,9 @@ impl DeathState {
     }
     pub(in crate::play) fn respawned(&self) -> bool {
         self.respawned
+    }
+    pub(in crate::play) fn legacy_protection_selected(&self) -> bool {
+        self.selected && !self.report_selected
     }
     pub(in crate::play) fn current_protection(
         &self,
@@ -216,6 +220,7 @@ impl Outbox {
     pub(in crate::play) fn death_report_extensions(&self, report: bool, occurrence: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.death.report_selected = report;
+        mailbox.death.retained_report_queried = false;
         mailbox.death.occurrence_selected = occurrence;
         mailbox.death.occurrence_due = false;
         mailbox.death.report = None;
@@ -305,9 +310,12 @@ pub(in crate::play) fn receive_command(
     }
     let death = &mut mailbox.death;
     if death.selected && !death.dead && !death.pending {
-        // Query after authoritative respawn, once for each observed death, even if
-        // the player already acknowledged it. The server returns its latest receipt.
-        if death.report_selected && death.query_death != death.deaths {
+        // Enrich the retained receipt before polling ordinary commands.
+        // For observed deaths, wait for authoritative respawn and query once per death.
+        let retained_report_due =
+            death.deaths == 0 && !death.retained_report_queried && death.protection.is_some();
+        if death.report_selected && (retained_report_due || death.query_death != death.deaths) {
+            death.retained_report_queried |= retained_report_due;
             death.refresh = false;
             death.pending = true;
             death.query_death = death.deaths;

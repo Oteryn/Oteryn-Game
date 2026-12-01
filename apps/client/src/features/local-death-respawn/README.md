@@ -11,8 +11,10 @@ shows the server's experience lost, the names of blessings consumed, and the
 reported death type (PvE, PvP, or Unknown). The occurrence key in the reply
 keeps the previous death's receipt out of the current notice. An empty or
 refused report leaves the screen's Continue and Leave controls available,
-with the loss details omitted. Capability 382 supplies the admission baseline
-and supports protection-only details on older servers.
+with the loss details omitted. At admission, command 664 supplies the baseline.
+With capability 584 selected, a retained receipt from 664 is followed by 6331.
+With capability 382 alone, the death screen shows protection details and
+explains that exact experience, skill and item losses are unavailable.
 
 Skill loss and item loss are still queued for server work. The death-report
 wire payload carries neither, so the client displays neither.
