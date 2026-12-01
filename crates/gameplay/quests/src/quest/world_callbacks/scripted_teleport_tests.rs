@@ -66,6 +66,44 @@ fn every_machine_counterpart_keeps_one_catalogue_scoped_admission_owner() -> Res
 }
 
 #[test]
+fn temporal_tides_return_accepts_pre_statue_save_and_keeps_progress() -> Result<(), String> {
+    use crate::quest::{QuestTrackChange, npc_rules, published_quest_pins::hash};
+
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let key = "oteryn:quest-callback/m03/25-years/time-machine-return";
+    let callback = resolved_callbacks(catalogue)?
+        .iter()
+        .find(|callback| callback.key == key)
+        .ok_or("missing Temporal Tides return")?;
+    assert!(callback.requires_durable_commit() && !callback.is_read_only());
+
+    let saved = hash(b"b3c9c00ad772fce24335d2ce5574b2bb7c80721921c575c49657370acf499800");
+    assert_ne!(catalogue.definition_hash(&callback.quest), Some(saved));
+    let defaults = npc_rules::legacy_defaults(catalogue, &callback.quest, &saved)
+        .ok_or("pre-statue save refused by the world callback writer's pin check")?;
+    assert!(defaults.is_empty());
+
+    let track = "oteryn:quest-progress/chosen-source/25_years_of_tibia_quest/s1";
+    let transition = catalogue
+        .transition(key)
+        .ok_or("missing return transition")?;
+    let changes = catalogue
+        .evaluate(transition, &[(track.into(), 1)].into(), 0)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        changes,
+        [QuestTrackChange {
+            track: track.into(),
+            before: 1,
+            after: 1,
+        }]
+    );
+    Ok(())
+}
+
+#[test]
 fn temporal_tides_lion_statues_keep_the_flower_and_preserve_progress() -> Result<(), String> {
     let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
         .map_err(|error| format!("{error:?}"))?;

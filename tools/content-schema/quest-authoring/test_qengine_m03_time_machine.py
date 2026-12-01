@@ -35,10 +35,16 @@ class TimeMachineAdmissionTest(unittest.TestCase):
             self.assertTrue(callback['storage'][0]['at_least'])
 
     def test_all_nine_return_pieces_are_ungated_and_keep_progress(self):
-        import qengine_access
         document = json.loads((ROOT / 'content/quests/authored-bindings/m03-25-years-time-machine.json').read_text())
-        rows = [stage['trigger']['callback'] for stage in document['quests'][0]['stages']
-                if not stage['trigger']['callback'].get('admission')]
+        ungated = [stage['trigger']['callback'] for stage in document['quests'][0]['stages']
+                   if not stage['trigger']['callback'].get('admission')]
+        # Crystal registers the statues as separate Uses outside the machine area.
+        statues = {'oteryn:quest-callback/m03/25-years/lion-statue-33516',
+                   'oteryn:quest-callback/m03/25-years/lion-statue-33521'}
+        self.assertEqual(sorted((row['key'], row['selector']['appearance']) for row in ungated
+                                if row['key'] in statues),
+                         sorted((key, 34015) for key in statues))
+        rows = [row for row in ungated if row['key'] not in statues]
         self.assertEqual(sorted(row['selector']['appearance'] for row in rows), list(range(25091, 25100)))
         palette = json.loads((ROOT / 'content/world/placements/index.json').read_text())['palette']
         tiles = {(tile[0],tile[1]):tile for _,sector in world_region_codec.decode_region(
