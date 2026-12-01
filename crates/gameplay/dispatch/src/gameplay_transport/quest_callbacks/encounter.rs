@@ -30,6 +30,12 @@ pub(super) struct StagedSourceBoss<'owner> {
 }
 
 impl StagedSourceBoss<'_> {
+    pub(super) fn participant_positions(
+        &self,
+    ) -> &[(ExactActorRef, GameSessionId, MovementPositionSnapshot)] {
+        &self.players
+    }
+
     pub(super) fn participant_sessions(&self) -> impl Iterator<Item = GameSessionId> + '_ {
         self.visit
             .iter()

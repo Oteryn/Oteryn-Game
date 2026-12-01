@@ -418,8 +418,14 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     party.push(fence.item_fence());
                 }
                 super::source_boss_handoff_fixtures::assert_paid_handoff(
-                    &h, &deps, &owner, crate::durability::boss_encounter::SourceBossLever::CourtWarlock, party,
-                ).await?;
+                    &h,
+                    &deps,
+                    &owner,
+                    crate::durability::boss_encounter::SourceBossLever::CourtWarlock,
+                    party,
+                    false,
+                )
+                .await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);

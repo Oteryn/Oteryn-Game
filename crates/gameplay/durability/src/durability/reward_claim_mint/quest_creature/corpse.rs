@@ -1,5 +1,5 @@
 //! Fresh corpse admission participates in the same quest transaction as the
-//! selected tool debit, reward MINT and progress. No detached permission exists.
+//! selected tool debit, reward MINT and progress under the spell lane.
 use super::*;
 use crate::durability::spell_item_transaction::{
     SpellItemError, assert_spell_item_authority_with_recovery,
@@ -18,7 +18,7 @@ pub struct QuestCorpseOperand {
     pub ground: SpellGroundTarget,
 }
 pub(super) struct CorpseUse<'runtime> {
-    actor: CorpseActorSnapshot<'runtime>,
+    actor: CorpseActorSnapshot,
     operand: QuestCorpseOperand,
     permit: &'runtime SpellLanePermit,
 }
@@ -35,7 +35,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
         reason = "the runtime owner binds the exact command, source policy and resolved Ground operand"
     )]
     pub fn read_corpse(
-        runtime: &'runtime ChannelRuntimeV1,
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
         command: CommandRef,

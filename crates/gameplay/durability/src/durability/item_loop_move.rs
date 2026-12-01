@@ -37,7 +37,7 @@ pub use elemental_summons::{
 
 mod floor_assembly;
 mod ground_add;
-pub use ground_add::{GroundAddReceipt, GroundAddTarget};
+pub use ground_add::{GroundAddDelivery, GroundAddReceipt, GroundAddRecipient, GroundAddTarget};
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
 

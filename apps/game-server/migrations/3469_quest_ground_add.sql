@@ -9,9 +9,16 @@ CREATE TABLE game_quest_ground_add_receipts (
     placement BYTEA NOT NULL CHECK (octet_length(placement)=40),
     reset_epoch BIGINT NOT NULL CHECK (reset_epoch>=0),
     recipient UUID REFERENCES game_character_roots,
+    recipient_session UUID,
+    recipient_lease_generation NUMERIC(20,0) CHECK (recipient_lease_generation>0),
+    recipient_actor BYTEA CHECK (octet_length(recipient_actor)=16),
+    recipient_movement_revision NUMERIC(20,0) CHECK (recipient_movement_revision>=0),
+    frame_digest BYTEA NOT NULL CHECK (octet_length(frame_digest)=32),
     occurred_at BIGINT NOT NULL CHECK (occurred_at>0),
     envelope_sha256 BYTEA NOT NULL CHECK (octet_length(envelope_sha256)=32),
-    created_xact_id XID8 NOT NULL DEFAULT pg_current_xact_id()
+    created_xact_id XID8 NOT NULL DEFAULT pg_current_xact_id(),
+    CHECK (num_nonnulls(recipient,recipient_session,recipient_lease_generation,
+                        recipient_actor,recipient_movement_revision) IN (0,5))
 );
 CREATE INDEX game_quest_ground_add_item_idx ON game_quest_ground_add_receipts(item_instance_id);
 CREATE INDEX game_quest_ground_add_recipient_idx ON game_quest_ground_add_receipts(recipient);

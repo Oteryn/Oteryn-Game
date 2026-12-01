@@ -156,34 +156,47 @@ fn basin_world(
     let rule = basin_rule()?;
     native_scene(
         native,
-        vec![NativeCrop {
-            bytes: region!("13-x129-y127"),
-            region: (13, rule.anchor.x / 256, rule.anchor.y / 256),
-            bounds: (
-                BASIN_MOVER.x,
-                rule.destination.y,
-                rule.destination.x + 1,
-                rule.recipient.y + 1,
-            ),
-            start: (BASIN_MOVER.x, BASIN_MOVER.y),
-            expected: vec![
-                ExpectedTile {
-                    position: (rule.anchor.x, rule.anchor.y),
-                    ids: vec![415, u32::from(rule.appearance)],
-                    counted_entry: None,
-                },
-                ExpectedTile {
-                    position: (rule.recipient.x, rule.recipient.y),
-                    ids: vec![10145, 1959],
-                    counted_entry: None,
-                },
-                ExpectedTile {
+        vec![
+            NativeCrop {
+                bytes: region!("13-x129-y127"),
+                region: (13, rule.anchor.x / 256, rule.anchor.y / 256),
+                bounds: (
+                    BASIN_MOVER.x,
+                    rule.destination.y,
+                    rule.destination.x,
+                    rule.recipient.y + 1,
+                ),
+                start: (BASIN_MOVER.x, BASIN_MOVER.y),
+                expected: vec![
+                    ExpectedTile {
+                        position: (rule.anchor.x, rule.anchor.y),
+                        ids: vec![415, u32::from(rule.appearance)],
+                        counted_entry: None,
+                    },
+                    ExpectedTile {
+                        position: (rule.recipient.x, rule.recipient.y),
+                        ids: vec![10145, 1959],
+                        counted_entry: None,
+                    },
+                ],
+            },
+            NativeCrop {
+                bytes: region!("13-x129-y127"),
+                region: (13, rule.destination.x / 256, rule.destination.y / 256),
+                bounds: (
+                    rule.destination.x,
+                    rule.destination.y,
+                    rule.destination.x + 1,
+                    rule.destination.y + 1,
+                ),
+                start: (rule.destination.x, rule.destination.y),
+                expected: vec![ExpectedTile {
                     position: (rule.destination.x, rule.destination.y),
                     ids: vec![415],
                     counted_entry: None,
-                },
-            ],
-        }],
+                }],
+            },
+        ],
         &[],
     )
 }
@@ -203,12 +216,28 @@ async fn exercise_basin(
     use oteryn_protocol_oteryn::item_view::WorldTilePosition;
     let rule = basin_rule()?;
     let peer = if other_player {
-        let observer =
-            super::appearance_change_postgres_fixtures::observer_visibility_tests::initialize(
-                deps, owner,
-            )
-            .await?;
         let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+        let observer = {
+            let mut runtime = owner.runtime.lock().await;
+            let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+            let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+            runtime
+                .initialize_pinned_test_position(actor, local(rule.recipient))
+                .map_err(debug)?;
+            runtime
+                .bind_attacker_lease(
+                    actor,
+                    session,
+                    crate::foundation::CharacterLease::new(
+                        crate::foundation::CharacterId::decode(&id(101)).map_err(debug)?,
+                        2,
+                    )
+                    .map_err(debug)?,
+                )
+                .map_err(debug)?;
+            actor
+        };
+        deps.initialize_player(owner, observer, session).await;
         let mut peer_admission = AdmittedSession {
             game_session_id: session,
             runtime_actor: Some(observer),
@@ -216,26 +245,23 @@ async fn exercise_basin(
         };
         owner.admit_progression_session(&mut peer_admission).await;
         assert_eq!(peer_admission.first_entry, FirstEntryOutcome::Positioned);
-        let map = owner.bundle_map().ok_or("basin map")?;
-        let doors = crate::map::floor::BundleDoors(map.facts.doors());
-        let mut runtime = owner.runtime.lock().await;
-        let at = runtime.read_actor_position(observer).map_err(debug)?;
-        let proof = crate::map::floor::prepare_quest_callback_teleport(
-            &runtime,
-            &owner.movement_cells,
-            observer,
-            session,
-            at,
-            local(rule.recipient),
-            false,
-            &doors,
-        )
-        .map_err(debug)?;
-        runtime.commit_source_step(proof).map_err(debug)?;
         Some(observer)
     } else {
         None
     };
+    if other_player {
+        sqlx::raw_sql(
+            "CREATE FUNCTION q115_pause_basin_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               PERFORM pg_advisory_xact_lock(2147483600,115);
+               RETURN NEW;
+             END $$;
+             CREATE TRIGGER q115_pause_basin_receipt BEFORE INSERT ON game_quest_ground_add_receipts
+             FOR EACH ROW EXECUTE FUNCTION q115_pause_basin_receipt();",
+        )
+        .execute(&h.pool)
+        .await?;
+    }
     for (command_id, item, count) in [(1, 71, Some(1)), (2, 72, None)] {
         let request = LoopMove {
             item: ItemKey::Instance(id(item)),
@@ -252,13 +278,61 @@ async fn exercise_basin(
             game_session_id: admitted.game_session_id,
             item_fence: admitted.item_fence,
         };
+        if other_player && command_id == 1 {
+            let mut blocker = h.pool.begin().await?;
+            sqlx::query("SELECT pg_advisory_xact_lock(2147483600,115)")
+                .execute(&mut *blocker)
+                .await?;
+            let mut attempt = Box::pin(owner.move_loop_item(deps.actor, command, request));
+            let waiting = async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory'
+                         AND classid=2147483600 AND objid=115 AND NOT granted)",
+                    )
+                    .fetch_one(&h.pool)
+                    .await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::select! {
+                outcome = &mut attempt => return Err(format!("basin finished before SQL barrier: {outcome:?}").into()),
+                blocked = tokio::time::timeout(std::time::Duration::from_secs(10), waiting) => blocked??,
+            }
+            let runtime = owner.runtime.lock().await;
+            let committed = async {
+                blocker.commit().await?;
+                loop {
+                    let installed: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM game_quest_ground_add_receipts)",
+                    )
+                    .fetch_one(&h.pool)
+                    .await?;
+                    if installed {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::select! {
+                outcome = &mut attempt => return Err(format!("basin finished without its runtime turn: {outcome:?}").into()),
+                persisted = tokio::time::timeout(std::time::Duration::from_secs(10), committed) => persisted??,
+            }
+            // The SQL receipt exists, but the command lost its next runtime turn.
+            drop(attempt);
+            drop(runtime);
+        } else {
+            assert_eq!(
+                owner.move_loop_item(deps.actor, command, request).await,
+                LoopMoveResult::Committed
+            );
+        }
         assert_eq!(
-            owner.move_loop_item(deps.actor, command, request).await,
-            LoopMoveResult::Committed
-        );
-        assert_eq!(
-            owner.move_loop_item(deps.actor, command, request).await,
-            LoopMoveResult::Committed
+            owner.committed_loop_move(deps.actor, command).await,
+            Some(crate::durability::item_loop_move::LoopMoveReplay::Moved)
         );
     }
     let stored: (i64, i64, i64, i64, i64) = sqlx::query_as(
@@ -293,6 +367,18 @@ async fn exercise_basin(
         .await?;
         assert_eq!(value, other_player.then_some(progress.value));
     }
+    let durable_arrival: Option<(i32, i32, i16)> = sqlx::query_as(
+        "SELECT tile_x,tile_y,tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(101).as_slice())
+    .fetch_optional(&h.pool)
+    .await?;
+    let arrival = local(rule.destination);
+    assert_eq!(
+        durable_arrival,
+        other_player.then_some((arrival.x, arrival.y, arrival.floor))
+    );
     let runtime = owner.runtime.lock().await;
     assert_eq!(
         runtime
@@ -625,13 +711,21 @@ fn morguthis_world(
                 region!("13-x129-y127"),
                 13,
                 (33257, 32707, 33260, 32708),
-                [((33257, 32707), 415), ((33258, 32707), 415), ((33259, 32707), 415)],
+                [
+                    ((33257, 32707), 415),
+                    ((33258, 32707), 415),
+                    ((33259, 32707), 415),
+                ],
             ),
             crop(
                 region!("14-x129-y127"),
                 14,
                 (33163, 32694, 33164, 32697),
-                [((33163, 32694), 423), ((33163, 32695), 417), ((33163, 32696), 423)],
+                [
+                    ((33163, 32694), 423),
+                    ((33163, 32695), 417),
+                    ((33163, 32696), 423),
+                ],
             ),
         ],
         &[],
@@ -743,7 +837,9 @@ fn reward_world(
                 },
             ],
         })
-        .chain(std::iter::once(super::l6_floor_native_fixtures::altar_crop()))
+        .chain(std::iter::once(
+            super::l6_floor_native_fixtures::altar_crop(),
+        ))
         .collect();
     native_scene(native, crops, &[])
 }

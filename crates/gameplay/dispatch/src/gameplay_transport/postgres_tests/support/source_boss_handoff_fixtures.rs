@@ -1,4 +1,4 @@
-//! Shared successor qualification for the two paid Channel boss levers.
+//! Shared successor qualification for paid Channel boss levers.
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult};
 use crate::durability::boss_encounter::{
@@ -24,6 +24,7 @@ pub(super) async fn assert_paid_handoff(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     lever: SourceBossLever,
     party: Vec<CurrentCharacterItemFence>,
+    recoverable: bool,
 ) -> TestResult {
     let cooldowns = active_cooldowns(h, lever).await?;
     assert_eq!(cooldowns.len(), party.len());
@@ -139,10 +140,19 @@ pub(super) async fn assert_paid_handoff(
     stop.cancel();
     cycle.await;
 
-    assert_fresh_admission_refused(h, &replacement, request, assignment.ownership_generation)
-        .await?;
-    assert_eq!(active_cooldowns(h, lever).await?, cooldowns);
-    assert_paid_receipt(h, &admission).await?;
+    assert_eq!(
+        fresh_admission(h, &replacement, request, assignment.ownership_generation).await?,
+        recoverable,
+        "only a recoverable unpublished admission can release the predecessor's cooldown"
+    );
+    if recoverable {
+        let current = active_cooldowns(h, lever).await?;
+        assert_eq!(current.len(), cooldowns.len());
+        assert!(current.iter().all(|(_, current, _)| current != &admission));
+    } else {
+        assert_eq!(active_cooldowns(h, lever).await?, cooldowns);
+        assert_paid_receipt(h, &admission).await?;
+    }
     Ok(())
 }
 
@@ -176,12 +186,12 @@ pub(super) async fn assert_paid_receipt(h: &Harness, admission: &[u8; 16]) -> Te
     Ok(())
 }
 
-async fn assert_fresh_admission_refused(
+async fn fresh_admission(
     h: &Harness,
     replacement: &ComposedFreshAdmission<'_, '_, '_>,
     mut request: SourceBossReservation,
     generation: u64,
-) -> TestResult {
+) -> TestResult<bool> {
     let generation = ScopeOwnershipGeneration::new(generation).map_err(debug)?;
     request.id = id(204);
     for member in &mut request.party {
@@ -214,20 +224,16 @@ async fn assert_fresh_admission_refused(
         );
     }
     tx.rollback().await?;
-    assert!(
-        !replacement
-            .root
-            .source_boss_lever_admission(
-                replacement.character,
-                replacement.holder,
-                request,
-                replacement.reset_epoch,
-                SourceBossAdmission::Commit,
-            )
-            .await?,
-        "the same party cannot pay for a new attempt within the cooldown"
-    );
-    Ok(())
+    Ok(replacement
+        .root
+        .source_boss_lever_admission(
+            replacement.character,
+            replacement.holder,
+            request,
+            replacement.reset_epoch,
+            SourceBossAdmission::Commit,
+        )
+        .await?)
 }
 
 pub(super) async fn publish_source_boss_successor_readiness(

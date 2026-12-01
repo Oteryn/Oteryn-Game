@@ -4,6 +4,7 @@ use crate::durability::{
     DurabilityError,
     boss_encounter::{SourceBossAdmission, SourceBossLever, SourceBossReservation},
 };
+use crate::gameplay_transport::session_ingress::{SourceBossUseReceipt, UseReceipt};
 use oteryn_gameplay_quests::quest::world_callbacks::court_warlock as source;
 
 pub(super) struct SourceBossUse<'a> {
@@ -25,8 +26,6 @@ tokio::task_local! {
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn execute_source_boss_lever(
         &self,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
         actor: ExactActorRef,
         session: GameSessionId,
         source_use: SourceBossUse<'_>,
@@ -43,40 +42,72 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let QuestCause::Use(command) = cause else {
             return UseDisposition::Rejected;
         };
-        let ready = self.execute_quest_encounter(
-            runtime, states, actor, session, map, callback, key, revision, after, true, cause,
-            None, None,
-        );
-        if ready != UseDisposition::Committed {
-            return ready;
-        }
         let Some(encounter) = &callback.effects.encounter else {
             return UseDisposition::Rejected;
         };
-        let Ok(census) = runtime.positioned_melee_census() else {
-            return UseDisposition::Rejected;
+        let census = |runtime: &ChannelRuntimeV1| {
+            runtime
+                .positioned_melee_census()
+                .ok()?
+                .into_iter()
+                .filter_map(|(member, at, session)| {
+                    let session = session?;
+                    encounter
+                        .players
+                        .iter()
+                        .any(|p| local(p.from) == at.position())
+                        .then(|| {
+                            runtime
+                                .bound_attacker_lease(member, session)
+                                .ok()
+                                .map(|lease| (member, at, session, lease))
+                        })
+                })
+                .collect::<Option<Vec<_>>>()
         };
-        let mut party = Vec::new();
-        for &(member, at, member_session) in &census {
-            let Some(member_session) = member_session else {
-                continue;
-            };
-            if !encounter
-                .players
-                .iter()
-                .any(|p| local(p.from) == at.position())
-            {
-                continue;
+        let (roster, lever_projection) = {
+            let mut runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            let ready = self.execute_quest_encounter(
+                &mut runtime,
+                &mut states,
+                actor,
+                session,
+                map,
+                callback,
+                key,
+                revision,
+                after,
+                true,
+                cause,
+                None,
+                None,
+            );
+            if ready != UseDisposition::Committed {
+                return ready;
             }
+            let Some(roster) = census(&runtime) else {
+                return UseDisposition::Rejected;
+            };
+            let Some(projection) = map.facts.reserve_source_boss_lever(key, revision, after) else {
+                return UseDisposition::Rejected;
+            };
+            // Staging proves that the exact placement and room can publish. Rebuild
+            // against the live carrier after I/O so unrelated owner turns survive.
+            if let Err(disposition) =
+                self.stage_source_boss(&mut runtime, &mut states, actor, session, &source_use)
+            {
+                return disposition;
+            }
+            (roster, projection)
+        };
+        let mut party = Vec::with_capacity(roster.len());
+        for &(_, _, member_session, lease) in &roster {
             let Ok(Some(fence)) = self.current_quest_fence(member_session).await else {
                 return UseDisposition::Rejected;
             };
-            if !runtime
-                .bound_attacker_lease(member, member_session)
-                .is_ok_and(|lease| {
-                    lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                        && lease.generation() == fence.character_lease_generation
-                })
+            if lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || lease.generation() != fence.character_lease_generation
             {
                 return UseDisposition::Rejected;
             }
@@ -104,14 +135,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             lever,
             party,
         };
-        let Some(lever_projection) = map.facts.reserve_source_boss_lever(key, revision, after)
-        else {
-            return UseDisposition::Rejected;
-        };
-        let staged = match self.stage_source_boss(runtime, states, actor, session, &source_use) {
-            Ok(staged) => staged,
-            Err(disposition) => return disposition,
-        };
+        let receipt = std::sync::Arc::new(SourceBossUseReceipt {
+            admission: admission.clone(),
+            published: std::sync::atomic::AtomicBool::new(false),
+        });
+        self.states.command_ingress.set_use_receipt(
+            command,
+            Some(UseReceipt::SourceBoss(std::sync::Arc::clone(&receipt))),
+        );
         #[cfg(test)]
         if let Ok(barrier) = PRE_SOURCE_BOSS_CHARGE.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
@@ -158,11 +189,68 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return UseDisposition::Rejected;
                 }
-                self.publish_source_boss(staged, states, map, lever_projection);
-                UseDisposition::Committed
+                let opening = self
+                    .source_boss_admission(&admission, SourceBossAdmission::BeginPublication)
+                    .await;
+                let opening = if matches!(opening, Err(DurabilityError::CommitOutcomeUnknown)) {
+                    self.source_boss_admission(&admission, SourceBossAdmission::BeginPublication)
+                        .await
+                } else {
+                    opening
+                };
+                if !matches!(opening, Ok(true)) {
+                    if opening.is_err() {
+                        self.states.command_ingress.mark_use_unsettled(command);
+                    }
+                    return UseDisposition::Rejected;
+                }
+                let disposition = {
+                    let mut runtime = self.runtime.lock().await;
+                    let mut states = self.states.spell_states.lock().await;
+                    if census(&runtime).as_ref() != Some(&roster) {
+                        UseDisposition::Rejected
+                    } else {
+                        match self.stage_source_boss(
+                            &mut runtime,
+                            &mut states,
+                            actor,
+                            session,
+                            &source_use,
+                        ) {
+                            Ok(staged) => {
+                                self.publish_source_boss(
+                                    staged,
+                                    &mut states,
+                                    map,
+                                    lever_projection,
+                                );
+                                receipt
+                                    .published
+                                    .store(true, std::sync::atomic::Ordering::Release);
+                                UseDisposition::Committed
+                            }
+                            Err(disposition) => disposition,
+                        }
+                    }
+                };
+                let operation = if disposition == UseDisposition::Committed {
+                    SourceBossAdmission::FinishPublication
+                } else {
+                    SourceBossAdmission::Abandon
+                };
+                let settled = retry
+                    .retry_durability("source_boss_publication", || {
+                        self.source_boss_admission(&admission, operation)
+                    })
+                    .await;
+                if !matches!(settled, Ok(true)) {
+                    self.states.command_ingress.mark_use_unsettled(command);
+                }
+                disposition
             }
             Ok(false) => UseDisposition::Rejected,
             Err(error) => {
+                self.states.command_ingress.mark_use_unsettled(command);
                 super::super::operator_event(&format!(
                     "source_boss_admission_deferred reason={error:?}"
                 ));

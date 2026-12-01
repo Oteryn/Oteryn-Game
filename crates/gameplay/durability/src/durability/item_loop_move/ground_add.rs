@@ -1,6 +1,8 @@
 //! Apply one admitted Ground AddItem consequence with the ordinary move receipt.
 use super::*;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::quest_world_callback::paid_projection::PaidArrival;
+use crate::foundation::GameSessionId;
 use oteryn_gameplay_quests::quest::{
     QuestStateCatalogue,
     world_callbacks::{Position, ground_add},
@@ -10,8 +12,18 @@ pub struct GroundAddTarget<'a> {
     pub anchor: Position,
     pub placement: Vec<u8>,
     pub reset_epoch: i64,
+    pub frame: [u8; 32],
     pub recipient_unavailable: bool,
-    pub recipient: Option<(CurrentCharacterGameplayFence, &'a QuestStateCatalogue)>,
+    pub recipient: Option<GroundAddRecipient<'a>>,
+}
+
+#[derive(Clone)]
+pub struct GroundAddRecipient<'a> {
+    pub fence: CurrentCharacterGameplayFence,
+    pub catalogue: &'a QuestStateCatalogue,
+    pub arrival: PaidArrival,
+    pub actor: [u8; 16],
+    pub movement_revision: u64,
 }
 
 pub struct GroundAddReceipt {
@@ -19,7 +31,84 @@ pub struct GroundAddReceipt {
     pub deliver: bool,
 }
 
+pub struct GroundAddDelivery {
+    pub placement: Vec<u8>,
+    pub transition: String,
+    pub epoch: u64,
+    pub character: CharacterId,
+    pub session: GameSessionId,
+    pub lease: u64,
+    pub actor: [u8; 16],
+    pub movement_revision: u64,
+    pub frame: [u8; 32],
+}
+
+#[derive(sqlx::FromRow)]
+struct DeliveryRow {
+    placement: Vec<u8>,
+    transition_key: String,
+    reset_epoch: i64,
+    recipient: sqlx::types::Uuid,
+    recipient_session: sqlx::types::Uuid,
+    lease: String,
+    recipient_actor: Vec<u8>,
+    movement_revision: String,
+    frame_digest: Vec<u8>,
+}
+
 impl DurabilityRoot {
+    /// Read the original delivery before the route handles a committed move replay.
+    pub async fn read_ground_add_delivery(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+    ) -> Result<Option<GroundAddDelivery>, DurabilityError> {
+        let Some(channel) = fence.runtime_scope.channel_id() else {
+            return Ok(None);
+        };
+        if command.game_session_id() != fence.game_session_id {
+            return Ok(None);
+        }
+        let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            let row: Option<DeliveryRow> = sqlx::query_as(
+                "SELECT r.placement,r.transition_key,r.reset_epoch,r.recipient,r.recipient_session,
+                        r.recipient_lease_generation::text AS lease,r.recipient_actor,
+                        r.recipient_movement_revision::text AS movement_revision,r.frame_digest
+                   FROM game_item_loop_move_receipts m
+                   JOIN game_quest_ground_add_receipts r ON r.move_transaction_id=m.transaction_id
+                  WHERE m.quick_loot_ordinal=0 AND m.game_session_id=encode($1,'hex')::uuid
+                    AND m.command_id=$2::text::numeric AND m.character_id=encode($3,'hex')::uuid
+                    AND m.lease_generation=$4::text::numeric AND m.world_id=encode($5,'hex')::uuid
+                    AND m.channel_id=encode($6,'hex')::uuid AND m.scope_generation=$7::text::numeric
+                    AND r.recipient IS NOT NULL",
+            ).bind(command.game_session_id().as_bytes().as_slice())
+             .bind(command.command_id().get().to_string())
+             .bind(fence.character_id.as_bytes().as_slice())
+             .bind(fence.character_lease_generation.to_string())
+             .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+             .bind(channel.as_bytes().as_slice())
+             .bind(fence.scope_ownership_generation.get().to_string())
+             .fetch_optional(&mut *tx).await?;
+            super::super::db::commit_semantic_read(tx, deadline).await?;
+            let bad = |_| DurabilityError::InvalidStoredState;
+            row.map(|row| Ok(GroundAddDelivery {
+                placement: row.placement,
+                transition: row.transition_key,
+                epoch: row.reset_epoch.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
+                character: CharacterId::from_bytes(*row.recipient.as_bytes()).map_err(|_| DurabilityError::InvalidStoredState)?,
+                session: GameSessionId::decode(row.recipient_session.as_bytes()).map_err(|_| DurabilityError::InvalidStoredState)?,
+                lease: row.lease.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
+                actor: row.recipient_actor.try_into().map_err(bad)?,
+                movement_revision: row.movement_revision.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
+                frame: row.frame_digest.try_into().map_err(bad)?,
+            })).transpose()
+        })).await
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "inherits the fenced item move inputs"
@@ -40,11 +129,12 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        let mut context = (permit, content, target.recipient);
+        let mut context = (permit, content, target.recipient.as_ref());
         let GroundAddTarget {
             anchor,
             placement,
             reset_epoch,
+            frame,
             recipient_unavailable,
             ..
         } = target;
@@ -56,7 +146,35 @@ impl DurabilityRoot {
                 let intent = intent_bytes(fence.character_id, &request)?;
                 lock_loop_command(&mut tx, command).await?;
                 if let Some(replay) = committed_loop_move(&mut tx, command, fence.character_id, &intent).await? {
-                    return replay.map(|moved| GroundAddReceipt { moved, deliver: false }).map_err(LoopError::Refused);
+                    let mut moved = replay.map_err(LoopError::Refused)?;
+                    let deliver = if let Some(recipient) = recipient {
+                        sqlx::query_scalar::<_, bool>(
+                            "SELECT EXISTS(SELECT 1 FROM game_quest_ground_add_receipts r
+                             WHERE r.move_transaction_id=encode($1,'hex')::uuid
+                               AND r.placement=$2 AND r.reset_epoch=$3 AND r.frame_digest=$9
+                               AND r.recipient=encode($4,'hex')::uuid
+                               AND r.recipient_session=encode($5,'hex')::uuid
+                               AND r.recipient_lease_generation=$6::text::numeric
+                               AND r.recipient_actor=$7
+                               AND r.recipient_movement_revision=$8::text::numeric)",
+                        )
+                        .bind(moved.transaction_id.as_slice())
+                        .bind(&placement)
+                        .bind(reset_epoch)
+                        .bind(recipient.fence.character_id.as_bytes().as_slice())
+                        .bind(recipient.fence.game_session_id.as_bytes().as_slice())
+                        .bind(recipient.fence.character_lease_generation.to_string())
+                        .bind(recipient.actor.as_slice())
+                        .bind(recipient.movement_revision.to_string())
+                        .bind(frame.as_slice())
+                        .fetch_one(&mut **tx).await?
+                    } else {
+                        false
+                    };
+                    if deliver {
+                        moved.floor_effect = ground_add::at(anchor).map(|rule| rule.burn_effect);
+                    }
+                    return Ok(GroundAddReceipt { moved, deliver });
                 }
                 let rule = ground_add::at(anchor).ok_or(LoopError::Refused(LoopMoveRefusal::Rejected))?;
                 let LoopDestination::Ground(ground) = &request.destination else {
@@ -91,7 +209,7 @@ impl DurabilityRoot {
                         .fetch_one(&mut **tx).await?;
                 let occurrence = transaction_bytes.try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
                 let item = input["item"]["item_instance_id"].as_str().ok_or(DurabilityError::InvalidStoredState)?;
-                let recipient_id = recipient.map(|(fence, _)| *fence.character_id.as_bytes());
+                let recipient_id = recipient.map(|recipient| *recipient.fence.character_id.as_bytes());
                 let recipient_bytes = recipient_id.as_ref().map(|id| id.as_slice());
                 let proof = json!({"rule": rule.key, "move_transaction": moved.transaction_id,
                     "input": input, "placement": placement, "reset_epoch": reset_epoch,
@@ -103,12 +221,20 @@ impl DurabilityRoot {
                 sqlx::query("SET CONSTRAINTS ALL DEFERRED").execute(&mut **tx).await?;
                 sqlx::query(
                     "INSERT INTO game_quest_ground_add_receipts(transaction_id,event_id,move_transaction_id,transition_key,
-                        item_instance_id,input_before,placement,reset_epoch,recipient,occurred_at,envelope_sha256)
-                     VALUES($1::uuid,$2::uuid,encode($3,'hex')::uuid,$4,$5::uuid,$6,$7,$8,encode($9,'hex')::uuid,$10,sha256($11))",
+                        item_instance_id,input_before,placement,reset_epoch,recipient,occurred_at,envelope_sha256,
+                       recipient_session,recipient_lease_generation,recipient_actor,recipient_movement_revision,frame_digest)
+                     VALUES($1::uuid,$2::uuid,encode($3,'hex')::uuid,$4,$5::uuid,$6,$7,$8,encode($9,'hex')::uuid,$10,sha256($11),
+                       encode($12,'hex')::uuid,$13::text::numeric,$14,$15::text::numeric,$16)",
                 )
                 .bind(&transaction).bind(&event).bind(moved.transaction_id.as_slice()).bind(&rule.key)
                 .bind(item).bind(&input).bind(&placement).bind(reset_epoch).bind(recipient_bytes)
-                .bind(occurred).bind(&envelope).execute(&mut **tx).await?;
+                .bind(occurred).bind(&envelope)
+                .bind(recipient.map(|r| r.fence.game_session_id.as_bytes().as_slice()))
+                .bind(recipient.map(|r| r.fence.character_lease_generation.to_string()))
+                .bind(recipient.map(|r| r.actor.as_slice()))
+                .bind(recipient.map(|r| r.movement_revision.to_string()))
+                .bind(frame.as_slice())
+                .execute(&mut **tx).await?;
                 sqlx::query("UPDATE game_item_instances SET quantity=0,lifecycle=2,last_transaction_id=$2::uuid WHERE item_instance_id=$1::uuid")
                     .bind(item).bind(&transaction).execute(&mut **tx).await?;
                 sqlx::query("DELETE FROM game_item_ground_locations WHERE item_instance_id=$1::uuid")
@@ -122,10 +248,21 @@ impl DurabilityRoot {
                 .bind(item).bind(occurred).bind(crate::durability::item_mint_audit::AUDIT_RETENTION_P90D_MS)
                 .bind(&envelope).execute(&mut **tx).await?;
 
-                let deliver = if let Some((recipient, catalogue)) = recipient {
-                    if recipient.runtime_scope != fence.runtime_scope
-                        || recipient.scope_ownership_generation != fence.scope_ownership_generation
-                        || !super::super::quest_state::ground_add::apply(&mut tx, &node, recipient, catalogue, rule, occurrence).await?
+                let deliver = if let Some(recipient) = recipient {
+                    let character = recipient.fence;
+                    if character.runtime_scope != fence.runtime_scope
+                        || character.scope_ownership_generation != fence.scope_ownership_generation
+                        || !recipient.arrival.matches(
+                            *character.character_id.as_bytes(),
+                            character.character_lease_generation,
+                            fence.runtime_scope.world_id(),
+                            &frame,
+                            rule.destination,
+                        )
+                        || !super::super::quest_state::ground_add::apply(
+                            &mut tx, &node, character, recipient.catalogue, rule, occurrence,
+                        ).await?
+                        || !recipient.arrival.write(&mut tx).await?
                     {
                         return refuse(LoopMoveRefusal::Stale);
                     }

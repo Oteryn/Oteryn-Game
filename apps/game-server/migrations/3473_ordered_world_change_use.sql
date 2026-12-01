@@ -1,14 +1,11 @@
 CREATE TABLE game_world_change_ordered_use (
     world_id UUID NOT NULL,
-    channel_id UUID NOT NULL,
     change_key TEXT NOT NULL,
     reset_epoch NUMERIC(20,0) NOT NULL,
     state JSONB NOT NULL CHECK (jsonb_typeof(state) = 'object' AND octet_length(state::text) <= 1024),
-    PRIMARY KEY (world_id, channel_id, change_key),
+    PRIMARY KEY (world_id, reset_epoch, change_key),
     FOREIGN KEY (world_id, reset_epoch) REFERENCES game_world_reset_epochs
 );
-CREATE INDEX game_world_change_ordered_use_epoch
-    ON game_world_change_ordered_use (world_id, reset_epoch);
 
 CREATE TABLE game_world_change_use_cooldowns (
     world_id UUID NOT NULL,

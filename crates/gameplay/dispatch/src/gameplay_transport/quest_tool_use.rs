@@ -310,8 +310,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let needs_turn =
-            !npc_tool && (callback.creature_target.is_some() || callback.self_target.is_some());
+        let corpse_snapshot = if let Some(corpse) = corpse {
+            let runtime = self.runtime.lock().await;
+            let proof = QuestCreatureUseProof::read_current_corpse(
+                &runtime,
+                actor,
+                fence,
+                command_ref,
+                &callback,
+                intent,
+                corpse,
+                &permit,
+            );
+            let Some(proof) = proof else {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            };
+            Some(proof)
+        } else {
+            None
+        };
+        let needs_turn = corpse.is_none()
+            && !npc_tool
+            && (callback.creature_target.is_some() || callback.self_target.is_some());
         let mut creature_runtime = if needs_turn {
             Some(CreatureTurn {
                 runtime: self.runtime.lock().await,
@@ -320,21 +340,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let creature = if needs_turn {
-            let runtime = &*creature_runtime.as_ref().ok_or(())?.runtime;
-            let proof = if let Some(corpse) = corpse {
-                crate::durability::reward_claim_mint::quest_creature::QuestCreatureUseProof::read_current_corpse(
-                    runtime, actor, fence, command_ref, &callback, intent, corpse, &permit)
-            } else {
-                crate::durability::reward_claim_mint::quest_creature::QuestCreatureUseProof::read_current(
-                    runtime, actor, fence, command_ref, &callback, intent)
-            };
-            let Some(proof) = proof else {
+        let creature = if let Some(turn) = creature_runtime.as_ref() {
+            let Some(proof) = QuestCreatureUseProof::read_current(
+                &turn.runtime,
+                actor,
+                fence,
+                command_ref,
+                &callback,
+                intent,
+            ) else {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             };
             Some(proof)
         } else {
-            npc_snapshot
+            corpse_snapshot.or(npc_snapshot)
         };
         let native = self
             .active_generation
@@ -358,7 +377,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let transform = callback.corpse_transform().cloned();
         let ground_change =
             super::loop_move::GroundChange(transform.as_ref().map(|_| &self.states.loop_ground));
-        if (callback.capture_creature || transform.is_some())
+        if callback.capture_creature
             && let Some(turn) = &creature_runtime
         {
             turn.uncertain.store(true, Ordering::Relaxed);
@@ -399,23 +418,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .remove_mount_taming_subject(target, capture_key.as_deref().ok_or(())?)
                     .map_err(|_| ())?;
             }
-            if matches!(result, QuestTransitionOutcome::Committed(_))
-                && let Some(rule) = &transform
-            {
-                let (draw, cell) = transformed.ok_or(())?;
-                self.project_corpse_outcome(
-                    &mut turn.runtime,
-                    actor,
-                    command_ref,
-                    rule,
-                    draw,
-                    cell,
-                )
-                .await?;
-            }
             turn.uncertain.store(false, Ordering::Relaxed);
         }
         drop(creature_runtime);
+        if matches!(result, QuestTransitionOutcome::Committed(_))
+            && let Some(rule) = &transform
+        {
+            let (draw, cell) = transformed.ok_or(())?;
+            let mut runtime = self.runtime.lock().await;
+            if runtime
+                .bound_attacker_lease(actor, command.game_session_id)
+                .is_ok()
+            {
+                self.project_corpse_outcome(&mut runtime, actor, command_ref, rule, draw, cell)
+                    .await?;
+            }
+        }
         drop(ground_change);
         drop(revision);
         drop(permit);

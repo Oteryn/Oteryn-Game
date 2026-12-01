@@ -239,7 +239,9 @@ pub struct DailyWorldChanges {
     pub counter_progress: [[u64; 3]; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
+    #[serde(skip)]
     pub lightbearer_active: bool,
+    #[serde(skip)]
     pub lightbearer_reward_until_ms: i64,
 }
 
@@ -593,25 +595,25 @@ mod tests {
                     .unwrap_or(u64::MAX)
             })
         };
-        let all = roll(
-            [
-                0,
-                0,
-                0,
-                at(2, 3),
-                0,
-                u64::MAX,
-                0,
-                0,
-                0,
-                u64::MAX,
-                u64::MAX,
-                0,
-                0,
-            ],
-            6,
-            13,
-        );
+        let draws = [
+            0,
+            0,
+            0,
+            at(2, 3),
+            0,
+            u64::MAX,
+            0,
+            0,
+            0,
+            u64::MAX,
+            u64::MAX,
+            0,
+            u64::MAX,
+            u64::MAX,
+            0,
+            0,
+        ];
+        let all = roll(draws, 6, 13);
         assert_eq!(
             all,
             DailyWorldChanges {
@@ -666,28 +668,7 @@ mod tests {
             (false, false, None, false, false)
         );
         // The same epoch and draws roll the same day again.
-        assert_eq!(
-            roll(
-                [
-                    0,
-                    0,
-                    0,
-                    at(2, 3),
-                    0,
-                    u64::MAX,
-                    0,
-                    0,
-                    0,
-                    u64::MAX,
-                    u64::MAX,
-                    0,
-                    0
-                ],
-                6,
-                13
-            ),
-            all
-        );
+        assert_eq!(roll(draws, 6, 13), all);
     }
 
     #[test]

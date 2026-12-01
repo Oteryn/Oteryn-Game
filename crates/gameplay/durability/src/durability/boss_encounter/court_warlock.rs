@@ -37,6 +37,10 @@ pub struct SourceBossReservation {
 pub enum SourceBossAdmission {
     Commit,
     Reconcile,
+    ResolveLostUse { published_in_owner: bool },
+    BeginPublication,
+    FinishPublication,
+    Abandon,
 }
 
 impl SourceBossLever {
@@ -53,6 +57,10 @@ impl SourceBossLever {
             Self::PaleWorm => "oteryn:boss.the_pale_worm",
             Self::Unwelcome => "oteryn:boss.the_unwelcome",
         }
+    }
+
+    fn allows_successor_compensation(self) -> bool {
+        !matches!(self, Self::CourtWarlock | Self::Arbaziloth)
     }
 
     fn maximum_party(self) -> usize {
@@ -129,12 +137,15 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
+            let recovering_lost = matches!(operation, SourceBossAdmission::ResolveLostUse { .. });
             if !assert_runtime_scope_fence(&mut tx, scope, generation, &node).await? {
-                return Ok(false);
+                return if recovering_lost { Err(DurabilityError::Unavailable) } else { Ok(false) };
             }
-            for fence in &party {
-                if assert_item_only_fence(&mut tx, fence, &node).await?.is_err() {
-                    return Ok(false);
+            if !recovering_lost {
+                for fence in &party {
+                    if assert_item_only_fence(&mut tx, fence, &node).await?.is_err() {
+                        return Ok(false);
+                    }
                 }
             }
             let keys = party.iter().map(|fence| {
@@ -143,20 +154,54 @@ impl DurabilityRoot {
             }).collect::<Result<Vec<_>, _>>()?;
             let party_bytes = lever.party_receipt(&keys);
             let scope_key = assignment_scope_key(scope);
-            let exact: Option<bool> = sqlx::query_scalar(
-                "SELECT scope_key=$2 AND scope_generation=$3::text::numeric AND boss_key=$4 AND party=$5
+            let existing: Option<(bool, String)> = sqlx::query_as(
+                "SELECT scope_key=$2 AND scope_generation=$3::text::numeric AND boss_key=$4 AND party=$5,
+                        publication_state
                    FROM game_source_boss_admissions WHERE admission=encode($1,'hex')::uuid",
             )
             .bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
             .bind(lever.boss_key()).bind(&party_bytes).fetch_optional(&mut *tx).await?;
-            if operation == SourceBossAdmission::Reconcile {
-                return if exact == Some(true) {
-                    exact_cooldowns(&mut tx, &keys, &admission).await
-                } else {
-                    Ok(false)
+            if operation != SourceBossAdmission::Commit {
+                let Some((true, state)) = existing else {
+                    return Ok(false);
                 };
+                if recovering_lost {
+                    match state.as_str() {
+                        "published" => return Ok(true),
+                        "abandoned" => return Ok(false),
+                        _ => {}
+                    }
+                }
+                if !exact_cooldowns(&mut tx, &keys, &admission).await? {
+                    return Ok(false);
+                }
+                let next = match (operation, state.as_str()) {
+                    (SourceBossAdmission::Reconcile, "pending" | "publishing") => return Ok(true),
+                    (SourceBossAdmission::BeginPublication, "pending" | "publishing") => "publishing",
+                    (SourceBossAdmission::FinishPublication, "publishing" | "published") => "published",
+                    (SourceBossAdmission::ResolveLostUse { published_in_owner: true }, "publishing") => "published",
+                    (SourceBossAdmission::ResolveLostUse { published_in_owner: false }, "pending" | "publishing")
+                    | (SourceBossAdmission::Abandon, "pending" | "publishing") => "abandoned",
+                    _ => return Ok(false),
+                };
+                let transitioned = sqlx::query(
+                    "UPDATE game_source_boss_admissions SET publication_state=$2
+                      WHERE admission=encode($1,'hex')::uuid AND publication_state=$3",
+                ).bind(admission.as_slice()).bind(next).bind(&state).execute(&mut *tx).await?;
+                if transitioned.rows_affected() != 1 {
+                    return Ok(false);
+                }
+                if next == "abandoned" {
+                    cooldown_storage::compensate_boss_cooldowns_data(&mut tx, &keys, admission)
+                        .await.map_err(|_| DurabilityError::InvalidStoredState)?;
+                }
+                commit_semantic_transaction(tx, deadline).await?;
+                return Ok(!recovering_lost || next == "published");
             }
-            if exact.is_some() {
+            if let Some((matches, state)) = existing {
+                if matches && state == "pending" {
+                    return exact_cooldowns(&mut tx, &keys, &admission).await;
+                }
                 return Ok(false);
             }
 
@@ -192,6 +237,21 @@ impl DurabilityRoot {
             }
             cooldown_storage::lock_reward_roots(&mut tx, &keys).await
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
+            if lever.allows_successor_compensation() {
+                for key in &keys {
+                    // A successor can prove a pending predecessor never obtained
+                    // permission to expose the encounter to its participants.
+                    sqlx::query(
+                        "DELETE FROM game_character_boss_cooldowns c USING game_source_boss_admissions a
+                         WHERE c.character_id=encode($1,'hex')::uuid AND c.boss_key=$2
+                           AND a.admission=c.admission AND a.boss_key=c.boss_key
+                           AND a.scope_key=$3 AND a.scope_generation<$4::text::numeric
+                           AND a.publication_state='pending'",
+                    ).bind(key.character.as_bytes().as_slice()).bind(lever.boss_key())
+                     .bind(scope_key.as_slice()).bind(generation.get().to_string())
+                     .execute(&mut *tx).await?;
+                }
+            }
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(&mut *tx).await?;
             let change = cooldown_storage::set_boss_cooldowns_data(&mut tx, &keys, &BossCooldownAdmissionData {
@@ -202,11 +262,12 @@ impl DurabilityRoot {
                 return Ok(false);
             }
             let inserted = sqlx::query(
-                "INSERT INTO game_source_boss_admissions(admission,scope_key,scope_generation,boss_key,party)
-                 VALUES(encode($1,'hex')::uuid,$2,$3::text::numeric,$4,$5)
+                "INSERT INTO game_source_boss_admissions(admission,scope_key,scope_generation,boss_key,party,publication_state)
+                 VALUES(encode($1,'hex')::uuid,$2,$3::text::numeric,$4,$5,'pending')
                  ON CONFLICT (admission) DO NOTHING",
             ).bind(admission.as_slice()).bind(scope_key.as_slice()).bind(generation.get().to_string())
-                .bind(lever.boss_key()).bind(party_bytes).execute(&mut *tx).await?;
+                .bind(lever.boss_key()).bind(party_bytes)
+                .execute(&mut *tx).await?;
             if inserted.rows_affected() != 1 {
                 return Ok(false);
             }

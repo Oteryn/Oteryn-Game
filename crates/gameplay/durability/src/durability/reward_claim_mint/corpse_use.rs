@@ -9,7 +9,44 @@ pub struct CorpseUseSource<'a> {
     pub actor_position: MovementLocalPosition,
 }
 
+pub fn corpse_use_receipt_binding(
+    request: &RewardClaimMintRequest,
+    character: CharacterId,
+) -> Result<[u8; 33]> {
+    intent_binding(request, character)
+}
+
 impl DurabilityRoot {
+    pub async fn reconcile_corpse_use_reward(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        command: CommandRef,
+        binding: [u8; 33],
+    ) -> Result<Option<CommittedRewardClaimMint>> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| RewardClaimMintError::AuthorityRejected)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_cause(&mut tx, command).await?;
+                    let receipt = if let Some(row) = load_receipt(&mut tx, command).await? {
+                        if row.try_get::<Vec<u8>, _>("intent_binding")? != binding {
+                            return Ok(Err(RewardClaimMintError::ConflictingCause));
+                        }
+                        Some(decode_receipt(&row)?)
+                    } else {
+                        None
+                    };
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(receipt))
+                })
+            })
+            .await?
+    }
+
     pub async fn read_plain_corpse_use_source(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -39,8 +76,8 @@ impl DurabilityRoot {
             row.map(|(family, production_key, revision_ref, spatial)| {
                 let cell = super::super::spell_items_abi::decode_ground_cell(&spatial)
                     .map_err(|_| DurabilityError::InvalidStoredState)?;
-                let floor = i16::try_from(cell.z).ok().and_then(i16::checked_neg)
-                    .ok_or(DurabilityError::InvalidStoredState)?;
+                let floor = i16::try_from(cell.z)
+                    .map_err(|_| DurabilityError::InvalidStoredState)?;
                 Ok((TypedDefinitionRef { family, production_key, revision_ref },
                     MovementLocalPosition { x: cell.x, y: cell.y, floor }))
             }).transpose()
@@ -129,7 +166,7 @@ impl DurabilityRoot {
             let actor = source.actor_position;
             if actor.x.abs_diff(cell.x) > 1
                 || actor.y.abs_diff(cell.y) > 1
-                || Some(i32::from(actor.floor)) != cell.z.checked_neg()
+                || i32::from(actor.floor) != cell.z
             {
                 return Ok(Err(RewardClaimMintError::AuthorityRejected));
             }

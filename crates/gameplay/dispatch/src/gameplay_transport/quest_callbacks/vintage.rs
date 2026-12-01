@@ -193,6 +193,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 movement_revision: expected.revision(),
             }
         };
+        let input = Handover {
+            command,
+            action,
+            source,
+            world,
+        };
+        let mould = action == Action::Deposit;
+        if mould {
+            self.states.command_ingress.set_use_receipt(
+                command,
+                Some(
+                    crate::gameplay_transport::session_ingress::UseReceipt::Vintage(
+                        std::sync::Arc::new(input.clone()),
+                    ),
+                ),
+            );
+        }
         let result = slot
             .commit_vintage_handover(
                 self.root,
@@ -200,16 +217,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 fence,
                 permit,
-                Handover {
-                    command,
-                    action,
-                    source,
-                    world,
-                },
+                input,
                 catalogue.clone(),
             )
             .await;
         drop(slot);
+        if mould
+            && matches!(
+            result,
+            Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))
+        ) {
+            self.states.command_ingress.mark_use_unsettled(command);
+        }
         let committed = matches!(
             result,
             Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_))

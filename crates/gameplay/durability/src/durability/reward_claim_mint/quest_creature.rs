@@ -214,7 +214,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
     /// Position is read from the leased actor under this same runtime turn.
     #[allow(clippy::too_many_arguments)]
     pub fn read_current_corpse(
-        runtime: &'runtime ChannelRuntimeV1,
+        runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         fence: CurrentCharacterGameplayFence,
         command: CommandRef,

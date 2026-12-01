@@ -81,11 +81,11 @@ fn roll_world_tool(runtime: &ChannelRuntimeV1, cause: &QuestCause, key: &str, pe
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn execute_quest_callback(
-        &self,
+    pub(super) async fn execute_quest_callback<'turn>(
+        &'turn self,
         permit: &SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        runtime_turn: &mut Option<tokio::sync::MutexGuard<'turn, ChannelRuntimeV1>>,
+        spell_turn: &mut Option<tokio::sync::MutexGuard<'turn, ChannelSpellStates>>,
         actor: ExactActorRef,
         session: GameSessionId,
         map: &BundleMap,
@@ -101,6 +101,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         selected_tool: Option<&([u8; 16], Vec<u8>)>,
         scene_publication: Option<&mut Option<super::scene_items::ScenePublication>>,
     ) -> UseDisposition {
+        let (Some(runtime), Some(states)) =
+            (runtime_turn.as_deref_mut(), spell_turn.as_deref_mut())
+        else {
+            return UseDisposition::Rejected;
+        };
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
         // release this placement for a new close.
@@ -2011,10 +2016,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return UseDisposition::Rejected;
                 }
                 record.participants = participants;
-                Some((native, objects))
+                let positions = native.participant_positions().to_vec();
+                drop(native);
+                Some((positions, objects))
             } else {
                 None
             };
+            let binding = runtime.binding();
+            drop(spell_turn.take());
+            drop(runtime_turn.take());
             let outcome = if let Some(input) = &flame {
                 slot.commit_rotten_flame_use(
                     self.root,
@@ -2046,7 +2056,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             };
-            if let Some((native, objects)) = deployment
+            *runtime_turn = Some(self.runtime.lock().await);
+            *spell_turn = Some(self.states.spell_states.lock().await);
+            let (Some(runtime), Some(states)) =
+                (runtime_turn.as_deref_mut(), spell_turn.as_deref_mut())
+            else {
+                return UseDisposition::Rejected;
+            };
+            if runtime.binding() != binding
+                || runtime.owner_fence().is_err()
+                || runtime.read_actor_position(actor) != Ok(expected)
+                || runtime.bound_attacker_lease(actor, session).is_err()
+            {
+                return UseDisposition::Rejected;
+            }
+            if let Some((positions, objects)) = deployment
                 && matches!(
                     &outcome,
                     Ok(QuestTransitionOutcome::Committed(_)
@@ -2062,6 +2086,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return UseDisposition::Rejected;
                 }
+                let Some(reservation) = personal_reservation.as_mut() else {
+                    return UseDisposition::Rejected;
+                };
+                let native = match self.stage_encounter_deployment(
+                    runtime,
+                    states,
+                    actor,
+                    session,
+                    map,
+                    callback,
+                    key,
+                    expected_revision,
+                    after,
+                    cause,
+                    reservation,
+                ) {
+                    Ok(native) if native.participant_positions() == positions => native,
+                    Ok(_) => return UseDisposition::Rejected,
+                    Err(disposition) => return disposition,
+                };
                 self.publish_staged_encounter(
                     native,
                     states,
@@ -2260,6 +2304,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         }
+        let (Some(runtime), Some(states)) =
+            (runtime_turn.as_deref_mut(), spell_turn.as_deref_mut())
+        else {
+            return UseDisposition::Rejected;
+        };
         if let Some(plan) = party {
             return self.commit_party_transfer(
                 runtime,
@@ -2275,10 +2324,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         if !close && let Some(lever) = court_warlock::source_boss_lever(callback) {
+            drop(spell_turn.take());
+            drop(runtime_turn.take());
             return self
                 .execute_source_boss_lever(
-                    runtime,
-                    states,
                     actor,
                     session,
                     court_warlock::SourceBossUse {

@@ -160,6 +160,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             key_number: None,
         };
         let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let binding = crate::durability::reward_claim_mint::corpse_use::corpse_use_receipt_binding(
+            &request,
+            fence.character_id,
+        )
+        .map_err(|_| ())?;
+        self.mark_use_receipt(
+            command,
+            Some(crate::gameplay_transport::session_ingress::UseReceipt::CorpseReward(binding)),
+        );
         match self
             .root
             .claim_corpse_use_reward(

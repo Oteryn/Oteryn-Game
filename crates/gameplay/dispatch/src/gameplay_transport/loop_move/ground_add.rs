@@ -2,9 +2,10 @@
 use super::*;
 use crate::durability::{
     DurabilityError,
-    item_loop_move::{GroundAddReceipt, GroundAddTarget, LoopMoveReceipt},
+    item_loop_move::{GroundAddReceipt, GroundAddRecipient, GroundAddTarget, LoopMoveReceipt},
 };
-use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
+use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, MovementPositionSnapshot};
+use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, ground_add};
 
 struct Recipient {
@@ -27,6 +28,80 @@ fn tile(position: Position) -> TilePos {
         y: position.y,
         floor: position.floor,
     }
+}
+
+pub(super) async fn reconcile(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    mover: crate::durability::item_transfer::CurrentCharacterItemFence,
+    command: CommandRef,
+) -> bool {
+    let Ok(delivery) = admission
+        .root
+        .read_ground_add_delivery(admission.character, mover, command)
+        .await
+    else {
+        return false;
+    };
+    let Some(delivery) = delivery else {
+        return true;
+    };
+    let Some(map) = admission.bundle_map() else {
+        return false;
+    };
+    let Some(rule) = ground_add::rules()
+        .ok()
+        .and_then(|rules| rules.iter().find(|rule| rule.key == delivery.transition))
+    else {
+        return false;
+    };
+    let Some(key) = view::placement_key(tile(rule.anchor), rule.ordinal) else {
+        return false;
+    };
+    if delivery.epoch != admission.reset_epoch
+        || delivery.placement.get(..32) != Some(map.overlay.base().digest().as_slice())
+        || delivery.placement.get(32..) != Some(key.to_be_bytes().as_slice())
+    {
+        return true;
+    }
+    let Some(_permit) = admission.spell_lane_permit().await else {
+        return false;
+    };
+    let occupant = {
+        let runtime = admission.runtime.lock().await;
+        runtime
+            .positioned_player_for_session(delivery.session)
+            .ok()
+            .flatten()
+    };
+    let Some((actor, at)) = occupant.filter(|(actor, at)| {
+        actor.placement_identity() == delivery.actor
+            && at.revision() == delivery.movement_revision
+            && at.position() == local(rule.recipient)
+    }) else {
+        // The original live position no longer needs delivery. Fresh admission
+        // uses the destination saved in the retirement transaction.
+        return true;
+    };
+    let Ok(recipient) = admission
+        .current_quest_fence_durable(delivery.session)
+        .await
+    else {
+        return false;
+    };
+    if let Some(fence) = recipient.filter(|fence| {
+        fence.character_id == delivery.character
+            && fence.character_lease_generation == delivery.lease
+            && fence.runtime_scope == mover.runtime_scope
+            && fence.scope_ownership_generation == mover.scope_ownership_generation
+    }) {
+        let occupant = Recipient {
+            actor,
+            at,
+            session: delivery.session,
+        };
+        publish(admission, map, rule, occupant, fence, delivery.frame).await;
+    }
+    true
 }
 
 pub(super) async fn commit(
@@ -63,9 +138,10 @@ pub(super) async fn commit(
         return None;
     }
 
-    let occupant = {
+    let closed = crate::map::floor::BundleDoors(&map.facts);
+    let (occupant, frame) = {
         let runtime = admission.runtime.lock().await;
-        runtime
+        let occupant = runtime
             .current_top_actor_on_cell(local(rule.recipient))
             .ok()
             .flatten()
@@ -73,7 +149,8 @@ pub(super) async fn commit(
                 let (session, lease) = runtime.present_player_lease(actor).ok()?;
                 let at = runtime.read_actor_position(actor).ok()?;
                 Some((Recipient { actor, session, at }, lease))
-            })
+            });
+        (occupant, runtime.content_pin().frame_binding_digest())
     };
     let mut recipient = None;
     let mut slot = None;
@@ -100,12 +177,23 @@ pub(super) async fn commit(
                 recipient_unavailable = true;
             } else {
                 let runtime = admission.runtime.lock().await;
-                if runtime.current_top_actor_on_cell(local(rule.recipient))
-                    == Ok(Some(occupant.actor))
-                    && runtime.read_actor_position(occupant.actor) == Ok(occupant.at)
-                    && runtime.bound_attacker_lease(occupant.actor, occupant.session) == Ok(lease)
+                let states = admission.states.spell_states.lock().await;
+                if runtime.bound_attacker_lease(occupant.actor, occupant.session) == Ok(lease)
+                    && let Some(proof) =
+                        prepare(admission, rule, &occupant, &runtime, &states, &closed)
+                    && let Some(arrival) =
+                        admission.paid_arrival(&runtime, &states, occupant.session, &proof)
                 {
-                    recipient = Some((occupant, durable, catalogue));
+                    let target = GroundAddRecipient {
+                        fence: durable,
+                        catalogue,
+                        arrival,
+                        actor: occupant.actor.placement_identity(),
+                        movement_revision: occupant.at.revision(),
+                    };
+                    recipient = Some((occupant, target));
+                } else {
+                    recipient_unavailable = true;
                 }
             }
         }
@@ -113,9 +201,8 @@ pub(super) async fn commit(
 
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
-    let result = admission
-        .root
-        .commit_item_loop_ground_add(
+    let commit = |target| {
+        admission.root.commit_item_loop_ground_add(
             permit,
             admission.character,
             admission.holder,
@@ -123,17 +210,29 @@ pub(super) async fn commit(
             command,
             weights,
             request.clone(),
-            GroundAddTarget {
-                anchor: rule.anchor,
-                placement,
-                reset_epoch: admission.reset_epoch.try_into().ok()?,
-                recipient_unavailable,
-                recipient: recipient
-                    .as_ref()
-                    .map(|(_, fence, catalogue)| (*fence, *catalogue)),
-            },
+            target,
         )
+    };
+    let reset_epoch = admission.reset_epoch.try_into().ok()?;
+    let target = || GroundAddTarget {
+        anchor: rule.anchor,
+        placement: placement.clone(),
+        reset_epoch,
+        frame,
+        recipient_unavailable,
+        recipient: recipient.as_ref().map(|(_, target)| target.clone()),
+    };
+    let budget = super::super::AdmissionRetryBudget::for_command(admission.root);
+    let result = budget
+        .retry_durability("coal_basin_move", || commit(target()))
         .await;
+    let result = if matches!(result, Err(DurabilityError::CommitOutcomeUnknown)) {
+        budget
+            .retry_durability("coal_basin_replay", || commit(target()))
+            .await
+    } else {
+        result
+    };
     if let Some(slot) = &mut slot
         && (result.is_err() || matches!(result, Ok(Ok(GroundAddReceipt { deliver: true, .. }))))
     {
@@ -142,9 +241,9 @@ pub(super) async fn commit(
     match result {
         Ok(Ok(receipt)) => {
             if receipt.deliver
-                && let Some((occupant, _, _)) = recipient
+                && let Some((occupant, target)) = recipient
             {
-                publish(admission, map, rule, occupant).await;
+                publish(admission, map, rule, occupant, target.fence, frame).await;
             }
             Some(Ok(Ok(receipt.moved)))
         }
@@ -158,29 +257,25 @@ async fn publish(
     map: &crate::map::boot::BundleMap,
     rule: &ground_add::GroundAdd,
     Recipient { actor, session, at }: Recipient,
+    fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
+    frame: [u8; 32],
 ) {
     let mut runtime = admission.runtime.lock().await;
     let mut states = admission.states.spell_states.lock().await;
-    if runtime.current_top_actor_on_cell(local(rule.recipient)) != Ok(Some(actor))
-        || states.is_dead(actor)
-        || !states.spell_idle(&runtime, actor, session)
-        || !admission.states.player_trades.physical(session, None)
+    if runtime.binding().scope_generation() != fence.scope_ownership_generation
+        || runtime.content_pin().frame_binding_digest() != frame
+        || !runtime
+            .bound_attacker_lease(actor, session)
+            .is_ok_and(|lease| {
+                lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && lease.generation() == fence.character_lease_generation
+            })
     {
         return;
     }
+    let recipient = Recipient { actor, session, at };
     let closed = crate::map::floor::BundleDoors(&map.facts);
-    let blocked =
-        super::super::pvp_live::pz_blocked(&states, actor, session, admission.owner_now());
-    let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
-        &runtime,
-        &admission.movement_cells,
-        actor,
-        session,
-        at,
-        local(rule.destination),
-        blocked,
-        &closed,
-    ) else {
+    let Some(proof) = prepare(admission, rule, &recipient, &runtime, &states, &closed) else {
         return;
     };
     if let Ok(arrival) = runtime.commit_source_step(proof) {
@@ -197,4 +292,33 @@ async fn publish(
             None,
         );
     }
+}
+
+fn prepare<'a>(
+    admission: &'a ComposedFreshAdmission<'_, '_, '_>,
+    rule: &ground_add::GroundAdd,
+    &Recipient { actor, session, at }: &Recipient,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    closed: &'a dyn crate::map::floor::CellBlocker,
+) -> Option<impl crate::foundation::SourceStepCommitProof + 'a> {
+    if runtime.current_top_actor_on_cell(local(rule.recipient)) != Ok(Some(actor))
+        || states.is_dead(actor)
+        || !states.spell_idle(runtime, actor, session)
+        || !admission.states.player_trades.physical(session, None)
+    {
+        return None;
+    }
+    let blocked = super::super::pvp_live::pz_blocked(states, actor, session, admission.owner_now());
+    crate::map::floor::prepare_quest_callback_teleport(
+        runtime,
+        &admission.movement_cells,
+        actor,
+        session,
+        at,
+        local(rule.destination),
+        blocked,
+        closed,
+    )
+    .ok()
 }

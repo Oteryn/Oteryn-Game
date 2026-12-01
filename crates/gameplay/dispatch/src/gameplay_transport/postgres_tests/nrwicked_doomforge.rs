@@ -577,6 +577,14 @@ async fn two_player_encounter(
             () = barrier.0.notified() => {}
         }
         assert!(
+            owner.runtime.try_lock().is_ok(),
+            "another Channel turn can run before payment"
+        );
+        assert!(
+            owner.states.spell_states.try_lock().is_ok(),
+            "payment releases spell state"
+        );
+        assert!(
             active_cooldowns(h, lever).await?.is_empty(),
             "staging and the lever reservation must precede payment"
         );
@@ -619,9 +627,20 @@ async fn two_player_encounter(
             assert_eq!(admissions, 0, "the stale party cannot be charged");
             return Ok(());
         }
-        let peer = owner.current_quest_fence(other_session).await
-            .map_err(|()| "peer fence")?.ok_or("missing peer fence")?;
-        return assert_paid_handoff(h, deps, owner, lever, vec![fence.item_fence(), peer.item_fence()]).await;
+        let peer = owner
+            .current_quest_fence(other_session)
+            .await
+            .map_err(|()| "peer fence")?
+            .ok_or("missing peer fence")?;
+        return assert_paid_handoff(
+            h,
+            deps,
+            owner,
+            lever,
+            vec![fence.item_fence(), peer.item_fence()],
+            false,
+        )
+        .await;
     }
     assert_eq!(outcome.disposition, UseDisposition::Committed, "production Arbaziloth lever");
     if matches!(case, Scenario::AdmissionAckLost) {
@@ -683,9 +702,20 @@ async fn two_player_encounter(
         assert_eq!(crate::map::view::MapFacts::object_revision(facts, key), 1);
         drop(states);
         drop(runtime);
-        let peer = owner.current_quest_fence(other_session).await
-            .map_err(|()| "published peer fence")?.ok_or("missing published peer fence")?;
-        return assert_paid_handoff(h, deps, owner, lever, vec![fence.item_fence(), peer.item_fence()]).await;
+        let peer = owner
+            .current_quest_fence(other_session)
+            .await
+            .map_err(|()| "published peer fence")?
+            .ok_or("missing published peer fence")?;
+        return assert_paid_handoff(
+            h,
+            deps,
+            owner,
+            lever,
+            vec![fence.item_fence(), peer.item_fence()],
+            false,
+        )
+        .await;
     }
     if matches!(case, Scenario::AdmissionAckLost) {
         assert_eq!(states.encounter_phases.active.lock().map_err(|_| "phases")?.len(), 1);

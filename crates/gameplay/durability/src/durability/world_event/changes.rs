@@ -453,3 +453,6 @@ pub async fn tally(
         .transpose()
         .map(|v| v.unwrap_or(0))
 }
+
+#[cfg(test)]
+mod upgrade_tests;

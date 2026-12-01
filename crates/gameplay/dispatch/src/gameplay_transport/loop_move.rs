@@ -1020,7 +1020,8 @@ pub(super) async fn committed_loop_move(
     }
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
-        && !dreamer_ring::reconcile(admission, fence.character_id, command).await
+        && (!ground_add::reconcile(admission, fence, command).await
+            || !dreamer_ring::reconcile(admission, fence.character_id, command).await)
     {
         return None;
     }

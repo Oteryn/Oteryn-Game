@@ -55,27 +55,9 @@ BEGIN
         ALTER TABLE game_item_craft_records ADD CONSTRAINT game_item_craft_records_outputs_check
         CHECK ((%s) OR (consume_source AND jsonb_typeof(outputs)='array'
             AND jsonb_array_length(outputs)=0
-            AND ((recipe='oteryn:gathering.crystal' AND before_item->>'definition_production_key'='oteryn:item.tibia.i3492')
-                OR (recipe='oteryn:world-contribution.corpses' AND before_item->>'definition_production_key'='oteryn:item.tibia.i4178'))))
+            AND recipe='oteryn:world-contribution.corpses'
+            AND before_item->>'definition_production_key'='oteryn:item.tibia.i4178'))
     $check$, previous);
-END $migration$;
-
-DO $migration$
-DECLARE body TEXT; begin_at INT; arm TEXT;
-BEGIN
-    body := pg_get_functiondef('game_item_craft_admit()'::regprocedure);
-    begin_at := regexp_instr(body,E'\\mBEGIN\\M',1,1,0,'i');
-    IF begin_at=0 THEN RAISE EXCEPTION 'unexpected craft admission body'; END IF;
-    arm := $arm$
-    IF NEW.consume_source AND NEW.recipe='oteryn:gathering.crystal'
-        AND jsonb_array_length(NEW.outputs)=0 AND NOT EXISTS (
-            SELECT 1 FROM game_terrain_tool_receipts r
-            WHERE r.game_session_id=NEW.game_session_id AND r.command_id=NEW.command_id
-                AND r.character_id=NEW.character_id AND r.world_id=NEW.world_id
-                AND r.intent=NEW.intent AND r.transformed_item_id IN (12558,12559,12560)
-        ) THEN RAISE EXCEPTION 'empty fishing yield requires dirty-water terrain receipt' USING ERRCODE='23514'; END IF;
-$arm$;
-    EXECUTE overlay(body placing E'BEGIN\n'||arm from begin_at for 5);
 END $migration$;
 
 -- Exact Swamp Troll source chain, including its 60-second portable terminal body.
