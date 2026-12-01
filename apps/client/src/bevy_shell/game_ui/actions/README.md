@@ -17,8 +17,9 @@ complete server/catalogue labels rather than inventing an image mapping.
 Action slots reuse inventory artwork for carried objects, including the projected
 stack count and subtype. Spell slots draw from the bundled 32×32 sheet using
 the generated [spell cells](../../../spell/icon_cells.rs). Spoken spells match
-name and incantation in the live catalogue. Catalogue rune casts match item ID through OTClient's
-explicit rune index. Spell captions remain visible until the sheet loads and the verified cell fits.
+name and incantation in the live catalogue. Catalogue rune casts match item ID
+through OTClient's explicit rune index. Spell captions remain visible until the
+sheet loads and the verified cell fits.
 
 The [OTClient parity audit](../../../../../../docs/architecture/reviews/OTCLIENT-PARITY-2026-11-08.md)
 pins `opentibiabr/otclient@245549611949c294a6b307604dfb69ffa9037936`.

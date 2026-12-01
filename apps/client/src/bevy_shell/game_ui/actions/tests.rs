@@ -1051,7 +1051,7 @@ fn action_slot_spell_art_waits_for_a_loaded_in_bounds_cell() -> TestResult {
         words: "adori blank".into(),
         ..spell.clone()
     };
-    let catalog = encode_catalog(&[spell.clone(), light_healing, blank_rune])
+    let catalog = encode_catalog(&[light_healing, blank_rune, spell.clone()])
         .map_err(|error| format!("{error:?}"))?;
     crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
         &outbox, catalog,
