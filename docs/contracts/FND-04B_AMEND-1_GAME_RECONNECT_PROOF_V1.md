@@ -176,3 +176,15 @@ This allocation supersedes the earlier illustrative tags. Optional
 allocations. The independent Codex review on the PR runs at high effort and
 explicitly covers the PREPARE/COMMIT wire mapping and candidate transport proof
 under FND-04B §§11 and 15.
+
+The fast path starts with a `ClientResume` carrying the current Game proof.
+After durable PREPARE, the server returns `ServerResumePrepared` (bootstrap
+envelope message 6440) on the same authenticated TLS transport. It carries the
+session, attempt reference, candidate generation, and inactive successor. The
+client echoes the successor in a second `ClientResume` on that transport to
+request COMMIT, with the same session and reconciliation inputs. A retry with
+the predecessor on that transport repeats the identical PREPARE response.
+A successor sent on a different transport can only start a new PREPARE after
+the earlier COMMIT has made it current and the session independently becomes
+reconnectable. COMMIT atomically switches the current proof and connection
+generation. `ServerResumeAccepted.8` echoes the committed successor.
