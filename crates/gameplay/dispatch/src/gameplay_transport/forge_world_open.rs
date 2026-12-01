@@ -1,19 +1,22 @@
 //! Read the clicked Forge object through the same stack composition as the map view.
 
 use super::{
-    ComposedFreshAdmission, bundle_map_position, capabilities::SelectedCapabilities,
-    connection::AdmittedSession, item_ref_admission::pinned_index, loop_move::loop_ground,
+    ComposedFreshAdmission, bundle_map_position,
+    capabilities::SelectedCapabilities,
+    connection::AdmittedSession,
+    loop_move::{LoopGroundCache, LoopGroundOverlay},
 };
-use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::spell_owner_commit::{SpellLane, SpellLaneObservation};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
-use crate::map::{overlay::TilePos, view};
-use std::future::Future;
+use crate::map::{WorldBase, overlay::TilePos, view};
 use oteryn_protocol_oteryn::{
     forge_world_open::{CAPABILITY_FORGE_WORLD_OPEN_V1, Request, Status},
     item_forge::CAPABILITY_ITEM_FORGE_V1,
     world_map::MapDefinition,
     world_spatial::ActorPosition,
 };
+
+use std::sync::Arc;
 
 // Crystal 201189f8, data/scripts/actions/objects/exaltation_forge.lua:8.
 const FORGE_ITEMS: [u16; 8] = [37122, 37128, 37129, 37131, 37132, 37133, 37153, 37157];
@@ -39,7 +42,7 @@ macro_rules! composed_methods {
             admitted: AdmittedSession,
             request: oteryn_protocol_oteryn::forge_world_open::Request,
         ) -> Option<oteryn_protocol_oteryn::forge_world_open::Status> {
-            forge_world_open::observe(self, admitted, request).await
+            forge_world_open::observe(self, admitted, request)
         }
     };
 }
@@ -130,46 +133,25 @@ fn current_actor(
         .then_some(actor))
 }
 
-// A cache miss can wait on the shared database holder. Leave the Channel lane
-// available for item moves until the projection read finishes.
-pub(super) async fn projected_ground_permit<T>(
-    read_ground: impl Future<Output = Option<T>>,
-    acquire_lane: impl Future<Output = Option<SpellLanePermit>>,
-) -> Option<SpellLanePermit> {
-    read_ground.await?;
-    acquire_lane.await
+pub(super) fn stack_projection(
+    lane: &SpellLane,
+    runtime: &ChannelRuntimeV1,
+    cache: &LoopGroundCache,
+    base: &Arc<WorldBase>,
+) -> Result<(SpellLaneObservation, Arc<LoopGroundOverlay>), Status> {
+    // Observe without taking a writer permit or invoking its recovery. Both
+    // lane checks are try-locks, including while the runtime lock is held.
+    let fence = lane.try_observe_read_fence().ok_or(Status::Busy)?;
+    let observation = lane.try_observe_unchanged(&fence).ok_or(Status::Busy)?;
+    let ground = cache.current_for(runtime, base).ok_or(Status::Busy)?;
+    Ok((observation, ground))
 }
 
-pub(super) async fn observe(
+pub(super) fn observe(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     request: Request,
 ) -> Option<Status> {
-    let (base, index) = {
-        let Ok(mut runtime) = owner.runtime.try_lock() else {
-            return Some(Status::Busy);
-        };
-        let actor = match current_actor(owner, &runtime, admitted) {
-            Ok(actor) => actor?,
-            Err(status) => return Some(status),
-        };
-        let Some(at) = bundle_map_position(&mut runtime, owner.movement_cells(), actor) else {
-            return Some(Status::NotAForge);
-        };
-        if let Err(status) = reachable_tile(at.at, request) {
-            return Some(status);
-        }
-        (
-            at.map.overlay.base().clone(),
-            pinned_index(&runtime, owner.active_generation),
-        )
-    };
-    // The published stack includes durable Ground entries and suppressed base items.
-    let Some(_permit) =
-        projected_ground_permit(loop_ground(owner, &base, index), owner.spell_lane_permit()).await
-    else {
-        return Some(Status::Busy);
-    };
     let Ok(mut runtime) = owner.runtime.try_lock() else {
         return Some(Status::Busy);
     };
@@ -177,17 +159,26 @@ pub(super) async fn observe(
         Ok(actor) => actor?,
         Err(status) => return Some(status),
     };
-    let at = bundle_map_position(&mut runtime, owner.movement_cells(), actor)?;
-    // A writer may have invalidated the projection while the lane was free.
-    let Some(ground) = owner
-        .states
-        .loop_ground
-        .current_for(&runtime, at.map.overlay.base())
-    else {
-        return Some(Status::Busy);
+    let Some(at) = bundle_map_position(&mut runtime, owner.movement_cells(), actor) else {
+        return Some(Status::NotAForge);
     };
-    let pos = match reachable_tile(at.at, request) {
+    // The map view uses native floors, while the Forge request uses wire z.
+    let wire_position = ActorPosition {
+        floor: oteryn_protocol_oteryn::world_spatial::runtime_floor(at.at.floor),
+        ..at.at
+    };
+    let pos = match reachable_tile(wire_position, request) {
         Ok(pos) => pos,
+        Err(status) => return Some(status),
+    };
+    // The published stack includes durable Ground entries and suppressed base items.
+    let (_observation, ground) = match stack_projection(
+        &owner.spell_lane,
+        &runtime,
+        &owner.states.loop_ground,
+        at.map.overlay.base(),
+    ) {
+        Ok(projection) => projection,
         Err(status) => return Some(status),
     };
     let pinned = at.map.facts.pinned();

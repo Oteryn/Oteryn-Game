@@ -325,6 +325,10 @@ pub struct QuestLogState<'a> {
 pub trait QuestLogFacts {
     /// The copy's stored value of `track`; `None` when it has no row.
     fn track_value(&self, track: &str) -> Option<i64>;
+    /// Raymond paid for a hunt after all three hideout visits.
+    fn pirate_repeat_reported(&self) -> bool {
+        false
+    }
     /// The Character's state for `quest`; `None` when it has none.
     fn quest_state(&self, quest: &str) -> Option<QuestLogState<'_>>;
 }
@@ -462,6 +466,8 @@ impl QuestLogContent {
         let mut missions = Vec::new();
         for (position, mission) in quest.missions.iter().enumerate() {
             let value = catalogue.value(facts, &mission.track)?;
+            let value =
+                super::grizzly_adams::regional_tasks::journal_value(&mission.track, value, facts);
             if !(mission.start_value..=mission.end_value).contains(&value) {
                 continue;
             }

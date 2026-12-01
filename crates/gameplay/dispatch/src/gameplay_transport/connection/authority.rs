@@ -756,6 +756,7 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _target: Option<ItemKey>,
+        _views: Option<&SessionItemView>,
     ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
         async { Ok(None) }
     }
@@ -1587,6 +1588,17 @@ pub trait FreshAdmissionAuthority {
         async {}
     }
 
+    fn recovered_npc_reply(&self, _session: GameSessionId) -> Option<(u64, NpcConversation)> {
+        None
+    }
+
+    fn npc_reply_sent(&self, _session: GameSessionId, _command: u64, _sequence: u64) {}
+
+    fn npc_replies_acknowledged(&self, _session: GameSessionId, _applied: u64) {}
+
+    #[cfg(test)]
+    fn recovered_npc_reply_delivered(&self, _session: GameSessionId, _command: u64) {}
+
     /// NPC-CMD-1a: the domain 7 payload when the conversation differs from the NPC `shown` to
     /// the client: one opened from chat, or ended by walking out of range.
     fn npc_follow(
@@ -1672,6 +1684,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Validates the actor and transport after the refresh has collected its vitals.
+    fn vitals_publication_current(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
     fn observe_join_vitals(
         &self,
         actor: ExactActorRef,
@@ -1706,7 +1727,9 @@ pub trait FreshAdmissionAuthority {
         admitted: AdmittedSession,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async move {
-            let changed = self.tick_vitals(actor, admitted.game_session_id).await;
+            let changed = self
+                .tick_vitals(actor, admitted.game_session_id, &admitted.continuity)
+                .await;
             self.observe_house_vitals(actor, admitted).await.or(changed)
         }
     }
@@ -1863,11 +1886,13 @@ pub trait FreshAdmissionAuthority {
 
     /// The periodic Serene evaluation of the admitted actor (SPELL-D8 §8.2), run every
     /// [`SERENE_EVALUATION`] while it has `ACTOR_VITALS`: the new revision and value when Serene
-    /// changed, which the loop publishes as a delta.
+    /// changed, which the loop publishes as a delta. Continuity records the vitals revision
+    /// already sent to this transport.
     fn tick_vitals(
         &self,
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
+        _continuity: &SessionContinuity,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         async { None }
     }

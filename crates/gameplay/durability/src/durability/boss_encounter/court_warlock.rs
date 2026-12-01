@@ -157,7 +157,12 @@ impl DurabilityRoot {
             }
             for fence in &party {
                 if assert_item_only_fence(&mut tx, fence, &node).await?.is_err() {
-                    return Ok(None);
+                    // A stale party cannot establish that its previous payment is absent.
+                    return if operation == SourceBossAdmission::Reconcile {
+                        Err(DurabilityError::CommitRejected)
+                    } else {
+                        Ok(None)
+                    };
                 }
             }
             let keys = party.iter().map(|fence| {
@@ -205,14 +210,18 @@ impl DurabilityRoot {
             cooldown_storage::lock_reward_roots(&mut tx, &keys).await
                 .map_err(cooldown_error)?;
             // Read the selection after acquiring the reset lock, which also serializes the first draw.
-            let boosted = current == Some(true) && sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT 1 FROM game_world_daily_boosts
-                                WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND boss_key=$3)",
-            ).bind(world.as_bytes().as_slice()).bind(&epoch).bind(lever.creature()).fetch_one(&mut *tx).await?;
+            let boosted_epoch = if current == Some(true) {
+                crate::durability::activity_handoff::boss_room::cooldown::latest_boss_boost_epoch(
+                    &mut tx, world, lever.creature(),
+                ).await?.as_deref().map(str::parse).transpose()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?
+            } else {
+                None
+            };
             let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
                 .fetch_one(&mut *tx).await?;
             let change = cooldown_storage::set_boss_cooldowns_data(&mut tx, &keys, &BossCooldownAdmissionData {
-                admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted,
+                admission, now, reset_epoch, cooldown_s: lever.cooldown_seconds(), boosted_epoch,
             }).await.map_err(cooldown_error)?;
             // A pre-migration decision has no new publication authority.
             if change != BossCooldownChange::Applied {

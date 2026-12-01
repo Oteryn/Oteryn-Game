@@ -76,6 +76,14 @@ fn nrwicked_lost_admission_commit_ack_replays_and_publishes() -> TestResult {
 }
 
 #[test]
+fn nrwicked_paid_lever_defers_lethal_periodic_damage() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_case(admin, "nrwicked_paid_periodic", FORGE, Scenario::PaidPeriodic)
+}
+
+#[test]
 fn nrwicked_paid_lever_reserves_an_empty_staging_pad() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -137,6 +145,18 @@ fn nrwicked_charge_refuses_stale_party_session_without_payment() -> TestResult {
 }
 
 #[test]
+fn nrwicked_paid_projection_recovers_once_from_peer_input() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    run_case(admin, "nrwicked_paid_resume", FORGE, Scenario::ResumePublication)
+}
+
+#[test]
+fn nrwicked_paid_wire_use_recovers_with_spare_pad_occupied() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
+    run_case(admin, "nrwicked_paid_wire", FORGE, Scenario::WireRecovery)
+}
+
+#[test]
 fn nrwicked_bag_retry_releases_the_channel_and_reproves_control() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -177,8 +197,11 @@ enum Scenario {
     FireDeadline,
     AdmissionAckLost,
     ReservedPad,
+    PaidPeriodic,
     ReservedStart,
     PaidBeforePublication,
+    ResumePublication,
+    WireRecovery,
     PaidAfterPublication,
     StaleCharge,
     BagRetry,
@@ -358,7 +381,7 @@ fn scenario(
                 crate::spell::SpellBook::new(vec![]).map_err(debug)?,
                 if encounter { 16 } else { 2 },
             )?;
-            if matches!(case, Scenario::FireDeadline | Scenario::ReconnectGrace) {
+            if matches!(case, Scenario::FireDeadline | Scenario::ReconnectGrace | Scenario::WireRecovery | Scenario::PaidPeriodic) {
                 deps.combat_room = Some(room.bundle_view(
                     cells.clone(),
                     pin.frame_binding_digest(),
@@ -370,7 +393,7 @@ fn scenario(
                     },
                 ).ok_or("qualified Doomforge AI bundle room")?);
             }
-            let recovery_source = if matches!(case, Scenario::ReconnectGrace) {
+            let recovery_source = if matches!(case, Scenario::ReconnectGrace | Scenario::WireRecovery) {
                 Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
             } else {
                 None
@@ -424,15 +447,15 @@ fn scenario(
                     .bind(pin.server_artifact_digest().as_slice()).bind(pin.client_artifact_digest().as_slice())
                     .bind(pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
                 if matches!(case, Scenario::Abandonment) {
-                    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'doomforge-fixture',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-10' FROM generate_series(0,1) AS epoch")
+                    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'doomforge-fixture',$2,$3,$4,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-10' FROM generate_series(0,2) AS epoch")
                         .bind(world.as_bytes().as_slice()).bind(pin.server_artifact_digest().as_slice())
                         .bind(pin.client_artifact_digest().as_slice()).bind(pin.frame_binding_digest().as_slice())
                         .execute(&h.pool).await?;
-                    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+                    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,2)")
                         .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
-                    sqlx::query("INSERT INTO game_world_daily_boosts(world_id,reset_epoch,creature_key,boss_key) VALUES(encode($1,'hex')::uuid,1,'fixture:creature','oteryn:creature.arbaziloth')")
+                    sqlx::query("INSERT INTO game_world_daily_boosts(world_id,reset_epoch,creature_key,boss_key) VALUES(encode($1,'hex')::uuid,1,'fixture:creature','oteryn:creature.arbaziloth'),(encode($1,'hex')::uuid,2,'fixture:creature','oteryn:creature.outburst')")
                         .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
-                    owner.reset_epoch = 1;
+                    owner.reset_epoch = 2;
                 }
                 two_player_encounter(
                     &h, &deps, &mut owner, deps.admitted, lever_placement, map.facts(), case,
@@ -702,10 +725,23 @@ async fn two_player_encounter(
         .map_err(|()| "Arbaziloth lever fence")?.ok_or("missing Arbaziloth lever fence")?;
     use std::sync::atomic::Ordering;
     use super::source_boss_handoff_fixtures::{
-        active_cooldowns, assert_paid_handoff, assert_paid_receipt,
+        PaidWireLeverFixture, active_cooldowns, assert_paid_handoff, assert_paid_receipt,
+        recover_paid_wire_use,
     };
     use crate::durability::boss_encounter::SourceBossLever;
     let lever = SourceBossLever::Arbaziloth;
+    if matches!(case, Scenario::WireRecovery) {
+        admitted.item_fence = Some(fence.item_fence());
+        return Box::pin(recover_paid_wire_use(
+            h, owner, admitted, (other, other_session),
+            PaidWireLeverFixture {
+                placement: lever_placement,
+                spare_pad: MovementLocalPosition { x: i32::from(STAGING.x), y: i32::from(STAGING.y) + 2, floor: 14 },
+                destination: ARENA_ENTRY,
+                lever,
+            },
+        )).await;
+    }
     if matches!(case, Scenario::CarriedGroundEpoch | Scenario::PickupProjectionRetry) {
         let dropper = owner.current_quest_fence(other_session).await
             .map_err(|()| "Ground dropper fence")?.ok_or("missing Ground dropper fence")?;
@@ -749,7 +785,7 @@ async fn two_player_encounter(
     if matches!(case, Scenario::AdmissionAckLost) {
         owner.states.quest_callbacks.lose_source_boss_commit_ack.store(true, Ordering::Release);
     }
-    if matches!(case, Scenario::PaidBeforePublication) {
+    if matches!(case, Scenario::PaidBeforePublication | Scenario::ResumePublication) {
         owner.states.quest_callbacks.interrupt_source_boss_before_projection.store(true, Ordering::Release);
     }
     if matches!(case, Scenario::BagRetry) {
@@ -818,10 +854,46 @@ async fn two_player_encounter(
         }
         return Ok(());
     }
+    let periodic_due = if matches!(case, Scenario::PaidPeriodic) {
+        use oteryn_gameplay_foundation::foundation::condition::{ApplicationFacts, ConditionDefinition};
+        use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros};
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.get_mut(&runtime, other, other_session).ok_or("peer spell state")?;
+        state.restore_saved_vitals(1, 0);
+        let poison = ConditionDefinition::new(
+            "test.arbaziloth.lethal-poison",
+            1,
+            crate::domain::condition::ConditionValues::DamageOverTime {
+                element: crate::domain::condition::DotElement::Poison,
+                total_min: 20,
+                total_max: 20,
+                per_tick: 20,
+                interval_ms: 1_000,
+                delayed: true,
+            },
+        ).ok_or("lethal poison")?;
+        let now = owner.owner_now().get().div_ceil(1_000) * 1_000;
+        let root = GameplayDecisionRoot::from_bytes([102; 32]);
+        let staged = state.stage_owned_test_conditions(&[poison], &ApplicationFacts {
+            now,
+            base_speed: 220,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &root,
+            occurrence: DecisionOccurrenceId::from_bytes([102; 16]),
+        }).ok_or("peer poison application")?;
+        assert!(states.commit(&runtime, other, other_session, staged));
+        Some(SemanticTimeMicros::from_micros(now + 1_000_000))
+    } else {
+        None
+    };
     let use_lever = owner.use_object(first, UseCommand {
         game_session_id: session, command_id: 1, item_fence: Some(fence.item_fence()),
     }, WorldObjectTarget { placement: lever_placement.clone(), expected_revision: 0 });
-    let outcome = if matches!(case, Scenario::ReservedPad | Scenario::ReservedStart) {
+    let outcome = if matches!(case, Scenario::ReservedPad | Scenario::ReservedStart | Scenario::PaidPeriodic) {
         use crate::gameplay_transport::quest_callbacks::SOURCE_BOSS_PAID;
         let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
         let using_lever = SOURCE_BOSS_PAID.scope(barrier.clone(), use_lever);
@@ -831,6 +903,21 @@ async fn two_player_encounter(
                 "lever ended before publication: {:?}", outcome.disposition,
             ).into()),
             () = barrier.0.notified() => {}
+        }
+        if let Some(due) = periodic_due {
+            assert_eq!(active_cooldowns(h, lever).await?.len(), 2);
+            let _ = owner.tick_spell_periodic_at(other, other_session, due).await;
+            assert!(!owner.states.spell_states.lock().await.is_dead(other),
+                "a paid reservation must defer a party member's lethal periodic damage");
+            barrier.1.notify_one();
+            assert_eq!(using_lever.await.disposition, UseDisposition::Committed);
+            let runtime = owner.runtime.lock().await;
+            assert_eq!(runtime.read_actor_position(other).map_err(debug)?.position(), ARENA_ENTRY);
+            drop(runtime);
+            let _ = owner.tick_spell_periodic_at(other, other_session, due).await;
+            assert!(owner.states.spell_states.lock().await.is_dead(other),
+                "the deferred lethal tick must run once publication releases the party");
+            return Ok(());
         }
         assert_eq!(active_cooldowns(h, lever).await?.len(), 1);
         let (step, _) = owner.paced_step(other, other_session, StepDirection::West).await;
@@ -915,6 +1002,14 @@ async fn two_player_encounter(
             ).into()),
             () = barrier.0.notified() => {}
         }
+        assert!(
+            owner.runtime.try_lock().is_ok(),
+            "world observations continue before payment"
+        );
+        assert!(
+            owner.states.spell_states.try_lock().is_ok(),
+            "spell observations continue before payment"
+        );
         assert!(
             active_cooldowns(h, lever).await?.is_empty(),
             "staging and the lever reservation must precede payment"
@@ -1054,7 +1149,35 @@ async fn two_player_encounter(
             .map_err(|()| "peer fence")?.ok_or("missing peer fence")?;
         return assert_paid_handoff(h, deps, owner, lever, vec![fence.item_fence(), peer.item_fence()]).await;
     }
-    assert_eq!(outcome.disposition, UseDisposition::Committed, "production Arbaziloth lever");
+    if matches!(case, Scenario::ResumePublication) {
+        assert_eq!(outcome.disposition, UseDisposition::Rejected);
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let observer_session = GameSessionId::decode(&id(237)).map_err(debug)?;
+            let slot = runtime.reserve_fresh_session(observer_session).map_err(debug)?;
+            let observer = runtime.commit_fresh_session(slot).map_err(debug)?;
+            runtime.initialize_pinned_test_position(observer, MovementLocalPosition {
+                x: 80, y: 80, floor: 7,
+            }).map_err(debug)?;
+            let mut states = owner.states.spell_states.lock().await;
+            let now = owner.owner_now();
+            states.initialize(&runtime, observer, observer_session,
+                crate::gameplay_transport::actor_spell::tests::FACTS, (0, 0), now)
+                .ok_or("observer spell state")?;
+            let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now.get());
+            let health = states.get(&runtime, other, other_session).ok_or("peer state")?.vitals().health;
+            assert!(states.apply_creature_damage_native(&runtime, other, other_session, health, now).is_none());
+            assert_eq!(states.get(&runtime, other, other_session).ok_or("peer state")?.vitals().health, health);
+            let hit = states.apply_creature_damage_native(&runtime, observer, observer_session, 1, now)
+                .ok_or("unrelated creature hit")?;
+            assert_eq!(hit.damage.applied, 1);
+        }
+        assert!(owner.reconcile_quest_callbacks(other_session).await);
+        assert!(owner.reconcile_quest_callbacks(session).await);
+        assert_eq!(active_cooldowns(h, lever).await?.len(), 2);
+    } else {
+        assert_eq!(outcome.disposition, UseDisposition::Committed, "production Arbaziloth lever");
+    }
     if matches!(case, Scenario::AdmissionAckLost) {
         assert!(!owner.states.quest_callbacks.lose_source_boss_commit_ack.load(Ordering::Acquire));
         let cooldowns = active_cooldowns(h, lever).await?;
@@ -1118,8 +1241,11 @@ async fn two_player_encounter(
             .map_err(|()| "published peer fence")?.ok_or("missing published peer fence")?;
         return assert_paid_handoff(h, deps, owner, lever, vec![fence.item_fence(), peer.item_fence()]).await;
     }
-    if matches!(case, Scenario::AdmissionAckLost) {
+    if matches!(case, Scenario::AdmissionAckLost | Scenario::ResumePublication) {
         assert_eq!(states.encounter_phases.active.lock().map_err(|_| "phases")?.len(), 1);
+        assert_eq!(census.iter().filter(|(actor, _, _)|
+            runtime.matches_live_creature_identity(*actor, BOSS.as_bytes())
+        ).count(), 1);
         return Ok(());
     }
     if matches!(case, Scenario::FireDeadline) {

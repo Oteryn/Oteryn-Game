@@ -917,6 +917,8 @@ pub enum Slot {
     NpcOccupied {
         generation: u64,
         key: Arc<str>,
+        /// Authored placement, retained when cadence moves the live NPC.
+        placement: LocalPosition,
         position: VersionedPosition,
         /// E12: House custody is attached to the existing NPC slot, never a parallel actor map.
         hireling: Option<Box<npc_actor::HouseHirelingBinding>>,
@@ -993,6 +995,8 @@ pub struct ChannelActorCarrier {
     scope_generation: ScopeOwnershipGeneration,
     pub slots: Box<[Slot]>,
     free_head: Option<u32>,
+    encounter_reservation: Option<encounter_access::ReservedEncounterSlots>,
+    encounter_spawn_claims: Vec<encounter_access::EncounterSpawnClaim>,
     /// Canonical physical tile insertion ordinal; boxed actor state retains membership order.
     tile_entry_counter: u64,
     /// AI-2 (GAME-AI-01 §4.1: "the carrier's current one-creature limit ...
@@ -1590,6 +1594,7 @@ impl ChannelRuntimeV1 {
     ) -> Result<SpawnDriveReport, CarrierError> {
         use spawn::{RespawnOutcome, RespawnStep};
         self.owner_fence()?;
+        self.carrier.release_abandoned_encounter_spawns();
         let mut report = SpawnDriveReport::default();
         if self.carrier.spawns.is_empty() || self.spawn_activation.is_some() {
             return Ok(report);
@@ -1730,6 +1735,7 @@ impl ChannelRuntimeV1 {
         &mut self,
         game_session_id: GameSessionId,
     ) -> Result<PlayerActorReservation, CarrierError> {
+        self.reclaim_abandoned_quest_encounter();
         self.carrier
             .reserve_player(&self.continuity, game_session_id)
     }
@@ -1825,6 +1831,7 @@ impl ChannelActorCarrier {
             scope_generation: continuity.current_generation,
             slots: slots.into_boxed_slice(),
             free_head: Some(0),
+            encounter_spawn_claims: Vec::new(),
             tile_entry_counter: 0,
             corpse_projections: Vec::new(),
             death_reward_occurrences: Vec::new(),
@@ -1842,6 +1849,7 @@ impl ChannelActorCarrier {
             source_corpse_projection_pin: None,
             soulpit: None,
             house_custody: Vec::new(),
+            encounter_reservation: None,
             activity_transfers: Vec::new(),
             cloak_blood_events: Vec::new(),
             movement_latest: Vec::new(),
@@ -1881,6 +1889,7 @@ impl ChannelActorCarrier {
             }
             self.validate_current_continuity(continuity)?;
             // `CREATUREAI0-RL-04`, before anything is selected or written.
+            self.release_abandoned_encounter_spawns();
             if self.occupied.len() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX {
                 return Err(CarrierError::CapacityExceeded);
             }
@@ -1908,6 +1917,7 @@ impl ChannelActorCarrier {
         // Current outer authority must be proven before slot selection or any
         // mutation, including terminal generation-exhaustion bookkeeping.
         self.validate_current_continuity(continuity)?;
+        self.release_abandoned_encounter_spawns();
         let Some(free_head) = self.free_head else {
             return Err(CarrierError::CapacityExceeded);
         };
@@ -2012,7 +2022,7 @@ impl ChannelActorCarrier {
     }
 
     fn assert_slot_spell_unreserved(&self, index: usize) -> Result<(), CarrierError> {
-        if !self.native_move_events.is_empty() {
+        if self.encounter_slot_reserved(index) || !self.native_move_events.is_empty() {
             return Err(CarrierError::PlanConflict);
         }
         match &self.slots[index] {
@@ -2042,6 +2052,9 @@ impl ChannelActorCarrier {
         released: &[usize],
     ) -> Result<(), CarrierError> {
         let index = self.validate_ref(continuity, actor_ref)?;
+        if self.encounter_slot_reserved(index) {
+            return Err(CarrierError::PlanConflict);
+        }
         match &self.slots[index] {
             Slot::Occupied {
                 generation,

@@ -93,10 +93,7 @@ impl Capture {
 // These conversions are the exact quantization the magnitude/cooldown owners consume.
 fn gem(kind: &str, value: i64) -> Result<Option<(Effect, i64)>, ()> {
     let (effect, value) = match kind {
-        "base_damage_bonus" => (
-            Effect::BaseDamage,
-            (value / 1000).checked_mul(100).ok_or(())?,
-        ),
+        "base_damage_bonus" => (Effect::BaseDamage, value / 10),
         "base_healing_bonus" => (
             Effect::BaseHealing,
             (value / 1000).checked_mul(100).ok_or(())?,

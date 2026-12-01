@@ -296,7 +296,7 @@ pub struct LoopGroundOverlay {
     facts: HashMap<[u8; 16], EntryFacts>,
     ordinals: HashMap<[u8; 16], u64>,
     native_pickup_cells: HashMap<[u8; 16], Vec<u8>>,
-    retirement_tracked_corpses: HashSet<[u8; 16]>,
+    ground_corpses: HashSet<[u8; 16]>,
     field_pin: ([u8; 32], [u8; 32], u64),
     taken_sources: std::collections::BTreeSet<u64>,
     ground_push_definition: Option<NonZeroU32>,
@@ -351,19 +351,11 @@ impl LoopGroundOverlay {
         let mut facts = HashMap::new();
         let mut ordinals = HashMap::new();
         let mut native_pickup_cells = HashMap::new();
-        let mut retirement_tracked_corpses = HashSet::new();
+        let mut ground_corpses = HashSet::new();
         for entry in items {
             let ordinal = entry.stack_ordinal;
             let mut item = entry.item;
             let committed_corpse = entry.native_corpse && entry.field_collision.is_none();
-            let dragged_rat = committed_corpse
-                && crate::durability::item_loop_move::rat_drag_stage(
-                    &item.definition.production_key,
-                )
-                && item
-                    .ground
-                    .corpse_ref
-                    .starts_with(crate::durability::item_loop_move::ITEM_LOOP_DROP_REF_PREFIX);
             // A native MINT uses runtime coordinates. After an ordinary loop
             // move, the same nonportable corpse uses the loop's map coordinates.
             let native_axes = entry.field_collision.is_some()
@@ -402,35 +394,56 @@ impl LoopGroundOverlay {
             let Some(reference) = definition_ref(index, &item.definition) else {
                 continue;
             };
-            let (pickupable, native_projectile) =
-                if entry.source_plain_corpse || entry.source_native_ground {
-                    use crate::content::ReferenceItemField as F;
-                    let Some(policy) = native.and_then(|native| {
-                        native.item_policy(
-                            &item.definition.production_key,
-                            &item.definition.revision_ref,
-                        )
-                    }) else {
-                        continue;
-                    };
-                    let F::Known(physical) = &policy.record().semantics.physical else {
-                        continue;
-                    };
-                    let (F::Known(movable), F::Known(pickupable)) =
-                        (&physical.movable, &physical.pickupable)
-                    else {
-                        continue;
-                    };
-                    let Some(projectile) = policy.record().attributes.blocks_projectile else {
-                        continue;
-                    };
-                    (*movable && *pickupable, projectile)
-                } else {
-                    (
-                        entry.field_collision.is_none() && !entry.native_corpse,
-                        false,
+            let (pickupable, native_projectile) = if entry.source_plain_corpse
+                || entry.source_native_ground
+            {
+                use crate::content::ReferenceItemField as F;
+                let Some(policy) = native.and_then(|native| {
+                    native.item_policy(
+                        &item.definition.production_key,
+                        &item.definition.revision_ref,
                     )
+                }) else {
+                    continue;
                 };
+                let F::Known(physical) = &policy.record().semantics.physical else {
+                    continue;
+                };
+                let (F::Known(movable), F::Known(pickupable)) =
+                    (&physical.movable, &physical.pickupable)
+                else {
+                    continue;
+                };
+                let Some(projectile) = policy.record().attributes.blocks_projectile else {
+                    continue;
+                };
+                (*movable && *pickupable, projectile)
+            } else if committed_corpse {
+                use crate::content::ReferenceItemField as F;
+                use crate::content::native_gameplay::NativeItemDestination;
+                native
+                        .and_then(|native| {
+                            native.item_policy(
+                                &item.definition.production_key,
+                                &item.definition.revision_ref,
+                            )
+                        })
+                        .map(|policy| {
+                            let record = policy.record();
+                            let portable = record.admission.materializable
+                                && record.admission.legal_destinations.contains(&NativeItemDestination::Ground)
+                                && record.admission.legal_destinations.contains(&NativeItemDestination::CharacterInventory)
+                                && matches!(&record.semantics.physical, F::Known(physical)
+                                    if physical.movable == F::Known(true) && physical.pickupable == F::Known(true));
+                            (portable, record.attributes.blocks_projectile.unwrap_or(false))
+                        })
+                        .unwrap_or((false, false))
+            } else {
+                (
+                    entry.field_collision.is_none() && !entry.native_corpse,
+                    false,
+                )
+            };
             let entry_facts = EntryFacts {
                 definition: MapDefinition::Item(reference),
                 terrain_kind: None,
@@ -475,8 +488,8 @@ impl LoopGroundOverlay {
                 overlay.add_ground(item)
             };
             if added.is_ok() {
-                if entry.source_plain_corpse || dragged_rat {
-                    retirement_tracked_corpses.insert(id);
+                if committed_corpse || entry.source_plain_corpse {
+                    ground_corpses.insert(id);
                 }
                 facts.insert(id, entry_facts);
                 ordinals.insert(id, ordinal);
@@ -490,7 +503,7 @@ impl LoopGroundOverlay {
             facts,
             ordinals,
             native_pickup_cells,
-            retirement_tracked_corpses,
+            ground_corpses,
             field_pin,
             taken_sources: Default::default(),
             ground_push_definition,
@@ -700,7 +713,7 @@ impl LoopGroundCache {
 
     /// The complete scoped corpse read also reconciles an ambiguous retirement.
     /// Only representation metadata is compared; Ground custody stays in Items.
-    pub(super) fn reconcile_retired_corpses(
+    pub(super) fn reconcile_ground_corpses(
         &self,
         scope: crate::foundation::RuntimeScopeRefV1,
         live: &[[u8; 16]],
@@ -709,7 +722,7 @@ impl LoopGroundCache {
             && state.current.as_ref().is_some_and(|current| {
                 current.overlay.runtime_scope() == scope
                     && current
-                        .retirement_tracked_corpses
+                        .ground_corpses
                         .iter()
                         .any(|item| !live.contains(item))
             })
@@ -996,11 +1009,15 @@ pub(super) async fn committed_loop_move(
     };
     let command_id = CommandId::new(command.command_id).ok()?;
     let command = CommandRef::new(command.game_session_id, command_id);
-    let replay = super::AdmissionRetryBudget::for_command(admission.root)
+    let (replay, corpse) = super::AdmissionRetryBudget::for_command(admission.root)
         .retry_command_guard(async || {
             admission
                 .root
-                .read_item_loop_move_receipt(admission.character, fence.character_id, command)
+                .read_item_loop_move_receipt_with_corpse(
+                    admission.character,
+                    fence.character_id,
+                    command,
+                )
                 .await
         })
         .await
@@ -1011,7 +1028,55 @@ pub(super) async fn committed_loop_move(
     {
         return None;
     }
+    if let Some(item) = corpse {
+        let _permit = admission.spell_lane_permit().await?;
+        publish_current_corpse_custody(admission, fence, item).await?;
+    }
     Some(replay)
+}
+
+/// Reconcile under the item lane. A later command may have changed custody
+/// since this receipt committed, so project only the current scoped Ground row.
+async fn publish_current_corpse_custody(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    item: [u8; 16],
+) -> Option<()> {
+    let schedule = admission
+        .root
+        .read_corpse_schedule_page(admission.character, fence.runtime_scope, Some(item))
+        .await
+        .ok()?;
+    let current = schedule
+        .corpses
+        .iter()
+        .find(|corpse| corpse.corpse_item_instance_id == item);
+    let mut runtime = admission.runtime.lock().await;
+    if runtime.binding().runtime_scope() != fence.runtime_scope
+        || runtime.owner_fence().ok()?.generation() != fence.scope_ownership_generation
+    {
+        return None;
+    }
+    match current {
+        Some(corpse) => {
+            runtime
+                .refresh_corpse_item(
+                    item,
+                    &corpse.definition.family,
+                    &corpse.definition.production_key,
+                    &corpse.definition.revision_ref,
+                )
+                .ok()?;
+            if corpse.loop_ground_spatial_position.is_some() {
+                runtime
+                    .relocate_corpse_item(item, corpse.relocated_position()?)
+                    .ok()?;
+            }
+        }
+        None => runtime.set_corpse_item_ground_position(item, None).ok()?,
+    }
+    admission.states.loop_ground.invalidate();
+    Some(())
 }
 
 /// The 10-byte Ground cell codec of the item owner (x i32 BE, y i32 BE, floor i16 BE).
@@ -1235,13 +1300,26 @@ async fn move_loop_item_attempt(
         .as_ref()
         .and_then(|ground| ground.ground_entry(&item))
         .map(|(pos, _)| (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)));
-    let rat_corpse = ground.as_ref().and_then(|ground| {
-        let MapDefinition::Item(reference) = ground.facts.get(&item)?.definition else {
-            return None;
-        };
-        let (key, _) = index?.definition_at(reference)?;
-        Some(crate::durability::item_loop_move::rat_drag_stage(key))
-    }) == Some(true);
+    let floor_only_corpse = ground.as_ref().is_some_and(|ground| {
+        use crate::content::ReferenceItemField::Known;
+        if !ground.ground_corpses.contains(&item) {
+            return false;
+        }
+        ground
+            .facts
+            .get(&item)
+            .and_then(|facts| {
+                let MapDefinition::Item(reference) = facts.definition else {
+                    return None;
+                };
+                let (key, revision) = index?.definition_at(reference)?;
+                native.item_policy(key, revision)
+            })
+            .is_some_and(|policy| {
+                matches!(&policy.record().semantics.physical, Known(physical)
+            if physical.movable == Known(true) && physical.pickupable == Known(false))
+            })
+    });
     let mut permit = if pickup.is_some() || matches!(request.target, LoopTarget::Ground(_)) {
         let Some(permit) = admission.spell_lane_permit().await else {
             return LoopMoveResult::Busy;
@@ -1307,7 +1385,7 @@ async fn move_loop_item_attempt(
             let Some((base, at, frame_digest, content_digest)) = &pins else {
                 return refused(LoopMoveRefusal::NotSupported);
             };
-            let position = if rat_corpse {
+            let position = if floor_only_corpse {
                 // Crystal 201189f8 item.hpp:331 and game.cpp:2054: floor-only
                 // items have a two-tile throw range, with a clear source-to-target path.
                 const THROW_RANGE: u32 = 2;
@@ -1321,7 +1399,7 @@ async fn move_loop_item_attempt(
                     .as_deref()
                     .zip(admission.bundle_map())
                     .zip(pickup)
-                    .is_some_and(|((scene, map), from)| rat_throw_clear(scene, map, from, to));
+                    .is_some_and(|((scene, map), from)| corpse_throw_clear(scene, map, from, to));
                 if !clear {
                     return refused(LoopMoveRefusal::Blocked);
                 }
@@ -1335,7 +1413,7 @@ async fn move_loop_item_attempt(
                 Err(result) => return result,
             };
             if teleport_hops.is_none()
-                && !rat_corpse
+                && !floor_only_corpse
                 && let Some(mailbox) = mailbox
                 && let Some(posted) =
                     super::mail::post_moved(admission, fence, command.command_id, item, mailbox)
@@ -1450,6 +1528,7 @@ async fn move_loop_item_attempt(
     } else {
         None
     };
+    let mut ground_change = GroundChange(touches_ground.then_some(&admission.states.loop_ground));
     let elemental_result = if teleport_hops.is_none() {
         admission
             .commit_elemental_arrival(
@@ -1464,6 +1543,7 @@ async fn move_loop_item_attempt(
     } else {
         None
     };
+    let ordinary_move = elemental_result.is_none();
     let mut ring_opened = false;
     let ring_result = match (elemental_result.is_none(), ring_target.as_ref()) {
         (true, Some(prepared)) => {
@@ -1545,7 +1625,7 @@ async fn move_loop_item_attempt(
                 entry,
                 hops: Some(hops),
                 script: None,
-                rat_source: pickup.zip(ground.as_deref()).filter(|_| rat_corpse),
+                corpse_source: pickup.zip(ground.as_deref()).filter(|_| floor_only_corpse),
                 bundle: base.digest(),
                 frame: *frame,
             };
@@ -1636,31 +1716,49 @@ async fn move_loop_item_attempt(
         ),
         _ => None,
     };
-    if touches_ground
-        && matches!(&committed, Ok(Ok(receipt)) if teleport_hops.is_none() || !receipt.replayed)
-    {
+    if touches_ground && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed) {
         admission
             .states
             .browse_fields
             .committed_move(request.item, ground_position);
     }
-    if rat_corpse
-        && matches!(committed, Ok(Ok(receipt)) if !receipt.replayed)
-        && let Some(to) = ground_position
-        && let Some(floor) = to.floor.checked_neg()
+    if let Ok(Ok(receipt)) = &committed
+        && touches_ground
+        && (ordinary_move || receipt.replayed)
     {
-        let _ = admission.runtime.lock().await.relocate_bound_corpse(
-            item,
-            crate::foundation::MovementLocalPosition {
-                x: to.x,
-                y: to.y,
-                floor,
-            },
-        );
+        let corpse = if receipt.replayed {
+            let Ok((LoopMoveReplay::Moved, corpse)) = admission
+                .root
+                .read_item_loop_move_receipt_with_corpse(
+                    admission.character,
+                    fence.character_id,
+                    command_ref,
+                )
+                .await
+            else {
+                return LoopMoveResult::Unknown;
+            };
+            corpse
+        } else {
+            admission
+                .runtime
+                .lock()
+                .await
+                .has_corpse_item_binding(item)
+                .then_some(item)
+        };
+        if let Some(item) = corpse
+            && publish_current_corpse_custody(admission, fence, item)
+                .await
+                .is_none()
+        {
+            return LoopMoveResult::Unknown;
+        }
     }
-    if touches_ground && !matches!(committed, Ok(Err(_))) {
-        admission.states.loop_ground.invalidate();
+    if matches!(committed, Ok(Err(_))) {
+        ground_change.0 = None;
     }
+    drop(ground_change);
     drop(permit);
     if touches_ground && matches!(committed, Ok(Ok(_))) {
         admission.refresh_terrain_tools().await;
@@ -1737,7 +1835,7 @@ fn item_move_current(
         && admission.has_pending_quest_callback(session) == encounter_pending
 }
 
-fn rat_throw_clear(
+fn corpse_throw_clear(
     scene: &LoopGroundOverlay,
     map: &crate::map::boot::BundleMap,
     from: (i32, i32, i16),
@@ -1968,7 +2066,7 @@ pub(super) async fn relocate_source_item(
                 entry: destination,
                 hops: None,
                 script: Some(origin),
-                rat_source: None,
+                corpse_source: None,
                 bundle: map.overlay.base().digest(),
                 frame,
             },
@@ -2388,7 +2486,7 @@ mod tests {
             project(moved.clone()).overlay().has_added_item(tile),
             "an ordinary ground move keeps the same corpse visible in map coordinates"
         );
-        let moved_view = project(moved.clone());
+        let moved_view = Arc::new(project(moved.clone()));
         assert_eq!(moved_view.pickup_cell(&id(3)), Some(ground_cell(1, 0, -7)));
         assert!(
             !moved_view
@@ -2396,6 +2494,15 @@ mod tests {
                 .get(&id(3))
                 .ok_or("moved corpse facts")?
                 .pickupable
+        );
+        let cache = LoopGroundCache::default();
+        cache.store(cache.cached().0, &moved_view);
+        cache.reconcile_ground_corpses(scope, &[id(3)]);
+        assert!(cache.cached().1.is_some());
+        cache.reconcile_ground_corpses(scope, &[]);
+        assert!(
+            cache.cached().1.is_none(),
+            "the timer removes a stale relocated corpse"
         );
         moved.item.ground.native_room_placement_context = vec![9; 32];
         assert!(!project(moved).overlay().has_added_item(tile));

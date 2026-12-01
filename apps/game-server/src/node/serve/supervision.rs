@@ -232,14 +232,14 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                     map.map(|map| &map.facts),
                     &loops_stop,
                     crate::world_clock::now_utc_ms,
-                    async |has_event_contacts| {
+                    async |contact_events| {
                         // Crystal a_piece_of_cake_config.lua:456-483 uses a committed next-save
                         // flag for Brutus. Read errors keep the last known presence.
                         let brutus = root.cake_brutus_present(material.world).await;
                         let contacts = bundle_npcs::TimedNpcSpawns::read_event_contacts(
                             root,
                             material.world,
-                            has_event_contacts,
+                            contact_events,
                         )
                         .await;
                         (brutus, contacts)
@@ -398,10 +398,10 @@ pub(super) async fn timed_npc_loop(
     stop: &CancellationToken,
     now_utc_ms: impl Fn() -> Option<u64>,
     refresh_presence: impl AsyncFn(
-        bool,
+        std::collections::BTreeSet<&'static str>,
     ) -> (
         Result<bool, DurabilityError>,
-        Result<Option<bool>, DurabilityError>,
+        Result<bundle_npcs::EventContactPresence, DurabilityError>,
     ),
 ) {
     if timed_npcs.is_empty() {
@@ -441,15 +441,14 @@ pub(super) async fn timed_npc_loop(
                     Err(_) => event("event=cake_brutus_projection state=retry"),
                 }
                 match contacts {
-                    Ok(Some(active)) => timed_npcs.set_event_contacts_active(active),
-                    Ok(None) => {}
+                    Ok(active) => timed_npcs.set_event_contacts_active(&active),
                     Err(_) => event("event=npc_event_presence state=retry"),
                 }
             }
             _ = tick.tick() => {
                 // Reconcile on every tick, with at most one presence read in flight.
                 if refresh.is_none() {
-                    refresh.set(Some(refresh_presence(timed_npcs.has_event_contacts())));
+                    refresh.set(Some(refresh_presence(timed_npcs.event_contact_events())));
                 }
             }
         }

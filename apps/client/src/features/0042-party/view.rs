@@ -112,11 +112,11 @@ impl crate::play::PlayView {
 
         let mut mailbox = lock(&link.mailbox);
         if mailbox.world_context.pending
-            && (mailbox.use_with_pending || mailbox.world_context.targeting.is_some())
+            && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())
         {
             return true;
         }
-        let Some(source) = mailbox.world_context.targeting else {
+        let Some(action) = mailbox.world_context.targeting_action() else {
             return false;
         };
         if !mailbox.party.open || !same_party_view(&mailbox.party, expected) {
@@ -133,7 +133,7 @@ impl crate::play::PlayView {
             PlayLink::submit_use_with(
                 &mut mailbox,
                 &link.commands,
-                source,
+                action,
                 Target::Creature(row.entity),
                 None,
             );

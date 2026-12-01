@@ -141,10 +141,11 @@ impl ActivityHandoffOwner {
             if definition!=expected || source_kind(&definition)!=Some(kind) {return Ok(None)}
             let scope=participants[0].source.runtime_scope;
             let reset: Option<(String, Option<String>)> = sqlx::query_as(
-                "SELECT a.reset_epoch::text, b.reset_epoch::text
+                "SELECT a.reset_epoch::text,
+                        (SELECT b.reset_epoch::text FROM game_world_daily_boosts b
+                         WHERE b.world_id=a.world_id AND b.reset_epoch<=a.reset_epoch AND b.boss_key=$2
+                         ORDER BY b.reset_epoch DESC LIMIT 1)
                  FROM game_world_reset_active a
-                 LEFT JOIN game_world_daily_boosts b
-                   ON (a.world_id,a.reset_epoch)=(b.world_id,b.reset_epoch) AND b.boss_key=$2
                  WHERE a.world_id=encode($1,'hex')::uuid",
             ).bind(scope.world_id().as_bytes().as_slice()).bind(&definition.boss_creature_key)
                 .fetch_optional(&mut *tx).await?;

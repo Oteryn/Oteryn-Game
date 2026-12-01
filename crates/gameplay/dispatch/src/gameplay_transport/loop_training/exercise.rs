@@ -18,6 +18,7 @@ pub(super) struct Run {
     family: usize,
     base_gain: u64,
     earned_rate: u32,
+    rate_at_unix_seconds: i64,
     rate_boundary: bool,
     dummy: ItemKey,
     house_dummy: Option<ExerciseDummyKey>,
@@ -139,7 +140,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             state.exercise = Some(run);
             return false;
         }
-        let result = self.advance_exercise(&mut run, stop).await;
+        let now = self.owner_now().get();
+        let result = loop {
+            let result = self.advance_exercise(&mut run, stop, now).await;
+            if stop && result == Some(true) && run.pending.is_none() && run.next_tick <= now {
+                continue;
+            }
+            break result;
+        };
         match result {
             Some(running) => {
                 state.last_weapon = Some(run.latest_weapon().clone());
@@ -166,8 +174,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .release_exercise_dummy(self.character, self.holder, fence, key)
             .await;
     }
-    async fn advance_exercise(&self, run: &mut Run, stop: bool) -> Option<bool> {
-        let now = self.owner_now().get();
+    async fn advance_exercise(&self, run: &mut Run, stop: bool, now: u64) -> Option<bool> {
         let unix_now = current_unix_micros();
         let mut ticks_left = 30;
         loop {
@@ -219,7 +226,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_ok_and(|base| base == run.base_gain)
             });
         if matches!(run.pending, Some(Checkpoint::Committed { .. })) {
-            let stop = stop && !run.rate_boundary;
+            let stop = stop && !run.rate_boundary && run.next_tick > now;
             return self.finish_exercise_checkpoint(run, stop, qualified).await;
         }
         let current = self.training_fence_durable(run.fence).await.ok()?;
@@ -255,12 +262,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // At most one 60-second checkpoint interval is materialized in one cadence.
             while *ticks_left > 0 && now >= run.next_tick && run.spent < run.durable.charges {
                 let elapsed = i64::try_from(now - run.next_tick).ok()?;
-                let rate = rates_at(unix_now.saturating_sub(elapsed).div_euclid(1_000_000)).skill;
+                let tick_unix_seconds = unix_now.saturating_sub(elapsed).div_euclid(1_000_000);
+                let rate = rates_at(tick_unix_seconds).skill;
                 if run.spent > 0 && run.earned_rate != rate {
                     // Durable receipts record one gain per charge. Bank the earlier
                     // charges before earning the first charge at the new rate.
                     run.rate_boundary = true;
                     break;
+                }
+                if run.spent == 0 {
+                    run.rate_at_unix_seconds = tick_unix_seconds;
                 }
                 run.earned_rate = rate;
                 run.spent += 1;
@@ -326,7 +337,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     before: run.durable.clone(),
                     spent: run.spent,
                     family: run.family,
-                    skill_rate: run.earned_rate,
+                    rate_at_unix_seconds: run.rate_at_unix_seconds,
                     gain_per_charge: scale_gain(run.base_gain, run.earned_rate),
                 },
             ));
@@ -375,7 +386,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let stop = stop && !run.rate_boundary;
+        let stop = stop && !run.rate_boundary && run.next_tick > now;
         let finished = self.finish_exercise_checkpoint(run, stop, qualified).await;
         drop(permit);
         finished
@@ -606,6 +617,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 family,
                 base_gain,
                 earned_rate: NEUTRAL_RATE,
+                rate_at_unix_seconds: 0,
                 rate_boundary: false,
                 dummy,
                 house_dummy: target.house_dummy,

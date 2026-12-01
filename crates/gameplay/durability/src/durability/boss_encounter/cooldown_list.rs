@@ -169,13 +169,15 @@ impl super::super::DurabilityRoot {
                     // C collation is also the primary-key collation, matching Rust key ordering.
                     // One extra row establishes continuation without a count or an unbounded scan.
                     let rows: Vec<(String, i64)> = sqlx::query_as(
-                        "SELECT c.boss_key, CASE WHEN c.reset_epoch < b.reset_epoch AND b.boss_key =
-                            CASE c.boss_key WHEN $4 THEN $5 WHEN $6 THEN $7 ELSE room.boss_creature_key END
-                            THEN 0 ELSE c.available_at END
+                        "SELECT c.boss_key, CASE WHEN EXISTS (
+                            SELECT 1 FROM game_world_daily_boosts b
+                            WHERE b.world_id=a.world_id AND b.reset_epoch<=a.reset_epoch
+                              AND b.reset_epoch>c.reset_epoch AND b.boss_key =
+                                CASE c.boss_key WHEN $4 THEN $5 WHEN $6 THEN $7 ELSE room.boss_creature_key END
+                         ) THEN 0 ELSE c.available_at END
                          FROM game_character_boss_cooldowns c
                          LEFT JOIN game_boss_room_catalogue room ON room.boss_key=c.boss_key
                          LEFT JOIN game_world_reset_active a ON a.world_id=encode($3,'hex')::uuid
-                         LEFT JOIN game_world_daily_boosts b ON b.world_id=a.world_id AND b.reset_epoch=a.reset_epoch
                          WHERE c.character_id=encode($1,'hex')::uuid AND c.boss_key > $2 COLLATE \"C\"
                          ORDER BY c.boss_key LIMIT 65",
                     )

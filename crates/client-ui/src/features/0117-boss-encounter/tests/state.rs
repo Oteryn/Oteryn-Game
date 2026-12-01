@@ -529,25 +529,35 @@ fn primal_party_refusal_rejects_success_envelopes_without_replacing_confirmed_st
 }
 
 #[test]
-fn busy_lever_reply_reopens_entry_for_outburst_and_hatred() {
+fn busy_lever_reply_reopens_entry_for_outburst_and_hatred() -> Result<(), Box<dyn std::error::Error>>
+{
+    use oteryn_protocol_oteryn::boss_encounter::{
+        BossActivityRefusal, BossActivityReply, encode_boss_activity_reply,
+    };
+    let refusal = encode_boss_activity_reply(&BossActivityReply::Refused(
+        BossActivityRefusal::ContentUnavailable,
+    ))?;
     for boss in ["oteryn:boss.outburst", "oteryn:boss.goshnar_s_hatred"] {
-        let mut panel = BossEncounterPanel {
-            selected: true,
-            ..Default::default()
-        };
-        panel.fields[0] = boss.into();
-        let entry = request(&mut panel, Intent::Enter);
-        assert!(entry.is_some());
-        assert!(apply_result(
-            &mut panel,
-            &GatedCommandResult {
-                command_id: 1,
-                server_sequence: 1,
-                status: CommandStatus::Rejected,
-                payload: b"busy".to_vec(),
-            }
-        ));
-        assert_eq!(panel.feedback, Some("Arena busy; retry"));
-        assert_eq!(request(&mut panel, Intent::Enter), entry);
+        for payload in [b"busy".to_vec(), refusal.clone()] {
+            let mut panel = BossEncounterPanel {
+                selected: true,
+                ..Default::default()
+            };
+            panel.fields[0] = boss.into();
+            let entry = request(&mut panel, Intent::Enter);
+            assert!(entry.is_some());
+            assert!(apply_result(
+                &mut panel,
+                &GatedCommandResult {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status: CommandStatus::Rejected,
+                    payload,
+                }
+            ));
+            assert_eq!(panel.feedback, Some("Arena busy; retry"));
+            assert_eq!(request(&mut panel, Intent::Enter), entry);
+        }
     }
+    Ok(())
 }

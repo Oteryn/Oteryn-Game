@@ -10,15 +10,33 @@ use crate::gameplay_transport::capabilities::{
 use oteryn_protocol_oteryn::boss_encounter as wire;
 #[test]
 fn srx3_outburst_actual_source_bosslever_enters_private_native_party_room_postgres() -> TestResult {
-    run_outburst_entry(false)
+    run_outburst_entry(Scenario::Contention)
 }
 
 #[test]
 fn srx3_outburst_reproves_pad_roster_after_qualification_wait_postgres() -> TestResult {
-    run_outburst_entry(true)
+    run_outburst_entry(Scenario::RosterChanged)
 }
 
-fn run_outburst_entry(change_pad_roster: bool) -> TestResult {
+#[test]
+fn srx3_outburst_historical_boost_clears_cooldown_at_later_reset_postgres() -> TestResult {
+    run_outburst_entry(Scenario::HistoricalBoost)
+}
+
+#[test]
+fn srx3_outburst_busy_lever_uses_legacy_refusal_postgres() -> TestResult {
+    run_outburst_entry(Scenario::Busy)
+}
+
+#[derive(Clone, Copy)]
+enum Scenario {
+    Contention,
+    RosterChanged,
+    HistoricalBoost,
+    Busy,
+}
+
+fn run_outburst_entry(scenario: Scenario) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -70,6 +88,21 @@ fn run_outburst_entry(change_pad_roster: bool) -> TestResult {
             owner.evidence = &evidence.evidence;
             install_scene(&mut owner, &scene, source)?;
             super::boss_activity_fixtures::issue_content_and_reset(&h, &scene.pin).await?;
+            if matches!(scenario, Scenario::HistoricalBoost) {
+                let world = owner.world_id;
+                sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
+                  SELECT world_id,epoch.value,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,clock_timestamp(),reset_month
+                  FROM game_world_reset_epochs CROSS JOIN generate_series(1,2) AS epoch(value)
+                  WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=0")
+                    .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+                sqlx::query("INSERT INTO game_world_daily_boosts(world_id,reset_epoch,creature_key,boss_key)
+                  VALUES(encode($1,'hex')::uuid,1,'fixture:creature','oteryn:creature.outburst'),
+                        (encode($1,'hex')::uuid,2,'fixture:creature','oteryn:creature.arbaziloth')")
+                    .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+                sqlx::query("UPDATE game_world_reset_active SET reset_epoch=2 WHERE world_id=encode($1,'hex')::uuid")
+                    .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+                owner.reset_epoch = 2;
+            }
             let mut admitted = deps.admitted;
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -92,7 +125,36 @@ fn run_outburst_entry(change_pad_roster: bool) -> TestResult {
             let fence = admitted.item_fence.ok_or("Outburst source fence")?;
             let character = fence.character_id;
             let actor = admitted.runtime_actor.ok_or("Outburst source actor")?;
-            if change_pad_roster {
+            if matches!(scenario, Scenario::Busy) {
+                use crate::gameplay_transport::boss_activity::PRE_BOSS_PAD_QUALIFICATION;
+                use crate::gameplay_transport::logout::RetryBarrier;
+                let result = {
+                    let barrier = RetryBarrier::default();
+                    let exchange = PRE_BOSS_PAD_QUALIFICATION.scope(
+                        barrier.clone(),
+                        super::boss_activity_fixtures::exchange(&owner, &mut admitted, "oteryn:boss.outburst", false),
+                    );
+                    tokio::pin!(exchange);
+                    tokio::select! {
+                        result = &mut exchange => return Err(format!("lever completed before qualification: {result:?}").into()),
+                        () = barrier.0.notified() => {}
+                    }
+                    super::boss_encounter_fixtures::maintain_ready(&owner).await?;
+                    let held = h.root.try_issue_semantic_pass()?;
+                    barrier.1.notify_one();
+                    let result = exchange.await;
+                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                    result
+                };
+                let (_, reply, scope_switch) = result?;
+                assert_eq!(reply, wire::BossActivityReply::Refused(wire::BossActivityRefusal::ContentUnavailable));
+                assert!(scope_switch.is_none());
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
+            if matches!(scenario, Scenario::RosterChanged) {
                 use crate::gameplay_transport::boss_activity::PRE_BOSS_PAD_QUALIFICATION;
                 use crate::gameplay_transport::logout::RetryBarrier;
                 let (reply, barrier) = {
@@ -137,9 +199,10 @@ fn run_outburst_entry(change_pad_roster: bool) -> TestResult {
             }
             super::boss_activity_fixtures::seed_contention_move(&h).await?;
             sqlx::query("INSERT INTO game_character_boss_cooldowns
-                         VALUES(encode($1,'hex')::uuid,'oteryn:boss.outburst',1,encode($2,'hex')::uuid,0)")
+                         VALUES(encode($1,'hex')::uuid,'oteryn:boss.outburst',$3,encode($2,'hex')::uuid,0)")
                 .bind(character.as_bytes().as_slice())
                 .bind(super::fixture::id(91).as_slice())
+                .bind(if matches!(scenario, Scenario::HistoricalBoost) { i64::MAX } else { 1_i64 })
                 .execute(&h.pool).await?;
             let mut blocker = h.pool.begin().await?;
             let pid: i32 = sqlx::query_scalar(

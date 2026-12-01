@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 mod resolved_world;
 mod shared_world;
+pub(super) use resolved_world::gated_world_operations;
 pub use resolved_world::validate_resolved_world;
 
 struct Owner {
@@ -48,7 +49,9 @@ fn registry() -> Result<&'static Registry, String> {
                 Ok(())
             };
             for callback in reward_callbacks::load()? {
-                let protect = reward_callbacks::gated_binding(&callback)?.is_some();
+                // Reserve held source keys without assigning them writer authority.
+                let protect = !reward_callbacks::phantom_army_source_only(&callback.key)
+                    && reward_callbacks::gated_binding(&callback)?.is_some();
                 add(
                     reward_callbacks::primary_transition(&callback)?,
                     callback.world_claim.is_some(),
@@ -129,6 +132,9 @@ fn registry() -> Result<&'static Registry, String> {
 /// Bound owners must use their exact canonical operation. Removing the binding
 /// does not release ownership of a protected track to the weaker generic writer.
 pub fn validate(transition: &QuestTransition, world_context: bool) -> Result<(), String> {
+    if reward_callbacks::phantom_army_source_only(&transition.key) {
+        return Err("Phantom Army source callback is held".into());
+    }
     if transition.quest == super::arena_completion::QUEST
         && transition.completes
         && transition != &super::arena_completion::transition()?
@@ -169,7 +175,7 @@ pub fn validate_for_catalogue(
     if let Some(bindings) = &catalogue.authored_bindings {
         for quest in &bindings.source.quests {
             for stage in &quest.stages {
-                if stage.is_native_encounter() {
+                if stage.is_native_encounter() || !stage.owns_transition(&transition.key) {
                     continue;
                 }
                 if let Some(mut expected) = stage
@@ -235,6 +241,7 @@ fn shares_published_world_track(transition: &str, track: &str) -> bool {
                 | "oteryn:quest-progress/quest/u7_24/the_paradox_tower/the_feared_hugo"
                 | "oteryn:quest-progress/quest/u7_24/the_paradox_tower/mathemagics"
         ),
+        super::koshei_amulet::TOMB_SEAL => track == super::koshei_amulet::TRACK,
         key if key.starts_with("oteryn:quest-reward/explorer-society/")
             || key.starts_with("oteryn:quest-callback/explorer-society/") =>
         {
@@ -260,6 +267,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn koshei_tomb_seal_shares_the_active_reward_door_track_with_its_exact_owner()
+    -> Result<(), String> {
+        let source = super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = source.catalogue();
+        let seal = catalogue
+            .transition(super::super::koshei_amulet::TOMB_SEAL)
+            .ok_or("authored Koshei tomb seal")?;
+        validate_for_catalogue(catalogue, seal, false)?;
+        assert!(validate_for_catalogue(catalogue, seal, true).is_err());
+
+        let mut alias = seal.clone();
+        alias.key.push_str("-alias");
+        assert!(validate_for_catalogue(catalogue, &alias, false).is_err());
+        let mut changed = seal.clone();
+        changed
+            .effects
+            .retain(|effect| effect.track == super::super::koshei_amulet::TRACK);
+        assert!(validate_for_catalogue(catalogue, &changed, false).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn death_objectives_keep_their_exact_registered_operations() -> Result<(), String> {
         let source = super::super::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
@@ -282,16 +312,24 @@ mod tests {
         let lowered = super::super::loader::load_embedded_quest_state("owner-consistency")
             .map_err(|error| format!("{error:?}"))?;
         for callback in reward_callbacks::load()? {
-            let transition = lowered
-                .catalogue()
-                .transition(&callback.key)
-                .ok_or_else(|| format!("missing reward {}", callback.key))?;
-            assert_eq!(
-                *transition,
-                reward_callbacks::primary_transition(&callback)?,
-                "{}",
-                callback.key
-            );
+            let catalogue = lowered.catalogue();
+            let transition = catalogue.transition(&callback.key);
+            let expected = reward_callbacks::primary_transition(&callback)?;
+            if reward_callbacks::phantom_army_source_only(&callback.key) {
+                assert!(
+                    transition.is_none(),
+                    "held source callback {}",
+                    callback.key
+                );
+                assert_eq!(
+                    validate_for_catalogue(catalogue, &expected, false),
+                    Err("Phantom Army source callback is held".into())
+                );
+                continue;
+            }
+            let transition =
+                transition.ok_or_else(|| format!("missing reward {}", callback.key))?;
+            assert_eq!(*transition, expected, "{}", callback.key);
             validate(transition, callback.world_claim.is_some())?;
             if callback.world_claim.is_some() {
                 assert!(

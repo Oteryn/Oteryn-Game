@@ -1,5 +1,6 @@
 //! EQUIP-0 §3–§4: derive only from the equipment owner and the Channel's pinned content.
 
+use super::super::timed_item_content;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceEquipmentSlot, ReferenceItemField};
 use crate::durability::character_equipment::EquipmentSnapshot;
@@ -110,8 +111,13 @@ fn equipment_effects_inner(
             // 3050 -> 3087 fist +4 (Monk Vocation Update 2025-04-08,
             // TibiaWiki Power Ring history: +6 -> +4) and sword/axe/club rings 3091-3093 -> 3094-3096 skill 4,
             // items.xml:7339-7350, :7422-7457).
-            let worn =
-                super::super::timed_item_content::equipped_definition(content, &item.definition)?;
+            // A speed-only read needs a worn view only for a base with an equip target.
+            // The active life-ring reward already carries its own pinned speed profile.
+            let worn = if require_known_speed && !timed_item_content::has_equip_target(semantics) {
+                item.definition.clone()
+            } else {
+                timed_item_content::equipped_definition(content, &item.definition)?
+            };
             if worn != item.definition {
                 use oteryn_gameplay_content::content::item_abilities::ItemAbility;
                 let active = content.item_policy(&worn.production_key, &worn.revision_ref)?;

@@ -36,6 +36,7 @@ use crate::content::{
     ReferenceRestoreResource,
 };
 use crate::durability::character_authority::SERVER_BUILD_ID;
+use crate::durability::consume_transform::ConsumeTransformFences;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::BackpackEntry;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -197,6 +198,17 @@ pub(super) enum CooldownClass {
     Other,
 }
 impl ItemUseGates {
+    pub(super) fn reserved_sources(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> &[[u8; 16]] {
+        self.0
+            .iter()
+            .find(|(present, held, _)| *present == actor && *held == session)
+            .map_or(&[], |(_, _, gate)| gate.unspendable.as_slice())
+    }
+
     pub(super) fn cooldown_remaining(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -592,6 +604,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(ActiveGeneration::native_gameplay)
             .ok_or(UseDisposition::Rejected)?;
+        let crystal_request = if let UseSource::Definition(wanted) = &source
+            && native
+                .item_index()
+                .and_then(|index| index.definition_at(*wanted))
+                .is_some_and(|(key, _)| {
+                    key == crate::durability::consume_transform::CRYSTAL_PACKAGE
+                }) {
+            use oteryn_protocol_oteryn::world_object::{
+                UseIntent, UseTarget, encode_item_use_intent,
+            };
+            let intent = UseIntent {
+                target: UseTarget::ItemByDefinition(*wanted),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            };
+            let request = crate::durability::consume_transform::ConsumeTransformRequest {
+                command: crate::foundation::CommandRef::new(
+                    session,
+                    crate::foundation::CommandId::new(command.command_id)
+                        .map_err(|_| UseDisposition::Rejected)?,
+                ),
+                source: [0; 16],
+                target: None,
+                intent: encode_item_use_intent(&intent).map_err(|_| UseDisposition::Rejected)?,
+            };
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let receipt = self
+                .root
+                .unpack_crystal(
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
+                    request.clone(),
+                    native,
+                    &super::item_ref_admission::NativeItemWeights(native),
+                    true,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?;
+            if let Some(receipt) = receipt {
+                self.record_crystal_outcome(command, receipt.disposition);
+                return Ok(receipt.disposition);
+            }
+            self.mark_use_receipt(command, None);
+            Some(request)
+        } else {
+            None
+        };
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
@@ -630,6 +697,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if !self.states.player_trades.physical(session, Some(source)) {
             return Err(UseDisposition::Rejected);
+        }
+        if let Some(mut request) = crystal_request {
+            request.source = source;
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let result = self
+                .root
+                .unpack_crystal(
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
+                    request,
+                    native,
+                    &super::item_ref_admission::NativeItemWeights(native),
+                    false,
+                )
+                .await
+                .map_err(|_| UseDisposition::Rejected)?;
+            let disposition =
+                result.map_or(UseDisposition::Rejected, |receipt| receipt.disposition);
+            self.record_crystal_outcome(command, disposition);
+            return Ok(disposition);
         }
         let backpack = inventory
             .backpack

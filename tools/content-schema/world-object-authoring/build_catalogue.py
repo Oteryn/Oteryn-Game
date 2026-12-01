@@ -394,7 +394,10 @@ def outputs(
         import activity_static
 
         static_files = activity_static.outputs()
-        for name in activity_static.SHARDS.values():
+        for name in (
+            *activity_static.SHARDS.values(),
+            *activity_static.TRAVERSAL_SHARDS.values(),
+        ):
             files[name] = static_files[name]
         files[activity_static.REGISTRY] = static_files[activity_static.REGISTRY]
         # The qualified restore target keeps its original base ordinal. Apply
@@ -427,6 +430,8 @@ def outputs(
             name = f"content/world/{directory}/index.json"
             index = json.loads(files[name])
             index["notes"] += activity_static.NOTE
+            if directory == "objects":
+                index["notes"] += activity_static.TRAVERSAL_NOTES["WorldObject"]
             files[name] = (
                 json.dumps(index, indent=2, ensure_ascii=False) + "\n"
             ).encode()
@@ -493,6 +498,7 @@ def outputs(
             json.dumps(index, indent=2, ensure_ascii=False) + "\n"
         ).encode()
         import blood_vestibule_ground
+        import classic_quest_ground
         import spawn_ground
         import spawn_map_ground
         from scoped_spawn_ground import catalogue_outputs
@@ -502,6 +508,12 @@ def outputs(
         files[blood_vestibule_ground.SHARD] = blood_vestibule_ground.outputs()[
             blood_vestibule_ground.SHARD
         ]
+        files.update(
+            (path, value.encode())
+            for path, value in classic_quest_ground.outputs(
+                terrain_index=files[index_path]
+            ).items()
+        )
         files[spawn_map_ground.SHARD] = spawn_map_ground.terrain_output()
         index = json.loads(files[index_path])
         index["notes"] = activity_static.compose_terrain_notes(
@@ -565,6 +577,7 @@ def qualified_shards():
     import activity_static
     import alawar_static
     import blood_vestibule_ground
+    import classic_quest_ground
     import crystal_delta_ground
     import feroxa_static
     import spawn_ground
@@ -586,10 +599,12 @@ def qualified_shards():
             *activity_static.SHARDS.values(),
             alawar_static.SHARD,
             crystal_delta_ground.SHARD,
+            *activity_static.TRAVERSAL_SHARDS.values(),
             feroxa_static.SHARD,
             blood_vestibule_ground.SHARD,
             spawn_ground.SHARD,
             SCOPED_SPAWN_GROUND_SHARD,
+            classic_quest_ground.SHARD,
             spawn_map_ground.SHARD,
         )
         if (path := ROOT / relative).exists()

@@ -31,6 +31,7 @@ mod terrain;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static HARVEST_OPERAND_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
     pub(super) static CRAFT_RECEIPT_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
 }
 
@@ -654,6 +655,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     reset_epoch: i64::try_from(self.reset_epoch).ok()?,
                 },
                 mutation: crate::durability::terrain_tool::TerrainMutation {
+                    quest_catalogue: None,
                     tool: source,
                     tool_key: tool.item.definition.production_key.clone(),
                     tool_revision: tool.item.definition.revision_ref.clone(),

@@ -228,6 +228,72 @@ def validate_native(callback, context):
         context + ': native rule has unrelated effects or feedback')
 
 
+def validate_scene(callback, scene, context):
+    fields(scene, {'open', 'close'}, {
+        'open', 'close', 'evacuate_open', 'evacuate_close', 'relocations',
+        'remove_self', 'relocate_items_close',
+    }, context)
+    remove_self = scene.get('remove_self', False)
+    move_items = scene.get('relocate_items_close', False)
+    require(type(remove_self) is bool and type(move_items) is bool, context + ': invalid flags')
+    require(not callback['offerings'] and not any(callback.get(name) is not None for name in (
+                'item_on_target', 'experience', 'monk_reward', 'native_rule', 'outfit_reward'))
+            and not any(callback['effects'].get(name) is not None for name in (
+                'magic', 'transform', 'facing', 'outfit_reward')), context + ': incompatible scene')
+    require((scene['open'] or remove_self)
+            and (not remove_self or not callback['reversible'] and not scene['close'])
+            and (not callback['reversible'] or scene['close']), context + ': invalid reversal')
+    edited = set()
+    for phase in ('open', 'close'):
+        edits = scene[phase]
+        require(isinstance(edits, list) and len(edits) <= 32, context + ': invalid edits')
+        identities, tiles = set(), set()
+        for edit in edits:
+            fields(edit, {'position'}, {'position', 'remove', 'create', 'passable', 'allow_missing'}, context)
+            tile = position(edit['position'], context)
+            remove, create = edit.get('remove'), edit.get('create')
+            passable, optional = edit.get('passable'), edit.get('allow_missing', False)
+            require(all(value is None or integer(value, 1, 65535) for value in (remove, create))
+                    and remove != create and (passable is None if create is None else type(passable) is bool)
+                    and type(optional) is bool and (not optional or remove is not None)
+                    and edit['position'] != callback['selector'].get('position')
+                    and (tile, remove) not in identities, context + ': invalid edit')
+            identities.add((tile, remove))
+            tiles.add(tile)
+        edited.update(tiles)
+        moves = scene.get('evacuate_' + phase, [])
+        require(isinstance(moves, list) and len(moves) <= MAX_EFFECTS, context + ': invalid evacuations')
+        origins = set()
+        for move in moves:
+            names = {'from', 'players_to', 'creatures_to', 'all'}
+            fields(move, names, names, context)
+            origin = position(move['from'], context)
+            require(type(move['all']) is bool and origin in tiles and origin not in origins,
+                    context + ': invalid evacuation')
+            origins.add(origin)
+            for key in ('players_to', 'creatures_to'):
+                landing = position(move[key], context)
+                require(landing[2] == origin[2] and landing not in tiles, context + ': invalid landing')
+        if phase == 'close' and move_items:
+            require(moves and all(move['all'] for move in moves), context + ': invalid item relocation')
+    relocations = scene.get('relocations', [])
+    require(isinstance(relocations, list) and len(relocations) <= 32
+            and not (relocations and (scene.get('evacuate_open') or scene.get('evacuate_close'))),
+            context + ': invalid relocations')
+    origins = set()
+    for relocation in relocations:
+        fields(relocation, {'from', 'to'}, {'from', 'to'}, context)
+        landing = position(relocation['to'], context)
+        sources = relocation['from']
+        require(landing not in edited and isinstance(sources, list) and 1 <= len(sources) <= 32 - len(origins),
+                context + ': invalid relocation')
+        for source in sources:
+            origin = position(source, context)
+            require(origin in edited and origin not in origins and origin[2] == landing[2],
+                    context + ': invalid relocation source')
+            origins.add(origin)
+
+
 def validate_effects(callback, context):
     """The optional Channel effects share the Rust world_callbacks closed shape."""
     legacy_facing = callback.get('facing')
@@ -242,7 +308,7 @@ def validate_effects(callback, context):
             require(integer(effect['effect'],1,65535), context + ': invalid effect')
         require(callback.get('native_rule') is None or not effects, context + ': native rule has unrelated effects')
         effects = {}
-    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport'}
+    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport', 'scene'}
     fields(effects, set(), allowed, context + ': effects')
     if 'scripted_teleport' in effects:
         require(type(effects['scripted_teleport']) is bool, context + ': invalid scripted teleport')
@@ -273,7 +339,7 @@ def validate_effects(callback, context):
                 and callback.get('monk_reward') is None
                 and all(effects.get(field) is None for field in (
                     'portals', 'item_cycle', 'encounter', 'reward_door',
-                    'party_transfer', 'outfit_reward')) and outfit is None, context + ': incompatible completion')
+                    'party_transfer', 'outfit_reward', 'scene')) and outfit is None, context + ': incompatible completion')
 
     if outfit is not None:
         fields(outfit, {'outfit','addons'}, {'outfit','addons'}, context + ': outfit reward')
@@ -298,11 +364,13 @@ def validate_effects(callback, context):
         fields(magic, {'position', 'effect'}, {'position', 'effect'}, context + ': magic')
         position(magic['position'], context + ': magic')
         require(integer(magic['effect'], 1, 65535), context + ': invalid magic effect')
-    operations = sum(effects.get(field) is not None for field in ('portals', 'item_cycle', 'encounter', 'reward_door', 'party_transfer'))
+    operations = sum(effects.get(field) is not None for field in ('portals', 'item_cycle', 'encounter', 'reward_door', 'party_transfer', 'scene'))
     require(operations <= 1 and (operations == 0 or callback['trigger'] == 'use'
-            and callback.get('lever') is not None and (not callback['storage'] or effects.get('party_transfer') is not None)
+            and callback.get('lever') is not None and (not callback['storage'] or effects.get('party_transfer') is not None or effects.get('scene') is not None)
             and not callback['passages'] and callback.get('teleport') is None),
             context + ': incompatible map effects')
+    if effects.get('scene') is not None:
+        validate_scene(callback, effects['scene'], context + ': scene')
     party = effects.get('party_transfer')
     if party is not None:
         fields(party, {'activation_appearance', 'stations'}, {'activation_appearance', 'stations'}, context + ': party transfer')
