@@ -350,11 +350,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if envelope.message_type() == MessageType::LivenessAck {
                 liveness
                     .ack_applied(
-                        authority,
                         &admitted,
                         envelope
                             .liveness_ack(generation)
                             .map_err(ServeEnd::Closed)?,
+                        |session, applied| authority.npc_replies_acknowledged(session, applied),
                     )
                     .map_err(ServeEnd::Closed)?;
                 continue;

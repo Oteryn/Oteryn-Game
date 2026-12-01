@@ -3,7 +3,7 @@ pub use oteryn_gameplay_dispatch_core::gameplay_idle::{GameplayIdlePolicy, Gamep
 /// One classification for received gameplay actions. Queries, unknown commands, liveness
 /// acknowledgements and server-driven movement/attacks never refresh the timer. Dispatch
 /// additionally requires a selected capability and a registered, decoded command.
-pub(super) fn meaningful(
+pub fn meaningful(
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     selected: &[u32],
 ) -> bool {

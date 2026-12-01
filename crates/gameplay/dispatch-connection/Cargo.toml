@@ -1,0 +1,26 @@
+[package]
+name = "oteryn-gameplay-dispatch-connection"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.oteryn]
+category = "gameplay"
+release-role = "production"
+
+[dependencies]
+oteryn-gameplay-dispatch-core = { version = "=0.1.0", path = "../dispatch-core" }
+oteryn-gameplay-durability = { version = "=0.1.0", path = "../durability" }
+oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities" }
+oteryn-protocol-oteryn = { version = "=0.1.0", path = "../../protocol-oteryn" }
+tokio.workspace = true
+
+[dev-dependencies]
+oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features = ["test-support"] }
+tokio = { workspace = true, features = ["macros"] }
+
+[lints]
+workspace = true

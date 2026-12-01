@@ -1,23 +1,25 @@
 //! The socket hands unpublished commits to the loss owner before closing.
-use super::*;
-use crate::durability::house_transfer::HouseTransferRecovery;
-use crate::durability::house_transfer::HouseTransferRequest;
-use crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1;
-use crate::foundation::{
-    CompleteReconnectDurabilityOperationV1, ControlLossEpochRefV1, ReconnectIdentityV1,
+use oteryn_gameplay_dispatch_core::{
+    ExactActorRef, capabilities::SelectedCapabilities, connection::AdmittedSession,
 };
+use oteryn_gameplay_durability::durability::house_transfer::HouseTransferRecovery;
+use oteryn_gameplay_durability::durability::house_transfer::HouseTransferRequest;
 use oteryn_gameplay_entities::carrier::PlayerActorReservation;
 use oteryn_gameplay_entities::carrier::house_custody::HouseActorState;
+use oteryn_gameplay_entities::fresh_admission_durability::FreshAdmissionCommitRequestV1;
+use oteryn_gameplay_entities::{
+    CompleteReconnectDurabilityOperationV1, ControlLossEpochRefV1, ReconnectIdentityV1,
+};
 
 #[doc(hidden)]
 pub struct UnpublishedJoin {
-    pub(in crate::gameplay_transport) source: AdmittedSession,
-    pub(in crate::gameplay_transport) action: JoinAction,
-    pub(in crate::gameplay_transport) house: Option<PendingHouseJoin>,
-    pub(in crate::gameplay_transport) committed: bool,
+    pub source: AdmittedSession,
+    pub action: JoinAction,
+    pub house: Option<PendingHouseJoin>,
+    pub committed: bool,
 }
 
-pub(in crate::gameplay_transport) enum JoinAction {
+pub enum JoinAction {
     Fresh {
         request: Box<FreshAdmissionCommitRequestV1>,
         reservation: PlayerActorReservation,
@@ -32,26 +34,28 @@ pub(in crate::gameplay_transport) enum JoinAction {
     NativeHouse(Box<HouseTransferRecovery>),
     CapabilityMismatch {
         epoch: ControlLossEpochRefV1,
-        activity_store: Option<Box<crate::durability::fresh_admission::FreshAdmissionStore>>,
+        activity_store: Option<
+            Box<oteryn_gameplay_durability::durability::fresh_admission::FreshAdmissionStore>,
+        >,
     },
     // The native Activity registry owns reconciliation as soon as its socket guard drops.
     NativeActivity,
 }
 
-pub(in crate::gameplay_transport) struct PendingHouseJoin {
+pub struct PendingHouseJoin {
     pub request: HouseTransferRequest,
     pub placement: HouseActorState,
     pub stage: HouseJoinStage,
 }
 
-pub(in crate::gameplay_transport) enum HouseJoinStage {
+pub enum HouseJoinStage {
     Prepared,
     Issuing,
     Committed(Box<AdmittedSession>),
 }
 
 #[derive(Default)]
-pub(in crate::gameplay_transport) struct JoinRecovery {
+pub struct JoinRecovery {
     deadline: Option<tokio::time::Instant>,
     fresh_selection: std::sync::Mutex<Option<SelectedCapabilities>>,
     pending: std::sync::Mutex<Option<Box<UnpublishedJoin>>>,
@@ -66,32 +70,32 @@ pub(in crate::gameplay_transport) struct JoinRecovery {
 }
 
 tokio::task_local! {
-    pub(in crate::gameplay_transport) static JOIN_RECOVERY: JoinRecovery;
+    pub static JOIN_RECOVERY: JoinRecovery;
 }
 
 impl JoinRecovery {
-    pub(in crate::gameplay_transport) fn by(deadline: tokio::time::Instant) -> Self {
+    pub fn by(deadline: tokio::time::Instant) -> Self {
         Self {
             deadline: Some(deadline),
             ..Self::default()
         }
     }
 
-    pub(in crate::gameplay_transport) fn take_pending(&self) -> Option<Box<UnpublishedJoin>> {
+    pub fn take_pending(&self) -> Option<Box<UnpublishedJoin>> {
         (!self.published.load(std::sync::atomic::Ordering::Relaxed))
             .then(|| self.pending.lock().ok()?.take())
             .flatten()
     }
-    pub(in crate::gameplay_transport) fn published(&self) -> bool {
+    pub fn published(&self) -> bool {
         self.published.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
-pub(super) fn join_deadline() -> Option<tokio::time::Instant> {
+pub(crate) fn join_deadline() -> Option<tokio::time::Instant> {
     JOIN_RECOVERY.try_with(|join| join.deadline).ok().flatten()
 }
 
-pub(super) fn retain_fresh_selection(selected: SelectedCapabilities) {
+pub(crate) fn retain_fresh_selection(selected: SelectedCapabilities) {
     let _ = JOIN_RECOVERY.try_with(|join| {
         if let Ok(mut selection) = join.fresh_selection.lock() {
             *selection = Some(selected);
@@ -99,17 +103,14 @@ pub(super) fn retain_fresh_selection(selected: SelectedCapabilities) {
     });
 }
 
-pub(in crate::gameplay_transport) fn fresh_selection() -> Option<SelectedCapabilities> {
+pub fn fresh_selection() -> Option<SelectedCapabilities> {
     JOIN_RECOVERY
         .try_with(|join| *join.fresh_selection.lock().ok()?)
         .ok()
         .flatten()
 }
 
-pub(in crate::gameplay_transport) fn retain_join(
-    source: AdmittedSession,
-    action: JoinAction,
-) -> bool {
+pub fn retain_join(source: AdmittedSession, action: JoinAction) -> bool {
     JOIN_RECOVERY
         .try_with(|join| {
             let Ok(mut pending) = join.pending.lock() else {
@@ -126,7 +127,7 @@ pub(in crate::gameplay_transport) fn retain_join(
         .unwrap_or(false)
 }
 
-pub(in crate::gameplay_transport) fn clear_join() {
+pub fn clear_join() {
     let _ = JOIN_RECOVERY.try_with(|join| {
         if let Ok(mut pending) = join.pending.lock() {
             *pending = None;
@@ -134,14 +135,14 @@ pub(in crate::gameplay_transport) fn clear_join() {
     });
 }
 
-pub(in crate::gameplay_transport) fn retain_committed_session(source: AdmittedSession) {
+pub fn retain_committed_session(source: AdmittedSession) {
     update_pending(|join| {
         join.source = source;
         join.committed = true;
     });
 }
 
-pub(super) fn committed_join() -> Option<AdmittedSession> {
+pub(crate) fn committed_join() -> Option<AdmittedSession> {
     JOIN_RECOVERY
         .try_with(|join| {
             let pending = join.pending.lock().ok()?;
@@ -159,7 +160,7 @@ pub(super) fn committed_join() -> Option<AdmittedSession> {
         .flatten()
 }
 
-pub(in crate::gameplay_transport) fn retain_channel_entry_started() {
+pub fn retain_channel_entry_started() {
     update_pending(|join| {
         if let JoinAction::Fresh {
             channel_entry_started,
@@ -171,9 +172,7 @@ pub(in crate::gameplay_transport) fn retain_channel_entry_started() {
     });
 }
 
-pub(in crate::gameplay_transport) fn retain_resume_operation(
-    operation: &CompleteReconnectDurabilityOperationV1,
-) {
+pub fn retain_resume_operation(operation: &CompleteReconnectDurabilityOperationV1) {
     update_pending(|join| {
         if let JoinAction::Resume {
             operation: pending, ..
@@ -194,7 +193,7 @@ fn update_pending(f: impl FnOnce(&mut UnpublishedJoin)) {
     });
 }
 
-pub(in crate::gameplay_transport) fn retain_house_join(
+pub fn retain_house_join(
     source: AdmittedSession,
     request: &HouseTransferRequest,
     placement: &HouseActorState,
@@ -209,7 +208,7 @@ pub(in crate::gameplay_transport) fn retain_house_join(
     });
 }
 
-pub(in crate::gameplay_transport) fn retain_house_stage(stage: HouseJoinStage) {
+pub fn retain_house_stage(stage: HouseJoinStage) {
     update_pending(|join| {
         if let Some(house) = join.house.as_mut() {
             house.stage = stage;
@@ -217,7 +216,7 @@ pub(in crate::gameplay_transport) fn retain_house_stage(stage: HouseJoinStage) {
     });
 }
 
-pub(super) fn join_published() {
+pub fn join_published() {
     let _ = JOIN_RECOVERY.try_with(|join| {
         join.published
             .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -227,7 +226,7 @@ pub(super) fn join_published() {
     });
 }
 
-pub(in crate::gameplay_transport) fn retain_join_name(
+pub fn retain_join_name(
     actor: ExactActorRef,
     name: oteryn_protocol_oteryn::entity_names::EntityDisplayName,
 ) {
@@ -238,7 +237,7 @@ pub(in crate::gameplay_transport) fn retain_join_name(
     });
 }
 
-pub(in crate::gameplay_transport) fn join_name(
+pub fn join_name(
     actor: ExactActorRef,
 ) -> Option<oteryn_protocol_oteryn::entity_names::EntityDisplayName> {
     JOIN_RECOVERY
@@ -253,14 +252,14 @@ pub(in crate::gameplay_transport) fn join_name(
         .flatten()
 }
 
-pub(in crate::gameplay_transport) fn require_join_recovery() {
+pub fn require_join_recovery() {
     let _ = JOIN_RECOVERY.try_with(|join| {
         join.failed
             .store(true, std::sync::atomic::Ordering::Relaxed)
     });
 }
 
-pub(super) fn join_requires_recovery() -> bool {
+pub(crate) fn join_requires_recovery() -> bool {
     JOIN_RECOVERY
         .try_with(|join| join.failed.load(std::sync::atomic::Ordering::Relaxed))
         .unwrap_or(false)
