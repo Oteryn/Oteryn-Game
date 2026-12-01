@@ -34,6 +34,7 @@
       ],
       "clear_topic_on_refusal": true,
       "sources": [
+        "https://www.tibia.com/news/?subtopic=newsarchive&id=9004",
         "https://tibiawiki.com.br/wiki/Emael",
         "https://www.tibialife.com.br/wu26-teaser-03-the-challenger/"
       ]
@@ -70,6 +71,7 @@
       ],
       "clear_topic_on_refusal": true,
       "sources": [
+        "https://www.tibia.com/news/?subtopic=newsarchive&id=9004",
         "https://tibiawiki.com.br/wiki/Emael",
         "https://www.tibialife.com.br/wu26-teaser-03-the-challenger/"
       ]
