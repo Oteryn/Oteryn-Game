@@ -3317,7 +3317,7 @@ pub(super) async fn journeys(
     shop_journey(&mut client, world, &metadata.npcs, clients).await?;
     client_hotkey_equip::hotkey_equip(&mut client).await?;
     client_item_forge::item_forge(&mut client).await?;
-    client_store::store(&mut client).await?;
+    client_store::store(&mut client, clients.url, true).await?;
     let after = destination(
         world,
         tile(client.world_spatial().actor_position)?,

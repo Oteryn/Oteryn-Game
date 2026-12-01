@@ -244,7 +244,10 @@ pub(super) async fn dev_client<'a>(
     client_depot_search::depot_search(&mut dev_client).await?;
     client_hotkey_equip::hotkey_equip(&mut dev_client).await?;
     client_item_forge::item_forge(&mut dev_client).await?;
-    client_store::store(&mut dev_client).await?;
+    // The in-process seam has no Platform Store owner.
+    if clients.runtime.is_none() {
+        client_store::store(&mut dev_client, clients.url, false).await?;
+    }
     client_hunt::hunt(&mut dev_client).await?;
     client_death::death(&mut dev_client, clients).await?;
     let before = dev_client.world_spatial().actor_position;
