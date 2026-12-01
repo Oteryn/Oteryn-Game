@@ -70,10 +70,37 @@ fn minimap_mark_click_walks_to_the_last_drawn_overlapping_mark()
 }
 
 #[test]
-fn minimap_mark_click_uses_the_tile_projection_outside_the_icon()
+fn minimap_mark_click_passes_through_a_transparent_top_mark()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut play = zoomed_minimap_with_marks()?;
-    assert!(play.minimap_click(66., 49.5));
+    // The red icon starts at (61, 48) and the green icon starts at (62, 48).
+    assert!(play.minimap_click(62.5, 48.5));
+    assert_eq!(
+        play.inputs.pop_front(),
+        Some(Input::TargetWalk(ActorPosition {
+            x: 101,
+            y: 200,
+            floor: 7
+        }))
+    );
+    Ok(())
+}
+
+#[test]
+fn minimap_mark_click_uses_the_tile_projection_on_an_empty_pixel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut play = zoomed_minimap_with_marks()?;
+    // Adjacent opaque and transparent pixels in the same projected map cell.
+    assert!(play.minimap_click(64.5, 48.5));
+    assert_eq!(
+        play.inputs.pop_front(),
+        Some(Input::TargetWalk(ActorPosition {
+            x: 102,
+            y: 200,
+            floor: 7
+        }))
+    );
+    assert!(play.minimap_click(65.5, 48.5));
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {

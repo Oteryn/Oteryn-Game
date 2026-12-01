@@ -77,8 +77,12 @@ impl Minimap {
     pub(in crate::play) fn marker_at_pixel(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
         self.projected_markers()
             .rev()
-            .find(|&(_, [left, top])| {
-                (left..left + ICON_PX).contains(&x) && (top..top + ICON_PX).contains(&y)
+            .find(|&(marker, [left, top])| {
+                (left..left + ICON_PX).contains(&x)
+                    && (top..top + ICON_PX).contains(&y)
+                    && Marker::ICONS[usize::from(marker.color)]
+                        .pixels()
+                        .any(|(dx, dy)| (left + dx as i32, top + dy as i32) == (x, y))
             })
             .map(|(marker, _)| (marker.x, marker.y, marker.floor))
     }
