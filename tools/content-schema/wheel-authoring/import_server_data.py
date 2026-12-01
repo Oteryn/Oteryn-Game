@@ -59,6 +59,33 @@ def extend_supreme_pool(gems):
         gems['vocations'][row['vocation']]['supreme_mods'].append(identifier)
 
 
+def apply_winter_wheel(wheel):
+    # November 30 planner, SkillwheelPlanner.getSkillParameters(), all five vocations:
+    # https://tibiawatch.com/wheel-planner-winter/r/20261130133334869/skillgrid.js
+    # Public facts only. State-slot indices are one-based; saved investments keep their indices.
+    for family in wheel['vocations'].values():
+        slots = family['slots']
+        for mastery, leech in [(9, 3), (17, 18), (20, 19), (28, 34)]:
+            old = slots[mastery - 1]['conviction']
+            if old['key'] not in ('life_leech', 'mana_leech'):
+                raise ValueError(f'WINTER_WHEEL_LEECH:{mastery}')
+            slots[leech - 1]['conviction'] = old
+            slots[mastery - 1]['conviction'] = {
+                **old, 'key': 'revelation_mastery', 'name': 'Revelation Mastery',
+                'category': 'revelation_mastery', 'source_info_id': 46, 'native_value': 125,
+                'unit': 'flat', 'reference_description': 'Adds 125 points towards the Revelation perk of this domain.',
+                'icon': icon('conviction', 46),
+            }
+        for slot in slots:
+            conviction = slot['conviction']
+            if conviction['category'] == 'vessel_resonance':
+                conviction.update(name='Gem Vessel', source_info_id=37, icon=icon('conviction', 37),
+                                  reference_description='Opens a gem slot and adds 1 damage and healing.')
+        for domain, nodes in family['resonance_slots'].items():
+            family['resonance_slots'][domain] = [node for node in nodes
+                                                  if slots[node - 1]['conviction']['category'] == 'vessel_resonance']
+
+
 def exports():
     source = ROOT / 'samples/wheel-candidate.json'
     data = read(source)
@@ -81,6 +108,7 @@ def exports():
                 for v in data['vocations']}
     if restored != data['vocations'] or gems['data']['catalogue'] != data['gems']:
         raise ValueError('SERVER_IMPORT_PROJECTION')
+    apply_winter_wheel(wheel['data'])
     extend_supreme_pool(gems['data'])
     result = {'wheel.json': encoded(wheel), 'gems.json': encoded(gems)}
     manifest = {'schema': 'OTERYN_WHEEL_GEM_DATA_MANIFEST/v1', **header,

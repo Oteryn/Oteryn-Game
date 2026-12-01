@@ -406,17 +406,13 @@ mod tests {
     }
 
     #[test]
-    fn every_vocation_has_twelve_gem_vessel_nodes() -> Result<(), Box<dyn std::error::Error>> {
+    fn every_vocation_has_eight_gem_vessel_nodes() -> Result<(), Box<dyn std::error::Error>> {
         let ruleset = crate::wheel_gem_data::WheelGemData::embedded()?.wheel_ruleset()?;
         for vocation in ["knight", "paladin", "sorcerer", "druid", "monk"] {
             let nodes = node_slots(&ruleset, vocation);
-            assert_eq!(nodes.len(), GEM_VESSEL_SLOTS, "{vocation}");
+            assert_eq!(nodes, [5, 7, 10, 15, 22, 27, 30, 32], "{vocation}");
             assert!(nodes.windows(2).all(|pair| pair[0] < pair[1]));
         }
-        assert_eq!(
-            node_slots(&ruleset, "knight"),
-            [3, 5, 7, 10, 15, 18, 19, 22, 27, 30, 32, 34]
-        );
         Ok(())
     }
 

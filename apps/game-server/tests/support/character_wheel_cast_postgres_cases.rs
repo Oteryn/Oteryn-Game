@@ -537,23 +537,16 @@ fn current_cast_reads_grade_iv_and_socketed_mastery_in_the_same_transaction() ->
         for phase in 0..2_u8 {
             let mut points = [0; WHEEL_SLOTS];
             let vessels = if phase == 0 {
-                for domain in [
-                    WheelDomain::Green,
-                    WheelDomain::Red,
-                    WheelDomain::Blue,
-                    WheelDomain::Purple,
+                // Leave each Mastery slice at 74/75, with 249 spent in each domain.
+                for [center, other, mastery, outer] in [
+                    [15, 14, 9, 8],
+                    [16, 10, 17, 4],
+                    [21, 27, 20, 26],
+                    [22, 23, 28, 24],
                 ] {
-                    let mut remaining = 249;
-                    for capacity in [50, 75, 100, 150, 200] {
-                        for (index, slot) in rules.slots().iter().enumerate() {
-                            if slot.domain == domain && slot.capacity == capacity {
-                                let assigned = remaining.min(capacity);
-                                points[index] = assigned;
-                                remaining -= assigned;
-                            }
-                        }
+                    for (slot, amount) in [(center, 50), (other, 75), (mastery, 74), (outer, 50)] {
+                        points[slot - 1] = amount;
                     }
-                    assert_eq!(remaining, 0);
                 }
                 None
             } else {
@@ -581,7 +574,8 @@ fn current_cast_reads_grade_iv_and_socketed_mastery_in_the_same_transaction() ->
                         ruleset_revision: data.revision().into(),
                     },
                 );
-                // Slot 2 is the first Greater Gem Vessel; the full green slice opens it.
+                // The two green vessels and the purple centre open the first Greater vessel.
+                points[21] = 50;
                 let mut vessels = oteryn_gameplay_progression::atelier::vessels::NO_GEM_VESSELS;
                 vessels[2] = Some(id(105));
                 Some(crate::durability::character_wheel::WheelVesselIntent::Slots(vessels))

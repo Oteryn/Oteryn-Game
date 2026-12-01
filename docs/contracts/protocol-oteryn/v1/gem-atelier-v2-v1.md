@@ -1,7 +1,8 @@
 # Gem Atelier v2
 
-Winter Update 2026 (test server 15.33) removes the gem domain and Vessel Resonance. Each
-vocation's Wheel has twelve Gem Vessel nodes, the former Vessel Resonance nodes. Every fully
+Winter Update 2026 removes gem domains and Vessel Resonance. Each vocation has eight Gem
+Vessel nodes and one Revelation Mastery node per domain. Filling a Mastery node adds 125
+points towards its domain's Revelation without spending or refunding any points. Every fully
 allocated node opens the next Gem Vessel slot and grants flat damage and healing. A gem fits
 any open slot of its own quality.
 
