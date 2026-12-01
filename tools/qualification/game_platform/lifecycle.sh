@@ -15,7 +15,7 @@ game_platform_retain_test_logs() {
     value="$(sha256sum "$NODE_BOOT_SPELL_MANIFEST")"
     evidence_args+=(--evidence "${value%% *}")
   fi
-  for log in portal-harness.log identity-build.log identity.log native_ticket_and_gateway_fail_closed.log native_device_rotation_replay.log native_ticket_gateway_admits.log; do
+  for log in portal-harness.log identity-build.log identity.log native_ticket_and_gateway_fail_closed.log native_device_rotation_replay.log native_ticket_gateway_admits.log native-entry-build.log game_platform_native_entry.log; do
     [[ -f "$WORK/$log" ]] || continue
     python3 "$GAME_SOURCE/tools/qualification/game_platform/redact.py" \
       "$WORK/$log" "$NODE_BOOT_FAILURE_LOG_DIR/$log" "${evidence_args[@]}" || return 1
@@ -110,6 +110,8 @@ game_platform_start() {
   local -a reference_accounts=()
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == native_reference && "$NODE_BOOT_WORLD" == 1 ]]; then
     reference_accounts=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID")
+  elif [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform ]]; then
+    reference_accounts=("$PACKET_ACCOUNT_ID")
   fi
   python3 "$GAME_SOURCE/tools/qualification/game_platform/prepare.py" "$WORK" "$ACCOUNT_ID" "$SECOND_ACCOUNT_ID" \
     "$WORLD_ID" "$CHANNEL_ID" "$FRESH_PUBLIC_HEX" "$RECOVERY_PUBLIC_HEX" "$FRESH_KEY_ID" "$RECOVERY_KEY_ID" "${reference_accounts[@]}" \
@@ -171,6 +173,97 @@ FROM web_rate_limits
 WHERE limiter_name = 'identity-login-source';
 SQL
 }
+game_platform_native_fail() {
+  printf 'GAME_PLATFORM_EVIDENCE flow=native_entry step=%s result=FAIL cause=%s root=%s\n' "$1" "$2" "$3"
+  game_platform_fail game_platform_native_entry "$2"
+}
+game_platform_native_check() {
+  [[ "$2" == "$3" ]] || game_platform_native_fail "$1" "$4" "$5"
+  printf 'GAME_PLATFORM_EVIDENCE flow=native_entry step=%s result=PASS cause=none root=none\n' "$1"
+}
+game_platform_native_platform_sql() {
+  timeout --kill-after=1s 5s docker exec -i "$GP_PG_CONTAINER" \
+    psql -X -v ON_ERROR_STOP=1 -qAt -U game_platform_admin -d "$1"
+}
+game_platform_native_entry() {
+  local database character projected deadline code=0 observed
+  # A already has an empty LCFA snapshot and B has a disconnected session.
+  local account="$PACKET_ACCOUNT_ID" operation="${INTENT_OPERATIONS[2]}"
+  local flow=game_platform_native_entry
+  database="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")" \
+    || game_platform_native_fail readiness platform_database_missing platform
+  python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+    "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "${INTENT_NAMES[2]}" \
+    || game_platform_native_fail bootstrap intent_issue_failed platform
+  ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" \
+    || game_platform_native_fail bootstrap operator_refused game
+  character="$(psql_admin oteryn_node_boot <<SQL
+SELECT character_id FROM game_character_operation_receipts
+WHERE operation_id='$operation' AND account_id='$account';
+SQL
+)" || game_platform_native_fail bootstrap receipt_query_failed game
+  [[ "$character" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] \
+    || game_platform_native_fail bootstrap owner_binding_missing game
+  printf 'GAME_PLATFORM_EVIDENCE flow=native_entry step=bootstrap result=PASS cause=none root=none\n'
+
+  game_platform_wait_for_login_window \
+    || game_platform_native_fail readiness login_rate_window_wait_failed platform
+  deadline=$((SECONDS + 30))
+  while true; do
+    projected="$(game_platform_native_platform_sql "$database" <<SQL
+SELECT count(*) FROM account_characters WHERE account_id='$account'
+AND character_id='$character' AND world_id='$WORLD_ID' AND availability='AVAILABLE';
+SQL
+)" || game_platform_native_fail readiness projection_query_failed platform
+    [[ "$projected" != 1 ]] || break
+    (( SECONDS < deadline )) || game_platform_native_fail readiness character_projection_timeout platform
+    sleep 0.2
+  done
+  game_platform_native_check readiness "$projected" 1 character_projection_missing platform
+
+  GAME_PLATFORM_WORK="$WORK" GAME_PLATFORM_CHARACTER_ID="$character" \
+    GAME_PLATFORM_SNAPSHOT_GAME_CONTAINER="$PG_CONTAINER" GAME_PLATFORM_SNAPSHOT_PLATFORM_CONTAINER="$GP_PG_CONTAINER" \
+    GAME_PLATFORM_SNAPSHOT_ACCOUNT="$account" \
+    GAME_PLATFORM_GAMEPLAY_CERT="$WP5_PKI/gameplay.crt" LOCALAPPDATA="$WORK/native-entry" \
+    XDG_CONFIG_HOME="$WORK/native-entry" \
+    timeout --kill-after=1s 150s cargo run --locked -p oteryn-client --example game_platform_native_entry \
+    > "$WORK/$flow.log" 2>&1 || code=$?
+  sed -nE \
+    -e '/^GAME_PLATFORM_EVIDENCE flow=native_entry step=[a-z_]+ result=(PASS|FAIL) cause=[a-z_]+ root=[a-z_]+$/p' \
+    -e '/^GAME_PLATFORM_EVIDENCE flow=native_entry step=inventory_currency result=PASS cause=none root=none checkpoint=(first_admission|relogin)$/p' \
+    -e '/^GAME_PLATFORM_EVIDENCE flow=native_entry step=inventory_currency result=FAIL cause=(assertion|snapshot_failed) root=(first_admission|relogin)\/inventory-currency-(drift|snapshot)$/p' \
+    -e '/^GAME_PLATFORM_EVIDENCE flow=native_entry step=inventory_currency_diff result=FAIL cause=assertion root=relogin\/inventory-currency-drift detail=\{.*\}$/p' "$WORK/$flow.log"
+  if (( code != 0 )); then
+    local cause=native_driver_exit
+    [[ "$code" != 124 && "$code" != 137 ]] || cause=native_driver_timeout
+    game_platform_native_fail driver "$cause" harness
+  fi
+
+  # Independent readbacks bind both fresh tickets and their Gateway attempts to
+  # the seeded account. Never read or print a ticket, response body or grant.
+  observed="$(game_platform_native_platform_sql "$database" <<SQL
+SELECT count(*) FROM game_login_tickets WHERE account_id='$account'
+AND audience='oteryn-native-game-gateway' AND used_at IS NOT NULL;
+SQL
+)" || game_platform_native_fail ticket ticket_query_failed platform
+  game_platform_native_check ticket "$observed" 2 expected_two_consumed_tickets platform
+  observed="$(game_platform_native_platform_sql "$database" <<SQL
+SELECT count(*) FROM native_admissions a JOIN game_login_tickets t USING (ticket_hash)
+WHERE a.account_id='$account' AND t.account_id=a.account_id
+AND t.attempt_ref=a.attempt_ref AND t.used_at IS NOT NULL;
+SQL
+)" || game_platform_native_fail gateway gateway_query_failed platform
+  game_platform_native_check gateway "$observed" 2 expected_two_bound_gateway_attempts platform
+  observed="$(psql_admin oteryn_node_boot <<SQL
+SELECT count(DISTINCT game_session_id) FROM game_durability_fresh_admission_receipts
+WHERE account_id='$account' AND character_id='$character' AND world_id='$WORLD_ID'
+AND channel_id='$CHANNEL_ID' AND connection_generation=1;
+SQL
+)" || game_platform_native_fail game_receipts admission_receipt_query_failed game
+  game_platform_native_check game_receipts "$observed" 2 expected_two_fresh_game_sessions game
+  kill -0 "$NODE_PID" 2>/dev/null \
+    || game_platform_native_fail node_alive node_exited_during_native_entry game
+}
 game_platform_identity() {
   result=NODE_BOOT_IDENTITY_ONLY
   ACTIVE_STAGE=web_identity
@@ -178,6 +271,9 @@ game_platform_identity() {
   cargo test --locked -p oteryn-security-auth-tests --test web_identity_pkce_isolation \
     --test native_ticket_and_gateway_fail_closed --test native_device_rotation_replay --no-run \
     > "$WORK/identity-build.log" 2>&1 || game_platform_fail web_identity driver_build_failed
+  cargo build --locked -p oteryn-client --example game_platform_native_entry \
+    > "$WORK/native-entry-build.log" 2>&1 \
+    || game_platform_native_fail build native_driver_build_failed harness
   stage operator_setup -- operator_setup
   [[ ${STATUS[operator_setup]} == PASS ]] || game_platform_fail game operator_setup_failed
   local boot_started=$SECONDS
@@ -244,6 +340,8 @@ game_platform_identity() {
   kill -0 "$NODE_PID" 2>/dev/null || game_platform_fail game node_exited_during_admission
   grep -Fx 'NODE_BOOT_EVIDENCE flow=native_ticket_gateway result=pass game_admissions=1 identity_character_scope=exact' "$WORK/native_ticket_gateway_admits.log" \
     || game_platform_fail native_ticket_gateway_admits evidence_missing
+  ACTIVE_STAGE=game_platform_native_entry
+  game_platform_native_entry
   stage graceful_shutdown node_assigned_ready -- graceful_shutdown
   [[ ${STATUS[graceful_shutdown]} == PASS ]] || game_platform_fail game shutdown_failed
   printf 'GAME_PLATFORM_RESULT=PASS\n' > "$GAME_PLATFORM_RESULT_FILE"

@@ -89,9 +89,40 @@ for the actual Game projection and fresh ready report, requests a new OAuth
 ticket and real Gateway grant, and uses shipping session-tcp for TLS admission.
 Independent psql reads require exactly one Platform admission and one Game
 receipt, bound to the expected account/Character/World/Channel. The wire join
-session must equal that receipt. PASS additionally requires clean node shutdown.
+session must equal that receipt. PASS additionally requires the native UI-LOGIN journey below and clean node shutdown.
 No admission, Character, runtime report or projection row is inserted by this
 positive driver. No migration or protocol-oteryn wire change is used.
+
+After the lower-level admission, `game_platform_native_entry` bootstraps account
+C's Character through the existing Platform intent and Game control socket.
+It waits for the owner projection. Account C is seeded specifically for this
+journey, independent of account A's empty snapshot and account B's disconnected
+session. The headless `oteryn-client` example runs the window's
+`Reentry` and play task. A private browser adapter submits the real password
+and consent forms and follows the client's generated loopback callback. Native
+entry owns PKCE exchange, owner selection, ticket issue, Gateway, TLS and world
+admission. The driver requires one accepted step with the exact spatial delta,
+an accepted logout, a second fresh sign-in and the same position in the second
+join, followed by clean logout. Independent SQL readbacks require two consumed
+tickets, two account-bound Gateway attempts and two distinct Game admission
+receipts for the exact Character, World and Channel.
+
+Immediately after each admission the snapshot helper reads durable item IDs,
+definition and quantity, and their equipment, container, depot or inbox
+locations. It also reads physical gold, Game bank and gameplay balances,
+and the Platform wallet's available and reserved coins. The Game query is
+read-consistent and both database connections are read-only. Relog must have
+an empty diff. On drift, the evidence attributes the assertion to
+`relogin/inventory-currency-drift` and prints the before and after entries.
+Later journeys can compare the same snapshots against an exact expected delta.
+
+The native stages emit `GAME_PLATFORM_EVIDENCE flow=native_entry step=…` with
+`result=PASS|FAIL cause=… root=…`. The existing pin lacks the public
+`GET /v1/client/directory` handler required before the native picker and ticket
+request. With this pin the native journey is expected to fail at entry after the
+browser callback if it reaches that boundary. The Platform route must serve
+`client-directory-v1` from real World and Channel membership before the lane
+can qualify UI-LOGIN. The lower-level admission proof still runs first.
 
 Accept JSON/English remains explicit. Native routes are still mounted inside
 web/src/lib.rs:495-500 security_headers; surface.rs:244-268 renders 400 envelopes

@@ -7,6 +7,35 @@ import unittest
 
 
 class ResultPrecedence(unittest.TestCase):
+    def test_native_receipt_count_requires_both_fresh_sessions(self):
+        lifecycle = Path(__file__).with_name("lifecycle.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            result = Path(directory) / "result"
+            for count in ("1", "3", "2"):
+                with self.subTest(count=count):
+                    completed = subprocess.run(
+                        ["bash", "-c",
+                         'source "$1"; game_platform_native_check game_receipts "$2" 2 '
+                         'expected_two_fresh_game_sessions game',
+                         "bash", str(lifecycle), count],
+                        env={**os.environ, "GAME_PLATFORM_RESULT_FILE": str(result)},
+                        capture_output=True, text=True, check=False,
+                    )
+                    passed = count == "2"
+                    self.assertEqual(completed.returncode, 0 if passed else 1)
+                    self.assertEqual(
+                        completed.stdout,
+                        "GAME_PLATFORM_EVIDENCE flow=native_entry step=game_receipts "
+                        + ("result=PASS cause=none root=none\n" if passed else
+                           "result=FAIL cause=expected_two_fresh_game_sessions root=game\n"),
+                    )
+                    if not passed:
+                        self.assertEqual(
+                            result.read_text(),
+                            "GAME_PLATFORM_RESULT=FAIL flow=game_platform_native_entry "
+                            "reason=expected_two_fresh_game_sessions\n",
+                        )
+
     def test_failure_overrides_every_prior_outcome(self):
         lifecycle = Path(__file__).with_name("lifecycle.sh")
         for reason in ("node_exited_during_native", "journey_assertion_failed", "blocker_result_missing"):

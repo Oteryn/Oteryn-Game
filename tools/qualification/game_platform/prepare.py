@@ -35,7 +35,8 @@ def main():
         {"accountId": account_b, "email": f"gpe2e-b-{suffix}@example.invalid", "password": secrets.token_urlsafe(48)},
     ]
     extra_accounts = sys.argv[10:]
-    if len(extra_accounts) not in (0, 2):
+    expected = (1,) if os.environ.get("NODE_BOOT_LIFECYCLE") == "game_platform" else (0, 2)
+    if len(extra_accounts) not in expected:
         raise ValueError("reference_accounts_missing")
     for label, account in zip(("c", "d"), extra_accounts):
         accounts.append({"accountId": account, "email": f"gpe2e-{label}-{suffix}@example.invalid", "password": secrets.token_urlsafe(48)})
