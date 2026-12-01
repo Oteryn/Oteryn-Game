@@ -79,6 +79,8 @@ pub struct LoopMove {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopMoveResult {
     Committed,
+    /// Temporary contention before any durable commit.
+    Busy,
     /// Nothing was written.
     Refused(LoopMoveRefusal),
     /// The Ground cell of a drop or a pickup is out of the actor's reach; nothing was written.
@@ -543,6 +545,9 @@ async fn loop_move<A: FreshAdmissionAuthority>(
     {
         LoopMoveResult::Committed => moved(authority, actor, command, view).await,
         LoopMoveResult::TooFar => ItemMoveStep::Result(ItemMoveOutcome::TooFar, Vec::new()),
+        // Command 9 already has a refresh-and-retry result for an attempt
+        // that could not obtain current proof. Keep its negotiated wire shape.
+        LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new()),
         LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
         LoopMoveResult::Retry => ItemMoveStep::Retry,
         LoopMoveResult::Refused(refusal) => refused(

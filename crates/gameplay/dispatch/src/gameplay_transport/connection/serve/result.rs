@@ -15,6 +15,36 @@ fn detailed(session: &ServeState, mut payload: Vec<u8>, detail: Option<RefusalDe
     payload
 }
 
+fn step_result(
+    session: &ServeState,
+    disposition: StepDisposition,
+    wait_ms: u32,
+) -> (CommandStatus, Vec<u8>) {
+    (
+        if matches!(
+            disposition,
+            StepDisposition::Rejected | StepDisposition::TooEarly
+        ) {
+            CommandStatus::Rejected
+        } else {
+            CommandStatus::Accepted
+        },
+        detailed(
+            session,
+            encode_step_outcome(
+                session.selected_capabilities.as_slice(),
+                disposition,
+                if session.step_wait_receipts {
+                    wait_ms
+                } else {
+                    0
+                },
+            ),
+            RefusalDetail::of_step(disposition),
+        ),
+    )
+}
+
 pub(super) fn encode(
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -62,29 +92,13 @@ pub(super) fn encode(
         Dispatch::Appearance(None) => {
             return Err(ServeEnd::Disconnected);
         }
-        Dispatch::Step(outcome, step_wait_ms) => (
-            if matches!(
-                outcome.disposition,
-                StepDisposition::Rejected | StepDisposition::TooEarly
-            ) {
-                CommandStatus::Rejected
-            } else {
-                CommandStatus::Accepted
-            },
-            detailed(
-                session,
-                encode_step_outcome(
-                    session.selected_capabilities.as_slice(),
-                    outcome.disposition,
-                    if session.step_wait_receipts {
-                        *step_wait_ms
-                    } else {
-                        0
-                    },
-                ),
-                RefusalDetail::of_step(outcome.disposition),
-            ),
-        ),
+        Dispatch::Step(outcome, step_wait_ms) => {
+            step_result(session, outcome.disposition, *step_wait_ms)
+        }
+        // A STEP denied before movement still carries its negotiated wire result.
+        Dispatch::Unregistered if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+            step_result(session, StepDisposition::Rejected, 0)
+        }
         Dispatch::Use(outcome)
             if command.command_type
                 == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE =>
@@ -342,15 +356,6 @@ pub(super) fn encode(
         Dispatch::Guild(payload) | Dispatch::Highscores(HighscoresReply::Result(payload)) => {
             (CommandStatus::Accepted, std::mem::take(payload))
         }
-        // An unavailable input permit can refuse a core STEP before it reaches movement.
-        Dispatch::Unregistered if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => (
-            CommandStatus::Rejected,
-            encode_step_outcome(
-                session.selected_capabilities.as_slice(),
-                StepDisposition::Rejected,
-                0,
-            ),
-        ),
         Dispatch::Unregistered
             if command.command_type
                 == oteryn_protocol_oteryn::appearance::COMMAND_TYPE_APPEARANCE_CHANGE

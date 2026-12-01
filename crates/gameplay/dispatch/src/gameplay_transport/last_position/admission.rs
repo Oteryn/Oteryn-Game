@@ -158,22 +158,19 @@ fn first_entry_input(
     }
 }
 
-/// §3.3 "it replaces `entry_start` as the input to `initialize_position`", in one Channel-owner
-/// step: the actor's position is initialized and, before the caller releases the lock and any
-/// owner reads it, moved to the cell `input` selects (`admissible` and free, or by the NPC-0 §6.1
-/// fallback, else `entry_start`). An initialization that had already completed (`Reconciled`)
-/// moves nothing. An error leaves the actor not playable.
+/// Resolve the saved cell and its radius fallback within the first-entry owner
+/// step. The pinned start is the final fallback if it is available for entry.
 pub(super) fn initialize_first_entry_at(
     runtime: &mut ChannelRuntimeV1,
     actor: ExactActorRef,
     session: GameSessionId,
     input: FirstEntryInput,
+    entry_start_allowed: bool,
     admissible: impl Fn(MovementLocalPosition) -> bool,
 ) -> Result<FirstEntryPosition, CarrierError> {
-    match (runtime.initialize_first_entry_position(actor)?, input) {
-        (FirstEntryPosition::Initialized(_), FirstEntryInput::Recorded(cell)) => runtime
-            .place_admitted_respawn(actor, session, cell, admissible)
-            .map(FirstEntryPosition::Initialized),
-        (initialized, _) => Ok(initialized),
-    }
+    let recorded = match input {
+        FirstEntryInput::EntryStart => None,
+        FirstEntryInput::Recorded(cell) => cell,
+    };
+    runtime.initialize_admitted_player_position(actor, session, recorded, entry_start_allowed, admissible)
 }

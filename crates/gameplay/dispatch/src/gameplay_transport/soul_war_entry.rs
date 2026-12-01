@@ -20,30 +20,7 @@ impl From<ActivityRefusal> for SoulWarCatalogueError {
     }
 }
 
-pub(super) fn is_soul_war(key: &str) -> Option<&'static str> {
-    Some(match key {
-        "oteryn:boss.goshnar_s_greed" | "oteryn:creature.goshnar_s_greed" => {
-            "oteryn:boss.goshnar_s_greed"
-        }
-        "oteryn:boss.goshnar_s_malice" | "oteryn:creature.goshnar_s_malice" => {
-            "oteryn:boss.goshnar_s_malice"
-        }
-        "oteryn:boss.goshnar_s_spite" | "oteryn:creature.goshnar_s_spite" => {
-            "oteryn:boss.goshnar_s_spite"
-        }
-        "oteryn:boss.goshnar_s_hatred" | "oteryn:creature.goshnar_s_hatred" => {
-            "oteryn:boss.goshnar_s_hatred"
-        }
-        "oteryn:boss.goshnar_s_cruelty" | "oteryn:creature.goshnar_s_cruelty" => {
-            "oteryn:boss.goshnar_s_cruelty"
-        }
-        "oteryn:boss.goshnar_s_megalomania"
-        | "oteryn:creature.goshnar_s_megalomania_purple"
-        | "oteryn:creature.goshnar_s_megalomania_blue"
-        | "oteryn:creature.goshnar_s_megalomania_green" => "oteryn:boss.goshnar_s_megalomania",
-        _ => return None,
-    })
-}
+pub(super) use oteryn_protocol_oteryn::boss_encounter::soul_war_room_key as is_soul_war;
 fn source(key: &str) -> Option<Room> {
     Some(match is_soul_war(key)? {
         "oteryn:boss.goshnar_s_greed" => Room::GoshnarsGreed,
