@@ -48,7 +48,7 @@ EXPECTED_MERGE_GATE_LANES_JOB_SHA256 = "3f488a4e42d3c3c61186ec6a7d38ea5528b43b85
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "1a1f98f8f2df7b981fa6a85f0f4bf3ac218247121ab330bf5348a703ce0b1e0d"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "b3423b858c7cad5c2814cef0708819f41c4b5bb328bae5450d202c2e18a92631"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "a9ad26f6924ada1cf1fb10c986c1c7c2a8648f0b"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "01996c95db48b519c752467bb7315a47a74e2f5c"
 EXPECTED_POST_MERGE_RUST_SHA256 = "e14581834f2ceec245d87380e97f446ca3b06524a90b733adf20eca38380902e"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
@@ -646,7 +646,12 @@ def main() -> int:
                 'python3 tools/ci/plan_pg_partitions.py "$plan" "$JOB_INDEX" "$JOB_TOTAL"',
                 'mapfile -t filters < "$RUNNER_TEMP/pg-plan/pg-e2e.filters"',
                 'cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst" ',
-                "if: ${{ !cancelled() && steps.partition.outcome == 'success' }}",
+                "if: steps.affinity.outputs.archive == 'e2e'",
+                "if: ${{ !cancelled() && steps.partition.outcome == 'success' && steps.affinity.outputs.archive != 'e2e' }}",
+                '[[ "$SELECTED_ARCHIVE" =~ ^lib(-[1-6])?$ ]]',
+                'archive="pg-$SELECTED_ARCHIVE"',
+                '(( ${#filters[@]} > 0 ))',
+                '--no-tests=fail --no-fail-fast',
                 'mapfile -t filters < "$RUNNER_TEMP/pg-plan/$archive.filters"',
                 'cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/$archive.tar.zst" ',
             ),
@@ -654,7 +659,7 @@ def main() -> int:
                 "    name: Merge Queue / Dispatch library tests without a database\n",
                 "    needs: [candidate, durability_postgres_build]\n",
                 "    if: needs.candidate.outputs.rust == 'true'\n",
-                "        shard: [1, 2, 3]\n",
+                "        shard: [1, 2, 3, 4, 5, 6]\n",
                 "name: mq-postgres-test-archives-lib-${{ matrix.shard }}",
                 'echo "$ARCHIVE_SHA256  SHA256SUMS" | sha256sum -c -',
                 'sha256sum head-sha workspace "pg-lib-$SHARD.tar.zst" "pg-lib-$SHARD.json" | cmp - SHA256SUMS',

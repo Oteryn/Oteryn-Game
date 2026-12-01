@@ -126,6 +126,21 @@ sys.exit(code)
         self.assertTrue(self.manifest()["completed"])
         self.assertIn('name="current"', (self.result / "junit.xml").read_text())
 
+    def test_every_secondary_dispatch_archive_filters_out_ordinary_tests(self):
+        for kind in ("dispatch", "lib"):
+            for shard in range(1, 7):
+                role = f"{kind}-{shard}"
+                with self.subTest(role=role):
+                    self.env["ARCHIVE"] = role
+                    self.plan()
+                    result = self.invoke("run")
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    args = json.loads((self.root / "calls").read_text())
+                    expected = "package(=crate-a)"
+                    if shard > 1:
+                        expected = f"({expected}) & test(gameplay_transport::monk_save::postgres_tests::)"
+                    self.assertEqual(args[args.index("-E") + 1], expected)
+
     def test_test_failures_complete_but_runner_errors_cannot_reuse_a_stale_report(self):
         for code in (100, 70, -15):
             with self.subTest(code=code):

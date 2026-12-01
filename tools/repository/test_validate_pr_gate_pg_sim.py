@@ -255,7 +255,7 @@ sudo() { echo "sudo $*"; }
                     root = Path(directory)
                     (root / "nextest-bin").mkdir()
                     (root / "nextest-bin/cargo-nextest").touch()
-                    env = dict(os.environ, ARCHIVE=role, OTERYN_DISPATCH_PG_SHARD="9/9",
+                    env = dict(os.environ, ARCHIVE=role, DISPATCH_SHARDS="6", OTERYN_DISPATCH_PG_SHARD="9/9",
                                OTERYN_DISPATCH_TEST_ARCHIVE="stale",
                                RUNNER_TEMP=directory, RUNNER_OS="Linux", RUNNER_ARCH="X64",
                                RUST_SELECTION=json.dumps(dict(mode=mode, packages=["first", "second"])))
@@ -289,13 +289,14 @@ sudo() { echo "sudo $*"; }
         source = textwrap.dedent(step.split('"$RUNNER_TEMP/rust-selection.json" <<\'PY\'\n', 1)[1]
                                  .split("          PY\n", 1)[0])
         dispatch = "oteryn-gameplay-dispatch"
-        old_roles = ["lib-1", "lib-2", "lib-3", "lib-4", "lib-5", "lib-6"]
+        old_roles = ["lib-1", "lib-2", "lib-3"]
         new_roles = ["dispatch-1", "dispatch-2", "dispatch-3", "dispatch-4", "dispatch-5", "dispatch-6"]
         target_path = "crates/gameplay/dispatch/src/ci_unit_archive.rs"
         for support, mode, selected, archives in (
             ("none", "workspace", [], ["all"]),
             ("legacy", "workspace", [], [*old_roles, "bins"]),
             ("legacy", "packages", [dispatch], old_roles),
+            ("old-helper", "workspace", [], ["lib", *new_roles[:3], "bins"]),
             ("dedicated", "workspace", [], ["lib", *new_roles, "bins"]),
             ("dedicated", "packages", [dispatch], new_roles),
             ("dedicated", "packages", [dispatch, "binary"], [*new_roles, "bins"]),
@@ -312,7 +313,11 @@ sudo() { echo "sudo $*"; }
                         path.parent.mkdir(parents=True)
                         path.touch()
                 dispatch_targets = [{"kind": ["lib"], "test": True}]
-                if support == "dedicated":
+                if support in ("dedicated", "old-helper"):
+                    helper = root / "tools/ci/shared_dispatch_archive.py"
+                    helper.parent.mkdir()
+                    helper.write_text('pattern = r"dispatch-[1-6]"\n' if support == "dedicated"
+                                      else 'pattern = r"dispatch-[123]"\n')
                     target = root / target_path
                     target.parent.mkdir()
                     target.touch()

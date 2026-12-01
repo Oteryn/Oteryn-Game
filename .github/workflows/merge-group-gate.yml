@@ -1166,31 +1166,32 @@ jobs:
             tools/ci/pg_test_durations.json --optional-archives
 
       - name: Run registered PostgreSQL E2E targets
+        if: steps.affinity.outputs.archive == 'e2e'
         run: |
           set -euo pipefail
           # Copy the run output to a log so a failure step can list every failed test of this partition.
           exec > >(tee -a "$RUNNER_TEMP/pg-nextest.log") 2>&1
           mapfile -t filters < "$RUNNER_TEMP/pg-plan/pg-e2e.filters"
-          if (( ${#filters[@]} == 0 )); then exit 0; fi
+          (( ${#filters[@]} > 0 ))
           cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst" \
             --workspace-remap "$GITHUB_WORKSPACE" --tool-config-file "oteryn-pg-plan:$RUNNER_TEMP/pg-plan/priority.toml" \
-            --no-fail-fast "${filters[@]}"
+            --no-tests=fail --no-fail-fast "${filters[@]}"
 
       - name: Run PostgreSQL-backed library tests
-        if: ${{ !cancelled() && steps.partition.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.partition.outcome == 'success' && steps.affinity.outputs.archive != 'e2e' }}
+        env:
+          SELECTED_ARCHIVE: ${{ steps.affinity.outputs.archive }}
         run: |
           set -euo pipefail
-          # Copy the run output to a log so a failure step can list every failed test of this partition.
+          # Consume exactly the archive routed to this worker.
+          [[ "$SELECTED_ARCHIVE" =~ ^lib(-[1-6])?$ ]]
+          archive="pg-$SELECTED_ARCHIVE"
+          mapfile -t filters < "$RUNNER_TEMP/pg-plan/$archive.filters"
+          (( ${#filters[@]} > 0 ))
           exec > >(tee -a "$RUNNER_TEMP/pg-nextest.log") 2>&1
-          status=0
-          for archive in pg-lib pg-lib-{1,2,3}; do
-            mapfile -t filters < "$RUNNER_TEMP/pg-plan/$archive.filters"
-            if (( ${#filters[@]} == 0 )); then continue; fi
-            cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/$archive.tar.zst" \
-              --workspace-remap "$GITHUB_WORKSPACE" --tool-config-file "oteryn-pg-plan:$RUNNER_TEMP/pg-plan/priority.toml" \
-              --no-fail-fast "${filters[@]}" || status=1
-          done
-          exit "$status"
+          cargo-nextest nextest run --archive-file "$RUNNER_TEMP/pg-archives/$archive.tar.zst" \
+            --workspace-remap "$GITHUB_WORKSPACE" --tool-config-file "oteryn-pg-plan:$RUNNER_TEMP/pg-plan/priority.toml" \
+            --no-tests=fail --no-fail-fast "${filters[@]}"
 
       # --no-fail-fast runs every planned test; this lists each failed one with a filter that
       # reruns exactly it, so a fix can be checked without the whole partition.
@@ -1227,7 +1228,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Check out exact merge-group candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1275,7 +1276,7 @@ jobs:
           fi
           unset OTERYN_TEST_POSTGRES_ADMIN_URL
           cargo-nextest nextest run --archive-file "pg-lib-$SHARD.tar.zst" \
-            --workspace-remap "$GITHUB_WORKSPACE" --no-fail-fast "${filters[@]}"
+            --workspace-remap "$GITHUB_WORKSPACE" --no-tests=fail --no-fail-fast "${filters[@]}"
 
   rust_windows:
     name: Merge Queue / Rust Windows client

@@ -45,7 +45,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
         dispatch = "oteryn-gameplay-dispatch"
         server = "oteryn-game-server"
         durability = "oteryn-gameplay-durability"
-        for mode in ("unsharded", "legacy-shards", "canonical"):
+        for mode in ("unsharded", "legacy-shards", "old-helper", "canonical"):
             split = mode != "unsharded"
             for packages in ([dispatch], [durability], [server, dispatch, durability]):
                 with self.subTest(mode=mode, packages=packages), tempfile.TemporaryDirectory() as directory:
@@ -54,15 +54,16 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                         checker = root / "tools/repository/check_dispatch_pg_shards.py"
                         checker.parent.mkdir(parents=True)
                         checker.touch()
-                    if mode == "canonical":
+                    if mode in ("old-helper", "canonical"):
                         helper = root / "tools/ci/shared_dispatch_archive.py"
                         helper.parent.mkdir(parents=True)
+                        role_pattern = "dispatch-[1-6]" if mode == "canonical" else "dispatch-[123]"
                         helper.write_text(textwrap.dedent('''\
-                            import json, os, sys
+                            import json, os, re, sys
                             from pathlib import Path
                             assert sys.argv[1] == 'build'
                             directory, role = Path(sys.argv[2]), sys.argv[3]
-                            assert role in ('dispatch-1', 'dispatch-2', 'dispatch-3', 'dispatch-4', 'dispatch-5', 'dispatch-6')
+                            assert re.fullmatch(ROLE_PATTERN, role)
                             with Path(os.environ['RUNNER_TEMP'], 'helper-calls.jsonl').open('a') as calls:
                                 print(json.dumps(dict(directory=str(directory), role=role)), file=calls)
                             if os.environ.get('REJECT_CANONICAL') == '1':
@@ -70,7 +71,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                             directory.mkdir(parents=True)
                             for name in ('unit-tests.tar.zst', 'inventory.json', 'shared-dispatch.json'):
                                 (directory / name).write_text(role + ':' + name)
-                            '''))
+                            ''').replace('ROLE_PATTERN', repr(role_pattern)))
                     output = root / "outputs"
                     subprocess.run(
                         ["bash", "-c", select], cwd=root, check=True, capture_output=True, text=True,
@@ -78,7 +79,9 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                     )
                     outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
                     library = sorted(package for package in packages if not split or package != dispatch)
-                    shards = ["lib-1", "lib-2", "lib-3", "lib-4", "lib-5", "lib-6"] if split and dispatch in packages else []
+                    shard_count = 6 if mode == "canonical" else 3
+                    shards = [f"lib-{n}" for n in range(1, shard_count + 1)] if split and dispatch in packages else []
+                    self.assertEqual(outputs["dispatch_shards"], str(shard_count))
                     library_archives = (["lib"] if library else []) + shards
                     self.assertEqual(json.loads(outputs["library"]), library)
                     self.assertEqual(json.loads(outputs["matrix"]), ["e2e", *library_archives])
@@ -91,10 +94,10 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                             os.environ, RUNNER_TEMP=directory, ARCHIVE=archive, LIB_PACKAGES=outputs["library"],
                             OTERYN_DISPATCH_PG_SHARD="2/3", CARGO_BUILD_JOBS="2",
                         )
-                        if mode == "canonical" and archive != "lib":
+                        if mode in ("old-helper", "canonical") and archive != "lib":
                             env.pop("OTERYN_DISPATCH_PG_SHARD")
                         actual = subprocess.check_output(["bash", "-c", cargo + build], cwd=root, env=env, text=True)
-                        if mode == "canonical" and archive != "lib":
+                        if mode in ("old-helper", "canonical") and archive != "lib":
                             role = "dispatch-" + archive[-1]
                             self.assertEqual(actual, "", "canonical archives must not invoke the legacy Cargo path")
                             call = json.loads((root / "helper-calls.jsonl").read_text().splitlines()[-1])
@@ -112,7 +115,7 @@ class PostgresLibraryArchiveTests(unittest.TestCase):
                             jobs = "1" if dispatch in library else "2"
                             selected = library
                         else:
-                            shard = f"{archive[-1]}/6"
+                            shard = f"{archive[-1]}/3"
                             jobs = "2"
                             selected = [dispatch]
                         actual_shard, actual_jobs, *args = actual.splitlines()

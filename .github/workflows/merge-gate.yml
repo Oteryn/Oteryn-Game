@@ -704,6 +704,7 @@ jobs:
     outputs:
       rust_runner_mode: ${{ steps.route.outputs.mode }}
       rust_selection: ${{ steps.rust_selection.outputs.selection }}
+      dispatch_shards: ${{ steps.rust_selection.outputs.dispatch_shards }}
       rust_test_archives: ${{ steps.rust_selection.outputs.archives }}
       rust_test_image: ${{ steps.test_keys.outputs.image }}
       rust_test_platform: ${{ steps.test_keys.outputs.platform }}
@@ -794,6 +795,9 @@ jobs:
           if mode == 'workspace':
               selected = sorted(packages)
           lib_kinds = {'lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro'}
+          # Read the checked-out build helper's role capability without importing it.
+          helper = pathlib.Path('tools/ci/shared_dispatch_archive.py')
+          shard_count = 6 if helper.is_file() and 'dispatch-[1-6]' in helper.read_text() else 3
           archive_roles = ['all']
           dispatch = 'oteryn-gameplay-dispatch'
           if (dispatch in selected
@@ -808,18 +812,19 @@ jobs:
                   for target in packages[dispatch]['targets']
               )
               if dedicated:
-                  archive_roles = ['dispatch-1', 'dispatch-2', 'dispatch-3', 'dispatch-4', 'dispatch-5', 'dispatch-6']
+                  archive_roles = [f'dispatch-{n}' for n in range(1, shard_count + 1)]
                   if any(lib_kinds.intersection(target['kind'])
                          for name in selected if name != dispatch
                          for target in packages[name]['targets']):
                       archive_roles.insert(0, 'lib')
               else:
-                  archive_roles = ['lib-1', 'lib-2', 'lib-3', 'lib-4', 'lib-5', 'lib-6']
+                  archive_roles = [f'lib-{n}' for n in range(1, shard_count + 1)]
               if any('bin' in target['kind'] for name in selected for target in packages[name]['targets']):
                   archive_roles.append('bins')
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write(f"selection={json.dumps({'mode': mode, 'packages': sorted(selected)})}\n")
               output.write(f"archives={json.dumps(archive_roles)}\n")
+              output.write(f"dispatch_shards={shard_count}\n")
               output.write(f"client_ui_required={str('oteryn-client' in selected).lower()}\n")
           with open(pathlib.Path(os.environ['RUNNER_TEMP'], 'rust-fast-test-packages.tsv'), 'w', encoding='utf-8') as output:
               for name in sorted(selected):
@@ -837,7 +842,9 @@ jobs:
         if: >-
           contains(fromJSON(steps.rust_selection.outputs.archives), 'lib-1')
           || contains(fromJSON(steps.rust_selection.outputs.archives), 'dispatch-1')
-        run: python3 tools/repository/check_dispatch_pg_shards.py 6
+        env:
+          DISPATCH_SHARDS: ${{ steps.rust_selection.outputs.dispatch_shards }}
+        run: python3 tools/repository/check_dispatch_pg_shards.py "$DISPATCH_SHARDS"
 
       # Plan all five ledger keys before scheduling the build, so a complete hit
       # can still skip the archive. Only shards on this runner identity can reuse the hits.
@@ -1003,6 +1010,7 @@ jobs:
       plan_image: ${{ needs.runner_route.outputs.rust_test_image }}
       plan_platform: ${{ needs.runner_route.outputs.rust_test_platform }}
       archive: ${{ matrix.archive }}
+      dispatch_shards: ${{ needs.runner_route.outputs.dispatch_shards }}
       # Mirror Native entry room qualification's path demand. Common server
       # edits must not pay for an integration binary with no consumer.
       native_entry_required: >-
@@ -1245,8 +1253,8 @@ jobs:
           cargo +1.100.0 clippy --locked "${package_args[@]}" --all-targets -- -D warnings
           echo 'completed=true' >> "$GITHUB_OUTPUT"
 
-      - name: Read the collector from this exact workflow revision for older heads
-        if: matrix.kind == 'tests' && steps.jr_hit.outputs.hit != 'true' && hashFiles('tools/repository/collect_rust_fast_results.py') == ''
+      - name: Read the collector from this exact workflow revision
+        if: matrix.kind == 'tests' && steps.jr_hit.outputs.hit != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
@@ -1275,11 +1283,8 @@ jobs:
           PLAN_PLATFORM: ${{ needs.runner_route.outputs.rust_test_platform }}
         run: |
           set -euo pipefail
-          helper=tools/repository/collect_rust_fast_results.py
-          if [[ ! -f "$helper" ]]; then
-            test "$(git -C _ci-control rev-parse HEAD)" = "$EXPECTED_WORKFLOW_SHA"
-            helper="_ci-control/$helper"
-          fi
+          test "$(git -C _ci-control rev-parse HEAD)" = "$EXPECTED_WORKFLOW_SHA"
+          helper=_ci-control/tools/repository/collect_rust_fast_results.py
           [[ -f "$helper" && ! -L "$helper" ]]
           python -I "$helper" --download --reports "$RUNNER_TEMP/rust-fast-results" \
             --archive-root "$RUNNER_TEMP/rust-fast-archive" \
