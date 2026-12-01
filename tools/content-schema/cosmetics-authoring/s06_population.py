@@ -4,6 +4,7 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
+import sqlite3
 import sys
 import unicodedata
 
@@ -12,8 +13,7 @@ ROOT = HERE.parents[2]
 SNAPSHOT = HERE / 's06-wiki-catalogue.json'
 OUTPUT = ROOT / 'docs/reference/content-prep/s06-cosmetic-population.json'
 AUTHORING = 'content/cosmetics/outfits/authoring.json'
-OUTFIT_EVIDENCE = ('docs/reference/content-prep/outfits-content-1/admission-evidence/'
-                   'evidence-00000-00135.json')
+FANDOM = HERE / 's06-fandom-catalogue.json'
 TAMING = 'content/cosmetics/taming-native.json'
 STORE = 'rulesets/economy/store/cosmetics.json'
 ITEMS = 'tools/content-schema/native-gameplay/item-cosmetic-actions-native.json'
@@ -29,6 +29,7 @@ CATEGORIES = {
 }
 # Names that differ between the two independent indexes. Mount identity
 # remains unresolved where these sources disagree about a look or version.
+OUTFIT_ALIASES = {'Brotherhood of Bones Outfits': 'Brotherhood Outfits'}
 MOUNT_ALIASES = {
     'Alpha Demonosaur': 'Ancient Demonosaur',
     'Benevolent Coral Rhea': 'Coral Rhea',
@@ -50,6 +51,39 @@ def name_key(name):
     name = re.sub(r'\s*\((?:mount|montaria)\)$|\s+outfits?$', '', name, flags=re.I)
     folded = unicodedata.normalize('NFKD', name.casefold())
     return re.sub(r'[^a-z0-9]', '', folded)
+
+
+def capture_fandom(database):
+    """Extract identity and acquisition fields from the local wiki export."""
+    boxes = re.compile(r'\{\{\s*infobox[ _]+(mount|outfit)\b', re.I)
+    fields = re.compile(r'^\|\s*(\w+)\s*=[ \t]*([^\n]*)', re.M)
+    catalogue = {'mount': [], 'outfit': []}
+    with sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True) as archive:
+        pages = archive.execute(
+            "SELECT page_id,title,revised,wikitext FROM pages "
+            "WHERE namespace=0 AND lower(wikitext) LIKE '%infobox%' ORDER BY page_id"
+        )
+        for page, title, revision, source in pages:
+            source = re.sub(r'<!--.*?-->', '', source, flags=re.S)
+            box = boxes.search(source)
+            if not box:
+                continue
+            infobox = re.split(r'^}}', source[box.end():], maxsplit=1, flags=re.M)[0]
+            values = {}
+            for field, value in fields.findall(infobox):
+                values.setdefault(field, value.strip())
+            kind = box[1].lower()
+            if kind == 'mount':
+                looks = [int(look) for look in re.findall(r'\d+', values.get('mount_id', ''))]
+                acquisition = {k: values[k] for k in ('taming_method', 'event', 'price', 'pricecurrency')
+                               if values.get(k)}
+            else:
+                looks = [int(values[field]) for field in ('male_id', 'female_id')]
+                acquisition = {k: values[k] for k in ('primarytype', 'outfit', 'addons', 'store', 'fulloutfitprice')
+                               if values.get(k)}
+            catalogue[kind].append(dict(page=page, title=title, revised=revision,
+                                        looks=looks, acquisition=acquisition))
+    FANDOM.write_text(render_rows({}, catalogue), encoding='utf-8')
 
 
 def outfit_identity(row):
@@ -90,8 +124,10 @@ def acquisition_routes(document):
                 outfit(key, part, 'starter', AUTHORING, key)
 
     for row in read(TAMING):
-        add(mounts[row['mount_key']], 0, 'taming', TAMING,
-            f"{row['item_key']} on {row['creature_key']}")
+        target = row.get('target_item_key') or row['creature_key']
+        required = row.get('required_items') or [row['item_key']]
+        kind = 'construction' if len(required) > 1 else 'taming'
+        add(mounts[row['mount_key']], 0, kind, TAMING, f"{' + '.join(required)} on {target}")
 
     store = read(STORE)
     for offer in store['offers']:
@@ -108,7 +144,8 @@ def acquisition_routes(document):
 
     grants = {r['grant_key']: r for r in document['grant_mappings']}
     admitted = {(r['item_key'], r['donor']) for r in document['item_acquisitions']}
-    for rule in read(ITEMS)['rules']:
+    item_catalogue = read(ITEMS)
+    for rule in item_catalogue['rules']:
         item = f"oteryn:item.tibia.i{rule['item_id']}"
         if (rule['mode'].startswith('random_') or rule['donor'].startswith('data-crystal/scripts/special/')):
             if (item, rule['donor']) not in admitted:
@@ -116,7 +153,7 @@ def acquisition_routes(document):
         for choice in rule['choices']:
             for grant in choice.get('grants', []) + choice.get('complete_grants', []):
                 mapping = grants.get(grant)
-                if not mapping:
+                if not mapping or item_catalogue['provenance'] not in mapping['compatible_provenance']:
                     continue
                 target = mapping['target']
                 if target['kind'] == 'Mount':
@@ -125,12 +162,18 @@ def acquisition_routes(document):
                     outfit(target['outfit_key'], target.get('addon', 0), 'item_use', ITEMS, item)
 
     def outfit_reward(reward, include_base, kind, path, key):
-        if reward:
-            if include_base:
-                outfit(reward['outfit'], 0, kind, path, key)
-            for part in (1, 2):
-                if reward['addons'] & (1 << (part - 1)):
-                    outfit(reward['outfit'], part, kind, path, key)
+        if not reward:
+            return
+        target = reward['outfit']
+        sex = f"{reward['sex']}/" if reward.get('sex') else ''
+        for part in range(0 if include_base else 1, 3):
+            if part and not reward['addons'] & (1 << (part - 1)):
+                continue
+            mapping = grants.get(f'{target}/quest-grant/{sex}{part}')
+            if (mapping and 'crystal-9f5a72c-quest-rewards-v1' in mapping['compatible_provenance']
+                    and (target == mapping['target']['outfit_key']
+                         or target in mapping.get('outfit_aliases', []))):
+                outfit(target, part, kind, path, key)
 
     for path in registered_quest_documents(REWARDS):
         for callback in read(path).get('callbacks', []):
@@ -178,13 +221,9 @@ def generate():
     document = read(AUTHORING)['document']
     routes = acquisition_routes(document)
     parts = []
-    outfit_pages = {}
-    for record in read(OUTFIT_EVIDENCE)['records']:
-        facts = record['facts']
-        name = facts['name']['value']
-        _, page, revision = facts['name']['sources'][0]['source'].split(':')
-        identity = (facts['male_look_type']['value'], facts['female_look_type']['value'])
-        outfit_pages[name_key(name)] = (name, page, revision, identity)
+    fandom = read(FANDOM)
+    outfit_pages = {name_key(row['title']): row for row in fandom['outfit']}
+    mount_pages = {name_key(row['title']): row for row in fandom['mount']}
 
     native_outfits = defaultdict(set)
     for row in document['outfits']:
@@ -192,49 +231,77 @@ def generate():
     native_mounts = defaultdict(set)
     for row in document['mounts']:
         native_mounts[name_key(row['key'].rsplit('.', 1)[-1].replace('_', ' '))].add(row['look']['id'])
-    donor_mounts = {name_key(k): look for k, look in snapshot['crystal_mount_looks'].items()}
+    donor_mounts = defaultdict(set)
+    for name, look in snapshot['crystal_mount_looks'].items():
+        donor_mounts[name_key(name)].add(look)
 
-    def append(family, name, refs, identity, part):
+    def append(family, name, refs, identity, part, archived):
         matching = routes.get((identity, part)) if identity is not None else None
+        if archived and part and 'unavailable' in archived['acquisition'].get('addons', '').lower():
+            availability = 'UNAVAILABLE'
+        elif archived and part and not archived['acquisition'].get('addons'):
+            availability = 'UNCONFIRMED'
+        else:
+            availability = None
         parts.append({
             'kind': 'addon' if part else family,
             'name': name,
             **({'addon': part} if part else {}),
             'reference': refs,
+            **({'look_match': identity} if identity is not None else {}),
+            **({'archive_revision': archived['revised']} if archived else {}),
+            **({'archive_looks': archived['looks']} if archived and archived['looks'] else {}),
+            **({'reference_availability': availability} if availability else {}),
+            **({'global_acquisition': archived['acquisition']} if archived and archived['acquisition'] else {}),
             'oteryn': ([dict(kind=kind, file=path, key=key) for kind, path, key in sorted(matching)]
                        if matching else 'MISSING'),
         })
 
-    def append_outfit(name, refs, identity):
-        for part in range(3):
-            append('outfit', name, refs, outfit_pair(identity) if identity else None, part)
-
-    for page, title in snapshot['Outfits']:
-        key = name_key(title)
-        archived = outfit_pages.pop(key, None)
-        refs = [f'https://tibiawiki.com.br/?curid={page}']
-        candidates = native_outfits[key]
-        identity = next(iter(candidates)) if len(candidates) == 1 else None
+    def append_page(family, name, refs, archived):
         if archived:
-            _, _, revision, identity = archived
-            refs.append(f'https://tibia.fandom.com/?oldid={revision}')
-        append_outfit(title, refs, identity)
-    for name, _, revision, identity in outfit_pages.values():
-        append_outfit(name, [f'https://tibia.fandom.com/?oldid={revision}'], identity)
+            refs.append(f"https://tibia.fandom.com/?curid={archived['page']}")
+        if family == 'outfit':
+            key = name_key(OUTFIT_ALIASES.get(name, name))
+            candidates = native_outfits[key]
+            identity = (tuple(archived['looks']) if archived
+                        else next(iter(candidates)) if len(candidates) == 1 else None)
+            for part in range(3):
+                append(family, name, refs, outfit_pair(identity) if identity else None, part, archived)
+        else:
+            key = name_key(MOUNT_ALIASES.get(name, name))
+            candidates = set(native_mounts[key])
+            if key in donor_mounts:
+                refs.append(CRYSTAL_MOUNTS)
+                candidates.update(donor_mounts[key])
+            if archived:
+                identity = archived['looks'][0] if len(archived['looks']) == 1 else None
+            else:
+                identity = next(iter(candidates)) if len(candidates) == 1 else None
+            append(family, name, refs, identity, 0, archived)
 
-    for page, name in snapshot['Montarias']:
-        refs = [f'https://tibiawiki.com.br/?curid={page}']
-        key = name_key(MOUNT_ALIASES.get(name, name))
-        candidates = set(native_mounts[key])
-        if key in donor_mounts:
-            refs.append(CRYSTAL_MOUNTS)
-            candidates.add(donor_mounts[key])
-        append('mount', name, refs, next(iter(candidates)) if len(candidates) == 1 else None, 0)
+    for family, category, pages, aliases in (
+        ('outfit', 'Outfits', outfit_pages, OUTFIT_ALIASES),
+        ('mount', 'Montarias', mount_pages, {}),
+    ):
+        for page, name in snapshot[category]:
+            archived = pages.pop(name_key(aliases.get(name, name)), None)
+            append_page(family, name, [f'https://tibiawiki.com.br/?curid={page}'], archived)
+        for archived in pages.values():
+            append_page(family, archived['title'], [], archived)
 
+    counts = {}
+    for kind in ('outfit', 'addon', 'mount'):
+        rows = [row for row in parts if row['kind'] == kind]
+        counts[kind] = {
+            'rows': len(rows),
+            'bindings_found': sum(row['oteryn'] != 'MISSING' for row in rows),
+            'missing': sum(row['oteryn'] == 'MISSING' for row in rows),
+        }
     return {
+        'counts': counts,
         'wiki_categories_retrieved': snapshot['retrieved'],
         'category_queries': CATEGORIES,
-        'scope': ('Captured TibiaWiki BR categories plus English outfit archive. '
+        'scope': ('Captured TibiaWiki BR categories plus the retained English MediaWiki export. '
                   'Addon rows audit slots 1 and 2, including slots whose availability is unverified. '
                   'A listed route is an authored Oteryn acquisition binding. World access, upstream '
                   'item supply and per-character eligibility require separate verification. '
@@ -243,16 +310,28 @@ def generate():
     }
 
 
+def render_rows(metadata, groups):
+    blocks = [f'  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}' for k, v in metadata.items()]
+    for key, records in groups.items():
+        rows = ',\n'.join('    ' + json.dumps(row, ensure_ascii=False) for row in records)
+        blocks.append(f'  "{key}": [\n{rows}\n  ]')
+    return '{\n' + ',\n'.join(blocks) + '\n}\n'
+
+
 def render():
     data = generate()
-    rows = ',\n'.join('    ' + json.dumps(row, ensure_ascii=False) for row in data.pop('rows'))
-    return json.dumps(data, ensure_ascii=False, indent=2)[:-2] + f',\n  "rows": [\n{rows}\n  ]\n}}\n'
+    return render_rows({k: v for k, v in data.items() if k != 'rows'}, {'rows': data['rows']})
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--archive', type=Path, help='refresh the retained Fandom infobox snapshot')
     args = parser.parse_args()
+    if args.archive:
+        if args.check:
+            parser.error('--archive cannot be combined with --check')
+        capture_fandom(args.archive)
     rendered = render()
     if args.check:
         if not OUTPUT.exists() or OUTPUT.read_text(encoding='utf-8') != rendered:

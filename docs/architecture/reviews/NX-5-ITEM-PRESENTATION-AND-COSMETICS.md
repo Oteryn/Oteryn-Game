@@ -30,6 +30,28 @@ Random addon doll 6579 and random mount item 37746 are explicitly refused by the
 production cosmetic USE route under the owner's no-OT-only decision. Historical
 receipts remain readable. Source-only tests/catalogue entries remain evidence.
 
+## S06 world-population coverage
+
+The [S06 acquisition census](../../reference/content-prep/s06-cosmetic-population.json)
+tracks 138 outfit entries, 276 addon slots and 270 mount entries from the
+TibiaWiki BR category capture and the retained Fandom MediaWiki export. It
+identifies Oteryn acquisition bindings for 125 outfits, 238 addon slots and 219
+mounts. It records remaining rows as `MISSING`, including 18 addon slots whose
+archived pages mark them unavailable and two whose archive leaves availability
+unconfirmed. The manifest counts bindings. End-to-end reachability also depends
+on native placement, item supply, and quest or event eligibility.
+
+Chondur's Stampor exchange remains open. The archive specifies 30 Hollow Stampor
+Hooves, 50 Stampor Horns and 100 Stampor Talons. Canary and Crystal corroborate
+the dialogue and amounts. Oteryn needs a fenced NPC transaction that consumes
+the three inputs and grants the mount together, including rollback on shortage
+and replay handling. The archived Thick-Skinned achievement page also ties
+the award to obtaining the Stampor from Chondur.
+[Stampor archive page](https://tibia.fandom.com/?curid=50260)
+[Thick-Skinned archive page](https://tibia.fandom.com/?curid=75144)
+[Canary dialogue](https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/chondur.lua#L153-L179)
+[Crystal dialogue](https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/chondur.lua#L151-L180)
+
 ## Evidence and admission decisions
 
 Crystal is `zimbadev/crystalserver`, revision

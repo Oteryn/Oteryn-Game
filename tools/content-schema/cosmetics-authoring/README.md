@@ -86,11 +86,18 @@ checks; aliases never create an account grant or bypass its receipt.
 ## S06 acquisition census
 
 The [generated census](../../../docs/reference/content-prep/s06-cosmetic-population.json)
-compares a dated wiki category capture and the retained English outfit evidence with
-Oteryn acquisition bindings. Rebuild and check it offline from the repository root.
+compares dated TibiaWiki BR category captures and retained Fandom MediaWiki
+infoboxes with Oteryn acquisition bindings. A category-only row can lack an
+acquisition field, and an archived infobox can lack an exact look. The census
+retains those gaps. It also retains both archived sex-specific looks when
+matching acquisition bindings by outfit pair. Rebuild and check it offline from the repository root.
 
 ```sh
 python3 tools/content-schema/cosmetics-authoring/s06_population.py
 python3 tools/content-schema/cosmetics-authoring/s06_population.py --check
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/content-schema/cosmetics-authoring -p test_s06_population.py
 ```
+
+Refresh the Fandom source from the retained MediaWiki export’s page index with
+`python3 tools/content-schema/cosmetics-authoring/s06_population.py --archive /path/to/pages.sqlite3`.
+The captured page IDs and revision timestamps accompany the extracted fields.

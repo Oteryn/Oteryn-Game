@@ -7,8 +7,9 @@ import s06_population as audit
 
 class CosmeticPopulation(unittest.TestCase):
     def test_manifest_matches_the_captured_catalogues_and_live_bindings(self):
-        self.assertEqual(audit.OUTPUT.read_text(encoding='utf-8'), audit.render())
-        rows = json.loads(audit.render())['rows']
+        manifest = audit.OUTPUT.read_text(encoding='utf-8')
+        self.assertEqual(manifest, audit.render())
+        rows = json.loads(manifest)['rows']
         by_slot = {(row['kind'], row['name'], row.get('addon')): row for row in rows}
         self.assertEqual(len(by_slot), len(rows))
         snapshot = audit.read(audit.SNAPSHOT)
@@ -28,7 +29,20 @@ class CosmeticPopulation(unittest.TestCase):
             ('mount', 'Antelope', None, 'task_board'),
         ):
             self.assertIn(expected, {route['kind'] for route in by_slot[kind, name, addon]['oteryn']})
+        for kind, archived in audit.read(audit.FANDOM).items():
+            references = {url for row in rows if row['kind'] == kind for url in row['reference']}
+            for page in archived:
+                self.assertIn(f"https://tibia.fandom.com/?curid={page['page']}", references)
+
         self.assertEqual(by_slot['outfit', 'Gamemaster Outfits', None]['oteryn'], 'MISSING')
+        self.assertEqual(by_slot['addon', 'Retro Citizen Outfits', 1]['reference_availability'],
+                         'UNAVAILABLE')
+        stampor = by_slot['mount', 'Stampor (Mount)', None]
+        self.assertIn('[[Chondur]]', stampor['global_acquisition']['taming_method'])
+        self.assertEqual(stampor['oteryn'], 'MISSING')
+        gloothomotive = by_slot['mount', 'Gloothomotive', None]
+        self.assertTrue(any(route['kind'] == 'construction' for route in gloothomotive['oteryn']))
+
         for row in rows:
             if row['oteryn'] != 'MISSING':
                 self.assertTrue(row['oteryn'])
