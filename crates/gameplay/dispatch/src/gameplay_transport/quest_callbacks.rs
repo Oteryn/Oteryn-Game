@@ -115,6 +115,9 @@ struct ObservedWorldCallback {
 
 #[derive(Default)]
 pub(super) struct PendingCallbacks {
+    boreth_deaths: std::sync::Mutex<
+        oteryn_gameplay_encounters::bosses::boreth::native_death::BorethDeathLedger,
+    >,
     pub(super) elemental: std::sync::Mutex<std::collections::HashMap<[u8; 16], ExactActorRef>>,
     personal: personal_encounter::Cohorts,
     mummy: std::sync::Mutex<std::collections::HashMap<GameSessionId, mummy::Pending>>,
@@ -217,13 +220,18 @@ impl PendingCallbacks {
         let timed = self.timed.lock().ok().and_then(|pending| {
             pending
                 .iter()
-                .map(timed_encounter::TimedEncounter::next_due_us)
+                .filter_map(timed_encounter::TimedEncounter::next_due_us)
                 .min()
         });
         let visits = self.encounters.lock().ok().and_then(|visits| {
             visits
                 .iter()
                 .filter_map(encounter::EncounterVisit::next_due_us)
+                .chain(
+                    visits
+                        .iter()
+                        .filter_map(encounter::EncounterVisit::recovery_due_us),
+                )
                 .min()
         });
         let shared_trials = self
@@ -530,6 +538,14 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                         .map(|(id, _)| *id)
                 })
                 .is_some_and(|id| {
+                    if let Some(appearance) = callback.effects.source_appearance
+                        && !map
+                            .facts
+                            .base_entry(pos, ordinal, id)
+                            .is_some_and(|facts| facts.appearance_id == appearance)
+                    {
+                        return false;
+                    }
                     eroth_crystal
                         || native_source_matches(map, callback, key, id, binding.appearance)
                         || matches_legacy_chest_uid(map, callback, key, binding.appearance)
@@ -876,6 +892,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::gameplay_transport::item_ref_admission::NativeItemWeights(n)
                     .with_wheel(self.premium_coordinator)
             });
+            let shared_offering = self.callback_content().iter().any(|callback| {
+                callback.key == pending.callback && callback.shared_encounter_offering().is_some()
+            });
             let admission = self
                 .callback_content()
                 .iter()
@@ -934,6 +953,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if flame.as_ref().and_then(|input|input.no_change()).is_some()=>UseDisposition::Committed,
                 Ok(_) | Err(_) => UseDisposition::Rejected,
             };
+            let offering_publication =
+                if disposition == UseDisposition::Committed && shared_offering {
+                    let Some(map) = self.bundle_map() else {
+                        return false;
+                    };
+                    Some((
+                        map,
+                        self.runtime.lock().await,
+                        self.states.spell_states.lock().await,
+                    ))
+                } else {
+                    None
+                };
             if self
                 .states
                 .command_ingress
@@ -942,10 +974,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return false;
             }
+            if let Some((map, runtime, states)) = offering_publication {
+                self.publish_encounter_offering(
+                    &runtime,
+                    map,
+                    pending.key,
+                    pending.revision,
+                    &states.owner_wake,
+                );
+            }
             let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
                 return false;
             };
-            if disposition == UseDisposition::Committed {
+            if shared_offering {
+                records.remove(&pending.session);
+            } else if disposition == UseDisposition::Committed {
                 if let Some(record) = records.get_mut(&pending.session) {
                     record.ingress_settled = true;
                 }
@@ -1021,10 +1064,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_or(true, |records| {
                 records.values().any(|pending| {
                     (pending.session == session || pending.participants.contains(&session))
-                        && self
-                            .callback_content()
-                            .iter()
-                            .any(|callback| callback.key == pending.callback && may_debit(callback))
+                        && self.callback_content().iter().any(|callback| {
+                            callback.key == pending.callback
+                                && (may_debit(callback)
+                                    || callback.effects.source_appearance.is_some())
+                        })
                 })
             })
     }
@@ -1047,7 +1091,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter_map(|pending| {
                     self.callback_content()
                         .iter()
-                        .any(|callback| callback.key == pending.callback && may_debit(callback))
+                        .any(|callback| {
+                            callback.key == pending.callback
+                                && (may_debit(callback)
+                                    || callback.effects.source_appearance.is_some())
+                        })
                         .then_some(pending.session)
                 })
                 .collect::<Vec<_>>(),
@@ -1379,6 +1427,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             selected_tool,
             None,
             None,
+            false,
         )
         .await
     }
@@ -1390,8 +1439,109 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        self.use_quest_callback_with_tool(actor, command, map, target, None, None, None)
+        self.use_quest_callback_with_tool(actor, command, map, target, None, None, None, false)
             .await
+    }
+
+    /// Bare carried USE resolves an authored native landmark from the actor's
+    /// current location. The normal World callback still rechecks live reach
+    /// and exact carried custody before awarding progress.
+    pub(super) async fn use_area_quest_tool(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<super::item_view::ItemKey>,
+    ) -> Option<UseOutcome> {
+        use oteryn_protocol_oteryn::world_object::{UseTarget, encode_item_use_intent};
+        if !matches!(intent.target, UseTarget::Item(_))
+            || intent.use_with.is_some()
+            || intent.use_with_map_item.is_some()
+            || intent.use_with_position.is_some()
+        {
+            return None;
+        }
+        let super::item_view::ItemKey::Instance(source) = source? else {
+            return None;
+        };
+        let map = self.bundle_map()?;
+        let position = native(
+            self.runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .ok()?
+                .position(),
+        )?;
+        let position = Position {
+            x: position.x,
+            y: position.y,
+            floor: position.floor,
+        };
+        let candidates = self
+            .callback_content()
+            .iter()
+            .filter_map(|callback| {
+                let item = callback
+                    .item_on_target
+                    .as_ref()
+                    .filter(|item| item.use_at_actor)?;
+                let binding = callback.selector.native.as_ref()?;
+                let key = placement_key(tile(binding.position), binding.ordinal)?;
+                (callback.reaches(position, binding.position) && matches(map, callback, key))
+                    .then_some((item, key))
+            })
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
+            return None;
+        }
+        let inventory = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, command.item_fence?)
+            .await
+            .ok()?;
+        let selected = inventory
+            .backpack
+            .iter()
+            .flat_map(|bag| &bag.entries)
+            .chain(inventory.nested.iter().map(|(_, entry)| entry))
+            .find(|entry| entry.item.item_instance_id == source)?;
+        let mut matching = candidates.into_iter().filter(|(item, _)| {
+            super::mount_taming::quest_objects::is_required_tool(
+                item,
+                &selected.item.definition.production_key,
+            )
+        });
+        let (_, key) = matching.next()?;
+        if matching.next().is_some()
+            || !self
+                .states
+                .player_trades
+                .physical(command.game_session_id, Some(source))
+        {
+            return Some(UseOutcome::rejected());
+        }
+        let mut placement = map.overlay.base().digest().to_vec();
+        placement.extend_from_slice(&key.to_be_bytes());
+        let target = WorldObjectTarget {
+            placement,
+            expected_revision: map.facts.object_revision(key),
+        };
+        self.use_quest_callback_with_tool(
+            actor,
+            command,
+            map,
+            &target,
+            Some((
+                source,
+                encode_item_use_intent(intent).ok()?,
+                selected.item.definition.production_key.as_str(),
+            )),
+            None,
+            None,
+            true,
+        )
+        .await
     }
 
     #[allow(
@@ -1407,12 +1557,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         selected_tool: Option<([u8; 16], Vec<u8>, &str)>,
         weapon_attack: Option<i32>,
         direct_callback: Option<&str>,
+        use_at_actor: bool,
     ) -> Option<UseOutcome> {
-        if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
-            return Some(outcome);
-        }
-        if let Some(outcome) = self.use_soul_war_reward(actor, command, map, target).await {
-            return Some(outcome);
+        if !use_at_actor {
+            if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
+                return Some(outcome);
+            }
+            if let Some(outcome) = self.use_soul_war_reward(actor, command, map, target).await {
+                return Some(outcome);
+            }
         }
         let source = super::world_map::MapViewSource {
             overlay: &map.overlay,
@@ -1447,6 +1600,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             super::world_map::resolve_map_target(&source, target, |_| None::<()>).ok()?
         };
+        if selected_tool.is_none()
+            && let Some(outcome) = self
+                .use_encounter_curse_pole(actor, command, map, resolved.placement_key)
+                .await
+        {
+            return Some(outcome);
+        }
         if let Some(step) = map
             .facts
             .mummy_jar_step(map.overlay.base(), resolved.placement_key)
@@ -1483,6 +1643,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter(|c| {
                 c.actor_kind == world_callbacks::ActorKind::Player
                     && c.trigger == Trigger::Use
+                    && c.item_on_target
+                        .as_ref()
+                        .is_some_and(|item| item.use_at_actor)
+                        == use_at_actor
                     && match direct_callback {
                         Some(key) => c.key == key && c.effects.direct_use_area.is_some(),
                         None => c.effects.direct_use_area.is_none(),
@@ -1817,6 +1981,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || callback.effects.scene.as_ref().is_some_and(|scene| scene.ground_conversion)
                 || callback.effects.direct_use_area.is_some()
                 || callback.effects.weapon_destruction.is_some()
+                || callback.effects.source_appearance.is_some()
+                || callback.shared_encounter_offering().is_some()
                 || VampireCoffinKind::for_callback(&callback.key).is_some()
             {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1931,7 +2097,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         let entered = self.step_arena_exit(permit, actor, session, entered).await;
         let entered = self
-            .step_dynamic_quest_portal(permit, actor, session, entered)
+            .step_dynamic_quest_portal(permit, actor, session, origin, entered)
             .await;
         let entered = if origin.position() != entered.position() {
             self.step_vintage_gate(permit, actor, session, entered)
@@ -2584,7 +2750,10 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
                 && c.actor_kind == world_callbacks::ActorKind::Player
                 && c.teleport.is_some()
                 && c.return_on_failure
-                && (c.has_state() || !c.world_requirements.is_empty() || c.step_any().is_some())
+                && (c.has_state()
+                    || !c.world_requirements.is_empty()
+                    || c.step_any().is_some()
+                    || c.effects.timed_obstruction.is_some())
                 && c.selector
                     .native
                     .as_ref()

@@ -229,6 +229,48 @@ impl ChannelRuntimeV1 {
             if !touched.contains(&index) {
                 touched.push(index);
             }
+            if matches!(
+                effect.change,
+                OwnerCombatChange::Damage { .. }
+                    | OwnerCombatChange::DamageWithHealing { .. }
+                    | OwnerCombatChange::Heal { .. }
+            ) && let Some(members) = next
+                .encounter_hooks
+                .as_ref()
+                .and_then(|hooks| hooks.linked_members(effect.target))
+            {
+                // A previous effect in this same cast can have killed the whole pool.
+                // Its linked lethal remains staged while later shard targets do no work.
+                if matches!(next.slots[index], Slot::CreatureOccupied { health: 0, .. })
+                    && matches!(
+                        self.carrier.slots[index],
+                        Slot::CreatureOccupied { health: 1.., .. }
+                    )
+                {
+                    effect_receipts.push(EffectReceipt {
+                        target: effect.target,
+                        sub_ordinal: effect.sub_ordinal,
+                        health: None,
+                    });
+                    continue;
+                }
+                for actor in members.into_iter().filter(|actor| *actor != effect.target) {
+                    let sibling = self.carrier.validate_ref(&self.continuity, actor.0)?;
+                    let original = state(&self.carrier.slots[sibling])?;
+                    if original.pending_source.is_some()
+                        || original
+                            .pending_owner
+                            .as_ref()
+                            .is_some_and(|r| !r.matches(batch, binding))
+                    {
+                        return Err(Error::SnapshotChanged);
+                    }
+                    state_mut(&mut next.slots[sibling])?.pending_owner = None;
+                    if !touched.contains(&sibling) {
+                        touched.push(sibling);
+                    }
+                }
+            }
             let mut health_receipt = None;
             let primary = match effect.change {
                 // Lua receives signed original components, before absolute
@@ -304,6 +346,29 @@ impl ChannelRuntimeV1 {
             } else {
                 health_receipt =
                     self.stage_creature_effect(batch, effect, index, next, &digest, deferred)?;
+                if matches!(effect.change, OwnerCombatChange::Heal { .. })
+                    && let Some(result) = health_receipt
+                    && let Some(members) = next
+                        .encounter_hooks
+                        .as_ref()
+                        .and_then(|hooks| hooks.linked_members(effect.target))
+                {
+                    for actor in members.into_iter().filter(|actor| *actor != effect.target) {
+                        let sibling = next.validate_ref(&self.continuity, actor.0)?;
+                        let Slot::CreatureOccupied {
+                            generation, health, ..
+                        } = &mut next.slots[sibling]
+                        else {
+                            return Err(Error::InvalidBatch);
+                        };
+                        if *generation != actor.actor_local_generation()
+                            || *health != result.health_before
+                        {
+                            return Err(Error::SnapshotChanged);
+                        }
+                        *health = result.health_after;
+                    }
+                }
             }
             effect_receipts.push(EffectReceipt {
                 target: effect.target,

@@ -16,12 +16,14 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/ape-city.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-quests.json"),
     include_str!("../../../../../../../content/quests/npc-offers/explorer-society.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/gravedigger-of-drefia.json"),
     include_str!("../../../../../../../content/quests/npc-offers/horse-station.json"),
     include_str!("../../../../../../../content/quests/npc-offers/l6-stories.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m09-rookie.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m16-targuna-marker.json"),
     include_str!("../../../../../../../content/quests/npc-offers/nomads-land.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qd-steal-from-thieves.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/q115-pits.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-m10.json"),
     include_str!("../../../../../../../content/quests/npc-offers/rookgaard-exchanges.json"),
@@ -32,6 +34,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/tibia-tales.json"),
     include_str!("../../../../../../../content/quests/npc-offers/too-hot-to-handle.json"),
     include_str!("../../../../../../../content/quests/npc-offers/tower-defence.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/unnatural-selection-journey.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
 ];
 

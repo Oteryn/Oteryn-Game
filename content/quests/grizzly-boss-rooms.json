@@ -666,7 +666,7 @@
     }
   ],
   "inputs_sha256": {
-    "content/items/definitions/spell-native-profiles.json": "8663de1291f2c36b32032b3adf740d3a1f88271f6bcf237f743063e98ea618dc",
+    "content/items/definitions/spell-native-profiles.json": "01b5d1a0f76e2eadb674def3a5ce14e1ec127b5b38616e8748ba7ec32c6644f8",
     "content/quests/killing-in-the-name-of.json": "954cd1b9feba72e3c01f03ed97d68ff08fcd78ab0bf8f1ae779c6abff9ce8309",
     "content/world/objects/objects-00000-00499.json": "76b4489d66b2affaa0929dc449e9a5f21c7f454d2fb66453e3a6757861f8fd9f",
     "content/world/objects/objects-00500-00999.json": "2ebd31bd6ba0bb6cd3f1561258b61893954891e9b907ef918444ddbb4206c1fb",
@@ -698,7 +698,7 @@
     "content/world/objects/objects-12877-12916.json": "2c190feb8bf04817077ffe9126360e1aac81652221ccd232d7436616ad9ddcaa",
     "content/world/objects/objects-12917-12931.json": "f261d0a2cc18309b9fb76b1b5f3970ef800586ae5d3562e885fb1a908b4cfb69",
     "content/world/objects/objects-12932-13108.json": "1e960f7a61eccfddbf2428c40924598e4641bbb9790b0cb35305b65a8c2b4877",
-    "content/world/placements/index.json": "bcf3685b786ebe7655e6c27c7daa4d69e3d210bac27a2f7c1895b07f1edf3195",
+    "content/world/placements/index.json": "c21b58005356cab032e5f12f22b1c6e426f1e0d60ac18914aa2f508d9c847e9a",
     "content/world/placements/region-z01-x129-y121.b3": "c11e0e3ea456fbee69b320b8f4e8cacf2240e142045dacec81c91c679560d2be",
     "content/world/placements/region-z02-x125-y121.b3": "5d704484eadabaad8beca02502b161149daee492591a3369b30a0866c311a520",
     "content/world/placements/region-z02-x129-y121.b3": "203006f5b15052cb12493a3b1e52047f3859b2e5bb186a58295f4868ea1da1bf",
@@ -720,7 +720,7 @@
     "content/world/placements/region-z10-x127-y126.b3": "4ddfd5ddd72a699d2dbf8c24aa554250047e882f8d9a37c53bc26d06bd9e7f14",
     "content/world/placements/region-z11-x125-y122.b3": "4973f787f0dbf23e00226d9a5ba4ef208e1b3b1f4ce09421f9f1b0e84993d804",
     "content/world/placements/region-z11-x127-y126.b3": "e5f6238f11300f80a6e09d512ae2a8f1ffed427884483277babcdf16eff8d55f",
-    "content/world/placements/region-z11-x128-y126.b3": "79e65ce7797868db8b084a063a30a7bfcf43902dd7e8f06131087e1e9ffff6c8",
+    "content/world/placements/region-z11-x128-y126.b3": "aa7c979394b0cf6281588c2a6114cfe73f605d8733fac0e5ac33eb99b6cccb21",
     "content/world/placements/region-z11-x128-y127.b3": "8b7a06b9d5c582913d29c9694ee3368143f6946d3f40f899c8c28689abc8b6e7",
     "content/world/placements/region-z11-x129-y128.b3": "49c5e927d999830d979cbd355167eb5babc4df06fce3bdebe1723babfebda6a4",
     "content/world/placements/region-z12-x129-y121.b3": "73dca21a378bef546b1c0ea0113a62694d136b96ecfdf9749d850911671097ff",
@@ -763,6 +763,7 @@
     "content/world/terrain/terrain-08794-08845.json": "09ecab191e410f8631b9ccbe3ee5e3b6f4aadf2b2f723743659559a7dc0d85e5",
     "content/world/terrain/terrain-08846-08885.json": "c9efa0d2c1e277891e12b6c85887a58f7300421ca1cd42f7fdb9b8499df43467",
     "content/world/terrain/terrain-08886-08887.json": "1741e4d4b71b6ea1032e9b176afe64c9f0441f73dad934fa395eddaf2aca4c31",
+    "content/world/terrain/terrain-08888-08888.json": "158a64ef0b97ad2e81f75a62eb3763ae9d46ed4a22dc077d49e9f08b53acc2f3",
     "imports/crystalserver/spawn-reconciliation/slice-2.json": "597ec988d0df562aafe26d6d2e1a6e3315ac62f2ef0f993ee17eb9bc794999c3",
     "tools/content-schema/native-gameplay/grizzly-debris-item-profiles.json": "eba5dc88620ca0d911e58dd0ff40c5c90e6cce3078e2211d44ff8a74d86b311d"
   }

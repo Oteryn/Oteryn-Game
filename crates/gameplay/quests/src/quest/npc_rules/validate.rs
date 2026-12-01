@@ -300,6 +300,10 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     NpcRuleGuard::Level { op, value } => {
                         *value >= 0 && *op != NpcComparison::Between
                     }
+                    NpcRuleGuard::HourlyWindow {
+                        start_minute,
+                        end_minute,
+                    } => *start_minute < 60 && *end_minute < 60 && start_minute != end_minute,
                     NpcRuleGuard::CalendarMonth { value } => (1..=12).contains(value),
                     NpcRuleGuard::CalendarWindow {
                         start_month,

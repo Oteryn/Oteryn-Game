@@ -424,6 +424,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some((source, intent.to_vec(), item)),
                 None,
                 Some(&callback.key),
+                false,
             )
             .await
             .unwrap_or_else(UseOutcome::rejected),

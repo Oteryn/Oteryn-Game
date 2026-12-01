@@ -587,6 +587,383 @@ fn arbaziloth_replacement_retries_refused_placement() {
 }
 
 #[test]
+fn q115_curse_transfer_restarts_clock_and_cannot_bounce_or_rescue_expired_holder() {
+    use super::timed::{CurseStage, TransferableCurse};
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        8,
+        ChannelContentPin::test(world),
+    )
+    .unwrap();
+    let mut player = |tag| {
+        let session = GameSessionId::decode(&uuid(tag)).unwrap();
+        let reserved = runtime.reserve_fresh_session(session).unwrap();
+        runtime.commit_fresh_session(reserved).unwrap()
+    };
+    let first = player(4);
+    let second = player(5);
+    let mut curse = TransferableCurse::new(15_000, 10_000);
+    assert!(curse.start(first, 1_000));
+    assert!(!curse.start(second, 2_000));
+    assert_eq!(curse.status(16_000), Some((first, CurseStage::Second)));
+    assert!(curse.transfer(first, second, 20_000));
+    assert!(!curse.transfer(second, first, 21_000));
+    assert_eq!(curse.status(34_999), Some((second, CurseStage::First)));
+    assert_eq!(curse.status(35_000), Some((second, CurseStage::Second)));
+    assert_eq!(curse.status(45_000), Some((second, CurseStage::Eject)));
+    assert!(!curse.transfer(second, player(6), 45_000));
+    curse.clear();
+    assert!(curse.start(first, 45_001));
+}
+
+#[test]
+fn q115_native_damage_honors_window_and_reset_floor() {
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        8,
+        ChannelContentPin::test(world),
+    )
+    .unwrap();
+    let boss = ExactActorRef(
+        runtime
+            .admit_encounter_fixture_actor(
+                oteryn_gameplay_entities::carrier::ActorState(0),
+                "oteryn:creature.faceless_bane",
+                100,
+                None,
+            )
+            .unwrap(),
+    );
+    gates::protect(&mut runtime, &[boss]).unwrap();
+    let hit = |runtime: &mut ChannelRuntimeV1, now, occurrence, binding| {
+        runtime.borrow_exact_actor_commit_at(now).commit_damage(
+            boss,
+            OwnerDamageCommand {
+                target: b"oteryn:creature.faceless_bane",
+                occurrence,
+                binding,
+                damage: 100,
+            },
+        )
+    };
+    assert!(hit(&mut runtime, 100, b"closed", b"closed\0hit").is_err());
+    gates::open_until(&mut runtime, boss, 160, 20).unwrap();
+    let result = hit(&mut runtime, 101, b"open", b"open\0hit").unwrap();
+    assert_eq!(result.health_after, 20);
+    let repeat = hit(&mut runtime, 102, b"open", b"open\0hit").unwrap();
+    assert_eq!(repeat.health_after, 20);
+    assert!(hit(&mut runtime, 160, b"expired", b"expired\0hit").is_err());
+}
+
+#[test]
+fn king_zelos_linked_life_commits_and_replays_across_exact_actors() -> Result<(), CarrierError> {
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).map_err(|_| CarrierError::WrongScope)?;
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).map_err(|_| CarrierError::WrongScope)?,
+        NodeId::decode(&uuid(3)).map_err(|_| CarrierError::WrongScope)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        8,
+        ChannelContentPin::test(world),
+    )?;
+    let key = "oteryn:creature.shard_of_magnor";
+    let actors = (100..104)
+        .map(|x| {
+            runtime.admit_encounter_actor(
+                key,
+                100,
+                MovementLocalPosition {
+                    x,
+                    y: 100,
+                    floor: 7,
+                },
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let shards: [ExactActorRef; 4] = actors.try_into().map_err(|_| CarrierError::PlanConflict)?;
+    gates::link_life(&mut runtime, shards, key)?;
+    let hit = OwnerDamageCommand {
+        target: key.as_bytes(),
+        occurrence: b"linked-hit",
+        binding: b"linked-hit\0test",
+        damage: 30,
+    };
+    let first = runtime
+        .borrow_exact_actor_commit()
+        .commit_damage(shards[0], hit)?;
+    assert!(first.applied);
+    assert_eq!(first.health_after, 70);
+    assert!(
+        !runtime
+            .borrow_exact_actor_commit()
+            .commit_damage(shards[3], hit)?
+            .applied
+    );
+    assert!(
+        shards
+            .iter()
+            .all(|&actor| runtime.live_creature_health(actor) == Some(70))
+    );
+    runtime.remove_encounter_actor(shards[3])?;
+    assert!(
+        runtime
+            .borrow_exact_actor_commit()
+            .commit_damage(
+                shards[0],
+                OwnerDamageCommand {
+                    occurrence: b"stale-member",
+                    binding: b"stale-member\0test",
+                    ..hit
+                }
+            )
+            .is_err()
+    );
+    assert_eq!(runtime.live_creature_health(shards[0]), Some(70));
+    Ok(())
+}
+
+#[test]
+fn ferumbras_linked_deaths_require_exact_actors_and_retry_at_the_recorded_position()
+-> Result<(), CarrierError> {
+    use crate::content::creature_policy::CompiledCreaturePolicies;
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        64,
+        ChannelContentPin::test(world),
+    )?;
+    runtime.install_companion_policies(
+        CompiledCreaturePolicies::from_active_artifact(
+            runtime.content_pin().server_artifact_digest(),
+            ferumbras::plan()
+                .roles
+                .iter()
+                .map(|role| role.creature)
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .map(policy)
+                .collect(),
+        )
+        .unwrap(),
+    )?;
+    let session = GameSessionId::decode(&uuid(4)).unwrap();
+    let reservation = runtime.reserve_fresh_session(session)?;
+    let player = runtime.commit_fresh_session(reservation)?;
+    let anchor = MovementLocalPosition {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
+    let mut fight =
+        ferumbras::FerumbrasEncounter::bind(&mut runtime, (player, session), anchor, |_, _| true)?;
+    let foreign = runtime.commit_quest_creature_spawn(&[(ferumbras::SPLINTER, 100, anchor)])?[0];
+    assert!(!fight.contains(foreign));
+    assert!(fight.projected_death(&mut runtime, foreign).is_err());
+    let splinters: Vec<_> = fight.phase.actors[..ferumbras::SPLINTER_COUNT]
+        .iter()
+        .copied()
+        .flatten()
+        .collect();
+    assert_eq!(splinters.len(), ferumbras::SPLINTER_COUNT);
+    let kill = |runtime: &mut ChannelRuntimeV1, actor, key: &str| -> Result<(), CarrierError> {
+        runtime.borrow_exact_actor_commit().commit_damage(
+            actor,
+            OwnerDamageCommand {
+                target: key.as_bytes(),
+                occurrence: b"ferumbras-phase-death",
+                binding: b"ferumbras-phase-death\0lethal",
+                damage: 100,
+            },
+        )?;
+        let mut owner = runtime.borrow_combat_death();
+        let receipt = owner.committed_lethal_receipt(actor)?;
+        owner.project_committed_lethal(receipt)?;
+        Ok(())
+    };
+    for (ordinal, actor) in splinters.into_iter().enumerate() {
+        let before = runtime.read_actor_position(actor)?;
+        let death_cell = MovementLocalPosition {
+            x: anchor.x + 1,
+            ..anchor
+        };
+        runtime
+            .borrow_movement_position()
+            .commit_creature_relocation(actor, before, death_cell)?;
+        assert!(fight.projected_death(&mut runtime, actor).is_err());
+        kill(&mut runtime, actor, ferumbras::SPLINTER)?;
+        let (_, at) = runtime.borrow_combat_death().projected_death(actor)?;
+        assert!(fight.projected_death(&mut runtime, actor)?);
+        assert!(!fight.projected_death(&mut runtime, actor)?);
+        assert!(fight.advance(&mut runtime, |_, _| false).is_err());
+        runtime.remove_encounter_actor(actor)?;
+        assert!(runtime.read_actor_position(actor).is_err());
+        fight.advance(&mut runtime, |_, _| true)?;
+        fight.advance(&mut runtime, |_, _| true)?;
+        if ordinal + 1 < ferumbras::SPLINTER_COUNT {
+            let essence = fight.phase.actors[ferumbras::SPLINTER_COUNT + ordinal].unwrap();
+            assert!(runtime.matches_live_creature_identity(essence, ferumbras::ESSENCE.as_bytes()));
+            assert_eq!(runtime.read_actor_position(essence)?.position(), at);
+            assert!(kill(&mut runtime, essence, ferumbras::ESSENCE).is_err());
+            assert_eq!(fight.phase.actors[ferumbras::DESTABILIZED_ROLE], None);
+        }
+    }
+    let destabilized = fight.phase.actors[ferumbras::DESTABILIZED_ROLE].unwrap();
+    assert_eq!(fight.terminal(), None);
+    assert!(!fight.completed(&runtime));
+    let before = runtime.read_actor_position(destabilized)?;
+    runtime
+        .borrow_movement_position()
+        .commit_creature_relocation(
+            destabilized,
+            before,
+            MovementLocalPosition {
+                y: anchor.y + 1,
+                ..anchor
+            },
+        )?;
+    kill(&mut runtime, destabilized, ferumbras::DESTABILIZED)?;
+    assert!(fight.projected_death(&mut runtime, destabilized)?);
+    fight.advance(&mut runtime, |_, _| true)?;
+    let shell = fight.terminal().unwrap();
+    assert_ne!(shell, destabilized);
+    assert_eq!(runtime.read_actor_position(shell)?.position(), anchor);
+    assert!(!fight.completed(&runtime));
+    kill(&mut runtime, shell, ferumbras::SHELL)?;
+    assert!(fight.projected_death(&mut runtime, shell)?);
+    assert!(fight.completed(&runtime));
+    Ok(())
+}
+
+#[test]
+fn staged_damage_requires_distinct_projected_deaths_and_cancels_threshold_hit() {
+    use oteryn_gameplay_entities::carrier::{
+        ActorState, LocalPosition, encounter_damage::EncounterDamageRule,
+    };
+    use oteryn_gameplay_entities::*;
+
+    const GUARD: &str = "fixture:creature.guard";
+    const BOSS: &str = "fixture:creature.boss";
+    const GATE: &str = "fixture:creature.gate";
+    const ROLES: &[Role] = &[
+        Role {
+            creature: GUARD,
+            after: 0,
+        },
+        Role {
+            creature: GUARD,
+            after: 0,
+        },
+        Role {
+            creature: BOSS,
+            after: 0,
+        },
+    ];
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        32,
+        ChannelContentPin::test(world),
+    )
+    .unwrap();
+    let session = GameSessionId::decode(&uuid(4)).unwrap();
+    let reservation = runtime.reserve_fresh_session(session).unwrap();
+    let player = runtime.commit_fresh_session(reservation).unwrap();
+    let party = [(player, session)];
+    let [first, second, boss, gate, outsider] = [GUARD, GUARD, BOSS, GATE, GUARD].map(|key| {
+        ExactActorRef(
+            runtime
+                .admit_encounter_fixture_actor(
+                    ActorState(0),
+                    key,
+                    100,
+                    Some(LocalPosition {
+                        x: 100,
+                        y: 100,
+                        floor: 7,
+                    }),
+                )
+                .unwrap(),
+        )
+    });
+    let mut fight = super::staged_damage::StagedDamage::bind(
+        &mut runtime,
+        Plan {
+            roles: ROLES,
+            terminal: 4,
+        },
+        &party,
+        &[first, second, boss],
+        gate,
+        50,
+    )
+    .unwrap();
+    assert!(fight.projected_death(&mut runtime, second).is_err());
+    lethal(&mut runtime, outsider, GUARD);
+    assert!(fight.projected_death(&mut runtime, outsider).is_err());
+    lethal(&mut runtime, first, GUARD);
+    assert!(fight.projected_death(&mut runtime, first).unwrap());
+    assert!(!fight.projected_death(&mut runtime, first).unwrap());
+    assert_eq!(
+        runtime.encounter_damage_rule(gate),
+        Some(EncounterDamageRule::Immune)
+    );
+    lethal(&mut runtime, second, GUARD);
+    assert!(fight.projected_death(&mut runtime, second).unwrap());
+    fight.arm(&mut runtime).unwrap();
+    let command = OwnerDamageCommand {
+        target: GATE.as_bytes(),
+        occurrence: b"threshold",
+        binding: b"threshold\0hit",
+        damage: 100,
+    };
+    let hit = runtime
+        .borrow_exact_actor_commit()
+        .commit_damage(gate, command)
+        .unwrap();
+    assert_eq!(hit.health_before, hit.health_after);
+    assert!(fight.gate_reached(&runtime));
+    assert!(fight.victors(&runtime).unwrap().is_none());
+    fight.open(&mut runtime, 0).unwrap();
+    assert!(!runtime.contains_live_creature(gate));
+    lethal(&mut runtime, boss, BOSS);
+    assert!(fight.projected_death(&mut runtime, boss).unwrap());
+    assert_eq!(fight.victors(&runtime).unwrap(), Some(party.as_slice()));
+}
+
+#[test]
 fn timed_phase_window_authorizes_only_current_native_damage() -> Result<(), CarrierError> {
     use oteryn_gameplay_entities::carrier::{ActorState, LocalPosition};
     use oteryn_gameplay_entities::*;

@@ -34,7 +34,15 @@ pub struct GuardianSpawn {
     pub additional_positions: Vec<Position>,
     pub respawn_ms: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<GuardianPhase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked_waves: Option<LinkedWaves>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GuardianPhase {
+    Ferumbras,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -60,6 +68,14 @@ impl GuardianSpawn {
 
     fn valid_for(&self, objective: &DeathObjective) -> bool {
         self.additional_positions.len() <= 7
+            && match self.phase {
+                None => true,
+                Some(GuardianPhase::Ferumbras) => {
+                    self.additional_positions.is_empty()
+                        && objective.creature == "oteryn:creature.ferumbras_mortal_shell"
+                        && objective.required == 1
+                }
+            }
             && (60_000..=3_600_000).contains(&self.respawn_ms)
             && self.positions().collect::<BTreeSet<_>>().len()
                 == 1 + self.additional_positions.len()
@@ -114,6 +130,10 @@ impl DeathObjective {
             .chain(self.state_ops.iter().map(StateOperation::quest_effect))
             .collect(),
         }
+    }
+
+    pub fn guardian_phase(&self) -> Option<GuardianPhase> {
+        self.guardian.as_ref().and_then(|guardian| guardian.phase)
     }
 
     pub fn active(&self, tracks: &BTreeMap<String, i64>) -> bool {
@@ -210,6 +230,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
         for source in [
             include_str!("../../../../../content/quests/authored-death-objectives.json"),
             include_str!("../../../../../content/quests/questpc7-death-objectives.json"),
+            include_str!("../../../../../content/quests/wrath-payback-death-objectives.json"),
         ] {
             for objective in parse(source)? {
                 if !keys.insert(objective.key.clone()) {
@@ -274,8 +295,14 @@ pub fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, Str
             return Err("foreign objective counter".into());
         }
         counter.max = counter.max.max(i64::from(objective.required));
+        // The linked fight changes how the same terminal guardian enters the
+        // world. Its durable event, bounds and track contract are unchanged.
+        let mut durable_plan = objective.clone();
+        if let Some(guardian) = &mut durable_plan.guardian {
+            guardian.phase = None;
+        }
         let digest: String =
-            Sha256::digest(serde_json::to_vec(objective).map_err(|e| e.to_string())?)
+            Sha256::digest(serde_json::to_vec(&durable_plan).map_err(|e| e.to_string())?)
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect();
@@ -358,7 +385,7 @@ mod tests {
                     .any(|row| row.key == key && row.guardian.is_some())
             );
         }
-        assert_eq!(objectives.len(), 69);
+        assert_eq!(objectives.len(), 71);
         assert_eq!(
             objectives
                 .iter()

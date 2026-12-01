@@ -1,7 +1,7 @@
 //! A real World XML death uses its published bundle frame, not the entry frame.
 use super::fixture::{Harness, debug, run};
 use super::{Dependencies, TestResult};
-use crate::foundation::{ChannelContentPin, CreatureDeathOccurrenceKey, MovementLocalPosition};
+use crate::foundation::{CreatureDeathOccurrenceKey, MovementLocalPosition};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 const POOR_SOUL: &str = "oteryn:creature.poor_soul";
@@ -63,13 +63,16 @@ fn srx3_poor_soul_actual_world_uncredited_corpse_accepts_current_bundle_frame_po
                     })
                     .ok_or("actual published World spawn policies")?;
                 sources.retain(|(points, _)| {
-                    points
-                        .iter()
-                        .any(|point| point.position == (33851, 31870, 7) && point.creature == POOR_SOUL)
+                    points.iter().any(|point| {
+                        point.position == (33851, 31870, 7) && point.creature == POOR_SOUL
+                    })
                 });
                 assert_eq!(sources.len(), 1, "one original XML source");
                 assert_eq!(sources[0].0.len(), 1, "preserve the complete source cohort");
-                assert_eq!(sources[0].0[0].respawn_ms, 10_000, "actual XML respawn delay");
+                assert_eq!(
+                    sources[0].0[0].respawn_ms, 10_000,
+                    "actual XML respawn delay"
+                );
                 assert_eq!(
                     runtime
                         .begin_activation_spawn_sources(sources)
@@ -115,7 +118,10 @@ fn srx3_poor_soul_actual_world_uncredited_corpse_accepts_current_bundle_frame_po
             owner.evidence = &evidence.evidence;
             owner.active_generation = Some(active);
             owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&scene.room));
-            issue_world_pins(&h, &entry_pin, &scene.pin, &world).await?;
+            super::srx3_soul_war_world_fixture_fixtures::issue_world_pins(
+                &h, &entry_pin, &scene.pin, &world,
+            )
+            .await?;
             let mut admitted = deps.admitted;
             super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut admitted, 8)
                 .await?;
@@ -171,7 +177,8 @@ fn srx3_poor_soul_actual_world_uncredited_corpse_accepts_current_bundle_frame_po
                 assert_eq!(begin.frame_digest(), scene.pin.frame_binding_digest());
                 begin
             };
-            super::srx3_native_source_cast_fixtures::drain_source_death(&owner, poor_soul, now).await?;
+            super::srx3_native_source_cast_fixtures::drain_source_death(&owner, poor_soul, now)
+                .await?;
             {
                 let runtime = owner.runtime.lock().await;
                 assert!(!runtime.corpse_projection_pinned(poor_soul));
@@ -245,49 +252,6 @@ fn srx3_poor_soul_actual_world_uncredited_corpse_accepts_current_bundle_frame_po
     eprintln!(
         "SRX3_POOR_SOUL_WORLD_CORPSE_POSTGRES_CASE_EXECUTED duration={:?}",
         started.elapsed()
-    );
-    Ok(())
-}
-
-async fn issue_world_pins(
-    h: &Harness,
-    entry: &ChannelContentPin,
-    current: &ChannelContentPin,
-    world: &crate::map::boot::BundleWorld,
-) -> TestResult {
-    let scope = super::fixture::fence(1)?.runtime_scope;
-    let channel = scope.channel_id().ok_or("current World Channel")?;
-    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
-        .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-        .execute(&h.pool).await?;
-    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
-        .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-        .bind(entry.server_artifact_digest().as_slice()).bind(entry.client_artifact_digest().as_slice())
-        .bind(entry.frame_binding_digest().as_slice()).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-10')")
-        .bind(scope.world_id().as_bytes().as_slice()).bind(world.base().digest().as_slice())
-        .bind(world.map_revision()).bind(current.server_artifact_digest().as_slice())
-        .bind(current.client_artifact_digest().as_slice()).bind(current.frame_binding_digest().as_slice())
-        .execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0)")
-        .bind(scope.world_id().as_bytes().as_slice())
-        .execute(&h.pool)
-        .await?;
-    let (old_entry_match, current_world_match): (bool, bool) = sqlx::query_as(
-        "SELECT c.frame_binding_digest=$3, \
-         game_world_reset_map_epoch_current(active.world_id,active.reset_epoch) \
-           AND sha256(convert_to(epoch.map_revision,'UTF8'))=$4 \
-           AND game_elemental_placement_frame_matches(active.world_id,epoch.map_revision,$3,c.frame_binding_digest) \
-         FROM game_content_activations c JOIN game_world_reset_active active ON active.world_id=c.world_id \
-         JOIN game_world_reset_epochs epoch ON epoch.world_id=active.world_id AND epoch.reset_epoch=active.reset_epoch \
-         WHERE c.world_id=encode($1,'hex')::uuid AND c.channel_id=encode($2,'hex')::uuid",
-    )
-    .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
-    .bind(current.frame_binding_digest().as_slice()).bind(current.map_revision_digest().as_slice())
-    .fetch_one(&h.pool).await?;
-    assert!(
-        !old_entry_match && current_world_match,
-        "the old activation-only predicate refuses exactly this independently proven current World frame"
     );
     Ok(())
 }

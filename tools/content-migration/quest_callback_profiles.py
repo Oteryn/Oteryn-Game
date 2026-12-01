@@ -84,6 +84,9 @@ def callback_items(callback):
         yield reward["item"]
         for field in ("contents", "backpack_outputs", "additional"):
             yield from (child["item"] for child in reward.get(field, []))
+    pool = effects.get("mount_filtered_rewards")
+    if pool:
+        yield from (entry["item"] for entry in pool["alternatives"])
     for field in ("take", "present", "offerings"):
         yield from (item["item"] for item in callback.get(field, []))
     yield from (item["item"] for item in effects.get("carried_inputs", []))
@@ -461,7 +464,13 @@ def _requested_inputs(root, extra_keys=()):
     quest_content = [
         callback
         for callback in callbacks["callbacks"]
-        if callback["quest"] == EXPLORER_QUEST or callback["key"] == OUTLAW_TREASURE
+        if callback["quest"] in (
+            EXPLORER_QUEST,
+            "oteryn:quest.the_gravedigger_of_drefia_quest",
+        )
+        or callback["key"] == OUTLAW_TREASURE
+        or isinstance(callback.get("effects"), dict)
+        and callback["effects"].get("mount_filtered_rewards")
     ]
     if explorer_npc.is_file():
         quest_content.extend(json.loads(explorer_npc.read_bytes())["callbacks"])
@@ -480,8 +489,12 @@ def _requested_inputs(root, extra_keys=()):
     for relative in (
         "authored-world-callbacks.json",
         "chosen-reward-callbacks.json",
+        "npc-callbacks/gravedigger-of-drefia.json",
         "npc-callbacks/quest-contacts.json",
+        "npc-callbacks/too-hot-finale.json",
+        "npc-callbacks/unnatural-selection-journey.json",
         "world-callbacks/quest-contacts.json",
+        "world-callbacks/unnatural-selection-journey.json",
     ):
         path = root / "content/quests" / relative
         if not path.is_file():
@@ -489,6 +502,10 @@ def _requested_inputs(root, extra_keys=()):
         for callback in json.loads(path.read_bytes())["callbacks"]:
             authored_callbacks.append(callback)
             items = set(callback_items(callback))
+            # Typed intake uses the existing native fluid Item owner.
+            items.difference_update(
+                part["item"] for part in callback.get("take", []) if "fluid_subtype" in part
+            )
             # Their Master's Voice shares the existing World Change provider.
             if (
                 callback.get("key")

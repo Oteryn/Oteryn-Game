@@ -284,7 +284,8 @@ fn boss_slot_loot_fixture_compiles_kneebiter_row() {
 fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability()
 -> Result<(), String> {
     use crate::content::creature_reward::{
-        LootTablesSection, NoSettlementReason, expected_zamulosh_private_loot,
+        ISLE_PLAIN_CORPSES, LootTablesSection, NoSettlementReason, PRIVATE_REWARD_PLAIN_CORPSES,
+        expected_zamulosh_private_loot,
     };
     use oteryn_gameplay_domain::domain::loot_data::{LootDefinitionRef, LootSelectionAlgorithm};
     let supplied = manifest_input();
@@ -521,16 +522,20 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 }
             }
         }
-        // Glitterscale's body is plain Ground custody. Its loot goes to the
-        // personal chest and does not need a container on the corpse.
-        let plain_body = corpse.filter(|corpse| {
-            policy.definition_key == "oteryn:creature.glitterscale"
-                && corpse.key == "oteryn:item.tibia.i11589"
-        });
+        // These source-qualified reward bosses use plain Ground bodies.
+        let expected_plain = PRIVATE_REWARD_PLAIN_CORPSES
+            .iter()
+            .chain(ISLE_PLAIN_CORPSES)
+            .find(|(creature, _)| *creature == policy.definition_key)
+            .map(|(_, body)| *body);
+        if let Some(expected) = expected_plain {
+            assert_eq!(corpse.map(|corpse| corpse.key.as_str()), Some(expected));
+        }
+        let plain_body = corpse.filter(|corpse| expected_plain == Some(corpse.key.as_str()));
         if let Some(corpse) = plain_body {
             let body = source
                 .item_policy(&corpse.key, &corpse.revision)
-                .ok_or("Glitterscale plain corpse policy")?
+                .ok_or("source plain corpse policy")?
                 .record();
             assert!(body.admission.materializable);
             assert_eq!(
@@ -586,6 +591,9 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 .iter()
                 .find(|binding| binding.creature.key == policy.definition_key)
                 .ok_or("source reward-boss loot binding")?;
+            if expected_plain.is_some() && policy.definition_key != "oteryn:creature.glitterscale" {
+                assert!(binding.loot.is_none(), "{}", policy.definition_key);
+            }
             if let Some(reference) = &binding.loot {
                 assert_eq!(
                     row.loot_table_ref,
@@ -697,6 +705,12 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
             admitted.binary_search(&key).is_ok(),
             "source-qualified boss {key} was refused"
         );
+    }
+    for (creature, _) in PRIVATE_REWARD_PLAIN_CORPSES
+        .iter()
+        .chain(ISLE_PLAIN_CORPSES)
+    {
+        assert!(admitted.binary_search(creature).is_ok(), "{creature}");
     }
     newly_materializable_body_loot_refusals.sort_unstable();
     assert!(

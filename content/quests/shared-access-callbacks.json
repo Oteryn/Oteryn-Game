@@ -1093,7 +1093,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:8e39c8f119cea03a2353750533d09b6a799d9c5174eac9d5178713614292e109",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/47/definition:sha256:9969810895fa7a9ed1a2ffb2db1c7d632a0421df0a37fdad1be2a7480d27fa25",
         "https://tibia.fandom.com/index.php?curid=23373",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -1130,7 +1130,7 @@
         "encounter": null
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:8e39c8f119cea03a2353750533d09b6a799d9c5174eac9d5178713614292e109",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/49/definition:sha256:9969810895fa7a9ed1a2ffb2db1c7d632a0421df0a37fdad1be2a7480d27fa25",
         "https://tibia.fandom.com/index.php?curid=29702",
         "tools/content-schema/world-authoring/samples/quest-chest-bindings/classic-quests.json"
       ],
@@ -4493,7 +4493,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:73b50c7fdd51dda9a4d681353eeae97b510a356f00e3f00375affa1238366771"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:a1a67f505d18959bcdc11a511205ab2625f4c67db6f12fa6bf0dd26c386ae2b2"
       ],
       "requires_world_admission": true,
       "admission": {
@@ -4554,7 +4554,7 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:73b50c7fdd51dda9a4d681353eeae97b510a356f00e3f00375affa1238366771"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:a1a67f505d18959bcdc11a511205ab2625f4c67db6f12fa6bf0dd26c386ae2b2"
       ],
       "requires_world_admission": true,
       "admission": {
@@ -4606,8 +4606,1173 @@
         "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
         "content/world/placements/region-z06-x127-y127.b3",
         "content/world/placements/region-z07-x127-y127.b3",
-        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:73b50c7fdd51dda9a4d681353eeae97b510a356f00e3f00375affa1238366771"
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:a1a67f505d18959bcdc11a511205ab2625f4c67db6f12fa6bf0dd26c386ae2b2"
       ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-check-apocalypse",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 32227,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 1482
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-apocalypse",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Absorb this throne’s power before taking this passage.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_check_throne.lua:1-35"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-check-ashfalor",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 32225,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 1482
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-ashfalor",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Absorb this throne’s power before taking this passage.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_check_throne.lua:1-35"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-check-bazir",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 32226,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 1482
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-bazir",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Absorb this throne’s power before taking this passage.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_check_throne.lua:1-35"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-check-infernatil",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 32230,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 1482
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-infernatil",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Absorb this throne’s power before taking this passage.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_check_throne.lua:1-35"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-check-pumin",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 32224,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 1482
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Absorb this throne’s power before taking this passage.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_check_throne.lua:1-35"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-check-tafariel",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 32229,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 1482
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-tafariel",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Absorb this throne’s power before taking this passage.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_check_throne.lua:1-35"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-check-verminor",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 32228,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 1482
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-verminor",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Absorb this throne’s power before taking this passage.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_check_throne.lua:1-35"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-pumin-entry",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32732,
+            "y": 32264,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32786,
+        "y": 32308,
+        "floor": -15
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "minimum": 9,
+          "maximum": 10,
+          "set": 9,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Obtain permission from a dead bureaucrat to enter Pumin’s domain.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 10
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_pumin_teleport.lua:1-22"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-second-trap",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32826,
+            "y": 32273,
+            "floor": -11
+          },
+          "ordinal": 0,
+          "appearance": 431
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32826,
+        "y": 32273,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "timed_obstruction": {
+          "position": {
+            "x": 32826,
+            "y": 32274,
+            "floor": -11
+          },
+          "appearance": 1772,
+          "lifetime_ms": 10000
+        },
+        "teleport_effect": 5
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_second_trap.lua:1-27"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-shortcut-hub-center",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32824,
+            "y": 32249,
+            "floor": -12
+          },
+          "ordinal": 0,
+          "appearance": 410
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_shortcuts.lua:1-29"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-shortcut-hub-east",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32825,
+            "y": 32249,
+            "floor": -12
+          },
+          "ordinal": 0,
+          "appearance": 409
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_shortcuts.lua:1-29"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-shortcut-hub-west",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32823,
+            "y": 32249,
+            "floor": -12
+          },
+          "ordinal": 0,
+          "appearance": 409
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_shortcuts.lua:1-29"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-shortcut-lever",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32852,
+            "y": 32333,
+            "floor": -12
+          },
+          "ordinal": 0,
+          "appearance": 355
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_lever_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_shortcuts.lua:1-29"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-throne-apocalypse",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32875,
+            "y": 32264,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 5915
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-apocalypse",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The throne repels you.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": {
+          "position": {
+            "x": 32875,
+            "y": 32264,
+            "floor": -15
+          },
+          "effect": 5
+        },
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "player_speech": "You absorb a trace of Apocalypse's power from the throne."
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_throne.lua:1-90"
+      ],
+      "requires_world_admission": true,
+      "failure_teleport": {
+        "x": 32875,
+        "y": 32267,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-throne-ashfalor",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32839,
+            "y": 32305,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 5915
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-ashfalor",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The throne repels you.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": {
+          "position": {
+            "x": 32839,
+            "y": 32305,
+            "floor": -15
+          },
+          "effect": 6
+        },
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "player_speech": "You absorb a trace of Ashfalor's power from the throne."
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_throne.lua:1-90"
+      ],
+      "requires_world_admission": true,
+      "failure_teleport": {
+        "x": 32839,
+        "y": 32310,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-throne-bazir",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32717,
+            "y": 32381,
+            "floor": -13
+          },
+          "ordinal": 2,
+          "appearance": 5915
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-bazir",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The throne repels you.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": {
+          "position": {
+            "x": 32717,
+            "y": 32381,
+            "floor": -13
+          },
+          "effect": 15
+        },
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "player_speech": "You absorb a trace of Bazir's power from the throne."
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_throne.lua:1-90"
+      ],
+      "requires_world_admission": true,
+      "failure_teleport": {
+        "x": 32745,
+        "y": 32385,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-throne-infernatil",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32909,
+            "y": 32207,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 5915
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-infernatil",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The throne repels you.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": {
+          "position": {
+            "x": 32909,
+            "y": 32207,
+            "floor": -15
+          },
+          "effect": 6
+        },
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "player_speech": "You absorb a trace of Infernatil's power from the throne."
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_throne.lua:1-90"
+      ],
+      "requires_world_admission": true,
+      "failure_teleport": {
+        "x": 32909,
+        "y": 32211,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-throne-pumin",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32785,
+            "y": 32275,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 5915
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The throne repels you.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": {
+          "position": {
+            "x": 32785,
+            "y": 32275,
+            "floor": -15
+          },
+          "effect": 18
+        },
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "player_speech": "You absorb a trace of Pumin's power from the throne."
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_throne.lua:1-90"
+      ],
+      "requires_world_admission": true,
+      "failure_teleport": {
+        "x": 32785,
+        "y": 32279,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-throne-tafariel",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32757,
+            "y": 32243,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 5916
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-tafariel",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The throne repels you.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": {
+          "position": {
+            "x": 32757,
+            "y": 32243,
+            "floor": -15
+          },
+          "effect": 18
+        },
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "player_speech": "You absorb a trace of Tafariel's power from the throne."
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_throne.lua:1-90"
+      ],
+      "requires_world_admission": true,
+      "failure_teleport": {
+        "x": 32761,
+        "y": 32243,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115/pits-throne-verminor",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32840,
+            "y": 32324,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 5915
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-verminor",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/the_pits_of_inferno/shortcut_hub_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2",
+          "minimum": 0,
+          "maximum": 6,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The throne repels you.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": {
+          "position": {
+            "x": 32840,
+            "y": 32324,
+            "floor": -15
+          },
+          "effect": 21
+        },
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "player_speech": "You absorb a trace of Verminor's power from the throne."
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_pits_of_inferno_quest/movements_throne.lua:1-90"
+      ],
+      "requires_world_admission": true,
+      "failure_teleport": {
+        "x": 32840,
+        "y": 32327,
+        "floor": -15
+      },
+      "track_initials": {
+        "oteryn:quest-progress/chosen-source/the_pits_of_inferno_quest/s2": 0
+      }
     },
     {
       "key": "oteryn:quest-callback/qm03/pits",

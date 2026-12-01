@@ -264,6 +264,15 @@ impl PlayerSpellState {
         Some((next, damage))
     }
 
+    /// Recovery raises a living player's health to their Character-owned maximum.
+    pub fn after_base_health_recovery(&self) -> Option<Self> {
+        if self.health == 0 {
+            return None;
+        }
+        self.after_health_gain(u64::from(self.base_max_health.saturating_sub(self.health)))
+            .map(|(next, _)| next)
+    }
+
     /// Native successor for an already resolved health credit. The occurrence owner
     /// supplies the magnitude and suppresses replay before applying the successor.
     /// Zero/full-pool credit keeps the revision; positive credit requires a successor.
@@ -673,5 +682,41 @@ impl PlayerSpellState {
         }
         self.virtue_party = (value, deadline);
         Ok(changed)
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn encounter_recovery_restores_only_the_living_base_health_pool() -> Result<(), &'static str> {
+        let facts = CharacterCastFacts {
+            vocation: Vocation::Knight,
+            level: 8,
+            magic_level: 0,
+            max_health: 185,
+            max_mana: 90,
+            max_soul: 100,
+        };
+        let mut state = PlayerSpellState::new(facts, 0, 0).ok_or("valid state")?;
+        state
+            .apply_wheel_maximum_bonus(20, 10)
+            .map_err(|_| "valid Wheel bonus")?;
+        state.health = facts.max_health - 10;
+        state.mana = facts.max_mana - 15;
+        let recovered = state
+            .after_base_health_recovery()
+            .ok_or("living successor")?;
+        assert_eq!(recovered.health, facts.max_health);
+        assert_eq!(recovered.mana, state.mana);
+        assert_eq!(recovered.facts, state.facts);
+        assert_eq!(recovered.revision, state.revision + 1);
+
+        state.health = facts.max_health + 10;
+        assert_eq!(state.after_base_health_recovery().as_ref(), Some(&state));
+        state.health = 0;
+        assert!(state.after_base_health_recovery().is_none());
+        Ok(())
     }
 }

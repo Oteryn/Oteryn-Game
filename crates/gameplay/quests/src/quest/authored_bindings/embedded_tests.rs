@@ -671,7 +671,7 @@ mod main_native_contract {
         let before = baseline.catalogue();
         let after = explicit.catalogue();
         // Pin the complete native track inventory before imported bindings.
-        assert_eq!(before.tracks.len(), 2_397);
+        assert_eq!(before.tracks.len(), 2_564);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

@@ -1,6 +1,6 @@
 //! The carried selection accompanies a World turn without changing legacy contexts.
 use super::{QuestWorldContext, paid_projection::PaidArrival};
-use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseTarget};
+use oteryn_protocol_oteryn::world_object::UseTarget;
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -19,6 +19,8 @@ pub struct QuestWorldToolContext {
 pub(super) struct SelectedQuestTool {
     pub source: [u8; 16],
     pub intent: Vec<u8>,
+    #[serde(skip)]
+    pub targetless: bool,
     #[serde(skip)]
     pub direct: bool,
 }
@@ -83,13 +85,12 @@ impl QuestWorldContext {
             &intent,
         )
         .ok()?;
+        let targetless = decoded.use_with_map_item.is_none();
         if matches!(decoded.target, UseTarget::WorldObject(_))
+            || (targetless && !matches!(decoded.target, UseTarget::Item(_)))
             || decoded.use_with.is_some()
             || decoded.use_with_position.is_some()
-            || match decoded.use_with_map_item {
-                None => !direct,
-                Some(MapUseTarget::Object(_) | MapUseTarget::Item(_)) => direct,
-            }
+            || (direct && !targetless)
         {
             return None;
         }
@@ -100,6 +101,7 @@ impl QuestWorldContext {
                 source,
                 intent,
                 direct,
+                targetless,
             }),
         })
     }

@@ -51,7 +51,7 @@ pub const PROVENANCE: &str = "crystal-9f5a72c-quest-rewards-v1";
 pub struct ItemAmount {
     pub item: String,
     pub count: u16,
-    /// A freshly minted variable-fluid vessel; never an intake matching shortcut.
+    /// A variable-fluid vessel subtype for a grant or an exact NPC hand-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fluid_subtype: Option<u8>,
 }
@@ -83,6 +83,66 @@ pub struct ItemReward {
 pub struct WeightedReward {
     pub chance: u8,
     pub reward: ItemReward,
+}
+
+/// An equal-chance world reward table. The fixed item remains eligible in both pools.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MountFilteredRewards {
+    pub mount: String,
+    pub alternatives: Vec<MountFilteredReward>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MountFilteredReward {
+    pub item: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exclude_if_owned: bool,
+}
+
+impl MountFilteredRewards {
+    pub fn eligible_items<'a>(
+        &'a self,
+        ordinary: &'a ItemReward,
+        owns_mount: bool,
+    ) -> impl Iterator<Item = &'a str> + Clone {
+        std::iter::once(ordinary.item.as_str()).chain(
+            self.alternatives
+                .iter()
+                .filter(move |entry| !owns_mount || !entry.exclude_if_owned)
+                .map(|entry| entry.item.as_str()),
+        )
+    }
+
+    pub(super) fn valid(&self, ordinary: &ItemReward) -> bool {
+        let mut seen = std::collections::BTreeSet::from([ordinary.item.as_str()]);
+        ordinary.valid()
+            && ordinary.count == 1
+            && !ordinary.premium
+            && ordinary.contents.is_empty()
+            && ordinary.additional.is_empty()
+            && ordinary.backpack_outputs.is_empty()
+            && ordinary.key_number.is_none()
+            && ordinary.text.is_none()
+            && self.mount.len() <= 160
+            && self
+                .mount
+                .strip_prefix("oteryn:content.mount.")
+                .is_some_and(|slug| {
+                    !slug.is_empty()
+                        && slug
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                })
+            && (1..=8).contains(&self.alternatives.len())
+            && self.alternatives.iter().any(|entry| entry.exclude_if_owned)
+            && self.alternatives.iter().all(|entry| {
+                entry.item.starts_with("oteryn:item.")
+                    && super::valid_quest_key(&entry.item)
+                    && seen.insert(&entry.item)
+            })
+    }
 }
 
 impl ItemReward {
@@ -451,6 +511,11 @@ impl RewardCallback {
         None
     }
 
+    /// A plain Use of the original runtime corpse, without a carried tool.
+    pub fn direct_corpse_use(&self) -> bool {
+        self.fresh_corpse && self.carried_item.is_none()
+    }
+
     fn valid_weighted_rewards(&self) -> bool {
         self.weighted_rewards.is_empty()
             || (self.give.is_some()
@@ -548,9 +613,13 @@ impl RewardCallback {
                             .iter()
                             .any(|item| item.item == *source && item.count == 1);
                 }
-                matches!(self.take.as_slice(), [input]
-                if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
-                    && (self.give.is_none() || self.creature_target.is_some())
+                (matches!(self.take.as_slice(), [input]
+                    if input.item == *source && input.count == 1 && input.fluid_subtype.is_none())
+                    && (self.give.is_none() || self.creature_target.is_some()))
+                    || (self.corpse_target.is_some()
+                        && self.take.is_empty()
+                        && matches!(self.present.as_slice(), [tool]
+                            if tool.item == *source && tool.count == 1 && tool.fluid_subtype.is_none()))
             }
             (None, None) => true,
         }
@@ -673,6 +742,9 @@ struct Document {
     callbacks: Vec<RewardCallback>,
 }
 
+const RATHLETON_CIVIC: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json");
+
 const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/shared-reward-callbacks.json"),
     include_str!("../../../../../content/quests/chosen-reward-callbacks.json"),
@@ -681,6 +753,7 @@ const DOCUMENTS: &[&str] = &[
     OUTFIT_COMPLETIONS,
     include_str!("../../../../../content/quests/npc-callbacks/ape-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/beginning.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/cartography-101.json"),
     include_str!("../../../../../content/quests/npc-callbacks/bewitched.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../../content/quests/npc-callbacks/fibula.json"),
@@ -688,8 +761,10 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/horse-station.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-glove-sales.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-hymn.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/isle-of-evil.json"),
     include_str!("../../../../../content/quests/npc-callbacks/battle-mage-completions.json"),
     include_str!("../../../../../content/quests/npc-callbacks/forbidden-fruit.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/gravedigger-of-drefia.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l6-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m09-rookie.json"),
@@ -705,10 +780,12 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/q115-rookie-guard.json"),
     include_str!("../../../../../content/quests/npc-callbacks/q115-dream-warden.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
-    include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/q115-pits.json"),
+    RATHLETON_CIVIC,
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-koshei.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qnpcfx-m10.json"),
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
@@ -719,14 +796,49 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/native-reward-callbacks/nrwicked.json"),
     // Append Explorer Society so its corpse targets follow the retained live creature callbacks.
     include_str!("../../../../../content/quests/npc-callbacks/explorer-society.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/sea-of-light.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tibia-tales.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/too-hot-finale.json"),
     include_str!("../../../../../content/quests/npc-callbacks/too-hot-to-handle.json"),
     include_str!("../../../../../content/quests/npc-callbacks/tower-defence.json"),
+    UNNATURAL_SELECTION_JOURNEY,
     include_str!("../../../../../content/quests/npc-callbacks/vampire-hunter.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/wrath-payback.json"),
 ];
 
 const OUTFIT_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/outfit-completions.json");
+
+const UNNATURAL_SELECTION_JOURNEY: &str =
+    include_str!("../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json");
+
+/// Retain saves from before the additive NPC and world journey transitions.
+pub(super) fn retain_unnatural_selection_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    let quest = "oteryn:quest.unnatural_selection_quest";
+    let mut previous = catalogue
+        .transitions
+        .iter()
+        .filter(|(_, transition)| transition.quest == quest)
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect::<BTreeMap<_, _>>();
+    for callback in parse(UNNATURAL_SELECTION_JOURNEY)? {
+        previous.remove(&callback.key);
+        previous.remove(&reward_rule_key(&callback)?);
+    }
+    super::world_callbacks::remove_unnatural_selection_transitions(&mut previous)?;
+    let hash = super::definition_hash(quest, &catalogue.tracks, &previous);
+    catalogue
+        .predecessors
+        .entry(quest.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
+}
 
 const WARRIOR_COMPLETIONS: &str =
     include_str!("../../../../../content/quests/npc-callbacks/warrior-completions.json");
@@ -1278,6 +1390,23 @@ fn external_track_owners() -> Result<&'static [(String, String)], String> {
                     }
                 }
             }
+            // The generated shared shard declares the vote balance, while the
+            // civic shard contains the exact writer for that balance.
+            let civic: Document =
+                serde_json::from_str(RATHLETON_CIVIC).map_err(|error| error.to_string())?;
+            for ballot in civic
+                .callbacks
+                .iter()
+                .filter(|callback| civic_ballot_is_valid(callback))
+            {
+                for participant in &ballot.participants {
+                    owners.extend(
+                        participant
+                            .tracks()
+                            .map(|track| (participant.quest.clone(), track.into())),
+                    );
+                }
+            }
             for objective in super::death_objectives::load()? {
                 owners.push((objective.quest.clone(), objective.stage.clone()));
                 owners.push((objective.quest.clone(), objective.counter.clone()));
@@ -1485,9 +1614,24 @@ fn validate_document_with_capacity(
                 .as_ref()
                 .is_some_and(|target| !target.valid(c))
             || (c.fresh_corpse && c.creature_target.is_none())
+            || (c.direct_corpse_use()
+                && (c.world_claim.is_some()
+                    || c.corpse_target.is_some()
+                    || c.counter.is_some()
+                    || c.per_occurrence_mint
+                    || c.repeatable
+                    || c.fee.is_some()
+                    || !c.take.is_empty()
+                    || c.give.is_none()
+                    || !c.keywords.is_empty()
+                    || c.topic != 0
+                    || c.next_topic != 0
+                    || c.storage
+                        .iter()
+                        .all(|s| s.preserve || (s.minimum..=s.maximum).contains(&s.set))))
             || (c.capture_creature && (c.fresh_corpse || c.creature_target.is_none()))
             || c.creature_target.as_ref().is_some_and(|key| {
-                c.carried_item.is_none()
+                (c.carried_item.is_none() && !c.direct_corpse_use())
                     || c.peer_requires.is_some()
                     || c.give.as_ref().is_some_and(|give| {
                         give.count != 1 || !give.contents.is_empty() || !give.additional.is_empty()
@@ -1541,6 +1685,7 @@ fn validate_document_with_capacity(
             || !slug(&c.quest, "oteryn:", b"._/:-", 128)
             || !keys.insert(&c.key)
             || match &c.world_claim {
+                None if c.direct_corpse_use() => !c.npc.is_empty(),
                 None => !slug(&c.npc, "oteryn:npc.", b"_", 128),
                 Some(binding) => {
                     !c.npc.is_empty()
@@ -1725,7 +1870,13 @@ fn validate_document_with_capacity(
             || inputs.len() != c.take.len()
             || c.take.iter().any(|s| {
                 !slug(&s.item, "oteryn:item.", b"._/:-", 256)
-                    || (s.count == 0 || s.fluid_subtype.is_some())
+                    || s.count == 0
+                    || s.fluid_subtype.is_some_and(|subtype| {
+                        subtype == 0
+                            || s.count != 1
+                            || c.world_claim.is_some()
+                            || c.carried_item.is_some()
+                    })
             })
             || c.give
                 .as_ref()
@@ -1742,7 +1893,10 @@ fn validate_document_with_capacity(
                 != c.cosmetic_targets().count()
             || c.cosmetic_targets()
                 .any(|r| !slug(&r.outfit, "oteryn:outfit.", b"_", 160) || r.addons > 3)
-            || (c.keywords.is_empty() && c.world_claim.is_none() && c.carried_item.is_none())
+            || (c.keywords.is_empty()
+                && c.world_claim.is_none()
+                && c.carried_item.is_none()
+                && !c.direct_corpse_use())
             || c.keywords.len() > 8
             || c.keywords.iter().collect::<BTreeSet<_>>().len() != c.keywords.len()
             || c.keywords.iter().any(|s| {
@@ -2012,7 +2166,7 @@ fn civic_ballot_is_valid(callback: &RewardCallback) -> bool {
         && !callback.completes
 }
 
-fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
+pub(super) fn reward_rule_key(callback: &RewardCallback) -> Result<String, String> {
     let digest: String = Sha256::digest(value_plan(callback)?)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -2053,6 +2207,10 @@ const OUTFIT_PKQ3_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins
 const OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins::hash(
     b"f1267841995a84edbc1ffc43fbbd9707214f32ec2a423e9e81dd6f0675908f9e",
 );
+const OUTFIT_SUB_ENC2_REWARDS_BEFORE_CITIZEN: [u8; 32] = super::published_quest_pins::hash(
+    b"7bb8ca7448edc726b43bb1fad5e89ae978c569b0c12a2ad3155f2c2597a4ff7a",
+);
+
 const OUTFIT_SOURCE_ACTION_TRACKS: &[&str] = &[
     "oteryn:quest-progress/quest/u7_8/druid_outfits/wolf_tooth_chain",
     "oteryn:quest-progress/quest/u7_8/hunter_outfits/elane_crossbow",
@@ -2531,6 +2689,16 @@ pub(super) fn retain_qc_reward_predecessors(active: &mut QuestStateCatalogue) {
             ],
             &[],
         ),
+        // Staging 9b1743d95, before the Drefia ingredient and amphora callbacks.
+        (
+            "oteryn:quest.the_gravedigger_of_drefia_quest",
+            [
+                0x08, 0xc3, 0xc1, 0x3a, 0x50, 0x37, 0x23, 0x9a, 0x0a, 0x9d, 0x19, 0xa9, 0xb4, 0x1f,
+                0x8b, 0x4a, 0xc6, 0x84, 0x6d, 0x45, 0x69, 0xfe, 0x74, 0x89, 0x7e, 0xdb, 0xd1, 0x0b,
+                0xc3, 0x6a, 0x50, 0xd2,
+            ],
+            &[],
+        ),
         (
             "oteryn:quest.hand_of_the_inquisition_outfits_quest",
             [
@@ -2538,6 +2706,14 @@ pub(super) fn retain_qc_reward_predecessors(active: &mut QuestStateCatalogue) {
                 0x1d, 0xa5, 0xfd, 0x80, 0x64, 0xf3, 0xf0, 0xe6, 0x6c, 0x3c, 0x61, 0x33, 0xde, 0x1e,
                 0x04, 0x5e, 0xd5, 0x29,
             ],
+            &[],
+        ),
+        // Staging 9b1743d95 shipped the Mission 11 item receipt.
+        (
+            "oteryn:quest.the_rookie_guard_quest",
+            super::published_quest_pins::hash(
+                b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033",
+            ),
             &[],
         ),
     ];
@@ -2657,7 +2833,10 @@ pub(super) fn retain_outfit_reward_predecessor(
     // including its own absent-track defaults. No stored rows or pins are changed.
     let needs_capture = retained.is_none();
     let predecessors = active.predecessors.entry(QUEST.into()).or_default();
-    if complete.0 == OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN {
+    if matches!(
+        complete.0,
+        OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN | OUTFIT_SUB_ENC2_REWARDS_BEFORE_CITIZEN
+    ) {
         // The earlier reward projections predate the six donor source actions.
         // The pkq3 completion branches use the same full set of absent values.
         let historical_defaults = |defaults: &BTreeMap<String, i64>| {
@@ -2672,6 +2851,12 @@ pub(super) fn retain_outfit_reward_predecessor(
         };
         let tracks = historical_defaults(&before.1);
         let rewards: BTreeMap<_, _> = historical_defaults(&complete.1);
+        if complete.0 == OUTFIT_SUB_ENC2_REWARDS_BEFORE_CITIZEN {
+            predecessors.push(super::NpcDefinitionPredecessor {
+                hash: OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN,
+                defaults: complete.1.clone(),
+            });
+        }
         predecessors.extend([
             super::NpcDefinitionPredecessor {
                 hash: OUTFIT_TRACKS_BEFORE_CITIZEN,
@@ -3210,11 +3395,17 @@ mod tests {
         let source = include_str!("../../../../../content/quests/shared-reward-callbacks.json");
         let original: serde_json::Value =
             serde_json::from_str(source).map_err(|e| e.to_string())?;
+        let writable = original["tracks"].as_array().ok_or("tracks")?;
         let index = original["callbacks"]
             .as_array()
             .ok_or("callbacks")?
             .iter()
-            .position(|c| c.get("state_ops").is_some())
+            .position(|callback| {
+                let track = &callback["state_ops"][0]["track"];
+                writable.iter().any(|declaration| {
+                    declaration["writable"] == true && declaration["key"] == *track
+                })
+            })
             .ok_or("operations")?;
         for case in 0..4 {
             let mut document = original.clone();
@@ -3227,11 +3418,12 @@ mod tests {
                 }
                 2 => callback["state_ops"][0]["effect"] = serde_json::json!({"kind":"execute_sql"}),
                 _ => {
+                    let target = callback["state_ops"][0]["track"].clone();
                     let declaration = document["tracks"]
                         .as_array_mut()
                         .ok_or("tracks")?
                         .iter_mut()
-                        .find(|t| t["writable"] == true)
+                        .find(|t| t["key"] == target)
                         .ok_or("writable")?;
                     declaration["writable"] = false.into();
                 }
@@ -3632,7 +3824,7 @@ mod tests {
             .npc_legacy
             .get(outfit)
             .ok_or("published Citizen predecessor")?;
-        assert_eq!(*pre_citizen_pin, OUTFIT_TRAIN_REWARDS_BEFORE_CITIZEN);
+        assert_eq!(*pre_citizen_pin, OUTFIT_SUB_ENC2_REWARDS_BEFORE_CITIZEN);
         for (pin, tracks) in [
             (OUTFIT_TRACKS_BEFORE_CITIZEN, 51),
             (OUTFIT_REWARDS_BEFORE_CITIZEN, 52),
@@ -3853,12 +4045,12 @@ mod tests {
             .filter(|key| added_keys.contains(key))
             .collect();
         assert_eq!(added, BTreeSet::from(added_keys));
-        assert_eq!(legacy.len(), 228);
+        assert_eq!(legacy.len(), 229);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
             .collect();
-        assert_eq!(original.len(), 196);
+        assert_eq!(original.len(), 197);
         let programmes = parse(include_str!(
             "../../../../../content/quests/npc-callbacks/questpc7-programmes.json"
         ))?;
@@ -3884,7 +4076,7 @@ mod tests {
         assert_eq!(alternate_goldens, 14);
         assert_eq!(
             programmes.len() - actual_wayland_exchanges.len() - alternate_goldens,
-            168
+            180
         );
         let published = published_markers::keys()?;
         for callback in &programmes {
@@ -5050,6 +5242,33 @@ fn too_hot_intake_and_white_gem_require_earned_crypt_progress() -> Result<(), St
         Some(("oteryn:item.tibia.i32769", 1))
     );
     assert!(!report.completes);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn firewater_typed_hand_in_is_admitted() -> Result<(), String> {
+    let loaded = super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = load_for(loaded.catalogue())?;
+    let callback = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/unnatural-selection/firewater-return")
+        .ok_or("Firewater Burn hand-in")?;
+    assert_eq!(callback.take.len(), 1);
+    assert_eq!(callback.take[0].fluid_subtype, Some(3));
+    assert!(callback.completes);
+    let mut invalid = serde_json::from_str::<serde_json::Value>(include_str!(
+        "../../../../../content/quests/npc-callbacks/unnatural-selection-journey.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let rows = invalid["callbacks"].as_array_mut().ok_or("callback rows")?;
+    let row = rows
+        .iter_mut()
+        .find(|row| row["key"] == callback.key)
+        .ok_or("Firewater row")?;
+    row["take"][0]["count"] = 2.into();
+    assert!(parse(&invalid.to_string()).is_err());
     Ok(())
 }
 

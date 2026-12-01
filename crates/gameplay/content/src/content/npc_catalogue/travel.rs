@@ -654,7 +654,24 @@ mod tests {
             .filter(|row| !row.native_addition || row.key == nargor)
             .collect::<Vec<_>>();
         assert_eq!(corrected.len(), 195);
-        assert_eq!(corrections.len() - corrected.len(), 64);
+        // The Horse Station adds exactly two world-qualified routes to the native set.
+        let stabled = corrections
+            .iter()
+            .filter(|route| route.world_change.as_deref() == Some("horse_station/stabled"))
+            .map(|route| {
+                assert!(route.native_addition && !route.held && !route.premium);
+                assert_eq!((route.keyword.as_str(), route.price), ("transport", 125));
+                (route.key.as_str(), route.x, route.y, route.floor)
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(
+            stabled,
+            std::collections::BTreeSet::from([
+                ("oteryn:service.travel.appaloosa/thais", 32449, 32226, 7),
+                ("oteryn:service.travel.palomino/venore", 32850, 32124, 7),
+            ])
+        );
+        assert_eq!(corrections.len() - corrected.len(), 64 + stabled.len());
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
         for ((row, source), evidence) in corrected.into_iter().zip(sources).zip(evidence) {

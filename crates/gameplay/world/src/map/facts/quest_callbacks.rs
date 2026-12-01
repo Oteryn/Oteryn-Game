@@ -205,6 +205,7 @@ pub(super) struct CallbackStates {
     timed_base_items: BTreeMap<u64, u64>,
     portals: BTreeMap<TilePos, DynamicPortal>,
     solid_items: BTreeSet<TilePos>,
+    timed_obstructions: BTreeMap<TilePos, (u64, u64)>,
     paid_scene_items: BTreeMap<CommandRef, (TilePos, u64, u16)>,
     scene_items: BTreeMap<(TilePos, u64, u16), (EntryId, bool)>,
     merchant_barricades: BTreeMap<u64, (TilePos, EntryId)>,
@@ -831,6 +832,7 @@ impl CallbackStates {
 
     pub(super) fn phase_has_dynamic_blocker(&self, pos: TilePos) -> bool {
         self.solid_items.contains(&pos)
+            || self.timed_obstructions.contains_key(&pos)
             || self.scene_blocks(pos)
             || self.batch_blockers.contains(&pos)
             || self.merchant_barricades.values().any(|(at, _)| *at == pos)
@@ -850,6 +852,7 @@ impl CallbackStates {
         self.captures
             .retain(|_, capture| !cleared(&capture.position));
         self.solid_items.retain(|p| !cleared(p));
+        self.timed_obstructions.retain(|p, _| !cleared(p));
         self.scene_items.retain(|(p, _, _), _| !cleared(p));
         self.paid_scene_items.retain(|_, (p, _, _)| !cleared(p));
         self.merchant_barricades.retain(|_, (pos, _)| !cleared(pos));
@@ -878,6 +881,7 @@ impl CallbackStates {
             + self.movement_speech.len()
             + self.portals.len()
             + self.solid_items.len()
+            + self.timed_obstructions.len()
             + self.scene_items.len()
             + self.paid_scene_items.len()
             + self.merchant_barricades.len()
@@ -890,9 +894,7 @@ impl CallbackStates {
 /// A reservation owns one map revision without holding a mutex across a durable pass.
 pub struct SourceBossLeverProjection {
     callbacks: Arc<Mutex<Arc<CallbackStates>>>,
-    key: u64,
-    next: u64,
-    after: EntryFacts,
+    changes: Vec<(u64, u64, EntryFacts)>,
     reserved: bool,
 }
 
@@ -903,8 +905,10 @@ impl SourceBossLeverProjection {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let states = Arc::make_mut(&mut states);
-        states.reserved.remove(&self.key);
-        states.changed.insert(self.key, (self.next, self.after));
+        for &(key, next, after) in &self.changes {
+            states.reserved.remove(&key);
+            states.changed.insert(key, (next, after));
+        }
         self.reserved = false;
     }
 }
@@ -916,7 +920,10 @@ impl Drop for SourceBossLeverProjection {
                 .callbacks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            Arc::make_mut(&mut states).reserved.remove(&self.key);
+            let states = Arc::make_mut(&mut states);
+            for &(key, _, _) in &self.changes {
+                states.reserved.remove(&key);
+            }
         }
     }
 }
@@ -1518,6 +1525,7 @@ impl BundleFacts {
             .map(|((due, _), _)| *due)
             .into_iter()
             .chain(states.portals.values().filter_map(|p| p.expires))
+            .chain(states.timed_obstructions.values().map(|(due, _)| *due))
             .chain(
                 states
                     .timed_placements
@@ -1535,6 +1543,23 @@ impl BundleFacts {
         };
         let states = Arc::make_mut(&mut states);
         let mut changed = 0;
+        states.timed_obstructions.retain(|pos, (due, key)| {
+            if *due > now {
+                return true;
+            }
+            if let Some(entries) = states.movement_items.get_mut(pos) {
+                entries.retain(|entry| {
+                    !matches!(entry.source,
+                    view::EntrySource::Added(id) if id.get() == *key)
+                });
+                if entries.is_empty() {
+                    states.movement_items.remove(pos);
+                }
+            }
+            states.changed.remove(key);
+            changed += 1;
+            false
+        });
         while states
             .timed_placements
             .first_key_value()
@@ -1600,6 +1625,52 @@ impl BundleFacts {
         }
         changed
     }
+    /// Change one encounter-owned scene entry. Its matching removal never mutates
+    /// a source tile or an identical item owned by a different lever.
+    pub fn project_encounter_item(
+        &self,
+        owner: u64,
+        position: TilePos,
+        appearance: u16,
+        solid: bool,
+        remove: bool,
+    ) -> bool {
+        let Ok(mut current) = self.callbacks.lock() else {
+            return false;
+        };
+        if self.house_tile(position) || current.position_reserved(position) {
+            return false;
+        }
+        let edit = if remove {
+            QuestSceneMutation::RemoveCreated {
+                position,
+                appearance,
+                allow_missing: true,
+            }
+        } else {
+            let Some(facts) = self.movement_item_facts(appearance) else {
+                return false;
+            };
+            if !current.has_capacity(2) {
+                return false;
+            }
+            QuestSceneMutation::Create {
+                position,
+                facts,
+                passable: !solid,
+                payment: None,
+                destination: None,
+                reuse_existing: true,
+            }
+        };
+        let mut staged = Arc::clone(&current);
+        if !project_scene(Arc::make_mut(&mut staged), owner, &[edit], false) {
+            return false;
+        }
+        *current = staged;
+        true
+    }
+
     /// Publish or consume the volatile fire owned by an admitted Arbaziloth lever.
     pub fn project_arbaziloth_fire(&self, owner: u64, position: TilePos, close: bool) -> bool {
         let Some(facts) = self.movement_item_facts(49362) else {
@@ -1972,6 +2043,44 @@ impl BundleFacts {
         true
     }
 
+    /// Final projection CAS for an exact native StepIn transfer.
+    pub fn create_movement_obstruction(&self, pos: TilePos, appearance: u16, due: u64) -> bool {
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        if self.house_tile(pos) || facts.pickupable || facts.terrain_kind.is_some() {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        if states.position_reserved(pos)
+            || states.phase_has_dynamic_blocker(pos)
+            || !states.has_capacity(2)
+        {
+            return false;
+        }
+        let Some(sequence) = states.movement_sequence.checked_add(1) else {
+            return false;
+        };
+        let Some(id) = super::super::overlay::EntryId::callback(sequence) else {
+            return false;
+        };
+        facts.bound = true;
+        let states = Arc::make_mut(&mut states);
+        states.movement_sequence = sequence;
+        states
+            .movement_items
+            .entry(pos)
+            .or_default()
+            .push(view::ComposedEntry {
+                source: view::EntrySource::Added(id),
+                facts,
+            });
+        states.timed_obstructions.insert(pos, (due, id.get()));
+        true
+    }
+
     pub fn captured_movement_item(&self, key: u64) -> Option<CapturedMovementItem> {
         let states = self.callbacks.lock().ok()?;
         let capture = *states.captures.get(&key)?;
@@ -2005,7 +2114,12 @@ impl BundleFacts {
         let Ok(mut states) = self.callbacks.lock() else {
             return false;
         };
-        if states.position_reserved(pos) {
+        if states.position_reserved(pos)
+            || states
+                .timed_obstructions
+                .get(&pos)
+                .is_some_and(|(_, id)| *id == key)
+        {
             return false;
         }
         let Some(index) = states.movement_items.get(&pos).and_then(|entries| {
@@ -2475,21 +2589,39 @@ impl BundleFacts {
         expected: u64,
         after: EntryFacts,
     ) -> Option<SourceBossLeverProjection> {
-        let next = expected.checked_add(1)?;
-        let mut states = self.callbacks.lock().ok()?;
-        let current = states.changed.get(&key).map_or_else(
-            || states.phase_revision(key).unwrap_or(0),
-            |(revision, _)| *revision,
-        );
-        if current != expected || states.key_reserved(key) || !states.has_capacity(1) {
+        self.reserve_encounter_objects((key, expected, after), None)
+    }
+
+    /// Reserve the exact callback source and optional remote prop as one publication.
+    pub fn reserve_encounter_objects(
+        &self,
+        source: (u64, u64, EntryFacts),
+        target: Option<(u64, u64, EntryFacts)>,
+    ) -> Option<SourceBossLeverProjection> {
+        if target.is_some_and(|(key, _, _)| key == source.0) {
             return None;
         }
-        Arc::make_mut(&mut states).reserved.insert(key);
+        let mut states = self.callbacks.lock().ok()?;
+        let count = 1 + usize::from(target.is_some());
+        if !states.has_capacity(count) {
+            return None;
+        }
+        let mut changes = Vec::with_capacity(count);
+        for (key, expected, after) in std::iter::once(source).chain(target) {
+            let current = states.changed.get(&key).map_or_else(
+                || states.phase_revision(key).unwrap_or(0),
+                |(revision, _)| *revision,
+            );
+            if current != expected || states.key_reserved(key) {
+                return None;
+            }
+            changes.push((key, expected.checked_add(1)?, after));
+        }
+        let reserved = &mut Arc::make_mut(&mut states).reserved;
+        reserved.extend(changes.iter().map(|(key, _, _)| *key));
         Some(SourceBossLeverProjection {
             callbacks: Arc::clone(&self.callbacks),
-            key,
-            next,
-            after,
+            changes,
             reserved: true,
         })
     }
@@ -3510,6 +3642,86 @@ fn project_scene(
 mod primal_pod_removal_tests {
     use super::*;
     use std::num::NonZeroU32;
+
+    #[test]
+    fn q115_timed_obstruction_clears_only_its_own_occurrence() -> Result<(), String> {
+        let position = TilePos {
+            x: 7,
+            y: 8,
+            floor: -11,
+        };
+        let appearance = 1772;
+        let facts = BundleFacts::for_volatile_item(EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: appearance,
+            blocks_projectile: true,
+            pickupable: false,
+            bound: true,
+            count: 1,
+            sub_type: 0,
+        })
+        .ok_or("movement facts")?;
+        assert!(facts.create_movement_item(position, appearance, 0, || true));
+        assert!(facts.create_movement_obstruction(position, appearance, 100));
+        assert!(!facts.create_movement_obstruction(position, appearance, 200));
+        assert_eq!(facts.next_movement_decay_time(), Some(100));
+        assert_eq!(facts.expire_movement_items(99), 0);
+        assert!(
+            facts
+                .callbacks
+                .lock()
+                .map_err(|_| "callback lock")?
+                .phase_has_dynamic_blocker(position)
+        );
+        assert_eq!(facts.expire_movement_items(100), 1);
+        assert_eq!(facts.next_movement_decay_time(), None);
+        assert_eq!(facts.movement_item_entries().len(), 1);
+        assert!(
+            !facts
+                .callbacks
+                .lock()
+                .map_err(|_| "callback lock")?
+                .phase_has_dynamic_blocker(position)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn encounter_scene_items_are_removed_only_by_their_owner() -> Result<(), String> {
+        let tile = TilePos {
+            x: 7,
+            y: 8,
+            floor: -12,
+        };
+        let mut map = BundleFacts::default();
+        map.movement_definitions.insert(
+            2184,
+            EntryFacts {
+                definition: MapDefinition::Item(NonZeroU32::MIN),
+                terrain_kind: None,
+                appearance_id: 2184,
+                blocks_projectile: false,
+                pickupable: false,
+                bound: false,
+                count: 1,
+                sub_type: 0,
+            },
+        );
+        assert!(map.project_encounter_item(1, tile, 2184, true, false));
+        assert!(map.project_encounter_item(2, tile, 2184, false, false));
+        assert!(map.project_encounter_item(1, tile, 2184, true, false));
+        {
+            let facts = map.callbacks.lock().map_err(|_| "callbacks")?;
+            assert_eq!(facts.movement_items.get(&tile).map(Vec::len), Some(2));
+            assert!(facts.phase_has_dynamic_blocker(tile));
+        }
+        assert!(map.project_encounter_item(1, tile, 2184, true, true));
+        let facts = map.callbacks.lock().map_err(|_| "callbacks")?;
+        assert_eq!(facts.movement_items.get(&tile).map(Vec::len), Some(1));
+        assert!(!facts.phase_has_dynamic_blocker(tile));
+        Ok(())
+    }
 
     #[test]
     fn fenced_scene_reserves_every_edit_and_releases_on_refusal() -> Result<(), String> {

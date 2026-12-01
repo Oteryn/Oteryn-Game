@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/too-hot/crystal-shield",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 7,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/too-hot-brainstealer-hand-in",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "npc": "oteryn:npc.gnomevisor",
+      "keywords": [
+        "doing"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/too-hot/crystal-shield",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/too-hot/brainstealer-clear",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i36836",
+        "count": 1
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/some_like_it_hot",
+      "completes": true,
+      "reply": [
+        "You silenced the Brainstealer. I have strengthened your shield. Take this casket."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/too-hot-brainstealer-shield",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "npc": "oteryn:npc.gnomevisor",
+      "keywords": [
+        "expecting"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/too-hot/crystal-shield",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 6
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/too-hot/stage",
+          "minimum": 3,
+          "maximum": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Your work in the crypt is complete. Take this shield into the depths."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113"
+      ]
+    }
+  ]
+}

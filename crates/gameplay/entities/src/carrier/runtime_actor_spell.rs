@@ -150,8 +150,12 @@ pub struct ActorCombatState {
     pub maximum_health: i64,
     pub echo: Option<oteryn_gameplay_domain::domain::echo_warden::EchoVariant>,
     pub soulpit: Option<super::soulpit::SoulpitCreatureTag>,
+    pub(super) encounter_hits: u64,
+    pub(super) encounter_hit_range: Option<(MovementLocalPosition, u8)>,
+    pub(super) encounter_move_locked: bool,
+    pub(super) encounter_damage_rule: Option<super::encounter_damage::EncounterDamageRule>,
     /// None for ordinary creatures, an empty range while an encounter shield is raised.
-    pub(super) encounter_vulnerability_ms: Option<std::ops::Range<u64>>,
+    pub(super) encounter_vulnerability_ms: Option<(std::ops::Range<u64>, i64)>,
     pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     pub(super) linked_wave_parent: Option<(ExactActorRef, [u8; 32])>,
     pub(super) linked_waves: Option<super::native_encounter_waves::LinkedWaves>,
@@ -193,6 +197,10 @@ impl ActorCombatState {
         self.reentry = None;
         self.activity_boss_forms = None;
         self.arbaziloth_shields = None;
+        self.encounter_hits = 0;
+        self.encounter_hit_range = None;
+        self.encounter_damage_rule = None;
+        self.encounter_move_locked = false;
         self.encounter_vulnerability_ms = None;
         self.pending_owner = None;
         self.pending_source = None;

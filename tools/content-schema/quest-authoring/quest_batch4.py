@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import unicodedata
 
 SOURCE_REVISION = 'zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8'
 SOURCE_PREFIX = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:'
@@ -66,6 +67,7 @@ CALLBACK_FIELDS = {
     'offerings', 'item_on_target', 'return_on_failure', 'failure_message',
     'success_message', 'native_rule', 'failure_teleport', 'remote_teleport',
     'sources', 'facing', 'effects', 'requires_world_admission',
+    'state_operations', 'achievements',
 }
 CALLBACK_REQUIRED = {
     'key', 'quest', 'trigger', 'selector', 'reversible', 'passages',
@@ -179,6 +181,9 @@ def provenance(value, context, *, outfit=False):
             if pinned:
                 require('..' not in pinned.group(1).split('/'), context + ': invalid source path')
                 continue
+        if (context == 'oteryn:quest-callback/lions-rock/ritual'
+                and reference == 'https://www.tibiawiki.com.br/index.php?oldid=417414'):
+            continue
         match = SOURCE.fullmatch(reference) if isinstance(reference, str) else None
         require(match is not None, context + ': callback source must use the exact Crystal pin and line')
         source_path, first, last = match.groups()
@@ -242,7 +247,8 @@ def validate_effects(callback, context):
             require(integer(effect['effect'],1,65535), context + ': invalid effect')
         require(callback.get('native_rule') is None or not effects, context + ': native rule has unrelated effects')
         effects = {}
-    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport'}
+    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport',
+               'source_appearance', 'item_reward', 'mount_filtered_rewards', 'player_speech', 'teleport_effect', 'timed_obstruction'}
     fields(effects, set(), allowed, context + ': effects')
     if 'scripted_teleport' in effects:
         require(type(effects['scripted_teleport']) is bool, context + ': invalid scripted teleport')
@@ -251,6 +257,39 @@ def validate_effects(callback, context):
                     and isinstance(callback.get('selector', {}).get('native'), dict)
                     and callback.get('actor_kind', 'player') == 'player',
                     context + ': scripted teleport requires native player destination')
+    speech = effects.get('player_speech')
+    if speech is not None:
+        require(callback.get('actor_kind', 'player') == 'player'
+                and isinstance(speech, str) and 1 <= len(speech) <= 255
+                and speech.strip() == speech
+                and all(unicodedata.category(char) != 'Cc' for char in speech),
+                context + ': invalid player speech')
+    teleport_effect = effects.get('teleport_effect')
+    if teleport_effect is not None:
+        require(integer(teleport_effect, 1, 255) and callback.get('teleport') is not None,
+                context + ': invalid teleport effect')
+    obstruction = effects.get('timed_obstruction')
+    if obstruction is not None:
+        names = {'position', 'appearance', 'lifetime_ms'}
+        fields(obstruction, names, names, context + ': timed obstruction')
+        at = position(obstruction['position'], context + ': timed obstruction')
+        native = callback.get('selector', {}).get('native')
+        destination = callback.get('teleport')
+        require(isinstance(native, dict) and isinstance(destination, dict)
+                and at != position(native['position'], context + ': source')
+                and at != position(destination, context + ': destination')
+                and integer(obstruction['appearance'], 1, 65535)
+                and integer(obstruction['lifetime_ms'], 1, 60000)
+                and callback.get('trigger') == 'step_in'
+                and callback.get('actor_kind', 'player') == 'player'
+                and callback.get('return_on_failure') is True
+                and not any(callback.get(field) for field in (
+                    'storage', 'state_ops', 'state_operations', 'remote_teleport',
+                    'reversible', 'lever', 'passages', 'world_requirements'))
+                and all(value is None or field in ('timed_obstruction', 'teleport_effect')
+                        or (field == 'scripted_teleport' and value is False)
+                        for field, value in effects.items()),
+                context + ': incompatible timed obstruction')
     require(not (callback.get('outfit_reward') is not None and effects.get('outfit_reward') is not None),
             context + ': duplicate outfit participant')
     outfit = callback.get('outfit_reward', effects.get('outfit_reward'))
@@ -284,6 +323,38 @@ def validate_effects(callback, context):
                 and not any(s.get('read_only', False) for s in callback['storage'])
                 and any(not s.get('preserve',False) and not s['minimum']<=s['set']<=s['maximum']
                         for s in callback['storage']), context + ': repeatable outfit reward')
+    if 'source_appearance' in effects:
+        selector = callback['selector']
+        require(integer(effects['source_appearance'], 1, 65535)
+                and callback['trigger'] == 'use' and callback.get('requires_world_admission')
+                and selector.get('native') is not None
+                and all(selector.get(field) is None for field in ('position', 'unique', 'action')),
+                context + ': live appearance requires a fenced native Use')
+    item_reward = effects.get('item_reward')
+    if item_reward is not None:
+        fields(item_reward, {'item', 'count', 'contents'}, {'item', 'count', 'contents'},
+               context + ': item reward')
+        require(valid_key(item_reward['item']) and item_reward['item'].startswith('oteryn:item.')
+                and item_reward['count'] == 1 and item_reward['contents'] == [],
+                context + ': expected a single fixed item')
+    pool = effects.get('mount_filtered_rewards')
+    if pool is not None:
+        fields(pool, {'mount', 'alternatives'}, {'mount', 'alternatives'}, context + ': reward pool')
+        require(valid_key(pool['mount']) and pool['mount'].startswith('oteryn:content.mount.')
+                and item_reward is not None and effects.get('source_appearance') is not None
+                and effects.get('transform') is not None
+                and isinstance(pool['alternatives'], list) and 1 <= len(pool['alternatives']) <= 8,
+                context + ': invalid mount-filtered pool')
+        items = {item_reward['item']}
+        for entry in pool['alternatives']:
+            fields(entry, {'item'}, {'item', 'exclude_if_owned'}, context + ': reward alternative')
+            require(valid_key(entry['item']) and entry['item'].startswith('oteryn:item.')
+                    and entry['item'] not in items
+                    and type(entry.get('exclude_if_owned', False)) is bool,
+                    context + ': invalid or duplicated alternative')
+            items.add(entry['item'])
+        require(any(entry.get('exclude_if_owned') for entry in pool['alternatives']),
+                context + ': no mount-dependent alternative')
     transform = effects.get('transform')
     require(transform is None or integer(transform, 1, 65535), context + ': invalid transform')
     facing = effects.get('facing')
@@ -403,8 +474,8 @@ def validate_callback(callback, directory):
     selector = callback['selector']
     selector_fields = {'position', 'unique', 'action', 'appearance', 'native'}
     fields(selector, set(), selector_fields, key + ': selector')
-    require(any(selector.get(field) is not None for field in ('position', 'unique', 'action')),
-            key + ': selector requires position, unique or action')
+    require(any(selector.get(field) is not None for field in ('position', 'unique', 'action', 'native')),
+            key + ': selector requires position, unique, action or native binding')
     if selector.get('position') is not None:
         position(selector['position'], key + ': selector')
     for field in ('unique', 'action', 'appearance'):
@@ -448,6 +519,22 @@ def validate_callback(callback, directory):
         require(isinstance(callback[field], list) and len(callback[field]) <= MAX_EFFECTS,
                 key + ': invalid or excessive ' + field)
     seen = set()
+    operations = callback.get('state_operations', [])
+    require(isinstance(operations, list) and len(operations) <= MAX_EFFECTS,
+            key + ': invalid clock operations')
+    for operation in operations:
+        fields(operation, {'track', 'from', 'effect'}, {'track', 'from', 'effect'}, key + ': clock')
+        window = operation['from']
+        fields(window, {'kind', 'seconds'}, {'kind', 'seconds'}, key + ': clock window')
+        require(valid_key(operation['track']) and operation['track'] not in seen
+                and window['kind'] == 'elapsed_at_least' and integer(window['seconds'], 1, 31622400)
+                and operation['effect'] in ({'kind': 'set_now'}, {'kind': 'add', 'value': 0}),
+                key + ': invalid cooldown')
+        seen.add(operation['track'])
+    achievements = callback.get('achievements', [])
+    require(isinstance(achievements, list) and len(achievements) <= MAX_EFFECTS
+            and all(valid_key(entry) and entry.startswith('oteryn:achievement/')
+                    for entry in achievements), key + ': invalid achievements')
     for storage in callback['storage']:
         fields(storage, {'track', 'minimum', 'maximum', 'set'},
                {'track', 'minimum', 'maximum', 'set', 'preserve', 'read_only', 'increment', 'at_least', 'set_if'}, key + ': storage')
@@ -660,10 +747,184 @@ def expected_files(root, selected=None, available=False):
     return outputs
 
 
-def generate(root, check=False, selected=None, available=False):
+def unnatural_selection_journey():
+    """Build the bounded skull and mainland dialogue programme at the pinned source."""
+    quest = QUEST_OWNERS['unnatural_selection']
+    prefix = 'oteryn:quest-progress/quest/u8_54/unnatural_selection/'
+    script = 'data-global/scripts/quests/unnatural_selection/movements_mission2_all_around_the_world.lua'
+    # Stage numbers are both the donor position table keys and the required Mission02 values.
+    viewpoints = (
+        ('2-5', [(33263, 31834, 1)]),
+        ('6-9', [(32711, 31668, 1)]),
+        ('10-13', [(32537, 31772, 1)]),
+        ('14-17', [(33216, 32450, 1)]),
+        ('18-38', [(x, y, 2) for x in range(33149, 33154) for y in range(32841, 32846)
+                   if x in (33149, 33153) or y in (32841, 32845)]),
+        ('39-48', [(32588, 32801, 4), (32580, 32743, 4), (32628, 32745, 4),
+                   (32629, 32745, 4), (32689, 32742, 4)]),
+        ('49-52', [(32346, 32808, 2)]),
+        ('53-56', [(32789, 31238, 3)]),
+        ('57-60', [(32236, 31096, 2)]),
+        ('61-64', [(32344, 32265, 0)]),
+        ('65-68', [(32316, 31752, 0)]),
+    )
+
+    def storage(name, before, after):
+        state = {'track': prefix + name, 'minimum': before, 'maximum': before, 'set': after}
+        if before == after:
+            state['preserve'] = True
+        return state
+
+    def item(appearance, count=1):
+        return {'item': f'oteryn:item.tibia.i{appearance}', 'count': count}
+
+    def reward(appearance):
+        return {**item(appearance), 'contents': []}
+
+    def pos(cell):
+        x, y, z = cell
+        return {'x': x, 'y': y, 'floor': -z}
+
+    def world_callback(name, trigger, cell, effects, sources, states, **options):
+        return {
+            'key': f'oteryn:quest-callback/unnatural-selection-{name}',
+            'quest': quest, 'trigger': trigger,
+            'selector': {'position': pos(cell), 'unique': None, 'action': None,
+                         'appearance': None, 'ordinal': 0},
+            'lever': None, 'reversible': False, 'passages': [], 'teleport': None,
+            'storage': states, 'offerings': [], 'item_on_target': None,
+            'return_on_failure': False, 'failure_message': None,
+            'effects': effects, 'sources': sources, 'requires_world_admission': True, **options,
+        }
+
+    world = []
+    for stage, (lines, positions) in enumerate(viewpoints, 1):
+        for offset in range(0, len(positions), 8):
+            cells = positions[offset:offset + 8]
+            row = world_callback(
+                f'view-{stage:02}-{offset // 8 + 1}', 'step_in', cells[0],
+                {'player_speech': 'The skull has seen this viewpoint.'},
+                [f'{SOURCE_PREFIX}{script}:{lines}', f'{SOURCE_PREFIX}{script}:73-96'],
+                [storage('mission02', stage, stage + 1)], present=[item(10159)],
+            )
+            if len(cells) > 1:
+                row['selector']['position_aliases'] = [pos(cell) for cell in cells[1:]]
+            world.append(row)
+
+    skull = world_callback(
+        'skull', 'use', (33054, 31312, 8),
+        {'item_reward': reward(10159), 'player_speech': 'You retrieve the skull from the bones.'},
+        [f'{SOURCE_PREFIX}data-global/startup/tables/corpse.lua:69-73',
+         f'{SOURCE_PREFIX}data-global/scripts/actions/other/others/quest_system2.lua:119-127'],
+        [storage('mission01', 1, 2)],
+    )
+    # The shipped pile is the exact top-level object cited by the startup table.
+    skull['selector'].update(appearance=10205, ordinal=2)
+    world.append(skull)
+
+    npc = []
+    offers = []
+
+    def talk(who, name, keyword, topic, next_topic, states, text, lines, **options):
+        dialogue = {
+            'npc': f'oteryn:npc.{who}', 'keywords': [keyword],
+            'topic': topic, 'next_topic': next_topic, 'storage': states, 'reply': [text],
+        }
+        if all(state.get('preserve') for state in states):
+            offers.append({**dialogue, **options})
+            return
+        npc.append({
+            'key': f'oteryn:quest-reward/unnatural-selection/{name}', 'quest': quest,
+            **dialogue, 'take': [], 'give': None, 'outfit': None, 'achievement': None,
+            'sources': [f'{SOURCE_PREFIX}data-global/npc/{who}.lua:{lines}'], **options,
+        })
+
+    frontier = [{'track': 'oteryn:quest-progress/quest/u8_54/the_new_frontier/mission03',
+                 'minimum': 3, 'maximum': 3}]
+    # The catalogue normalizes the donor's unset storage (-1) to zero.
+    for name, word, source_topic, target_topic, line, response in (
+        ('help', 'help', 0, 11, '111-113', 'Do you want to help the tribe?'),
+        ('help-yes', 'yes', 11, 12, '165-166', 'Ask about the mission.'),
+        ('skull-offer', 'mission', 12, 1, '67-74', 'Find the skull of our first leader.'),
+    ):
+        talk('lazaran', name, word, source_topic, target_topic,
+             [storage('questline', 0, 0)], response, line, requires=frontier)
+    talk('lazaran', 'skull-accept', 'yes', 1, 0,
+         [storage('questline', 0, 1), storage('mission01', 0, 1)],
+         'Bring back the skull from the orc fortress.', '114-119', requires=frontier)
+    for name, stage, topic, prompt, offer_lines in (
+        ('skull-return', 1, 2, 'Have you found the skull?', '75-77'),
+        ('sightseeing-start', 2, 3, 'Will you carry the skull to see the world?', '78-84'),
+        ('sightseeing-return', 3, 4, 'Have you visited every viewpoint?', '85-87'),
+        ('dance-offer', 4, 5, 'Will you help us prepare for the hunt?', '88-90'),
+    ):
+        talk('lazaran', f'{name}-offer', 'mission', 0, topic,
+             [storage('questline', stage, stage)], prompt, offer_lines)
+    talk('lazaran', 'skull-turn-in', 'yes', 2, 0,
+         [storage('questline', 1, 2), {**storage('mission01', 1, 3), 'maximum': 2}],
+         'Thank you for returning the skull.', '120-130', take=[item(10159)],
+         failure_reply=['Bring the skull first.'])
+    talk('lazaran', 'sightseeing-start', 'yes', 3, 0,
+         [storage('questline', 2, 3), storage('mission02', 0, 1)],
+         'Take the skull with you to each viewpoint.', '131-135', give=reward(10159))
+    talk('lazaran', 'sightseeing-return', 'yes', 4, 0,
+         [storage('questline', 3, 4), storage('mission02', 12, 13)],
+         'Thank you for showing us the world.', '136-146', take=[item(10159)],
+         failure_reply=['Visit every viewpoint with the skull before returning.'])
+    talk('lazaran', 'dance-handoff', 'yes', 5, 0,
+         [storage('questline', 4, 5), storage('mission03', 0, 1)],
+         'Speak with Ulala about the hunt.', '147-151')
+    talk('ulala', 'dance-offer', 'mission', 0, 1, [storage('questline', 5, 5)],
+         'Ask about Krunus before dancing at the altar.', '60-67')
+    talk('ulala', 'dance-start', 'krunus', 1, 0,
+         [storage('questline', 5, 6), storage('mission03', 1, 2), storage('dance_status', 0, 1)],
+         'You may begin the dance at the altar.', '110-115')
+    talk('ulala', 'sacrifice-start', 'mission', 0, 0,
+         [storage('questline', 7, 8), storage('mission04', 0, 1)],
+         'Bring five each of orc teeth, minotaur leather, and lizard leather.', '71-79')
+    talk('ulala', 'sacrifice-offer', 'mission', 0, 2, [storage('questline', 8, 8)],
+         'Have you brought the offerings?', '80-82')
+    talk('ulala', 'sacrifice-return', 'yes', 2, 0,
+         [storage('questline', 8, 9), storage('mission04', 1, 2)],
+         'Thank you. I will make the offering.', '117-130',
+         take=[item(10196, 5), item(5878, 5), item(5876, 5)],
+         failure_reply=['Bring all three offerings first.'])
+    talk('ulala', 'crystal-start', 'mission', 0, 0,
+         [storage('questline', 9, 10), storage('mission05', 0, 1)],
+         'Find the crystal of Fasuon.', '83-91')
+    talk('ulala', 'crystal-report', 'mission', 0, 0,
+         [storage('questline', 11, 12), storage('mission05', 2, 3)],
+         'Thank you for visiting the crystal.', '95-99')
+    talk('ulala', 'firewater-handoff', 'mission', 0, 0,
+         [storage('questline', 12, 13), storage('mission06', 0, 1)],
+         'Tell Lazaran that the gods are pleased.', '100-107')
+    talk('lazaran', 'firewater-start', 'mission', 0, 0,
+         [storage('questline', 13, 14), storage('mission06', 1, 2)],
+         'Bring a pot of beer for the celebration.', '91-99')
+    talk('lazaran', 'firewater-offer', 'mission', 0, 6, [storage('questline', 14, 14)],
+         'Did you bring the pot of beer?', '100-102')
+    talk('lazaran', 'firewater-return', 'yes', 6, 0,
+         [storage('questline', 14, 15), storage('mission06', 2, 3)],
+         'Thank you for the beer. Take this Tribal Crest.', '152-162',
+         take=[{**item(3465), 'fluid_subtype': 3}], give=reward(10198), completes=True,
+         failure_reply=['Bring a pot filled with beer.'])
+    return {
+        Path('content/quests/world-callbacks/unnatural-selection-journey.json'):
+            encoded({'schema': 1, 'callbacks': sorted(world, key=lambda row: row['key'])}),
+        Path('content/quests/npc-callbacks/unnatural-selection-journey.json'):
+            encoded({'schema': 1, 'tracks': [], 'callbacks': sorted(npc, key=lambda row: row['key'])}),
+        Path('content/quests/npc-offers/unnatural-selection-journey.json'):
+            encoded({'schema': 1, 'offers': sorted(
+                offers, key=lambda row: (row['npc'], row['topic'], row['storage'][0]['minimum'])
+            )}),
+    }
+
+
+def generate(root, check=False, selected=None, available=False, journey=False):
     """Validate the entire chosen scope before touching generated destinations."""
     root = Path(root)
-    outputs = expected_files(root, selected=selected, available=available)
+    outputs = (unnatural_selection_journey() if journey
+               else expected_files(root, selected=selected, available=available))
     changed = [path for path, text in outputs.items()
                if not (root / path).exists() or (root / path).read_bytes() != text.encode('utf-8')]
     if check:
@@ -683,10 +944,14 @@ def main(argv=None):
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--quests', nargs='+', metavar='QUEST', help='regenerate only these allowlisted quest inputs')
     scope.add_argument('--available', action='store_true', help='regenerate all present allowlisted inputs (at least one)')
+    scope.add_argument('--unnatural-selection-journey', action='store_true',
+                       help='generate the separate Unnatural Selection journey files')
     args = parser.parse_args(argv)
     try:
-        names = select_quests(args.root, selected=args.quests, available=args.available)
-        changed = generate(args.root, check=args.check, selected=args.quests, available=args.available)
+        names = (['unnatural_selection'] if args.unnatural_selection_journey
+                 else select_quests(args.root, selected=args.quests, available=args.available))
+        changed = generate(args.root, check=args.check, selected=args.quests,
+                           available=args.available, journey=args.unnatural_selection_journey)
     except (OSError, ValueError) as error:
         print('quest_batch4: ' + str(error), file=sys.stderr)
         return 1

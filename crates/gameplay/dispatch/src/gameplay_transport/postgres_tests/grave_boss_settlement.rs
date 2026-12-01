@@ -169,7 +169,15 @@ async fn exercise(h: &Harness, creature: &str, case: Case) -> TestResult {
         .iter()
         .find(|objective| objective.creature == creature)
         .ok_or("Grave Danger objective")?;
-    let spawn = objective.guardian.as_ref().ok_or("boss spawn")?.position;
+    let spawn = if creature == ZELOS {
+        oteryn_gameplay_quests::quest::world_callbacks::load().map_err(debug)?
+            .iter().filter_map(|callback| callback.effects.encounter.as_ref())
+            .find(|encounter| encounter.phase == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos))
+            .and_then(|encounter| encounter.monsters.iter().find(|monster| monster.creature == ZELOS))
+            .ok_or("ritual boss spawn")?.position
+    } else {
+        objective.guardian.as_ref().ok_or("boss spawn")?.position
+    };
     let at = MovementLocalPosition {
         x: i32::from(spawn.x),
         y: i32::from(spawn.y),

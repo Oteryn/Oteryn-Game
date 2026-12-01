@@ -847,7 +847,10 @@
     "oteryn:npc.costello",
     "oteryn:npc.dalbrect",
     "oteryn:npc.gnomystery",
-    "oteryn:npc.gustavo_the_guard"
+    "oteryn:npc.gustavo_the_guard",
+    "oteryn:npc.kesar_the_younger_day",
+    "oteryn:npc.kesar_the_younger_night",
+    "oteryn:npc.gnomevisor"
   ],
   "position_conflicts": [],
   "placement_cells": {
@@ -1004,6 +1007,7 @@
     "oteryn:npc.brodraem_orcbeard",
     "oteryn:npc.chip",
     "oteryn:npc.friedolin",
+    "oteryn:npc.gnomevisor",
     "oteryn:npc.gnomystery",
     "oteryn:npc.minzy",
     "oteryn:npc.nathaniel",
@@ -1011,8 +1015,16 @@
   ],
   "placement_adjustments": {
     "oteryn:npc.captain_jack": {
-      "source": {"x": 32190, "y": 31957, "z": 6},
-      "target": {"x": 32190, "y": 31958, "z": 6},
+      "source": {
+        "x": 32190,
+        "y": 31957,
+        "z": 6
+      },
+      "target": {
+        "x": 32190,
+        "y": 31958,
+        "z": 6
+      },
       "reason": "Use the adjacent dock tile to keep Dalbrect's Isle of the Kings arrival clear."
     },
     "oteryn:npc.alternative_rock": {
@@ -9915,18 +9927,58 @@
     "oteryn:npc.messenger_of_santa": {
       "pageid": 28529,
       "cells": [
-        [32307, 31837, 8],
-        [32357, 32210, 7],
-        [32642, 31892, 9],
-        [32655, 31665, 8],
-        [32915, 32070, 9]
+        [
+          32307,
+          31837,
+          8
+        ],
+        [
+          32357,
+          32210,
+          7
+        ],
+        [
+          32642,
+          31892,
+          9
+        ],
+        [
+          32655,
+          31665,
+          8
+        ],
+        [
+          32915,
+          32070,
+          9
+        ]
       ],
       "adjacent_cells": [
-        [32308, 31837, 8],
-        [32356, 32210, 7],
-        [32641, 31892, 9],
-        [32654, 31665, 8],
-        [32916, 32070, 9]
+        [
+          32308,
+          31837,
+          8
+        ],
+        [
+          32356,
+          32210,
+          7
+        ],
+        [
+          32641,
+          31892,
+          9
+        ],
+        [
+          32654,
+          31665,
+          8
+        ],
+        [
+          32916,
+          32070,
+          9
+        ]
       ],
       "direction": "SOUTH"
     },
@@ -9972,6 +10024,11 @@
     }
   },
   "wiki_br_cells": {
+    "oteryn:npc.kesar_the_younger_night": {
+      "x": 32368,
+      "y": 32473,
+      "z": 3
+    },
     "oteryn:npc.lesser_messenger_of_heaven": {
       "x": 33193,
       "y": 31644,

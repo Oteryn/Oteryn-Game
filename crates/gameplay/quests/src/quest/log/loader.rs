@@ -186,6 +186,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    if let Some(journal) = cartography_journal(lowered)? {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     if let Some(journal) =
         super::super::world_callbacks::event_minigames::orcsoberfest_journal(lowered.catalogue())
     {
@@ -205,6 +209,9 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(costume_journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
+    if let Some(journal) = royal_bounacean_journal(lowered) {
+        entries.push(journal);
+    }
     super::civic::append(&mut entries)?;
     let journal = measuring_tibia_journal()?;
     if lowered
@@ -219,6 +226,123 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn cartography_journal(lowered: &LoweredQuestState) -> Result<Option<QuestLogQuest>, String> {
+    use super::super::world_callbacks;
+    use super::{JournalPiece, JournalText};
+    const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
+    const ASSIGNMENT: &str = "oteryn:quest-progress/cartography-101/assignment";
+    const COUNT: &str = "oteryn:quest-progress/cartography-101/surveyed";
+    let Some(count) = lowered.catalogue().track(COUNT) else {
+        return Ok(None);
+    };
+    let mut missions = vec![QuestLogMission {
+        name: "Guild survey".into(),
+        track: ASSIGNMENT.into(),
+        start_value: 1,
+        end_value: 2,
+        journal: QuestJournal::PerStage(
+            [
+                (
+                    1,
+                    JournalText::Template(vec![
+                        JournalPiece::Text(
+                            "Use your map near the listed landmarks. Survey progress: ".into(),
+                        ),
+                        JournalPiece::Percentage {
+                            track: COUNT.into(),
+                            total: count.max,
+                        },
+                        JournalPiece::Text(". Show the completed survey to Rotem Valos.".into()),
+                    ]),
+                ),
+                (
+                    2,
+                    JournalText::Text("Rotem Valos accepted your completed survey.".into()),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+    }];
+    for callback in world_callbacks::embedded_callbacks()?
+        .iter()
+        .filter(|c| c.quest == QUEST)
+    {
+        let name = callback
+            .key
+            .rsplit('/')
+            .next()
+            .ok_or("Cartography landmark name")?;
+        let track = format!("oteryn:quest-progress/cartography-101/{name}");
+        let at = callback
+            .selector
+            .position
+            .ok_or("Cartography landmark position")?;
+        missions.push(QuestLogMission {
+            name: name.replace('-', " "),
+            track,
+            start_value: 0,
+            end_value: 1,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        0,
+                        JournalText::Text(format!(
+                            "Use your map near ({}, {}, floor {}).",
+                            at.x, at.y, -at.floor
+                        )),
+                    ),
+                    (1, JournalText::Text("Charted.".into())),
+                ]
+                .into_iter()
+                .collect(),
+            ),
+        });
+    }
+    Ok(Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "Cartography 101 Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((ASSIGNMENT.into(), 1)),
+        hide_when_completed: false,
+        missions,
+    }))
+}
+
+fn royal_bounacean_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+    let track = "oteryn:quest-progress/royal-bounacean-advisor/stage";
+    let quest = &lowered.catalogue().track(track)?.quest;
+    let stages = [
+        "Report your victory over Megasylvan Yselda to Kesar the Younger.",
+        "Defeat Megasylvan Yselda again and keep all four Megasylvan Saplings alive.",
+        "Tell John the Carpenter about Yselda at night to claim the first addon.",
+        "Finish the Order of the Stag and ask Kesar about your role as advisor.",
+        "You earned both addons for the Royal Bounacean Advisor outfit.",
+    ];
+    Some(QuestLogQuest {
+        key: quest.clone(),
+        title: "Royal Bounacean Advisor Outfits Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Royal Bounacean Advisor".into(),
+            track: track.into(),
+            start_value: 1,
+            end_value: 5,
+            journal: QuestJournal::PerStage(
+                (1..)
+                    .zip(stages)
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+            ),
+        }],
     })
 }
 
@@ -388,3 +512,105 @@ fn ape_city_mission(name: String) -> QuestLogMission {
 #[cfg(test)]
 #[path = "loader_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn cartography_survey_counts_each_landmark_once_and_requires_full_report() -> Result<(), String> {
+    use std::collections::BTreeMap;
+    const QUEST: &str = "oteryn:quest.authored.cartography_101_quest";
+    const COUNT: &str = "oteryn:quest-progress/cartography-101/surveyed";
+    let lowered = super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let rewards = super::super::reward_callbacks::offered_for(catalogue)?;
+    let assignment = rewards
+        .iter()
+        .find(|c| c.quest == QUEST && c.key.ends_with("/assign"))
+        .ok_or("Rotem assignment")?;
+    let report = rewards
+        .iter()
+        .find(|c| c.quest == QUEST && c.completes)
+        .ok_or("Rotem report")?;
+    let transition = |key| {
+        catalogue
+            .transition(key)
+            .ok_or_else(|| format!("missing {key}"))
+    };
+    let finish = transition(&report.key)?;
+    let mut tracks = BTreeMap::new();
+    let callbacks = super::super::world_callbacks::load()?;
+    let landmarks: Vec<_> = callbacks.iter().filter(|c| c.quest == QUEST).collect();
+    let count = catalogue.track(COUNT).ok_or("surveyed track")?;
+    assert_eq!(
+        landmarks.len(),
+        usize::try_from(count.max).map_err(|e| e.to_string())?
+    );
+    assert_eq!(
+        report.achievement.as_deref(),
+        Some("oteryn:achievement/cartography_101")
+    );
+    assert!(
+        catalogue
+            .evaluate(transition(&landmarks[0].key)?, &tracks, 0)
+            .is_err()
+    );
+    for change in catalogue
+        .evaluate(transition(&assignment.key)?, &tracks, 0)
+        .map_err(|e| format!("assignment: {e:?}"))?
+    {
+        tracks.insert(change.track, change.after);
+    }
+    struct Facts<'a>(&'a BTreeMap<String, i64>);
+    impl super::QuestLogFacts for Facts<'_> {
+        fn track_value(&self, key: &str) -> Option<i64> {
+            self.0.get(key).copied()
+        }
+        fn quest_state(&self, quest: &str) -> Option<super::QuestLogState<'_>> {
+            (quest == QUEST).then_some(super::QuestLogState {
+                pinned_content_revision: "content-1",
+                completed: false,
+            })
+        }
+    }
+    let log = load_embedded_quest_log(&lowered)?;
+    let index = log
+        .content
+        .active()
+        .quests()
+        .iter()
+        .position(|quest| quest.key == QUEST)
+        .ok_or("Cartography journal")?;
+    let index = u32::try_from(index).map_err(|e| e.to_string())?;
+    let percent = |tracks: &BTreeMap<String, i64>, expected| {
+        log.content.line(&Facts(tracks), index).is_some_and(|line| {
+            line.missions[0]
+                .text
+                .contains(&format!("progress: {expected}%."))
+        })
+    };
+    assert!(percent(&tracks, 0));
+    for (index, callback) in landmarks.iter().rev().enumerate() {
+        assert!(catalogue.evaluate(finish, &tracks, 0).is_err());
+        let rule = transition(&callback.key)?;
+        assert!(
+            callback
+                .item_on_target
+                .as_ref()
+                .is_some_and(|tool| tool.use_at_actor && tool.reusable)
+        );
+        for change in catalogue
+            .evaluate(rule, &tracks, 0)
+            .map_err(|e| format!("survey: {e:?}"))?
+        {
+            tracks.insert(change.track, change.after);
+        }
+        if index == landmarks.len() / 2 - 1 {
+            assert!(percent(&tracks, 50));
+        }
+        assert!(catalogue.evaluate(rule, &tracks, 0).is_err());
+    }
+    assert_eq!(tracks.get(COUNT), Some(&count.max));
+    assert!(catalogue.evaluate(finish, &tracks, 0).is_ok());
+    assert!(percent(&tracks, 100));
+    Ok(())
+}

@@ -118,6 +118,8 @@ pub mod house_custody;
 pub mod arbaziloth;
 #[path = "carrier/encounter_access.rs"]
 pub mod encounter_access;
+pub mod encounter_damage;
+mod encounter_wards;
 
 mod elemental_boss_spawns;
 
@@ -1218,6 +1220,7 @@ pub struct ScopeRuntimeV1 {
     /// SPAWN-1a: the pending respawn occurrences of the realized spawn sources (§6.3).
     spawn_schedule: spawn::RespawnSchedule,
     boss_spawns: Vec<BossSpawn>,
+    protected_boss: Option<activity_boss_spawn::ProtectedBoss>,
     activity_form_actor: Option<ExactActorRef>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
     world_event_leech_until_ms: i64,
@@ -1388,6 +1391,7 @@ impl ChannelRuntimeV1 {
                 ),
             spawn_schedule: spawn::RespawnSchedule::default(),
             boss_spawns: Vec::new(),
+            protected_boss: None,
             activity_form_actor: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
             seasonal_respawn_multiplier: 1,

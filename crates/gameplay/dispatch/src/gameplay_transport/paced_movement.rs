@@ -441,6 +441,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         underwater_drown::underwater(map, snapshot.position()),
                     );
                 }
+                if origin.is_some_and(|origin| origin.position() != snapshot.position()) {
+                    states
+                        .encounter_phases
+                        .step_timed(&mut runtime, actor, session, now / 1_000);
+                }
                 let spite_staged = super::spite_step::stage(
                     self,
                     &mut runtime,

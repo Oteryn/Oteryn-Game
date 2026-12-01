@@ -757,6 +757,37 @@
         "https://tibia.fandom.com/index.php?curid=46608&oldid=1103771",
         "Conservative source spawn quarter: existing native lizard_magistratus33080,31192,z3 and lizard_noble33066,31147,z3. Present principal only; exact quota, no phantom party credit."
       ]
+    },
+    {
+      "key": "oteryn:quest-death/gravedigger-necromancer-servant",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "creature": "oteryn:creature.necromancer_servant",
+      "stage": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission56",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission57",
+      "required": 1,
+      "minimum": {
+        "x": 33008,
+        "y": 32434,
+        "floor": -11
+      },
+      "maximum": {
+        "x": 33017,
+        "y": 32440,
+        "floor": -11
+      },
+      "guardian": {
+        "position": {
+          "x": 33011,
+          "y": 32437,
+          "floor": -11
+        },
+        "respawn_ms": 60000
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/movements_necromancer_servant.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/creaturescripts_necromancer_servant.lua:1-12"
+      ]
     }
   ]
 }

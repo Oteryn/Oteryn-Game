@@ -288,3 +288,114 @@ fn isle_literal_msgcontains_preserves_the_donor_prefix_rule() -> Result<(), Stri
     );
     Ok(())
 }
+
+#[test]
+fn isle_corpse_claims_are_personal_and_only_the_last_advances_mission() -> Result<(), String> {
+    use crate::quest::reward_callbacks;
+    let catalogue = catalogue()?;
+    let callbacks = reward_callbacks::load_for(&catalogue)?;
+    let claims: Vec<_> = callbacks
+        .iter()
+        .filter(|callback| callback.quest == QUEST && callback.direct_corpse_use())
+        .collect();
+    let races: BTreeSet<_> = claims
+        .iter()
+        .filter_map(|callback| callback.creature_target.as_deref())
+        .collect();
+    assert_eq!(races.len(), 6);
+    let mission = format!("{PREFIX}mission07");
+    for last in &races {
+        let mut state = stored(&[("mission07", 1)]);
+        for race in races
+            .iter()
+            .filter(|race| *race != last)
+            .chain(std::iter::once(last))
+        {
+            let mut eligible = claims
+                .iter()
+                .filter(|callback| callback.creature_target.as_deref() == Some(*race))
+                .filter_map(|callback| {
+                    let transition = catalogue.transition(&callback.key)?;
+                    Some((
+                        callback,
+                        transition,
+                        catalogue.evaluate(transition, &state, 0).ok()?,
+                    ))
+                });
+            let (callback, transition, changes) = eligible.next().ok_or("eligible corpse claim")?;
+            assert!(eligible.next().is_none());
+            let mut distribution = BTreeMap::new();
+            for percentile in 0..100 {
+                let reward = callback
+                    .reward_for_percentile(percentile)
+                    .ok_or("uncovered draw")?;
+                *distribution.entry(&reward.item).or_insert(0) += 1;
+            }
+            assert!(matches!(distribution.len(), 1 | 4));
+            assert!(
+                distribution
+                    .values()
+                    .all(|weight| *weight == 100 / distribution.len())
+            );
+            state.extend(
+                changes
+                    .into_iter()
+                    .map(|change| (change.track, change.after)),
+            );
+            assert_eq!(state[&mission], if race == last { 2 } else { 1 });
+            assert_eq!(
+                catalogue.evaluate(transition, &state, 0),
+                Err(QuestRefusal::StageMismatch)
+            );
+        }
+    }
+    let royal = callbacks
+        .iter()
+        .find(|callback| callback.key.ends_with("/royal-hand-in"))
+        .ok_or("royal hand-in")?;
+    let transition = catalogue.transition(&royal.key).ok_or("royal transition")?;
+    assert!(transition.completes);
+    assert!(
+        catalogue
+            .evaluate(
+                transition,
+                &stored(&[("questline", 15), ("mission07", 3)]),
+                0
+            )
+            .is_ok()
+    );
+    assert!(
+        catalogue
+            .evaluate(
+                transition,
+                &stored(&[("questline", 14), ("mission07", 2)]),
+                0
+            )
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn isle_travel_catalogue_retains_crossing_and_return() -> Result<(), String> {
+    use crate::quest::npc_rules::{NpcRuleCatalog, NpcRuleEffect};
+    let catalogue = NpcRuleCatalog::runtime().map_err(|error| error.to_string())?;
+    let program = catalogue.program(QUEST).ok_or("Isle travel programme")?;
+    let crossings: Vec<_> = program
+        .document
+        .rules
+        .iter()
+        .filter(|rule| {
+            rule.effects
+                .iter()
+                .any(|effect| matches!(effect, NpcRuleEffect::Teleport { .. }))
+        })
+        .collect();
+    assert_eq!(crossings.len(), 2);
+    for crossing in crossings {
+        assert_eq!(&crossing.keywords, &["yes"]);
+        assert_eq!(crossing.topics.as_ref().map(Vec::len), Some(1));
+        assert!(!crossing.guards.is_empty());
+    }
+    Ok(())
+}

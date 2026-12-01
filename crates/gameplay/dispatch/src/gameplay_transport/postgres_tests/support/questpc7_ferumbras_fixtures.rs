@@ -303,6 +303,66 @@ async fn facts(h: &Harness) -> TestResult<(i64, i64, i64)> {
     Ok((tokens, appearance, achievement))
 }
 
+async fn linked_fight(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    anchor: Position,
+) -> TestResult<crate::foundation::ExactActorRef> {
+    use super::questpc7_native_deaths_fixtures::publish_creature_death;
+    use oteryn_gameplay_encounters::bosses::phase_controller::ferumbras::{
+        DESTABILIZED, ESSENCE, SHELL, SPLINTER,
+    };
+    const SEAL: &str = "oteryn:quest-progress/questpc7/ferumbras/seal_7";
+    let local = super::quest_world_callbacks_fixtures::local(anchor);
+    let actors = |runtime: &crate::foundation::ChannelRuntimeV1, key: &str| -> TestResult<Vec<_>> {
+        Ok(runtime.positioned_melee_census().map_err(debug)?.into_iter()
+            .map(|(actor, _, _)| actor)
+            .filter(|actor| runtime.matches_live_creature_identity(*actor, key.as_bytes()))
+            .collect())
+    };
+    let (splinters, foreign) = {
+        let mut runtime = owner.runtime.lock().await;
+        assert!(actors(&runtime, SHELL)?.is_empty());
+        assert!(actors(&runtime, DESTABILIZED)?.is_empty());
+        let splinters = actors(&runtime, SPLINTER)?;
+        assert!(!splinters.is_empty(), "final passage starts its owned Splinter fight");
+        let maximum = runtime.companion_policy(SHELL).map_err(debug)?.maximum_health;
+        let foreign = runtime.commit_quest_creature_spawn(&[(SHELL, maximum, local)]).map_err(debug)?[0];
+        (splinters, foreign)
+    };
+    publish_creature_death(owner, a, foreign, 16200, SHELL).await?;
+    assert_eq!(value(owner, a, SEAL).await?, 0, "a same-species death cannot earn the seal");
+    let total = splinters.len();
+    for (i, target) in splinters.into_iter().enumerate() {
+        let at = owner.runtime.lock().await.read_actor_position(target).map_err(debug)?.position();
+        publish_creature_death(owner, a, target, 16201 + u64::try_from(i)?, SPLINTER).await?;
+        let runtime = owner.runtime.lock().await;
+        assert!(actors(&runtime, SHELL)?.is_empty());
+        if i + 1 < total {
+            let essences = actors(&runtime, ESSENCE)?;
+            assert_eq!(essences.len(), i + 1, "lethal replay creates exactly one successor");
+            assert!(essences.iter().any(|actor| {
+                runtime.read_actor_position(*actor).is_ok_and(|position| position.position() == at)
+            }));
+            assert!(actors(&runtime, DESTABILIZED)?.is_empty());
+        }
+    }
+    let destabilized = {
+        let runtime = owner.runtime.lock().await;
+        assert!(actors(&runtime, ESSENCE)?.is_empty());
+        let forms = actors(&runtime, DESTABILIZED)?;
+        assert_eq!(forms.len(), 1);
+        forms[0]
+    };
+    publish_creature_death(owner, a, destabilized, 16250, DESTABILIZED).await?;
+    assert_eq!(value(owner, a, SEAL).await?, 0, "predecessor deaths cannot earn the seal");
+    let runtime = owner.runtime.lock().await;
+    let shells = actors(&runtime, SHELL)?;
+    assert_eq!(shells.len(), 1);
+    assert_eq!(runtime.read_actor_position(shells[0]).map_err(debug)?.position(), local);
+    Ok(shells[0])
+}
+
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -416,9 +476,11 @@ pub(super) async fn exercise(
     );
     for (i, (name, center, portal, _)) in ARENAS.iter().enumerate() {
         owner.refresh_quest_session(a.game_session_id, false).await;
-        let target = guardian(owner, pos(*center))
-            .await?
-            .ok_or("native seal boss")?;
+        let target = if i + 1 == ARENAS.len() {
+            linked_fight(owner, a, pos(*center)).await?
+        } else {
+            guardian(owner, pos(*center)).await?.ok_or("native seal boss")?
+        };
         if let Some(next) = ARENAS.get(i + 1) {
             assert_eq!(
                 guardian(owner, pos(next.1)).await?,

@@ -20,6 +20,7 @@ impl NpcRuleCatalog {
                     | NpcRuleGuard::StorageTime { .. }
                     | NpcRuleGuard::CalendarMonth { .. }
                     | NpcRuleGuard::CalendarWindow { .. }
+                    | NpcRuleGuard::HourlyWindow { .. }
                     | NpcRuleGuard::Level { .. }
                     | NpcRuleGuard::Vocation { .. }
                     | NpcRuleGuard::Premium { .. }
@@ -166,6 +167,7 @@ impl NpcRuleCatalog {
                     | NpcRuleGuard::StorageTime { .. }
                     | NpcRuleGuard::CalendarMonth { .. }
                     | NpcRuleGuard::CalendarWindow { .. }
+                    | NpcRuleGuard::HourlyWindow { .. }
                     | NpcRuleGuard::Level { .. }
                     | NpcRuleGuard::Vocation { .. }
                     | NpcRuleGuard::Premium { .. }

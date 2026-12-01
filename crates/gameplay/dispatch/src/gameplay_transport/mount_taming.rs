@@ -297,6 +297,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )),
                 weapon_attack,
                 None,
+                false,
             )
             .await)
     }

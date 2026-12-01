@@ -77,9 +77,538 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/kala_cooldown",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_fading_memory.lua:57-69"
+      ]
     }
   ],
   "callbacks": [
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ashes-arthei",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "ashes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_ashes",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "carried_item": "oteryn:item.tibia.i5942",
+      "creature_target": "oteryn:creature.arthei",
+      "corpse_target": {
+        "appearance": 8109,
+        "maximum_age_ms": 60000
+      },
+      "take": [],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i5942",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8720",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You collect the ashes."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:180-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ashes-boreth",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "ashes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/boreth_ashes",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "carried_item": "oteryn:item.tibia.i5942",
+      "creature_target": "oteryn:creature.boreth",
+      "corpse_target": {
+        "appearance": 8109,
+        "maximum_age_ms": 60000
+      },
+      "take": [],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i5942",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8717",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You collect the ashes."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:180-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ashes-lersatio",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "ashes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/lersatio_ashes",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "carried_item": "oteryn:item.tibia.i5942",
+      "creature_target": "oteryn:creature.lersatio",
+      "corpse_target": {
+        "appearance": 8109,
+        "maximum_age_ms": 60000
+      },
+      "take": [],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i5942",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8718",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You collect the ashes."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:180-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ashes-marziel",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "ashes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/marziel_ashes",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "carried_item": "oteryn:item.tibia.i5942",
+      "creature_target": "oteryn:creature.marziel",
+      "corpse_target": {
+        "appearance": 8109,
+        "maximum_age_ms": 60000
+      },
+      "take": [],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i5942",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8719",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You collect the ashes."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:180-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-charge-crystal",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.a_wandering_soul",
+      "keywords": [
+        "blood crystal"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8453",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8225",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The crystal absorbs a trace of my grief."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_wandering_soul.lua:83-95"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ghost-tear",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.a_fading_memory",
+      "keywords": [
+        "awaken"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/kala_cooldown",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "per_occurrence_mint": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i8746",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this tear with you when you awaken him."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_fading_memory.lua:57-69",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_fading_memory.lua:108-118"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-10",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 33,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8720",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i9041",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": true,
+      "reply": [
+        "You have completed my investigation. Please accept this crest."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:500-510"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-6",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 28,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i28483",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Thank you for bringing that to me."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/boreth_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_book",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:430-443"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-7",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 30,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8717",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Thank you for bringing that to me."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/lersatio_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:450-463"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-8",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 31,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8718",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Thank you for bringing that to me."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_marziel_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:467-480"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-9",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 32,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8719",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Thank you for bringing that to me."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:484-496"
+      ]
+    },
     {
       "key": "oteryn:quest-reward/questpc7-commission-golden-base-emperor_kruzak",
       "quest": "oteryn:quest.golden_outfits_quest",
@@ -109,7 +638,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "fee": {
         "gold": 500000000,
@@ -145,7 +674,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -177,7 +706,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -212,7 +741,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "fee": {
         "gold": 500000000,
@@ -251,7 +780,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "fee": {
         "gold": 250000000,
@@ -290,7 +819,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "requires_addons": [
         {
@@ -325,7 +854,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "requires_addons": [
         {
@@ -363,7 +892,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "fee": {
         "gold": 250000000,
@@ -402,7 +931,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "completes": true,
       "requires_addons": [
@@ -438,7 +967,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "completes": true,
       "requires_addons": [
@@ -477,7 +1006,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "fee": {
         "gold": 250000000,
@@ -517,7 +1046,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "completes": true,
       "requires_addons": [
@@ -553,7 +1082,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "completes": true,
       "requires_addons": [
@@ -592,7 +1121,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644"
       ],
       "fee": {
         "gold": 250000000,
@@ -646,7 +1175,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674",
         "https://tibia.fandom.com/?curid=89657&oldid=1153851"
@@ -710,9 +1239,99 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-feaster-report",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.para_norbert",
+      "keywords": [
+        "pale worm"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "completes": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/irgix",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/vok",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unwelcome",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/dread-maiden",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/fear-feaster",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/pale-worm",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have defeated the Pale Worm and completed the investigation."
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
       ]
     },
     {
@@ -756,7 +1375,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ]
@@ -803,7 +1422,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
         "https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674"
       ]
@@ -841,7 +1460,7 @@
         "Your fiend commission qualification is recorded."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/43/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/43/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_forgemaster.lua:1-250:sha256:4d3c8a44257795fcb949cdd1bb30a0f1ba0cad8b88fad050fba97852946db76e"
       ],
       "requires": [
@@ -888,7 +1507,7 @@
         "Your fiend complete qualification is recorded."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/43/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/43/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_forgemaster.lua:1-250:sha256:4d3c8a44257795fcb949cdd1bb30a0f1ba0cad8b88fad050fba97852946db76e"
       ],
       "requires": [
@@ -939,7 +1558,7 @@
         "Your fiend first token qualification is recorded."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/43/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/43/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_forgemaster.lua:1-250:sha256:4d3c8a44257795fcb949cdd1bb30a0f1ba0cad8b88fad050fba97852946db76e"
       ],
       "requires": [
@@ -990,7 +1609,7 @@
         "Your fiend second token qualification is recorded."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/43/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/43/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_forgemaster.lua:1-250:sha256:4d3c8a44257795fcb949cdd1bb30a0f1ba0cad8b88fad050fba97852946db76e"
       ],
       "requires": [
@@ -1031,7 +1650,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z07-x126-y125.b3:1:sha256:b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ivalisse.lua:60-114:sha256:455bf9ca148de6aec55a2801f9234bb492b161bac253afd3703cb8c609f11bda"
@@ -1074,7 +1693,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z07-x126-y125.b3:1:sha256:b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ivalisse.lua:60-114:sha256:455bf9ca148de6aec55a2801f9234bb492b161bac253afd3703cb8c609f11bda"
@@ -1110,7 +1729,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z07-x126-y125.b3:1:sha256:b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ivalisse.lua:60-114:sha256:455bf9ca148de6aec55a2801f9234bb492b161bac253afd3703cb8c609f11bda"
@@ -1153,7 +1772,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z09-x130-y121.b3:1:sha256:207afee64040ad35fef81382d73667ae3b3307d2f3bd8f0b370aa2ecc961d1e8",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_strange_chalice.lua:60-113:sha256:7eb9bf22d46533d4584fc67a1fa60e49cda9395e05f2e1dc4b50c250c18243ea"
@@ -1196,7 +1815,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z09-x130-y121.b3:1:sha256:207afee64040ad35fef81382d73667ae3b3307d2f3bd8f0b370aa2ecc961d1e8",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_strange_chalice.lua:60-113:sha256:7eb9bf22d46533d4584fc67a1fa60e49cda9395e05f2e1dc4b50c250c18243ea"
@@ -1239,7 +1858,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z09-x130-y121.b3:1:sha256:207afee64040ad35fef81382d73667ae3b3307d2f3bd8f0b370aa2ecc961d1e8",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_strange_chalice.lua:60-113:sha256:7eb9bf22d46533d4584fc67a1fa60e49cda9395e05f2e1dc4b50c250c18243ea"
@@ -1281,7 +1900,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z09-x130-y121.b3:1:sha256:207afee64040ad35fef81382d73667ae3b3307d2f3bd8f0b370aa2ecc961d1e8",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_strange_chalice.lua:60-113:sha256:7eb9bf22d46533d4584fc67a1fa60e49cda9395e05f2e1dc4b50c250c18243ea"
@@ -1324,7 +1943,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z09-x130-y121.b3:1:sha256:207afee64040ad35fef81382d73667ae3b3307d2f3bd8f0b370aa2ecc961d1e8",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_strange_chalice.lua:60-113:sha256:7eb9bf22d46533d4584fc67a1fa60e49cda9395e05f2e1dc4b50c250c18243ea"
@@ -1367,7 +1986,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z09-x130-y121.b3:1:sha256:207afee64040ad35fef81382d73667ae3b3307d2f3bd8f0b370aa2ecc961d1e8",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_strange_chalice.lua:60-113:sha256:7eb9bf22d46533d4584fc67a1fa60e49cda9395e05f2e1dc4b50c250c18243ea"
@@ -1408,7 +2027,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/45/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z07-x126-y125.b3:1:sha256:b7f4b09e880cc1637e2d056e058c37e8b2a77b614751333d4b89496a7fdfe037",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bosses_kill.lua:1-27:sha256:a253bd0bd92d9acba483a5a181998f59a09d48aef91c50b20de2128661599907",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ivalisse.lua:60-114:sha256:455bf9ca148de6aec55a2801f9234bb492b161bac253afd3703cb8c609f11bda"
@@ -1446,7 +2065,7 @@
         "Visit our anniversary exhibition beside the northeastern palace display, then use the display to claim your Formal Dress."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/75/definition:sha256:73b50c7fdd51dda9a4d681353eeae97b510a356f00e3f00375affa1238366771",
+        "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/75/definition:sha256:a1a67f505d18959bcdc11a511205ab2625f4c67db6f12fa6bf0dd26c386ae2b2",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:1-497:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ]
     },
@@ -1491,7 +2110,7 @@
         "Attach this Brass Button, then ask me for a {formal decorative plume}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/75/definition:sha256:73b50c7fdd51dda9a4d681353eeae97b510a356f00e3f00375affa1238366771",
+        "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/75/definition:sha256:a1a67f505d18959bcdc11a511205ab2625f4c67db6f12fa6bf0dd26c386ae2b2",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:1-497:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ]
     },
@@ -1532,7 +2151,7 @@
         "Your Formal Dress exhibition programme is complete. You are Sharp Dressed!"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/75/definition:sha256:73b50c7fdd51dda9a4d681353eeae97b510a356f00e3f00375affa1238366771",
+        "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/75/definition:sha256:a1a67f505d18959bcdc11a511205ab2625f4c67db6f12fa6bf0dd26c386ae2b2",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:1-497:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ]
     },
@@ -1577,7 +2196,7 @@
         "Attach this Decorative Plume, then ask me to {complete formal dress}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/75/definition:sha256:73b50c7fdd51dda9a4d681353eeae97b510a356f00e3f00375affa1238366771",
+        "canonical:content/quests/definitions/quests-00200-00299.json:1#/records/75/definition:sha256:a1a67f505d18959bcdc11a511205ab2625f4c67db6f12fa6bf0dd26c386ae2b2",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:1-497:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ]
     },
@@ -1617,7 +2236,7 @@
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?title=Blessed!&oldid=844049",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/quentin.lua:1-186:sha256:ec847fd5847361ac4ac7e278426fa284712ffd50f77b1b00cc38cc5c4ff480e9"
       ]
     },
@@ -1647,7 +2266,7 @@
         "Your Friends and Traders programme is complete."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/quentin.lua:1-186:sha256:ec847fd5847361ac4ac7e278426fa284712ffd50f77b1b00cc38cc5c4ff480e9"
       ],
       "completes": true
@@ -1683,7 +2302,7 @@
         "I can now spin ten spider silks into one spool of yarn."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/marina.lua:1-136:sha256:8574dd5721f258bef8d649657ed428537e3e351e540a990fe72bcc21c89b8682"
       ]
     },
@@ -1713,7 +2332,7 @@
         "Bring three bast skirts for my partner."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_sweaty_cyclops.lua:1-376:sha256:bc694bf7d62f6a0daae1eda9f6542c6bd79fb749805fe58c23275189ce1e5d0a"
       ]
     },
@@ -1748,7 +2367,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amanda.lua:1-207:sha256:ce09851af74f62f12b43b9cddea4717113f97f5240669306482020734e96fdef"
       ]
     },
@@ -1783,7 +2402,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/brewster.lua:1-194:sha256:87af89081d39013a27efa93e35bb1006cf46ff19e051d865151e847a1b0e8bc4"
       ]
     },
@@ -1818,7 +2437,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/isimov.lua:1-176:sha256:83fc7dd789475bdc5cb3c49c04141c49469cb674537bac2d33343a221f8a4d10"
       ]
     },
@@ -1853,7 +2472,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/kasmir.lua:1-177:sha256:9ed3bb0bed0fc1b7e573b3a0e60e40bebb43eb270db997f97e5a6c5225721f62"
       ]
     },
@@ -1888,7 +2507,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/maealil.lua:1-232:sha256:5513bfbb4b666300a1a51ba229698aac401a68021b1388b7b4170fca74957786"
       ]
     },
@@ -1923,7 +2542,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/quentin.lua:1-186:sha256:ec847fd5847361ac4ac7e278426fa284712ffd50f77b1b00cc38cc5c4ff480e9"
       ]
     },
@@ -1958,7 +2577,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rahkem.lua:1-452:sha256:5a3cbb6ed0041da27bbfc8b15b5ef0f203a256e0cde50c584fb1d64a17956174"
       ]
     },
@@ -1993,7 +2612,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/tibra.lua:1-143:sha256:ac4aa101390c470c2fb3881d2a1aedb1916620676d9abed2f4ea82412398c30f"
       ]
     },
@@ -2028,7 +2647,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/tyrias.lua:1-180:sha256:d940a44e911493aa8091f8c8331220036f364288df05eb830b741f2b82d312c6"
       ]
     },
@@ -2063,7 +2682,7 @@
         "Your stake has received this line of the prayer."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yberius.lua:1-176:sha256:6a82e568681ecb911d988b30626f415ea07cb6cf2193c73246b8380e2a4363f5"
       ]
     },
@@ -2103,7 +2722,7 @@
         "Cling clang!"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_sweaty_cyclops.lua:1-376:sha256:bc694bf7d62f6a0daae1eda9f6542c6bd79fb749805fe58c23275189ce1e5d0a"
       ],
       "counter": {
@@ -2142,7 +2761,7 @@
         "Now I can forge royal steel for you."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_sweaty_cyclops.lua:1-376:sha256:bc694bf7d62f6a0daae1eda9f6542c6bd79fb749805fe58c23275189ce1e5d0a"
       ]
     },
@@ -2176,7 +2795,7 @@
         "Here is your wooden stake."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gamon.lua:1-191:sha256:466de8702c51fc9c550f3f9f75e0301713eeec3a81bb8974fc848f10df5ead83"
       ],
       "fee": {
@@ -2220,7 +2839,7 @@
         "Here is your spool of yarn."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/47/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/marina.lua:1-136:sha256:8574dd5721f258bef8d649657ed428537e3e351e540a990fe72bcc21c89b8682"
       ],
       "counter": {
@@ -2281,7 +2900,7 @@
         "Your advertisement task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2353,7 +2972,7 @@
         "Your advertisement task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2407,7 +3026,7 @@
         "Your busy task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2461,7 +3080,7 @@
         "Your busy task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2533,7 +3152,7 @@
         "Your destroy task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2605,7 +3224,7 @@
         "Your destroy task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2659,7 +3278,7 @@
         "Your guards task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2720,7 +3339,7 @@
         "Your guards task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2777,7 +3396,7 @@
         "Your kill task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2826,7 +3445,7 @@
         "Your kill task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2891,7 +3510,7 @@
         "Your perfume task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -2957,7 +3576,7 @@
         "Your perfume task is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3037,7 +3656,7 @@
         "All six swamp jobs are accepted: place three signs, gather four odours, catch three adventurers, apply rat urine, smash three trunks and hunt five marsh stalkers. Ask to buy swamp kit for the source-priced tools."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34"
       ]
     },
@@ -3095,7 +3714,7 @@
         "Here are three advertisement signs, a guardcatcher, a perfume gatherer, rat urine and a trunkhammer. The total is 1125 gold."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34"
       ],
       "fee": {
@@ -3134,7 +3753,7 @@
         "Rafzan pays you for the completed advertisement task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3195,7 +3814,7 @@
         "Rafzan pays you for the completed advertisement task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3255,7 +3874,7 @@
         "Rafzan pays you for the completed advertisement task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3315,7 +3934,7 @@
         "Rafzan pays you for the completed busy task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3375,7 +3994,7 @@
         "Rafzan pays you for the completed busy task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3434,7 +4053,7 @@
         "Rafzan pays you for the completed busy task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3494,7 +4113,7 @@
         "Rafzan pays you for the completed destroy task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3554,7 +4173,7 @@
         "Rafzan pays you for the completed destroy task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3613,7 +4232,7 @@
         "Rafzan pays you for the completed destroy task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3673,7 +4292,7 @@
         "Rafzan pays you for the completed guards task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3733,7 +4352,7 @@
         "Rafzan pays you for the completed guards task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3792,7 +4411,7 @@
         "Rafzan pays you for the completed guards task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3852,7 +4471,7 @@
         "Rafzan pays you for the completed kill task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3912,7 +4531,7 @@
         "Rafzan pays you for the completed kill task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -3971,7 +4590,7 @@
         "Rafzan pays you for the completed kill task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -4036,7 +4655,7 @@
         "Rafzan pays you for the completed perfume task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -4101,7 +4720,7 @@
         "Rafzan pays you for the completed perfume task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -4165,7 +4784,7 @@
         "Rafzan pays you for the completed perfume task."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/51/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rafzan.lua:73-90:sha256:9b5f6c4439671329c654c4333f73559235d63d7d61059e152de65ac28c066f34",
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ],
@@ -4223,7 +4842,7 @@
         "Your basic Golden outfit is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ],
       "fee": {
@@ -4259,7 +4878,7 @@
         "Your account already owns it. I have recorded this commission step."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ],
       "requires_outfits": [
@@ -4291,7 +4910,7 @@
         "Your Golden commission is complete."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ],
       "completes": true
@@ -4324,7 +4943,7 @@
         "Your Golden boots and gloves is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ],
       "fee": {
@@ -4363,7 +4982,7 @@
         "Your account already owns it. I have recorded this commission step."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ],
       "requires_addons": [
@@ -4401,7 +5020,7 @@
         "Your Golden helmet is ready."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ],
       "fee": {
@@ -4440,7 +5059,7 @@
         "Your account already owns it. I have recorded this commission step."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ],
       "requires_addons": [
@@ -4476,7 +5095,7 @@
         "I can commission the Golden outfit and its two addons. Ask me for the base outfit."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd"
       ]
     },
@@ -4516,7 +5135,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z05-x129-y126.b3:1:sha256:60db4d14173f0c4e584d81d39240aeb45959152fa1f401098dfed1294b303062",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -4551,7 +5170,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/world/placements/region-z05-x129-y126.b3:1:sha256:60db4d14173f0c4e584d81d39240aeb45959152fa1f401098dfed1294b303062",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/grimvale/actions_closed_silvered_trap.lua:1-19:sha256:cba8b2e3c3843fbb2f9226682faaf36c26c209fa8f95c312fe89042466c08e94"
       ]
@@ -4598,7 +5217,7 @@
         "completed_quests": []
       },
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yana.lua:185-187:sha256:3101fdaea3ef33df501762a2e85417ad8b6ae06e685f9c7caf2aa8b41da4b324"
       ]
     },
@@ -4632,7 +5251,7 @@
         "Bring back my crossbow from the cultist cache."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/44/definition:sha256:8e39c8f119cea03a2353750533d09b6a799d9c5174eac9d5178713614292e109",
+        "canonical:content/quests/definitions/quests-00000-00099.json:1#/records/44/definition:sha256:9969810895fa7a9ed1a2ffb2db1c7d632a0421df0a37fdad1be2a7480d27fa25",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:1-352:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef"
       ]
     },
@@ -4864,7 +5483,7 @@
         "Incredible! You averted a crisis that would have utterly crippeled our defenses against any other threat that is arising. Let me grant you the honor to be one of the hands of the inquisition alongside with the according outfit as a reward."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/quests/grave-danger-final-source.json:204:sha256:082e48be518d24c5942fea2dbcf8f778e61093625cd6d5e890c1b5afe645a13f"
       ],
       "participants": [
@@ -4919,7 +5538,7 @@
         "Incredible! You averted a crisis that would have utterly crippeled our defenses against any other threat that is arising. Let me grant you the honor to be one of the hands of the inquisition alongside with the according outfit as a reward."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/quests/grave-danger-final-source.json:204:sha256:082e48be518d24c5942fea2dbcf8f778e61093625cd6d5e890c1b5afe645a13f"
       ],
       "participants": [
@@ -4975,7 +5594,7 @@
         "Incredible! You averted a crisis that would have utterly crippeled our defenses against any other threat that is arising. Let me grant you the honor to be one of the hands of the inquisition alongside with the according outfit as a reward."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/quests/grave-danger-final-source.json:204:sha256:082e48be518d24c5942fea2dbcf8f778e61093625cd6d5e890c1b5afe645a13f"
       ],
       "participants": [
@@ -5038,7 +5657,7 @@
         "Incredible! You averted a crisis that would have utterly crippeled our defenses against any other threat that is arising. Let me grant you the honor to be one of the hands of the inquisition alongside with the according outfit as a reward."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/quests/grave-danger-final-source.json:204:sha256:082e48be518d24c5942fea2dbcf8f778e61093625cd6d5e890c1b5afe645a13f"
       ],
       "participants": [
@@ -5111,7 +5730,7 @@
         "Incredible! You averted a crisis that would have utterly crippeled our defenses against any other threat that is arising. Let me grant you the honor to be one of the hands of the inquisition alongside with the according outfit as a reward."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/quests/grave-danger-final-source.json:204:sha256:082e48be518d24c5942fea2dbcf8f778e61093625cd6d5e890c1b5afe645a13f"
       ],
       "participants": [
@@ -5176,7 +5795,7 @@
         "Incredible! You averted a crisis that would have utterly crippeled our defenses against any other threat that is arising. Let me grant you the honor to be one of the hands of the inquisition alongside with the according outfit as a reward."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/quests/grave-danger-final-source.json:204:sha256:082e48be518d24c5942fea2dbcf8f778e61093625cd6d5e890c1b5afe645a13f"
       ],
       "participants": [
@@ -5250,7 +5869,7 @@
         "Your inquisition complete qualification is recorded."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/56/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "content/quests/grave-danger-final-source.json:204:sha256:082e48be518d24c5942fea2dbcf8f778e61093625cd6d5e890c1b5afe645a13f"
       ]
     },
@@ -5295,7 +5914,7 @@
         "Here is your Abacus replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -5344,7 +5963,7 @@
         "Here is your Abacus replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -5393,7 +6012,7 @@
         "Here is your Assassin Doll replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -5442,7 +6061,7 @@
         "Here is your Assassin Doll replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -5491,7 +6110,7 @@
         "Here is your Bag of Oriental Spices replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -5540,7 +6159,7 @@
         "Here is your Bag of Oriental Spices replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -5589,7 +6208,7 @@
         "Here is your Bookworm Doll replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -5638,7 +6257,7 @@
         "Here is your Bookworm Doll replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -5687,7 +6306,7 @@
         "Here is your Citizen Doll replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -5736,7 +6355,7 @@
         "Here is your Citizen Doll replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -5785,7 +6404,7 @@
         "Here is your Crimson Doll replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -5834,7 +6453,7 @@
         "Here is your Crimson Doll replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -5883,7 +6502,7 @@
         "Here is your Doll of Durin the Almighty replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -5932,7 +6551,7 @@
         "Here is your Doll of Durin the Almighty replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -5981,7 +6600,7 @@
         "Here is your Dragon Eye replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6030,7 +6649,7 @@
         "Here is your Dragon Eye replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6079,7 +6698,7 @@
         "Here is your Dragon Goblet replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6128,7 +6747,7 @@
         "Here is your Dragon Goblet replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6177,7 +6796,7 @@
         "Here is your Draken Doll replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6226,7 +6845,7 @@
         "Here is your Draken Doll replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6275,7 +6894,7 @@
         "Here is your Emblem replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6324,7 +6943,7 @@
         "Here is your Emblem replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6373,7 +6992,7 @@
         "Here is your Encyclopedia replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6422,7 +7041,7 @@
         "Here is your Encyclopedia replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6461,7 +7080,7 @@
         "Your replica commission is complete."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ]
     },
@@ -6506,7 +7125,7 @@
         "Here is your Friendship Amulet replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6555,7 +7174,7 @@
         "Here is your Friendship Amulet replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6604,7 +7223,7 @@
         "Here is your Frozen Heart replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6653,7 +7272,7 @@
         "Here is your Frozen Heart replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6702,7 +7321,7 @@
         "Here is your Golden Falcon replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6751,7 +7370,7 @@
         "Here is your Golden Falcon replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6800,7 +7419,7 @@
         "Here is your Golden Newspaper replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6849,7 +7468,7 @@
         "Here is your Golden Newspaper replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6898,7 +7517,7 @@
         "Here is your Goromaphone replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -6947,7 +7566,7 @@
         "Here is your Goromaphone replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -6996,7 +7615,7 @@
         "Here is your Hand Puppets replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7045,7 +7664,7 @@
         "Here is your Hand Puppets replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7094,7 +7713,7 @@
         "Here is your Imortus replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7143,7 +7762,7 @@
         "Here is your Imortus replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7192,7 +7811,7 @@
         "Here is your Jade Amulet replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7241,7 +7860,7 @@
         "Here is your Jade Amulet replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7290,7 +7909,7 @@
         "Here is your Key of Numerous Locks replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7339,7 +7958,7 @@
         "Here is your Key of Numerous Locks replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7388,7 +8007,7 @@
         "Here is your Little Adventurer Doll replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7437,7 +8056,7 @@
         "Here is your Little Adventurer Doll replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7486,7 +8105,7 @@
         "Here is your Loremaster Doll replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7535,7 +8154,7 @@
         "Here is your Loremaster Doll replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7584,7 +8203,7 @@
         "Here is your Lucky Clover Amulet replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7633,7 +8252,7 @@
         "Here is your Lucky Clover Amulet replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7682,7 +8301,7 @@
         "Here is your Mathmaster Shield replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7731,7 +8350,7 @@
         "Here is your Mathmaster Shield replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7780,7 +8399,7 @@
         "Here is your Medusa Skull replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7829,7 +8448,7 @@
         "Here is your Medusa Skull replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7878,7 +8497,7 @@
         "Here is your Music Box replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -7927,7 +8546,7 @@
         "Here is your Music Box replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -7976,7 +8595,7 @@
         "Here is your Noble Sword replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8025,7 +8644,7 @@
         "Here is your Noble Sword replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -8074,7 +8693,7 @@
         "Here is your Norseman Doll replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8123,7 +8742,7 @@
         "Here is your Norseman Doll replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -8172,7 +8791,7 @@
         "Here is your Old Radio replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8221,7 +8840,7 @@
         "Here is your Old Radio replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -8270,7 +8889,7 @@
         "Here is your Orc's Jaw Shredder replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8319,7 +8938,7 @@
         "Here is your Orc's Jaw Shredder replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -8368,7 +8987,7 @@
         "Here is your Phoenix Statue replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8417,7 +9036,7 @@
         "Here is your Phoenix Statue replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -8466,7 +9085,7 @@
         "Here is your Pigeon Trophy replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8515,7 +9134,7 @@
         "Here is your Pigeon Trophy replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -8560,7 +9179,7 @@
         "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}"
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ]
     },
@@ -8605,7 +9224,7 @@
         "Here is your Shield of Destiny replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8654,7 +9273,7 @@
         "Here is your Shield of Destiny replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -8703,7 +9322,7 @@
         "Here is your Shield of Endless Search replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8752,7 +9371,7 @@
         "Here is your Shield of Endless Search replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -8801,7 +9420,7 @@
         "Here is your The Mexcalibur replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8850,7 +9469,7 @@
         "Here is your The Mexcalibur replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,
@@ -8899,7 +9518,7 @@
         "Here is your Tibiora's Box replica. You can now {finish the commission}."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "failure_reply": [
@@ -8948,7 +9567,7 @@
         "Here is your Tibiora's Box replica."
       ],
       "sources": [
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:c941268f8ae3a5a885abc8cf222bba980018b0de05edbb973aa8fdb4e40a785e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:a3f5c67846c68e99b4bef782db9272679acef1dfee51f3ff3ea97cd61f980644",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
       ],
       "repeatable": true,

@@ -9,7 +9,7 @@ pub const ROOTKRAKEN: &str = "oteryn:quest-callback/podzilla/rootkraken-entry";
 pub const ROOTKRAKEN_ACTOR: &str = "oteryn:creature.the_rootkraken";
 pub const MARROW: &str = "oteryn:creature.doctor_marrow";
 
-pub fn room(phase: EncounterPhase) -> Option<(i64, Position)> {
+pub fn room(phase: &EncounterPhase) -> Option<(i64, Position)> {
     let (stage, x, y, floor) = match phase {
         EncounterPhase::PodzillaRoots => (6, 33847, 32060, -8),
         EncounterPhase::PodzillaCoinToss => (12, 33847, 31987, -10),
@@ -19,7 +19,7 @@ pub fn room(phase: EncounterPhase) -> Option<(i64, Position)> {
     Some((stage, Position { x, y, floor }))
 }
 
-pub const fn entry(phase: EncounterPhase) -> &'static str {
+pub const fn entry(phase: &EncounterPhase) -> &'static str {
     match phase {
         EncounterPhase::PodzillaRoots => ROOTS,
         EncounterPhase::PodzillaCoinToss => COIN_TOSS,
@@ -49,7 +49,7 @@ mod tests {
         ] {
             let callback = callbacks
                 .iter()
-                .find(|callback| callback.key == entry(phase))
+                .find(|callback| callback.key == entry(&phase))
                 .ok_or("room entry")?;
             let encounter = callback.effects.encounter.as_ref().ok_or("room roster")?;
             assert_eq!(encounter.phase, Some(phase));

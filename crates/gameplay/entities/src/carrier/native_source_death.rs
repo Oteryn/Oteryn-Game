@@ -9,6 +9,7 @@ pub struct SourceCreatureDeathSeal {
     profile: Arc<runtime_actor_companion::CompiledCreaturePolicy>,
     position: MovementLocalPosition,
     has_reward_damage_credit: bool,
+    prepare_players: Option<Arc<[PrepareDeathPlayer]>>,
     content: [u8; 32],
     frame: [u8; 32],
     map: [u8; 32],
@@ -64,6 +65,9 @@ impl SourceCreatureDeathSeal {
     pub fn events(&self) -> &[oteryn_gameplay_content::content::native_creature_death_events::QualifiedNativeDeathEvent]{
         self.events.events()
     }
+    pub fn prepare_players(&self) -> &[PrepareDeathPlayer] {
+        self.prepare_players.as_deref().unwrap_or_default()
+    }
     pub fn actor(&self) -> ExactActorRef {
         self.actor
     }
@@ -86,6 +90,9 @@ impl SourceCreatureDeathSeal {
     pub fn uncredited_corpse_item_key(&self) -> Option<&'static str> {
         if self.has_reward_damage_credit() {
             return None;
+        }
+        if let Some(rule) = self.events.prepare_reward() {
+            return Some(rule.corpse_item);
         }
         match self.definition_key() {
             "oteryn:creature.outburst"
@@ -300,6 +307,7 @@ impl ChannelRuntimeV1 {
             profile,
             position,
             has_reward_damage_credit,
+            prepare_players: notice.prepare_players.clone(),
             content,
             client,
             frame,
@@ -525,6 +533,15 @@ impl ChannelRuntimeV1 {
     }
 }
 
+/// The exact physical player and lease seen at lethal HP publication.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrepareDeathPlayer {
+    pub actor: ExactActorRef,
+    pub session: GameSessionId,
+    pub lease: oteryn_gameplay_foundation::foundation::CharacterLease,
+    pub source_position: [i32; 3],
+}
+
 /// Data retained only by actual canonical HP publication. It is not a grant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceCreatureDeathNotice {
@@ -533,6 +550,7 @@ pub struct SourceCreatureDeathNotice {
     /// Original committed owner clock; never infer chronology from a wake hint.
     enqueued_at_ms: Option<u64>,
     enqueued_at_us: Option<u64>,
+    prepare_players: Option<Arc<[PrepareDeathPlayer]>>,
 }
 impl SourceCreatureDeathNotice {
     pub fn actor(&self) -> ExactActorRef {
@@ -574,6 +592,7 @@ impl ChannelActorCarrier {
             death: occurrence.death_key()?,
             enqueued_at_ms: at_ms,
             enqueued_at_us: at_us,
+            prepare_players: None,
         })
     }
     pub(super) fn native_death_notice_for_slot(
@@ -631,7 +650,7 @@ impl ChannelActorCarrier {
             };
             if let Some(reservation) = &state.pending_owner {
                 for notice in reservation.native_death_events() {
-                    if !pending.contains(notice) {
+                    if !pending.iter().any(|queued| queued.death == notice.death) {
                         if pending.len() == MAX_PENDING_NATIVE_DEATHS {
                             return Err(CarrierError::CapacityExceeded);
                         }
@@ -641,7 +660,7 @@ impl ChannelActorCarrier {
             }
         }
         for notice in incoming {
-            if !pending.contains(notice) {
+            if !pending.iter().any(|queued| queued.death == notice.death) {
                 if pending.len() == MAX_PENDING_NATIVE_DEATHS {
                     return Err(CarrierError::CapacityExceeded);
                 }
@@ -656,11 +675,71 @@ impl ChannelActorCarrier {
         &mut self,
         incoming: impl IntoIterator<Item = SourceCreatureDeathNotice>,
     ) {
-        for notice in incoming {
-            if !self.native_deaths.contains(&notice) {
-                self.native_deaths.push(notice);
+        for mut notice in incoming {
+            if self
+                .native_deaths
+                .iter()
+                .any(|queued| queued.death == notice.death)
+            {
+                continue;
             }
+            notice.prepare_players = self.prepare_death_players(notice.actor);
+            self.native_deaths.push(notice);
         }
+    }
+
+    fn prepare_death_players(&self, creature: ExactActorRef) -> Option<Arc<[PrepareDeathPlayer]>> {
+        let Slot::CreatureOccupied { spell_combat, .. } =
+            self.slots.get((creature.0.actor_local_id.0 - 1) as usize)?
+        else {
+            return None;
+        };
+        let rule = spell_combat
+            .native_death_events
+            .as_ref()?
+            .prepare_reward()?;
+        Some(
+            self.occupied
+                .iter()
+                .filter_map(|&index| {
+                    let Slot::Occupied {
+                        generation,
+                        committed: true,
+                        game_session_id: Some(session),
+                        position: Some(at),
+                        lifecycle,
+                        ..
+                    } = self.slots.get(index as usize)?
+                    else {
+                        return None;
+                    };
+                    let position = [at.position.x, at.position.y, i32::from(at.position.floor)];
+                    if !rule.includes(position) {
+                        return None;
+                    }
+                    let authority = self.attacker_authority(index as usize, *generation)?;
+                    if authority.fence.is_some()
+                        && authority.fence
+                            != lifecycle
+                                .control_loss
+                                .map(|mark| WriteFenceToken::ControlLoss(mark.epoch))
+                    {
+                        return None;
+                    }
+                    Some(PrepareDeathPlayer {
+                        actor: ExactActorRef(ActorRef::from_scoped_owner_parts(
+                            creature.0.runtime_scope,
+                            creature.scope_generation(),
+                            ActorLocalId(index + 1),
+                            ActorLocalGeneration(*generation),
+                        )),
+                        session: *session,
+                        lease: authority.lease?,
+                        source_position: position,
+                    })
+                })
+                .collect(),
+        )
     }
 }
 

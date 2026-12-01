@@ -86,7 +86,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // authorize the write but are never part of the command identity.
         let mut identity = match lever {
             SourceBossLever::CourtWarlock => b"cwarlock:lever:v2".to_vec(),
+            SourceBossLever::Cradle => b"cradle:lever:v1".to_vec(),
             SourceBossLever::Arbaziloth => b"arbaziloth:lever:v2".to_vec(),
+            SourceBossLever::FacelessBane => b"faceless-bane:lever:v1".to_vec(),
+            SourceBossLever::NightmareBeast => b"nightmare-beast:lever:v1".to_vec(),
+            lever => lever.boss_key().as_bytes().to_vec(),
         };
         identity.extend_from_slice(&key.to_be_bytes());
         identity.extend_from_slice(&revision.to_be_bytes());
@@ -186,7 +190,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> {
     match callback.key.as_str() {
         source::KEY => Some(SourceBossLever::CourtWarlock),
+        "oteryn:quest-callback/dream-courts/faceless-bane" => Some(SourceBossLever::FacelessBane),
+        "oteryn:quest-callback/dream-courts/the-nightmare-beast" => {
+            Some(SourceBossLever::NightmareBeast)
+        }
+        oteryn_gameplay_quests::quest::world_callbacks::cradle::KEY => {
+            Some(SourceBossLever::Cradle)
+        }
         "oteryn:quest-callback/nrwicked/arbaziloth" => Some(SourceBossLever::Arbaziloth),
+        "oteryn:quest-callback/q115-feaster-dread-maiden" => Some(SourceBossLever::DreadMaiden),
+        "oteryn:quest-callback/q115-feaster-fear-feaster" => Some(SourceBossLever::FearFeaster),
+        "oteryn:quest-callback/q115-feaster-pale-worm" => Some(SourceBossLever::PaleWorm),
+        "oteryn:quest-callback/q115-feaster-unwelcome" => Some(SourceBossLever::Unwelcome),
         _ => None,
     }
 }

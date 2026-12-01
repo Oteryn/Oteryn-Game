@@ -1,0 +1,251 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/cradle-of-monsters-lever",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33813,
+          "y": 32584,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 8911,
+        "ordinal": 2
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/cradle_of_monsters/the_monster_fight.lua:1-235"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33812,
+                "y": 32584,
+                "floor": -12
+              },
+              "to": {
+                "x": 33831,
+                "y": 32591,
+                "floor": -12
+              }
+            },
+            {
+              "from": {
+                "x": 33811,
+                "y": 32584,
+                "floor": -12
+              },
+              "to": {
+                "x": 33831,
+                "y": 32591,
+                "floor": -12
+              }
+            },
+            {
+              "from": {
+                "x": 33810,
+                "y": 32584,
+                "floor": -12
+              },
+              "to": {
+                "x": 33831,
+                "y": 32591,
+                "floor": -12
+              }
+            },
+            {
+              "from": {
+                "x": 33809,
+                "y": 32584,
+                "floor": -12
+              },
+              "to": {
+                "x": 33831,
+                "y": 32591,
+                "floor": -12
+              }
+            },
+            {
+              "from": {
+                "x": 33808,
+                "y": 32584,
+                "floor": -12
+              },
+              "to": {
+                "x": 33831,
+                "y": 32591,
+                "floor": -12
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33845,
+                "y": 32591,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.the_monster"
+            },
+            {
+              "position": {
+                "x": 33834,
+                "y": 32589,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.antenna"
+            },
+            {
+              "position": {
+                "x": 33840,
+                "y": 32589,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.antenna"
+            },
+            {
+              "position": {
+                "x": 33834,
+                "y": 32593,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.antenna"
+            },
+            {
+              "position": {
+                "x": 33840,
+                "y": 32593,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.antenna"
+            },
+            {
+              "position": {
+                "x": 33838,
+                "y": 32591,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.doctor_marrow"
+            }
+          ],
+          "room_min": {
+            "x": 33828,
+            "y": 32584,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33846,
+            "y": 32598,
+            "floor": -12
+          },
+          "phase": "cradle_of_monsters"
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/cradle-of-monsters-lever-room-entrance",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33792,
+          "y": 32581,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33806,
+        "y": 32584,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:26"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cradle-of-monsters-lever-room-exit",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33804,
+          "y": 32584,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33792,
+        "y": 32579,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:28"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/cradle-of-monsters-boss-room-exit",
+      "quest": "oteryn:quest.cradle_of_monsters",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33829,
+          "y": 32591,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33810,
+        "y": 32587,
+        "floor": -12
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_monster.lua:17-18"
+      ]
+    }
+  ]
+}

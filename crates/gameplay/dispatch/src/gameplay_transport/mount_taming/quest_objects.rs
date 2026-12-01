@@ -10,9 +10,11 @@ pub(crate) const TOP_OF_THE_CITY_DIG: &str = "oteryn:quest-callback/authored-top
 pub(crate) fn accepts(callback: &Callback) -> bool {
     callback.item_on_target.is_some()
         && (callback.effects.pour_fluid.is_some()
+            || callback.effects.shared_ritual.is_some()
             || callback.effects.reward_draw.is_some()
             || callback.key == targuna_ram::KEY
             || callback.key == TOP_OF_THE_CITY_DIG
+            || callback.shared_encounter_offering().is_some()
             || oteryn_gameplay_quests::quest::bewitched::contribution(&callback.key)
             || (callback
                 .item_on_target
@@ -105,6 +107,8 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31927"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32657-31928"
                             | "oteryn:quest-callback/inquisition-eclipse-brew-32658-31928"
+                            | "oteryn:quest-callback/sea-of-light/mine"
+                            | "oteryn:quest-callback/sea-of-light/well"
                             | "oteryn:quest-callback/tibia-tales/fill-ale-bottle"
                             | "oteryn:quest-callback/tibia-tales/jack-statue"
                             | "oteryn:quest-callback/tibia-tales/poison-slime-pool-31821"

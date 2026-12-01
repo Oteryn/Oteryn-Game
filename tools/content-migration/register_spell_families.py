@@ -1071,6 +1071,16 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
+    import isle_of_evil_item_profiles
+
+    isle_of_evil_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     import quest_finish_newhaven_items
 
     quest_finish_newhaven_items.apply_native(
@@ -1760,6 +1770,17 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         provider_order,
         spell_import.canonical_bytes,
     )
+    # The Monster uses the existing private reward corpse and Ground scene owners.
+    import cradle_item_profiles
+
+    cradle_item_profiles.admit(
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+    )
     # Carry the exact explicit-empty Lua witness into the frozen native provider too.
     import primal_reference_overlay
 
@@ -1886,6 +1907,9 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
         spell_import.canonical_bytes,
     )
     generated[creature_path] = spell_import.canonical_bytes(creatures)
+    isle_of_evil_item_profiles.bind_creatures(
+        generated, creature_path, NATIVE_MANIFEST, spell_import.canonical_bytes,
+    )
 
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     items = json.loads(generated[item_path])

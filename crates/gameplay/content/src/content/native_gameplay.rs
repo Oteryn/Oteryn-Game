@@ -93,9 +93,9 @@ const MAX_ITEM_PROFILES: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The composed production Item provider has 8,386 records, including
+/// The composed production Item provider has 8,430 records, including
 /// starter items and the library corpse supplement. The byte bound is independent.
-const MAX_ITEM_RECORDS: usize = 8_386;
+const MAX_ITEM_RECORDS: usize = 8_430;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,

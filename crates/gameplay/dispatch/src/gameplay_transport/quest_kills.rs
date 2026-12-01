@@ -143,6 +143,9 @@ pub(super) async fn settle(
                 &death,
                 Arc::clone(catalogue),
                 &owner.premium_coordinator,
+                owner
+                    .active_generation
+                    .and_then(|generation| generation.native_gameplay()),
             )
             .await;
         drop(slot);

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.the_new_frontier_quest",
+  "rules": [
+    {
+      "creature": "oteryn:creature.tirecz",
+      "transition": "oteryn:quest-transition/new-frontier/mortal-combat-won",
+      "define_transition": true,
+      "encounter_only": true,
+      "room": [
+        33053,
+        31024,
+        33073,
+        31044,
+        -3
+      ],
+      "achievement": "oteryn:achievement/champion_of_chazorai",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "default": 0,
+          "from": {
+            "kind": "between",
+            "value": 15,
+            "maximum": 25
+          },
+          "set": 26
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission09_1",
+          "default": -1,
+          "from": {
+            "kind": "lt",
+            "value": 3
+          },
+          "set": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/creaturescripts_tirecz_kill.lua:19-38"
+      ]
+    }
+  ],
+  "tracks": []
+}

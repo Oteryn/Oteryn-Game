@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "input_sha256": "5b18080861aa33b70f83ab82b774189b694890493a35c6d8bb5c68e87082f62c",
+  "input_sha256": "fd9710eaad1dbf66636c6ddcfbd8f73e61145252d930fc65d1952e7187005dce",
   "seed": 20261101,
   "prey_seconds": 7200,
   "presets": [
@@ -212,7 +212,7 @@
         },
         {
           "creature": "oteryn:creature.the_collector",
-          "source_path": "content/world/spawns/spawns-54000-54681.json",
+          "source_path": "content/world/spawns/spawns-54000-54687.json",
           "source_group": "oteryn:spawn.x32028_y31816_z8.boss.oteryn_creature_the_collector",
           "source_point": 0,
           "cell": {
@@ -317,22 +317,20 @@
           "boss_policy": null
         },
         {
-          "creature": "oteryn:creature.white_pale",
-          "source_path": "content/world/spawns/spawns-boss-spawn1.json",
-          "source_group": "oteryn:spawn.boss_spawn1.white_pale",
+          "creature": "oteryn:creature.doctor_perhaps",
+          "source_path": "content/world/spawns/spawns-54000-54687.json",
+          "source_group": "oteryn:spawn.x32751_y31450_z6.isle_boss",
           "source_point": 0,
           "cell": {
-            "floor": 11,
-            "x": 33264,
-            "y": 31875
+            "floor": 6,
+            "x": 32749,
+            "y": 31452
           },
           "respawn_ms": null,
           "boss_policy": {
-            "at_reset": {
-              "chance": {
-                "denominator": 50,
-                "numerator": 1
-              }
+            "respawn": {
+              "max_s": 90,
+              "min_s": 90
             }
           }
         }
@@ -530,7 +528,7 @@
         },
         {
           "creature": "oteryn:creature.ancient_lion_knight",
-          "source_path": "content/world/spawns/spawns-54000-54681.json",
+          "source_path": "content/world/spawns/spawns-54000-54687.json",
           "source_group": "oteryn:spawn.x32439_y32470_z6.boss.oteryn_creature_ancient_lion_knight",
           "source_point": 0,
           "cell": {
@@ -636,7 +634,7 @@
         },
         {
           "creature": "oteryn:creature.xogixath",
-          "source_path": "content/world/spawns/spawns-54000-54681.json",
+          "source_path": "content/world/spawns/spawns-54000-54687.json",
           "source_group": "oteryn:spawn.x33794_y31478_z8.boss.oteryn_creature_xogixath",
           "source_point": 0,
           "cell": {

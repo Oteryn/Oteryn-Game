@@ -1,0 +1,1110 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/heat-hammer",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32581,
+          "y": 31941,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9242
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heat_worm_punisher.lua:10-21"
+      ],
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9234",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": "oteryn:item.tibia.i9201",
+        "target_replacement": null,
+        "reusable": false,
+        "alternatives": [
+          "oteryn:item.tibia.i9201"
+        ]
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "success_message": "You've heated up the hammer for a short while."
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-1",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32574,
+          "y": 31929,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5,
+          "add": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 0,
+        "maximum": 4
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [],
+      "success_message": "You've got him! That will teach the beast a lesson!"
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-1-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32574,
+          "y": 31929,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 5,
+        "maximum": 5
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [
+        "oteryn:achievement/worm_whacker"
+      ],
+      "success_message": "You've got him! That was the last one you had to scare off. Report to Scutty about the worms."
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-2",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32577,
+          "y": 31931,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5,
+          "add": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 0,
+        "maximum": 4
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [],
+      "success_message": "You've got him! That will teach the beast a lesson!"
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-2-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32577,
+          "y": 31931,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 5,
+        "maximum": 5
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [
+        "oteryn:achievement/worm_whacker"
+      ],
+      "success_message": "You've got him! That was the last one you had to scare off. Report to Scutty about the worms."
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-3",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32585,
+          "y": 31931,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5,
+          "add": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 0,
+        "maximum": 4
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [],
+      "success_message": "You've got him! That will teach the beast a lesson!"
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-3-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32585,
+          "y": 31931,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 5,
+        "maximum": 5
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [
+        "oteryn:achievement/worm_whacker"
+      ],
+      "success_message": "You've got him! That was the last one you had to scare off. Report to Scutty about the worms."
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-4",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32579,
+          "y": 31933,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5,
+          "add": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 0,
+        "maximum": 4
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [],
+      "success_message": "You've got him! That will teach the beast a lesson!"
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-4-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32579,
+          "y": 31933,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 5,
+        "maximum": 5
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [
+        "oteryn:achievement/worm_whacker"
+      ],
+      "success_message": "You've got him! That was the last one you had to scare off. Report to Scutty about the worms."
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-5",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32578,
+          "y": 31936,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5,
+          "add": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 0,
+        "maximum": 4
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [],
+      "success_message": "You've got him! That will teach the beast a lesson!"
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-carrion-5-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32578,
+          "y": 31936,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9194
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:22-48"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+        "minimum": 5,
+        "maximum": 5
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "achievements": [
+        "oteryn:achievement/worm_whacker"
+      ],
+      "success_message": "You've got him! That was the last one you had to scare off. Report to Scutty about the worms."
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/kennel-drilling-worm",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32576,
+          "y": 31935,
+          "floor": -12
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 9195
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount",
+          "minimum": 0,
+          "maximum": 5,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:52-58"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-wormcount": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i9201",
+        "count": 1,
+        "selected_instance": true,
+        "replacement": null,
+        "target_replacement": null,
+        "reusable": true
+      },
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-heated-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 10
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ],
+      "success_message": "Oh no! You have hit one of Scutty's precious drilling worms!"
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/nautical-map-chest",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32576,
+          "y": 31572,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2473,
+        "ordinal": 3
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission05",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/nautical-map",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:3158-3165"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/nautical-map": 0
+      },
+      "item_reward": {
+        "item": "oteryn:item.tibia.i9308",
+        "count": 1,
+        "contents": []
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/ship-exit-mission",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32671,
+          "y": 31454,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "position_aliases": [
+          {
+            "x": 32671,
+            "y": 31455,
+            "floor": -6
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 4,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You better talk to Rapanaio before leave the safety of the ship!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/movements_isle_enter.lua:4-24"
+      ],
+      "success_message": "You hear evil laughter from afar."
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/ship-exit-returning",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32671,
+          "y": 31454,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "position_aliases": [
+          {
+            "x": 32671,
+            "y": 31455,
+            "floor": -6
+          }
+        ]
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/rapanaio-travel",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You better talk to Rapanaio before leave the safety of the ship!",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/movements_isle_enter.lua:4-24"
+      ],
+      "success_message": "You hear evil laughter from afar."
+    },
+    {
+      "key": "oteryn:quest-callback/isle-of-evil/tower-lever",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32756,
+          "y": 31469,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": {
+        "x": 32755,
+        "y": 31469,
+        "floor": -7
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_lever_teleport.lua:3-19"
+      ],
+      "success_message": "What a cunning and devious death trap! Rapanaio has not warned you about mastermind from nothing!"
+    }
+  ]
+}

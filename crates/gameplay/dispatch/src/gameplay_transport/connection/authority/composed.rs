@@ -1288,8 +1288,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: connection::UseCommand,
         item: item_view::ItemKey,
-    ) -> Option<UseOutcome> {
-        self.use_ladder_handle(actor, command, item).await
+        intent: oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if matches!(
+            item,
+            item_view::ItemKey::Entity(_) | item_view::ItemKey::Instance(_)
+        ) {
+            return self.use_quest_corpse(actor, command, item, &intent).await;
+        }
+        Ok(self.use_ladder_handle(actor, command, item).await)
     }
 
     /// ITEM-USE-1c: one `USE` of a main backpack entry under capability 15.
@@ -1541,6 +1548,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if let Some(outcome) = self
             .use_carried_quest_item(actor, command, &intent, source, None, visible_target)
             .await?
+        {
+            return Ok(Some(outcome));
+        }
+        if let Some(outcome) = self
+            .use_area_quest_tool(actor, command, &intent, source)
+            .await
         {
             return Ok(Some(outcome));
         }

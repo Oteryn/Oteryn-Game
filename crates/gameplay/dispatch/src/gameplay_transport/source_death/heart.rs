@@ -15,7 +15,7 @@ use oteryn_gameplay_entities::carrier::native_source_death::SourceCreatureDeathS
 
 const TRANSITION: &str = "oteryn:quest-transition/heart-destruction/outburst-room-death";
 
-fn progression_error_class(
+pub(super) fn progression_error_class(
     error: &crate::durability::character_progression::CharacterProgressionError,
 ) -> &'static str {
     use crate::durability::character_progression::CharacterProgressionError as E;
@@ -179,6 +179,7 @@ impl HeartAction {
                             lease_generation: lease.generation(),
                             position,
                             dealt_damage: false,
+                            protected_victory: None,
                             top_damage_character: None,
                         }),
                     },
@@ -291,6 +292,7 @@ impl HeartAction {
                     &recipient.death,
                     std::sync::Arc::clone(catalogue),
                     &owner.premium_coordinator,
+                    None,
                 )
                 .await;
             drop(slot);

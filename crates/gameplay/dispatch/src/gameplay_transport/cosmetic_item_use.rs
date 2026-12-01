@@ -971,3 +971,210 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(Some(outcome(disposition)))
     }
 }
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn use_quest_corpse(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        target: ItemKey,
+        intent: &UseIntent,
+    ) -> Result<Option<UseOutcome>, ()> {
+        use crate::durability::quest_state::{
+            QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
+        };
+        use crate::durability::reward_claim_mint::{
+            QuestRewardAdmission, quest_creature::QuestCreatureUseProof,
+        };
+        use oteryn_gameplay_quests::quest::reward_callbacks;
+
+        let (Some(catalogue), Some(native), Some(item_fence)) = (
+            self.quest_catalogue.as_ref(),
+            self.active_generation
+                .and_then(|generation| generation.native_gameplay()),
+            command.item_fence,
+        ) else {
+            return Ok(None);
+        };
+        let corpse = {
+            let runtime = self.runtime.lock().await;
+            match target {
+                ItemKey::Entity(identity) => runtime.bound_corpse(identity),
+                ItemKey::Instance(item) => runtime
+                    .visible_corpses()
+                    .into_iter()
+                    .find(|corpse| corpse.item.item_instance_id == item),
+                _ => None,
+            }
+        };
+        let Some(corpse) = corpse else {
+            return Ok(None);
+        };
+        let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
+        let mut matching = callbacks
+            .iter()
+            .filter(|callback| {
+                callback.direct_corpse_use()
+                    && callback.creature_target.as_deref().is_some_and(|race| {
+                        native.reward_table().row(race).ok().is_some_and(|row| {
+                            row.corpse_item.as_ref().is_some_and(|definition| {
+                                definition.production_key == corpse.item.production_key
+                                    && definition.revision_ref == corpse.item.revision_ref
+                            })
+                        })
+                    })
+            })
+            .peekable();
+        if matching.peek().is_none() {
+            return Ok(None);
+        }
+        let outcome = |disposition| {
+            Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            })
+        };
+        let callback = {
+            let sessions = self.states.quest_sessions.lock().map_err(|_| ())?;
+            let tracks = sessions
+                .get(&command.game_session_id)
+                .and_then(|session| session.copy.as_ref())
+                .ok_or(())?
+                .tracks();
+            let mut eligible = matching.filter(|callback| {
+                callback.storage.iter().all(|guard| {
+                    tracks
+                        .get(&guard.track)
+                        .copied()
+                        .or_else(|| catalogue.track(&guard.track).map(|track| track.initial))
+                        .is_some_and(|value| (guard.minimum..=guard.maximum).contains(&value))
+                }) && callback
+                    .state_ops
+                    .iter()
+                    .all(|op| op.advisory_holds(catalogue, tracks))
+                    && callback
+                        .requires
+                        .iter()
+                        .all(|guard| guard.holds(catalogue, tracks))
+            });
+            let Some(callback) = eligible.next() else {
+                return Ok(outcome(UseDisposition::Rejected));
+            };
+            if eligible.next().is_some() {
+                return Ok(outcome(UseDisposition::Rejected));
+            }
+            callback
+        };
+        let Some(ground) = self
+            .root
+            .read_ground_action_source(self.character, item_fence, corpse.item.item_instance_id)
+            .await
+            .map_err(|_| ())?
+        else {
+            return Ok(outcome(UseDisposition::StaleState));
+        };
+        let Some(permit) = self.spell_lane_permit().await else {
+            return Ok(outcome(UseDisposition::Rejected));
+        };
+        let Some(fence) = self
+            .current_quest_fence(command.game_session_id)
+            .await
+            .map_err(|_| ())?
+        else {
+            return Ok(outcome(UseDisposition::StaleState));
+        };
+        if fence.item_fence() != item_fence {
+            return Ok(outcome(UseDisposition::StaleState));
+        }
+        let command_ref = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(|_| ())?,
+        );
+        let mut sequence = self.revision_sequencer.acquire(fence.character_id).await;
+        let runtime = self.runtime.lock().await;
+        {
+            let states = self.states.spell_states.lock().await;
+            if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
+            {
+                return Ok(outcome(UseDisposition::Rejected));
+            }
+        }
+        let Some(proof) = QuestCreatureUseProof::read_corpse(
+            &runtime,
+            actor,
+            fence,
+            command_ref,
+            callback,
+            intent,
+            ground.quest_corpse_operand(),
+            &permit,
+        ) else {
+            return Ok(outcome(UseDisposition::StaleState));
+        };
+        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let result = sequence
+            .commit_quest_reward(
+                self.root,
+                self.character,
+                self.holder,
+                fence,
+                QuestTransitionRequest {
+                    transition_key: callback.key.clone(),
+                    cause: QuestCause::Command(command_ref),
+                },
+                std::sync::Arc::clone(catalogue),
+                QuestRewardAdmission {
+                    native,
+                    weights: &weights,
+                    fee_payment: None,
+                    actor_conditions: None,
+                    carried_use: None,
+                    creature_use: Some(&proof),
+                    peer_use: None,
+                },
+                &self.premium_coordinator,
+            )
+            .await
+            .map_err(|_| ())?;
+        if matches!(result, QuestTransitionOutcome::Committed(_)) {
+            for line in &callback.reply {
+                self.states.chat.publish_quest_speech(
+                    &runtime,
+                    actor,
+                    command.game_session_id,
+                    line,
+                );
+            }
+            if let Ok(position) = runtime.read_actor_position(actor)
+                && let Ok(mut states) = self.states.spell_states.try_lock()
+            {
+                for effect in callback
+                    .magic_effects
+                    .iter()
+                    .filter_map(|cue| cue.effect_id())
+                {
+                    states.sounds.record_item_effect(
+                        &runtime,
+                        actor,
+                        position.position(),
+                        effect,
+                        false,
+                    );
+                }
+            }
+        }
+        drop(runtime);
+        drop(sequence);
+        drop(permit);
+        if matches!(
+            result,
+            QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
+        ) {
+            self.refresh_quest_session(command.game_session_id, false)
+                .await;
+            Ok(outcome(UseDisposition::Committed))
+        } else {
+            Ok(outcome(UseDisposition::Rejected))
+        }
+    }
+}

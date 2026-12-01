@@ -3,14 +3,19 @@
 //! Source adapters retain admission, map mutation and durable settlement authority. This
 //! owner accepts only exact current native actor deaths, never creature-name kill counts.
 use oteryn_gameplay_entities::carrier::Slot;
-use oteryn_gameplay_entities::{CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_entities::{
+    CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
+};
 use oteryn_gameplay_foundation::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 
 pub mod arbaziloth;
 pub mod court_warlock;
 pub mod cults;
+pub mod ferumbras;
 pub mod gates;
 pub mod interactions;
+pub mod king_zelos;
+pub mod staged_damage;
 #[cfg(test)]
 mod tests;
 pub mod timed;
@@ -91,6 +96,7 @@ pub struct NativePhaseOwner {
     progress: Progress,
     actors: Vec<Option<ExactActorRef>>,
     decorations: Vec<Option<ExactActorRef>>,
+    death_positions: Vec<Option<MovementLocalPosition>>,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     scope: (RuntimeScopeRefV1, ScopeOwnershipGeneration),
     activation: u64,
@@ -120,6 +126,7 @@ impl NativePhaseOwner {
             progress: Progress::new(plan)?,
             actors: vec![None; plan.roles.len()],
             decorations: vec![None; plan.roles.len()],
+            death_positions: vec![None; plan.roles.len()],
             participants: participants.to_vec(),
             scope: runtime.encounter_owner_scope(),
             activation: pin.activation_sequence(),
@@ -196,8 +203,12 @@ impl NativePhaseOwner {
                     == self.progress.plan.roles[role].creature.as_bytes() => {}
             _ => return Err(CarrierError::StaleActorGeneration),
         }
-        runtime.borrow_combat_death().projected_death(actor)?;
-        self.progress.record_death(role)
+        let (_, position) = runtime.borrow_combat_death().projected_death(actor)?;
+        let recorded = self.progress.record_death(role)?;
+        if recorded {
+            self.death_positions[role] = Some(position);
+        }
+        Ok(recorded)
     }
     pub fn pending(&self) -> impl Iterator<Item = (usize, Role)> + '_ {
         self.progress
@@ -234,6 +245,51 @@ impl NativePhaseOwner {
         decoration: Option<(&str, oteryn_gameplay_entities::MovementLocalPosition)>,
         map_admits: impl Fn(&ChannelRuntimeV1, oteryn_gameplay_entities::MovementLocalPosition) -> bool,
     ) -> Result<ExactActorRef, CarrierError> {
+        self.spawn_role_with(
+            runtime, role, position, remove, decoration, map_admits, false,
+        )
+    }
+
+    /// Spawn a dependent role at the sealed predecessor position. A refused
+    /// placement leaves the saved position available after the corpse retires.
+    pub fn spawn_role_at_death(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        role: usize,
+        predecessor: usize,
+        protect: bool,
+        map_admits: impl Fn(&ChannelRuntimeV1, MovementLocalPosition) -> bool,
+    ) -> Result<ExactActorRef, CarrierError> {
+        let position = self
+            .death_positions
+            .get(predecessor)
+            .copied()
+            .flatten()
+            .filter(|_| {
+                self.progress
+                    .plan
+                    .roles
+                    .get(role)
+                    .is_some_and(|node| node.after & (1 << predecessor) != 0)
+            })
+            .ok_or(CarrierError::PlanConflict)?;
+        self.spawn_role_with(runtime, role, position, &[], None, map_admits, protect)
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one atomic phase spawn carries the existing placement and replacement inputs"
+    )]
+    fn spawn_role_with(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        role: usize,
+        position: MovementLocalPosition,
+        remove: &[ExactActorRef],
+        decoration: Option<(&str, MovementLocalPosition)>,
+        map_admits: impl Fn(&ChannelRuntimeV1, MovementLocalPosition) -> bool,
+        protect: bool,
+    ) -> Result<ExactActorRef, CarrierError> {
         self.current(runtime)?;
         let node = self
             .progress
@@ -265,6 +321,9 @@ impl NativePhaseOwner {
             }
             let actors = runtime.commit_quest_creature_spawn(&spawns)?;
             let actor = actors[0];
+            if protect {
+                gates::protect(runtime, &[actor])?;
+            }
             self.attach(runtime, role, actor)?;
             self.decorations[role] = actors.get(1).copied();
             Ok(actor)

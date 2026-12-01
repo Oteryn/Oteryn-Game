@@ -1,0 +1,1035 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/rookie-start",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "mission"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/questline",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Fetch heavy stones from the barn and load two different rooftop catapults."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-defence",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "The defences are ready. Ask me about rats."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3426",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-rats",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "rats"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission02",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/rat_kills",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Defeat five rats in the sewers and report back."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-rats-done",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/rat_kills",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "You are ready for more work. Speak to Lily about her herbs."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3273",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ],
+      "experience": 30
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-herbs",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.lily",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "herbs"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "reply": [
+        "Bring this bundle to Hyacinth."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i12671",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lily.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-herbs-delivered",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.hyacinth",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "herbs"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "reply": [
+        "Thank you. Ask me about your potions."
+      ],
+      "give": null,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12671",
+          "count": 1
+        }
+      ],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hyacinth.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-potions",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.hyacinth",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "potions"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "reply": [
+        "Here are your potions. Ask me about the ring."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i7876",
+        "count": 2,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hyacinth.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-ring",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.hyacinth",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "ring"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "Take the ring and return to Vascalir."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i12669",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hyacinth.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-home-brewed",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "reply": [
+        "Ask me about the spider to begin your next task."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-spider",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "spider"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission04",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission05",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Use the greasy stone in the spider lair, then fetch a sample of the deeper chamber's web."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-spider-done",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission05",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Take this armor and ask Tom about the war wolf."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3378",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-wolf",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.tom",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "wolf"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "reply": [
+        "Find the poacher's knife and skin the dead wolf."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tom.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-wolf-done",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.tom",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "reply": [
+        "I can use this hide. Report back to Vascalir."
+      ],
+      "give": null,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12740",
+          "count": 1
+        }
+      ],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tom.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-library-search",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "library"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission06",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission07",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/library_door",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Recover the orc language book from the academy vault."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-library-done",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/library_chest",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Ask me about the bank."
+      ],
+      "give": null,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12675",
+          "count": 1
+        }
+      ],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-bank",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "bank"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission07",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission08",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Take this coin and speak to Paulie about saving."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-bank-done",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.paulie",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "saving"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission08",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "reply": [
+        "You can deposit your savings here. Return to Vascalir."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/paulie.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-trolls",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "trolls"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission08",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Find the troll tunnel. Take a pick from the chest and weaken the supports."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-trolls-report",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
+        }
+      ],
+      "reply": [
+        "The tunnel is secure. Confirm to claim your helmet."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-trolls-done",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "reply": [
+        "Take this helmet. Ask me about the tomb."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3354",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-tomb",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "tomb"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission09",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission10",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Search the sarcophagus in the crypt and bring me the bone."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-tomb-report",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/sarcophagus",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "This bone will distract the guard."
+      ],
+      "give": null,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12674",
+          "count": 1
+        }
+      ],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-tomb-done",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission10",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "reply": [
+        "Confirm again when you are ready to collect wasp poison."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-wasp-flask-use",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "poison sample"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission11",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "reply": [
+        "You collected wasp poison."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i12784",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12785",
+          "count": 1
+        }
+      ],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission11_sweet_poison.lua:52-66"
+      ],
+      "carried_item": "oteryn:item.tibia.i12785",
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.wasp",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-wasp-poison",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission11",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "reply": [
+        "I will keep this poison for your next mission."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i7644",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12784",
+          "count": 1
+        }
+      ],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ],
+      "experience": 150
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-wasp-reward",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission11",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "Take the shield. Ask me about the fortress."
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3411",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-fortress-start",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "fortress"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission11",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/academy_door",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Collect the supplies from the academy chest and infiltrate the fortress."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-berserker-trap",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "tarantula trap"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
+        }
+      ],
+      "reply": [
+        "Run to the lair while the guard is distracted."
+      ],
+      "give": null,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12788",
+          "count": 1
+        }
+      ],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_rookie_guard/mission12_into_fortress.lua:321-344"
+      ],
+      "carried_item": "oteryn:item.tibia.i12788",
+      "creature_target": "oteryn:creature.furious_orc_berserker"
+    },
+    {
+      "key": "oteryn:quest-reward/rookie-victory",
+      "quest": "oteryn:quest.the_rookie_guard_quest",
+      "npc": "oteryn:npc.vascalir",
+      "topic": 0,
+      "next_topic": 0,
+      "keywords": [
+        "yes"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission12",
+          "minimum": 14,
+          "maximum": 14,
+          "set": 15
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/questline",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u9_1/the_rookie_guard/academy_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": -1
+        }
+      ],
+      "reply": [
+        "Rookgaard is safe. Thank you for defeating Kraknaknork."
+      ],
+      "give": null,
+      "take": [],
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vascalir.lua"
+      ],
+      "completes": true
+    }
+  ]
+}

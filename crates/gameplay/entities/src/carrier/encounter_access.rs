@@ -73,6 +73,14 @@ pub trait EncounterHooks: std::fmt::Debug + Send + Sync + std::any::Any {
     fn as_any(&self) -> &dyn std::any::Any;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
     fn contains(&self, actor: ExactActorRef) -> bool;
+    /// Hooks installed by the current phase owner may handle a melee or staged spell
+    /// commit whose carrier has already checked its caller and target generations.
+    fn supports_local_damage(&self, _: ExactActorRef) -> bool {
+        false
+    }
+    fn linked_members(&self, _: ExactActorRef) -> Option<[ExactActorRef; 4]> {
+        None
+    }
     #[allow(clippy::too_many_arguments)]
     fn damage(
         &self,
@@ -105,6 +113,95 @@ impl PartialEq for dyn EncounterHooks {
     }
 }
 impl Eq for dyn EncounterHooks {}
+
+/// Multiple registered encounter rule owners can coexist on the same channel.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct EncounterHookSet(Vec<Box<dyn EncounterHooks>>);
+
+impl EncounterHooks for EncounterHookSet {
+    fn clone_hooks(&self) -> Box<dyn EncounterHooks> {
+        Box::new(self.clone())
+    }
+    fn eq_hooks(&self, other: &dyn EncounterHooks) -> bool {
+        other.as_any().downcast_ref::<Self>() == Some(self)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+
+    fn contains(&self, actor: ExactActorRef) -> bool {
+        self.0.iter().any(|hook| hook.contains(actor))
+    }
+    fn supports_local_damage(&self, actor: ExactActorRef) -> bool {
+        self.0
+            .iter()
+            .find(|hook| hook.contains(actor))
+            .is_some_and(|hook| hook.supports_local_damage(actor))
+    }
+    fn linked_members(&self, actor: ExactActorRef) -> Option<[ExactActorRef; 4]> {
+        self.0.iter().find_map(|hook| hook.linked_members(actor))
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "existing encounter damage hook signature"
+    )]
+    fn damage(
+        &self,
+        carrier: &mut ChannelActorCarrier,
+        continuity: &NamespaceContinuityGuard,
+        actor: ActorRef,
+        command: OwnerDamageCommand<'_>,
+        attacker: Option<AttackerCommand>,
+        fail: bool,
+        pin: Option<&ChannelContentPin>,
+        max_sub_ordinal: Option<u16>,
+        now_ms: Option<u64>,
+    ) -> Option<Result<OwnerDamageResult, CarrierError>> {
+        self.0
+            .iter()
+            .find(|hook| hook.contains(ExactActorRef(actor)))?
+            .damage(
+                carrier,
+                continuity,
+                actor,
+                command,
+                attacker,
+                fail,
+                pin,
+                max_sub_ordinal,
+                now_ms,
+            )
+    }
+
+    fn projected_death(&mut self, actor: ExactActorRef, death: CreatureDeathOccurrenceKey) {
+        for hook in &mut self.0 {
+            if hook.contains(actor) {
+                hook.projected_death(actor, death);
+            }
+        }
+    }
+
+    fn expand_heals(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        requests: &[(ExactActorRef, String, u64, u64)],
+    ) -> Result<EncounterHealProjection, CarrierError> {
+        let mut requests = requests.to_vec();
+        let mut indexes: Vec<_> = (0..requests.len()).collect();
+        for hook in &self.0 {
+            let (expanded, projection) = hook.expand_heals(runtime, &requests)?;
+            for index in &mut indexes {
+                *index = *projection.get(*index).ok_or(CarrierError::PlanConflict)?;
+            }
+            requests = expanded;
+        }
+        Ok((requests, indexes))
+    }
+}
 
 impl ChannelActorCarrier {
     pub fn encounter_native_summon_role(
@@ -215,6 +312,31 @@ impl ChannelActorCarrier {
 }
 
 impl ChannelRuntimeV1 {
+    /// Clear stale room creatures in the same carrier transaction as a new admission.
+    pub fn with_cleared_encounter_room<T, E>(
+        &mut self,
+        creatures: &[ExactActorRef],
+        admit: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<Result<T, E>, CarrierError> {
+        self.owner_fence()?;
+        let before = self.carrier.clone();
+        for &actor in creatures {
+            if !self.contains_live_creature(actor) {
+                self.carrier = before;
+                return Err(CarrierError::PlanConflict);
+            }
+            if let Err(error) = self.remove_encounter_actor(actor) {
+                self.carrier = before;
+                return Err(error);
+            }
+        }
+        let result = admit(self);
+        if result.is_err() {
+            self.carrier = before;
+        }
+        Ok(result)
+    }
+
     /// One source lever publishes all relocations, native monsters and its map
     /// projection together. Failed admission or projection restores the carrier.
     pub fn commit_quest_encounter_entry<P: SourceStepCommitProof>(
@@ -299,12 +421,57 @@ impl ChannelRuntimeV1 {
         monsters: &[(&str, i64, MovementLocalPosition)],
         bind: impl FnOnce(&mut Self, &[ExactActorRef]) -> Result<T, CarrierError>,
     ) -> Result<StagedQuestEncounter<'_, T>, CarrierError> {
+        if players.is_empty() {
+            return Err(CarrierError::PlanConflict);
+        }
         self.stage_quest_entry(
             players,
             monsters,
             |runtime, actors, _| bind(runtime, actors),
             true,
+            16,
         )
+    }
+
+    /// Stage a native wave for a source that leaves its admitted players in place.
+    pub fn stage_quest_encounter_in_place<P: SourceStepCommitProof, T>(
+        &mut self,
+        players: Vec<P>,
+        monsters: &[(&str, i64, MovementLocalPosition)],
+        bind: impl FnOnce(&mut Self, &[ExactActorRef]) -> Result<T, CarrierError>,
+    ) -> Result<StagedQuestEncounter<'_, T>, CarrierError> {
+        if !players.is_empty() || monsters.is_empty() || monsters.len() > 8 {
+            return Err(CarrierError::PlanConflict);
+        }
+        self.stage_quest_entry(
+            players,
+            monsters,
+            |runtime, actors, _| bind(runtime, actors),
+            true,
+            16,
+        )
+    }
+
+    /// Admit a rectangular group's entire owner census instead of a fixed station list.
+    pub fn commit_quest_group_encounter<P: SourceStepCommitProof, T>(
+        &mut self,
+        players: Vec<P>,
+        monsters: &[(&str, i64, MovementLocalPosition)],
+        bind: impl FnOnce(&mut Self, &[ExactActorRef]) -> Result<T, CarrierError>,
+        project: impl FnOnce() -> bool,
+    ) -> Result<(Vec<MovementPositionSnapshot>, T), CarrierError> {
+        let capacity = self.actor_slot_capacity();
+        let staged = self.stage_quest_entry(
+            players,
+            monsters,
+            |runtime, actors, _| bind(runtime, actors),
+            false,
+            capacity,
+        )?;
+        if !project() {
+            return Err(CarrierError::PlanConflict);
+        }
+        Ok(staged.publish().1)
     }
 
     /// Build the participant-bound defender owner before the map CAS; every failure rolls back.
@@ -385,7 +552,10 @@ impl ChannelRuntimeV1 {
         publish: bool,
         deferred_spawns: bool,
     ) -> Result<(Vec<MovementPositionSnapshot>, T), CarrierError> {
-        let staged = self.stage_quest_entry(players, monsters, bind, deferred_spawns)?;
+        if players.is_empty() {
+            return Err(CarrierError::PlanConflict);
+        }
+        let staged = self.stage_quest_entry(players, monsters, bind, deferred_spawns, 16)?;
         if !project() {
             return Err(CarrierError::PlanConflict);
         }
@@ -406,9 +576,11 @@ impl ChannelRuntimeV1 {
             &[MovementPositionSnapshot],
         ) -> Result<T, CarrierError>,
         deferred_spawns: bool,
+        maximum_players: usize,
     ) -> Result<StagedQuestEncounter<'_, T>, CarrierError> {
-        if players.is_empty()
-            || players.len() > 16
+        if (players.is_empty() && !deferred_spawns)
+            || (players.is_empty() && monsters.is_empty())
+            || players.len() > maximum_players
             || (!deferred_spawns && monsters.is_empty())
             || monsters.len() > 16
         {
@@ -596,10 +768,28 @@ impl ChannelRuntimeV1 {
             .encounter_hooks
             .take()
             .unwrap_or_else(|| Box::<T>::default());
-        let result = if let Some(state) = hooks.as_any_mut().downcast_mut::<T>() {
+        if !hooks.as_any().is::<T>() && !hooks.as_any().is::<EncounterHookSet>() {
+            hooks = Box::new(EncounterHookSet(vec![hooks]));
+        }
+        let result = if let Some(set) = hooks.as_any_mut().downcast_mut::<EncounterHookSet>() {
+            if let Some(state) = set
+                .0
+                .iter_mut()
+                .find_map(|hook| hook.as_any_mut().downcast_mut::<T>())
+            {
+                operation(self, state)
+            } else {
+                let mut state = T::default();
+                let result = operation(self, &mut state);
+                if result.is_ok() {
+                    set.0.push(Box::new(state));
+                }
+                result
+            }
+        } else if let Some(state) = hooks.as_any_mut().downcast_mut::<T>() {
             operation(self, state)
         } else {
-            Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict.into())
+            Err(CarrierError::PlanConflict.into())
         };
         self.carrier.encounter_hooks = Some(hooks);
         result
@@ -708,8 +898,18 @@ impl ChannelRuntimeV1 {
         actor: ExactActorRef,
         interval: std::ops::Range<u64>,
     ) -> Result<(), CarrierError> {
+        self.set_encounter_damage_window(actor, interval, 0)
+    }
+
+    /// Publish an exact actor's vulnerability interval and its damage floor.
+    pub fn set_encounter_damage_window(
+        &mut self,
+        actor: ExactActorRef,
+        interval: std::ops::Range<u64>,
+        minimum_health: i64,
+    ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        if interval.start > interval.end {
+        if interval.start > interval.end || minimum_health < 0 {
             return Err(CarrierError::PlanConflict);
         }
         let index = self.carrier.validate_ref(&self.continuity, actor.0)?;
@@ -720,7 +920,7 @@ impl ChannelRuntimeV1 {
                 spell_combat,
                 ..
             } if *health > 0 => {
-                spell_combat.encounter_vulnerability_ms = Some(interval);
+                spell_combat.encounter_vulnerability_ms = Some((interval, minimum_health));
                 Ok(())
             }
             _ => Err(CarrierError::CreatureTargetMismatch),

@@ -158,8 +158,8 @@ fn pending(channel: u8, session_seed: u8, lease: u64, drops: usize) -> PendingKi
         grizzly: None,
         objectives: None,
         damage_shares: Vec::new(),
-        boss_achievements: None,
         death_outfit: None,
+        boss_achievements: None,
         prey_checkpoint: None,
         activity_observed_at: None,
         activity_at_death: Some(Vec::new()),
@@ -1919,7 +1919,7 @@ fn srx3_source_profile_change_keeps_boss_loot_private_in_queued_and_parked_death
                         "shared native row is immutable"
                     );
                     let replay = queue
-                        .freeze_boss_death(&runtime, boss, &[], Arc::clone(&green))
+                        .freeze_boss_death(&runtime, boss, &[], Arc::clone(&green), |_| true)
                         .expect("existing contribution cache");
                     assert_eq!(
                         &replay, private,

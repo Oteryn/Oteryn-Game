@@ -683,12 +683,29 @@ impl ChannelActorCarrier {
         source: Option<&super::soul_war_health::HealthSourceContext>,
         enqueue_us: Option<u64>,
     ) -> Result<OwnerDamageResult, CarrierError> {
-        if self
-            .encounter_hooks
-            .as_ref()
-            .is_some_and(|hooks| hooks.contains(ExactActorRef(actor_ref)))
-        {
-            return Err(CarrierError::PositionContextMismatch);
+        if let Some(hooks) = self.encounter_hooks.take() {
+            let actor = ExactActorRef(actor_ref);
+            let result = if hooks.supports_local_damage(actor) {
+                hooks.damage(
+                    self,
+                    continuity,
+                    actor_ref,
+                    command,
+                    attacker,
+                    fail_before_write,
+                    None,
+                    max_sub_ordinal,
+                    now_ms,
+                )
+            } else {
+                hooks
+                    .contains(actor)
+                    .then_some(Err(CarrierError::PositionContextMismatch))
+            };
+            self.encounter_hooks = Some(hooks);
+            if let Some(result) = result {
+                return result;
+            }
         }
         let (index, staged, result) = self.prepare_creature_damage_inner_bounded_source(
             continuity,
@@ -830,7 +847,7 @@ impl ChannelActorCarrier {
         if spell_combat
             .encounter_vulnerability_ms
             .as_ref()
-            .is_some_and(|interval| !now_ms.is_some_and(|now| interval.contains(&now)))
+            .is_some_and(|(interval, _)| !now_ms.is_some_and(|now| interval.contains(&now)))
         {
             return Err(CarrierError::PlanConflict);
         }
@@ -865,7 +882,8 @@ impl ChannelActorCarrier {
         // Resolve Crystal's onHealthChange callback after replay, from the real HP slot.
         // The receipt retains the original request: retrying at a new HP fraction cannot
         // change the already committed hit or its damage attribution.
-        let (effective_damage, arbaziloth_shields) = match &self.slots[index] {
+        let (effective_damage, arbaziloth_shields, encounter_damage_rule) = match &self.slots[index]
+        {
             Slot::CreatureOccupied { spell_combat, .. } => {
                 let damage = if health_change_resolved {
                     // Periodic owner turns have already resolved each tick against its current HP.
@@ -887,9 +905,22 @@ impl ChannelActorCarrier {
                     }
                     None => damage,
                 };
-                (damage, shields)
+                let mut phase = spell_combat.encounter_damage_rule;
+                let damage = phase.as_mut().map_or(damage, |rule| {
+                    rule.resolve(*health, spell_combat.maximum_health, damage)
+                });
+                (damage, shields, phase)
             }
             _ => return Err(CarrierError::NotCreature),
+        };
+        let minimum_health = spell_combat
+            .encounter_vulnerability_ms
+            .as_ref()
+            .map_or(0, |(_, minimum_health)| *minimum_health);
+        let effective_damage = if minimum_health > 0 {
+            effective_damage.min(health.saturating_sub(minimum_health).max(0))
+        } else {
+            effective_damage
         };
         let original_health = *health;
         let mut damage_phase_health = original_health;
@@ -1126,8 +1157,21 @@ impl ChannelActorCarrier {
                 .try_reserve(1)
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
         }
+        if result.health_after < result.health_before
+            && let Some((center, radius)) = spell_combat.encounter_hit_range
+            && self
+                .read_position(continuity, actor_ref)
+                .is_ok_and(|snapshot| {
+                    let at = snapshot.version.position;
+                    at.floor == center.floor
+                        && at.x.abs_diff(center.x).max(at.y.abs_diff(center.y)) <= u32::from(radius)
+                })
+        {
+            spell_combat.encounter_hits = spell_combat.encounter_hits.saturating_add(1);
+        }
         spell_combat.activity_boss_forms = activity_boss_forms;
         spell_combat.arbaziloth_shields = arbaziloth_shields;
+        spell_combat.encounter_damage_rule = encounter_damage_rule;
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }

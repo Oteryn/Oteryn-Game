@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/cartography-101/assignment",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/cartography-101/surveyed",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 18,
+      "writable": true,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/cartography-101/assign",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "npc": "oteryn:npc.rotem_valos",
+      "keywords": [
+        "map"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this map. Use it near each of the eighteen landmarks listed in your journal, then bring it back to me."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116"
+      ],
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/cartography-101/replace",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "npc": "oteryn:npc.rotem_valos",
+      "keywords": [
+        "lost"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i22107",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is a replacement map. The entries you charted are still in your journal."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116"
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/cartography-101/replacements",
+        "maximum": 10000
+      },
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i22107",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/cartography-101/report",
+      "quest": "oteryn:quest.authored.cartography_101_quest",
+      "npc": "oteryn:npc.rotem_valos",
+      "keywords": [
+        "map",
+        "report"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18,
+          "set": 18,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/cartography_101",
+      "reply": [
+        "You charted all eighteen landmarks. Thank you for completing the guild survey."
+      ],
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
+        "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116"
+      ],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i22107",
+          "count": 1
+        }
+      ],
+      "completes": true,
+      "failure_reply": [
+        "Bring your map back when the survey is complete."
+      ]
+    }
+  ]
+}
