@@ -165,3 +165,14 @@ The owner accepted decisions 1-4 as proposed and added decision 5:
 Implementation authority covers Game-side work only. Production authority stays
 `NONE` and needs a separate owner decision. Platform responsibilities are
 unchanged.
+
+## Owner decision (2026-12-01)
+
+> owner approval 2026-12-01: tags ServerAccepted.12 and ServerResumeAccepted.8 and the PREPARE/COMMIT mapping accepted
+
+This allocation supersedes the earlier illustrative tags. Optional
+`reconnect_material` uses field 12 in `ServerAccepted` and field 8 in
+`ServerResumeAccepted`. The existing `connection_trace` fields keep their
+allocations. The independent Codex review on the PR runs at high effort and
+explicitly covers the PREPARE/COMMIT wire mapping and candidate transport proof
+under FND-04B §§11 and 15.
