@@ -168,10 +168,17 @@ impl DeathReportReply {
 }
 
 pub const MAX_DEATH_OUTCOME_REPLY_BYTES: usize = crate::MAX_COMMAND_RESULT_PAYLOAD_BYTES;
-// Up to ten equipment roots, with up to 500 descendants of the main backpack.
-pub const MAX_DEATH_ITEM_LOSSES: usize = 510;
 const MAX_SKILL_LOSSES: usize = 8;
 const MAX_ITEM_TYPE_BYTES: usize = 512;
+const SKILL_LOSS_BYTES: usize = 5;
+const ITEM_LOSS_FIXED_BYTES: usize = 20;
+const LOSS_COUNT_BYTES: usize = 3; // u8 skill count and u16 item count.
+/// Maximum number of items that fit even with all blessings, skills, and maximum-width keys.
+pub const MAX_DEATH_ITEM_LOSSES: usize = (MAX_DEATH_OUTCOME_REPLY_BYTES
+    - MAX_DEATH_REPORT_REPLY_BYTES
+    - LOSS_COUNT_BYTES
+    - MAX_SKILL_LOSSES * SKILL_LOSS_BYTES)
+    / (ITEM_LOSS_FIXED_BYTES + MAX_ITEM_TYPE_BYTES);
 const UNKNOWN_PROGRESS_LOSS: i16 = i16::MIN;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -228,7 +235,8 @@ impl DeathOutcome {
                 || !(1..=100).contains(&item.count)
                 || !(1..=MAX_ITEM_TYPE_BYTES).contains(&item.item_type.len())
                 || item.item_type.chars().any(char::is_control)
-                || bytes.len() + 20 + item.item_type.len() > MAX_DEATH_OUTCOME_REPLY_BYTES
+                || bytes.len() + ITEM_LOSS_FIXED_BYTES + item.item_type.len()
+                    > MAX_DEATH_OUTCOME_REPLY_BYTES
             {
                 return None;
             }
@@ -388,6 +396,64 @@ mod tests {
         let mut oversized = outcome;
         oversized.items[0].item_type = "a".repeat(MAX_ITEM_TYPE_BYTES + 1);
         assert!(report.encode_with_outcome(&oversized).is_none());
+    }
+
+    #[test]
+    fn death_outcome_maximum_width_rows_fit_command_result() -> Result<(), &'static str> {
+        let report = DeathReportReply(Some(DeathReport {
+            protection: DeathProtection {
+                occurrence: [7; 16],
+                consumed: (b'a'..=b'z')
+                    .flat_map(|first| (b'a'..=b'z').map(move |second| (first, second)))
+                    .take(MAX_BLESSINGS)
+                    .map(|(first, second)| {
+                        let prefix = format!(
+                            "oteryn:blessing.{}{}",
+                            char::from(first),
+                            char::from(second)
+                        );
+                        format!("{prefix}{}", "a".repeat(MAX_KEY_BYTES - prefix.len()))
+                    })
+                    .collect(),
+            },
+            death_type: DeathType::Pvp,
+            experience_lost: i64::MAX as u64,
+        }));
+        let mut outcome = DeathOutcome {
+            skills: (0..u8::try_from(MAX_SKILL_LOSSES).map_err(|_| "skill count")?)
+                .map(|family| DeathSkillLoss {
+                    family,
+                    levels_lost: u16::MAX,
+                    progress_bps_lost: Some(10_000),
+                })
+                .collect(),
+            items: (1..=115)
+                .map(|id| DeathItemLoss {
+                    instance: [id; 16],
+                    item_type: "a".repeat(MAX_ITEM_TYPE_BYTES),
+                    count: 100,
+                    backpack: false,
+                })
+                .collect(),
+        };
+        let bytes = report
+            .clone()
+            .encode_with_outcome(&outcome)
+            .ok_or("maximum report")?;
+        assert_eq!(bytes.len(), 65_378);
+        assert!(bytes.len() <= crate::MAX_COMMAND_RESULT_PAYLOAD_BYTES);
+        assert_eq!(
+            DeathReportReply::decode_with_outcome(&bytes),
+            Some((report.clone(), Some(outcome.clone())))
+        );
+        outcome.items.push(DeathItemLoss {
+            instance: [u8::MAX; 16],
+            item_type: "short".into(),
+            count: 1,
+            backpack: false,
+        });
+        assert!(report.encode_with_outcome(&outcome).is_none());
+        Ok(())
     }
 
     #[test]

@@ -18,6 +18,7 @@ struct Case {
     interrupt: bool,
     exempt: bool,
     report: bool,
+    pickup: bool,
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -39,6 +40,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         interrupt,
         exempt,
         report,
+        pickup,
     } = case;
     let h = Harness::create_with_admission_seed(admin, "dispatch_death_items", true, false).await?;
     prepare_current_session(&h).await?;
@@ -77,8 +79,13 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             .await
             .map_err(debug)?;
     }
-    super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 5)]).await?;
-    let child_before = backpack_child_snapshot(&h).await?;
+    let mut entries = vec![("oteryn:item.tibia.i3031", 5)];
+    if pickup {
+        entries.push(("oteryn:item.tibia.i2854", 1));
+    }
+    super::item_look_fixtures::seed_main_backpack(&h, &entries).await?;
+    let child = id(if pickup { 72 } else { 71 });
+    let child_before = backpack_child_snapshot(&h, child).await?;
     assert_eq!(child_before.len(), 1);
     // Initial custody fixture only; death and all item changes use the real runtime writers.
     let mut tx = h.pool.begin().await?;
@@ -87,6 +94,18 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         .await?;
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&mut *tx).await?;
+    if pickup {
+        // Seed the custody left by a Store claim. Death and pickup use the real writers.
+        sqlx::query(
+            "INSERT INTO game_item_bindings(item_instance_id,world_id,character_id,cause)
+             VALUES($1,$2,$3,'STORE_PURCHASE')",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(child))
+        .bind(sqlx::types::Uuid::from_bytes(id(42)))
+        .bind(sqlx::types::Uuid::from_bytes(id(41)))
+        .execute(&mut *tx)
+        .await?;
+    }
     if amulet {
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3057','definition-r1',1,1,encode($3,'hex')::uuid)")
             .bind(id(75).as_slice()).bind(id(42).as_slice()).bind(id(76).as_slice()).execute(&mut *tx).await?;
@@ -218,13 +237,13 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         "computed death loss must reach Ground"
     );
     // A lost backpack carries its child by identity, without expanding the death plan.
-    let parent_query = if expected_lost.contains(&id(70)) {
+    let parent_query = if expected_lost.contains(&id(70)) && !pickup {
         "SELECT parent_item_instance_id::text FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid"
     } else {
         "SELECT parent_item_instance_id::text FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid"
     };
     let parent: String = sqlx::query_scalar(parent_query)
-        .bind(id(71).as_slice())
+        .bind(child.as_slice())
         .fetch_one(&h.pool)
         .await?;
     assert_eq!(
@@ -235,7 +254,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             .collect::<String>()
     );
     assert_eq!(
-        backpack_child_snapshot(&h).await?,
+        backpack_child_snapshot(&h, child).await?,
         child_before,
         "death preserves the child ItemInstance and exact logical placement"
     );
@@ -276,7 +295,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         .await?;
     assert_eq!(after, records);
     assert_eq!(
-        backpack_child_snapshot(&h).await?,
+        backpack_child_snapshot(&h, child).await?,
         child_before,
         "death replay preserves the same child and placement provenance"
     );
@@ -294,7 +313,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         .map_err(debug)?
         .ok_or("pending respawn lost")?;
     if report {
-        check_death_outcome(&h, &restarted, &owner, current, &committed).await?;
+        check_death_outcome(&h, &restarted, &owner, current, &committed, pickup).await?;
     }
     eprintln!(
         "C20b_POSTGRES_EXECUTED: amulet={amulet} skull={skull} ground={ground} records={records}; replay and respawn durable"
@@ -306,9 +325,12 @@ async fn run_case(admin: String, case: Case) -> TestResult {
     h.cleanup().await
 }
 
-async fn backpack_child_snapshot(h: &Harness) -> TestResult<Vec<(String, String)>> {
+async fn backpack_child_snapshot(
+    h: &Harness,
+    child: [u8; 16],
+) -> TestResult<Vec<(String, String)>> {
     Ok(sqlx::query_as("SELECT to_jsonb(i)::text,e.data::text FROM game_item_instances i JOIN (SELECT item_instance_id,to_jsonb(e)-'character_id' AS data FROM game_item_container_entries e WHERE item_instance_id=encode($1,'hex')::uuid UNION ALL SELECT item_instance_id,to_jsonb(n) FROM game_item_nested_entries n WHERE item_instance_id=encode($1,'hex')::uuid) e USING(item_instance_id) ORDER BY e.data::text LIMIT 2")
-        .bind(id(71).as_slice()).fetch_all(&h.pool).await?)
+        .bind(child.as_slice()).fetch_all(&h.pool).await?)
 }
 
 #[test]
@@ -390,12 +412,23 @@ fn player_death_dispatch_reports_empty_losses_for_no_loss_death() -> TestResult 
     })
 }
 
+#[test]
+fn player_death_report_survives_pickup_into_retained_backpack() -> TestResult {
+    scenario(Case {
+        skull: 1,
+        report: true,
+        pickup: true,
+        ..Case::default()
+    })
+}
+
 async fn check_death_outcome(
     h: &Harness,
     deps: &Dependencies,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     current: crate::durability::character_progression::CurrentCharacterGameplayFence,
     death: &crate::durability::character_death::CommittedCharacterDeath,
+    pickup: bool,
 ) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
     use crate::domain::character_build::{BuildFormula, MIN_SKILL_LEVEL};
@@ -432,6 +465,9 @@ async fn check_death_outcome(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offers, &[199, 382, 503, 584, 692])
             .ok_or("outcome selection")?;
+    if pickup {
+        return check_outcome_after_pickup(h, owner, &mut admitted, death).await;
+    }
     let selection = death.items.as_ref().ok_or("committed item selection")?;
     if selection.lost.is_empty() && selection.amulet.is_none() {
         let (status, bytes) = exchange(owner, &mut admitted, 2, 6331, &[]).await?;
@@ -533,5 +569,75 @@ async fn check_death_outcome(
     expected[percent_at..percent_at + 2].copy_from_slice(&2_500_i16.to_le_bytes());
     assert_eq!(bytes, expected);
     eprintln!("DEATH_OUTCOME_POSTGRES_EXECUTED: retained magic loss and committed backpack");
+    Ok(())
+}
+
+async fn check_outcome_after_pickup(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    death: &crate::durability::character_death::CommittedCharacterDeath,
+) -> TestResult {
+    use super::cyclopedia_fixtures::support::exchange;
+    use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+    use oteryn_protocol_oteryn::{
+        CommandStatus,
+        death_protection::{COMMAND_TYPE_DEATH_REPORT_QUERY, DeathReportReply},
+    };
+
+    let (status, before) =
+        exchange(owner, admitted, 2, COMMAND_TYPE_DEATH_REPORT_QUERY, &[]).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let (_, outcome) = DeathReportReply::decode_with_outcome(&before).ok_or("completed report")?;
+    let items = outcome.ok_or("death outcome")?.items;
+    assert_eq!(items.len(), 1);
+    let item = id(71);
+    assert_eq!(items[0].instance, item);
+    assert!(!items[0].backpack);
+
+    let (generation, _) = crate::content::native_gameplay::test_support::activated_with_loot_tables(
+        admitted.world_id,
+        None,
+    );
+    let native = generation
+        .active()
+        .and_then(|active| active.native_gameplay())
+        .ok_or("native item rules")?;
+    let permit = owner.spell_lane_permit().await.ok_or("pickup lane")?;
+    // Commit the same fenced Ground-to-carried move used by command 9.
+    owner
+        .root
+        .commit_item_loop_move(
+            &permit,
+            owner.character,
+            owner.holder,
+            &admitted.item_fence.ok_or("pickup fence")?,
+            CommandRef::new(
+                admitted.game_session_id,
+                CommandId::new(800).map_err(debug)?,
+            ),
+            &NativeItemWeights(native),
+            LoopMoveRequest {
+                item,
+                count: None,
+                pickup_cell: Some(death.death_cell.spatial_position.clone()),
+                destination: LoopDestination::MainBackpack,
+            },
+        )
+        .await?
+        .map_err(debug)?;
+    drop(permit);
+
+    let live_complete: bool = sqlx::query_scalar("SELECT game_player_death_items_complete($1)")
+        .bind(sqlx::types::Uuid::from_bytes(*death.occurrence.as_bytes()))
+        .fetch_one(&h.pool)
+        .await?;
+    assert!(!live_complete, "pickup must invalidate the live predicate");
+    let (status, after) =
+        exchange(owner, admitted, 3, COMMAND_TYPE_DEATH_REPORT_QUERY, &[]).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    assert_eq!(after, before);
     Ok(())
 }

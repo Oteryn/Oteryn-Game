@@ -54,8 +54,9 @@ command 6331, using the same occurrence and session fence. Command 6331 keeps
 its request and command ID. A session without 692 receives the original bytes
 above. A reply with no committed death is `00` for either selection.
 
-With 692, a committed death appends the following to the complete 584 reply.
-All multi-byte integers use little endian.
+With 692, the report is available once the death's pending respawn has been
+consumed, which requires item settlement. The report appends the following to
+the complete 584 reply. All multi-byte integers use little endian.
 
 - `skill_count:u8` (0–8), then `family:u8, levels_lost:u16,
   progress_bps_lost:i16` per changed family, in ascending family order. Families
@@ -66,7 +67,7 @@ All multi-byte integers use little endian.
   across a level boundary. The value -32768 means that the original formula
   is unavailable for a historical receipt. Current deaths preserve skill and
   magic progress and have an empty skill list under D58/NIGHT-W1 decision 19.
-- `item_count:u16` (0–510), then `instance:16 bytes, count:u8,
+- `item_count:u16` (0–115), then `instance:16 bytes, count:u8,
   backpack:u8, item_type_length:u16, item_type:utf8` per loss, sorted by
   instance bytes. Count is 1–100 and the type is the committed production
   key (1–512 bytes). The backpack flag is 1 for a drop from the main backpack
@@ -74,8 +75,10 @@ All multi-byte integers use little endian.
   its carried contents implicit. Individually dropped branches have their own
   entries. An amulet burned by the death is a lost item. These entries come
   from the completed death item operations and their immutable audit
-  envelopes, including after pickup or retirement.
+  envelopes, including after pickup or retirement. If more than 115 losses
+  were recorded, the reply includes the first 115 in instance byte order.
 
 Empty lists mean there were no recorded losses of that kind. The total reply
-is bounded by the command result limit of 65,536 bytes. Payloads with trailing
-bytes, unordered or duplicate entries, or out-of-bounds fields are rejected.
+is at most 65,378 bytes, within the command result limit of 65,536 bytes.
+Payloads with trailing bytes, unordered or duplicate entries, or out-of-bounds
+fields are rejected.

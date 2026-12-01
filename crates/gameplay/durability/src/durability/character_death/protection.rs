@@ -42,16 +42,18 @@ impl DurabilityRoot {
                     {
                         return Ok(Err(CharacterProgressionError::AuthorityRejected));
                     }
-                    let occurrence: Option<(String, Option<bool>, i16)> = sqlx::query_as(
-                "SELECT d.death_occurrence_id::text, c.pvp, COALESCE(c.final_blow_kind, 0::smallint)
+                    let occurrence: Option<(String, Option<bool>, i16, bool)> = sqlx::query_as(
+                "SELECT d.death_occurrence_id::text, c.pvp, COALESCE(c.final_blow_kind, 0::smallint),
+                        p.death_occurrence_id IS NOT NULL
                  FROM game_character_death_receipts d
                  LEFT JOIN game_public_death_classifications c USING (death_occurrence_id)
+                 LEFT JOIN game_character_pending_respawns p USING (death_occurrence_id)
                  WHERE d.character_id=encode($1,'hex')::uuid
                  ORDER BY d.committed_character_revision DESC LIMIT 1"
             )
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
                     let death = match occurrence {
-                        Some((occurrence, pvp, kind)) => {
+                        Some((occurrence, pvp, kind, respawn_pending)) => {
                             let occurrence =
                                 PlayerDeathOccurrence::from_bytes(uuid_text(&occurrence)?)
                                     .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -67,7 +69,10 @@ impl DurabilityRoot {
                             {
                                 Some(receipt) => {
                                     let lost_items = if include_item_losses {
-                                        if !items::completed(&mut tx, occurrence).await? {
+                                        // The receipt creates this respawn in the same transaction.
+                                        // Its deletion proves settlement and cannot be undone by
+                                        // later changes to the retained inventory.
+                                        if respawn_pending {
                                             return Ok(Err(
                                                 CharacterProgressionError::RespawnPending,
                                             ));
@@ -110,15 +115,9 @@ async fn read_lost_items(
          ORDER BY r.item_instance_id LIMIT $2",
     )
     .bind(occurrence.as_bytes().as_slice())
-    .bind(
-        i64::try_from(MAX_DEATH_ITEM_LOSSES + 1)
-            .map_err(|_| DurabilityError::InvalidStoredState)?,
-    )
+    .bind(i64::try_from(MAX_DEATH_ITEM_LOSSES).map_err(|_| DurabilityError::InvalidStoredState)?)
     .fetch_all(&mut **tx)
     .await?;
-    if envelopes.len() > MAX_DEATH_ITEM_LOSSES {
-        return Err(DurabilityError::InvalidStoredState);
-    }
     envelopes
         .into_iter()
         .map(|envelope| {
