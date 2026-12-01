@@ -2,7 +2,7 @@
 use super::*;
 use crate::durability::{
     DurabilityError,
-    item_loop_move::{GroundAddReceipt, GroundAddTarget, LoopMoveReceipt},
+    item_loop_move::{GroundAddDelivery, GroundAddRecipient, GroundAddTarget, LoopMoveReceipt},
 };
 use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
 use oteryn_gameplay_quests::quest::world_callbacks::{Position, ground_add};
@@ -75,37 +75,55 @@ pub(super) async fn commit(
                 Some((Recipient { actor, session, at }, lease))
             })
     };
+    let recipient_selected = occupant.is_some();
     let mut recipient = None;
     let mut slot = None;
-    let mut recipient_unavailable = false;
     if let Some((occupant, lease)) = occupant {
-        let durable = match admission
+        let durable = admission
             .current_quest_fence_durable(occupant.session)
-            .await
-        {
-            Ok(durable) => durable,
-            Err(_) => {
-                recipient_unavailable = true;
-                None
-            }
-        };
-        if let (Some(durable), Some(catalogue)) = (durable, admission.quest_catalogue.as_deref())
+            .await;
+        if let (Ok(Some(durable)), Some(catalogue)) =
+            (durable, admission.quest_catalogue.as_deref())
             && durable.character_id.as_bytes() == lease.character_id().as_bytes()
             && durable.character_lease_generation == lease.generation()
         {
             slot = admission
                 .revision_sequencer
                 .try_acquire(durable.character_id);
-            if slot.is_none() {
-                recipient_unavailable = true;
-            } else {
+            if slot.is_some() {
                 let runtime = admission.runtime.lock().await;
+                let states = admission.states.spell_states.lock().await;
                 if runtime.current_top_actor_on_cell(local(rule.recipient))
                     == Ok(Some(occupant.actor))
                     && runtime.read_actor_position(occupant.actor) == Ok(occupant.at)
                     && runtime.bound_attacker_lease(occupant.actor, occupant.session) == Ok(lease)
+                    && let Ok(proof) = prepare(
+                        admission,
+                        map,
+                        &runtime,
+                        &states,
+                        &occupant,
+                        rule.destination,
+                    )
+                    && let Some(arrival) =
+                        admission.paid_arrival(&runtime, &states, occupant.session, &proof)
                 {
-                    recipient = Some((occupant, durable, catalogue));
+                    let arrivals = &admission.states.quest_callbacks.ground_arrivals;
+                    if arrivals.lock().is_ok_and(|mut pending| {
+                        pending
+                            .entry(occupant.session)
+                            .or_insert((command, occupant.at.revision()))
+                            .0
+                            == command
+                    }) {
+                        recipient = Some(GroundAddRecipient {
+                            fence: durable,
+                            catalogue,
+                            arrival,
+                            movement_revision: occupant.at.revision(),
+                            actor_placement: occupant.actor.placement_identity(),
+                        });
+                    }
                 }
             }
         }
@@ -127,74 +145,159 @@ pub(super) async fn commit(
                 anchor: rule.anchor,
                 placement,
                 reset_epoch: admission.reset_epoch.try_into().ok()?,
-                recipient_unavailable,
-                recipient: recipient
-                    .as_ref()
-                    .map(|(_, fence, catalogue)| (*fence, *catalogue)),
+                recipient_unavailable: recipient_selected && recipient.is_none(),
+                recipient,
             },
         )
         .await;
     if let Some(slot) = &mut slot
-        && (result.is_err() || matches!(result, Ok(Ok(GroundAddReceipt { deliver: true, .. }))))
+        && (result.is_err() || matches!(&result, Ok(Ok(receipt)) if receipt.delivery.is_some()))
     {
         slot.observe_ground_add();
     }
     match result {
         Ok(Ok(receipt)) => {
-            if receipt.deliver
-                && let Some((occupant, _, _)) = recipient
-            {
-                publish(admission, map, rule, occupant).await;
+            if let Some(delivery) = receipt.delivery {
+                #[cfg(test)]
+                if admission
+                    .states
+                    .quest_callbacks
+                    .interrupt_after_commit
+                    .swap(false, std::sync::atomic::Ordering::AcqRel)
+                {
+                    return Some(Err(DurabilityError::Unavailable));
+                }
+                if !publish(admission, map, command, delivery).await {
+                    return Some(Err(DurabilityError::CommitOutcomeUnknown));
+                }
+            } else {
+                release(admission, command);
             }
             Some(Ok(Ok(receipt.moved)))
         }
-        Ok(Err(refusal)) => Some(Ok(Err(refusal))),
+        Ok(Err(refusal)) => {
+            release(admission, command);
+            Some(Ok(Err(refusal)))
+        }
         Err(error) => Some(Err(error)),
     }
+}
+
+pub(super) async fn reconcile(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: CommandRef,
+    delivery: Option<GroundAddDelivery>,
+) -> bool {
+    match (admission.bundle_map(), delivery) {
+        (Some(map), Some(delivery)) if map.overlay.base().digest() == delivery.bundle => {
+            publish(admission, map, command, delivery).await
+        }
+        _ => {
+            release(admission, command);
+            true
+        }
+    }
+}
+
+pub(super) fn release(admission: &ComposedFreshAdmission<'_, '_, '_>, command: CommandRef) {
+    if let Ok(mut pending) = admission.states.quest_callbacks.ground_arrivals.lock() {
+        pending.retain(|_, (held, _)| *held != command);
+    }
+}
+
+fn prepare<'a>(
+    admission: &'a ComposedFreshAdmission<'_, '_, '_>,
+    map: &'a crate::map::boot::BundleMap,
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    states: &crate::gameplay_transport::actor_spell::ChannelSpellStates,
+    recipient: &Recipient,
+    destination: Position,
+) -> Result<impl crate::foundation::SourceStepCommitProof + 'a, ()> {
+    let Recipient { actor, session, at } = *recipient;
+    if states.is_dead(actor)
+        || !states.spell_idle(runtime, actor, session)
+        || !admission.states.player_trades.physical(session, None)
+    {
+        return Err(());
+    }
+    let blocked = super::super::pvp_live::pz_blocked(states, actor, session, admission.owner_now());
+    crate::map::floor::prepare_quest_callback_teleport(
+        runtime,
+        &admission.movement_cells,
+        actor,
+        session,
+        at,
+        local(destination),
+        blocked,
+        &map.facts,
+    )
+    .map_err(|_| ())
 }
 
 async fn publish(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     map: &crate::map::boot::BundleMap,
-    rule: &ground_add::GroundAdd,
-    Recipient { actor, session, at }: Recipient,
-) {
+    command: CommandRef,
+    delivery: GroundAddDelivery,
+) -> bool {
     let mut runtime = admission.runtime.lock().await;
     let mut states = admission.states.spell_states.lock().await;
-    if runtime.current_top_actor_on_cell(local(rule.recipient)) != Ok(Some(actor))
-        || states.is_dead(actor)
-        || !states.spell_idle(&runtime, actor, session)
-        || !admission.states.player_trades.physical(session, None)
+    let Ok(actors) = runtime.positioned_actor_census() else {
+        return false;
+    };
+    let Some((actor, at, _)) = actors.into_iter().find(|(actor, _, session)| {
+        *session == Some(delivery.session)
+            && actor.placement_identity() == delivery.actor_placement
+            && runtime
+                .present_player_lease(*actor)
+                .is_ok_and(|(_, lease)| {
+                    lease.character_id().as_bytes() == delivery.character.as_bytes()
+                })
+    }) else {
+        // The durable destination is already the recipient's next entry position.
+        release(admission, command);
+        return true;
+    };
+    let session = delivery.session;
+    // A live reservation also covers movement while PostgreSQL was waiting.
+    // Once it is released, a replay cannot act on a later movement revision.
+    let held = admission
+        .states
+        .quest_callbacks
+        .ground_arrivals
+        .lock()
+        .is_ok_and(|pending| pending.get(&session) == Some(&(command, delivery.movement_revision)));
+    if (!held && at.revision() != delivery.movement_revision)
+        || at.position() == local(delivery.destination)
     {
-        return;
+        release(admission, command);
+        return true;
     }
-    let closed = crate::map::floor::BundleDoors(&map.facts);
-    let blocked =
-        super::super::pvp_live::pz_blocked(&states, actor, session, admission.owner_now());
-    let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
+    let Ok(proof) = prepare(
+        admission,
+        map,
         &runtime,
-        &admission.movement_cells,
+        &states,
+        &Recipient { actor, session, at },
+        delivery.destination,
+    ) else {
+        return false;
+    };
+    let Ok(arrival) = runtime.commit_source_step(proof) else {
+        return false;
+    };
+    map.facts
+        .emit_movement_effect(tile(delivery.destination), delivery.arrival_effect);
+    states.stage_special_movement_step(
+        &runtime,
+        map,
         actor,
         session,
-        at,
-        local(rule.destination),
-        blocked,
-        &closed,
-    ) else {
-        return;
-    };
-    if let Ok(arrival) = runtime.commit_source_step(proof) {
-        map.facts
-            .emit_movement_effect(tile(rule.destination), rule.arrival_effect);
-        states.stage_special_movement_step(
-            &runtime,
-            map,
-            actor,
-            session,
-            admission.owner_now().get(),
-            Some(at.position()),
-            arrival.position(),
-            None,
-        );
-    }
+        admission.owner_now().get(),
+        Some(at.position()),
+        arrival.position(),
+        None,
+    );
+    release(admission, command);
+    true
 }

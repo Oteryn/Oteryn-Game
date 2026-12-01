@@ -141,6 +141,8 @@ pub(super) struct PendingCallbacks {
     encounters: std::sync::Mutex<Vec<encounter::EncounterVisit>>,
     records: std::sync::Mutex<std::collections::HashMap<GameSessionId, Pending>>,
     closing: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
+    pub(super) ground_arrivals:
+        std::sync::Mutex<std::collections::HashMap<GameSessionId, (CommandRef, u64)>>,
     carrot_refusal:
         std::sync::Mutex<Option<(ExactActorRef, GameSessionId, MovementPositionSnapshot)>>,
     soul_rewards:
@@ -189,6 +191,9 @@ impl PendingCallbacks {
     }
 
     pub(super) fn forget(&self, session: GameSessionId) {
+        if let Ok(mut arrivals) = self.ground_arrivals.lock() {
+            arrivals.remove(&session);
+        }
         if let Ok(mut records) = self.records.lock() {
             records.remove(&session);
         }
@@ -1366,8 +1371,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let optional_pvp = self
                 .special_movement_policy(&permit, pending.actor, pending.session)
                 .await;
-            let mut runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
             if runtime.read_actor_position(pending.actor) != Ok(pending.expected) {
                 return false;
             }
@@ -1375,8 +1380,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(observation) => {
                     Box::pin(self.execute_quest_callback(
                         &permit,
-                        &mut runtime,
-                        &mut states,
+                        runtime,
+                        states,
                         pending.actor,
                         pending.session,
                         map,
@@ -1394,13 +1399,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ))
                     .await
                 }
-                Err(disposition) => disposition,
+                Err(disposition) => {
+                    drop(states);
+                    drop(runtime);
+                    disposition
+                }
             };
             if result != UseDisposition::Committed {
                 if self.has_pending_quest_callback(pending.session) {
                     return false;
                 }
                 if let Some(origin) = pending.origin {
+                    let mut runtime = self.runtime.lock().await;
+                    let mut states = self.states.spell_states.lock().await;
                     self.refuse_quest_step(
                         optional_pvp,
                         &mut runtime,
@@ -2182,8 +2193,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(items) => items,
                 Err(disposition) => return disposition,
             };
-            let mut runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
             if scene_items.is_some()
                 || callback.effects.scene.as_ref().is_some_and(|scene| scene.ground_conversion)
                 || callback.effects.direct_use_area.is_some()
@@ -2193,6 +2204,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || VampireCoffinKind::for_callback(&callback.key).is_some()
             {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            if runtime.read_actor_position(actor) != Ok(expected) {
+                return UseDisposition::StaleState;
             }
             let mut scene_publication = None;
             let original_use = CommandRef::new(command.game_session_id, id);
@@ -2228,8 +2242,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let result = Box::pin(self.execute_quest_callback(
                 &permit,
-                &mut runtime,
-                &mut states,
+                runtime,
+                states,
                 actor,
                 command.game_session_id,
                 map,
@@ -2246,8 +2260,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 scene_items.as_ref().map(|_| &mut scene_publication),
             ))
             .await;
-            drop(states);
-            drop(runtime);
             drop(slot);
             if let (Some(items), Some(scene)) = (scene_items, scene_publication) {
                 return self.commit_scene_items(
@@ -2755,16 +2767,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let result = match observation {
                 Ok(_) if callback.effects.return_home && callback.teleport.is_none() => {
+                    drop(states);
+                    drop(runtime);
                     UseDisposition::NotPossible
                 }
-                Ok(_) if !gate_passed => UseDisposition::Rejected,
+                Ok(_) if !gate_passed => {
+                    drop(states);
+                    drop(runtime);
+                    UseDisposition::Rejected
+                }
                 Ok(observation) => {
                     guarded_write_started =
                         callback.step_requirements.is_some() && callback.requires_durable_commit();
                     Box::pin(self.execute_quest_callback(
                         permit,
-                        &mut runtime,
-                        &mut states,
+                        runtime,
+                        states,
                         actor,
                         session,
                         map,
@@ -2782,7 +2800,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ))
                     .await
                 }
-                Err(disposition) => disposition,
+                Err(disposition) => {
+                    drop(states);
+                    drop(runtime);
+                    disposition
+                }
             };
             let unresolved =
                 self.states
@@ -2797,7 +2819,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             false
                         }
                     });
+            let mut runtime = self.runtime.lock().await;
             if result != UseDisposition::Committed && !unresolved {
+                let mut states = self.states.spell_states.lock().await;
                 self.refuse_quest_step(
                     optional_pvp,
                     &mut runtime,

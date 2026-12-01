@@ -1004,23 +1004,28 @@ pub(super) async fn committed_loop_move(
     };
     let command_id = CommandId::new(command.command_id).ok()?;
     let command = CommandRef::new(command.game_session_id, command_id);
-    let (replay, capture_claim) = super::AdmissionRetryBudget::for_command(admission.root)
-        .retry_command_guard(async || {
-            admission
-                .root
-                .read_item_loop_move_receipt(admission.character, fence.character_id, command)
-                .await
-        })
-        .await
-        .ok()?;
+    let (replay, capture_claim, ground_delivery) =
+        super::AdmissionRetryBudget::for_command(admission.root)
+            .retry_command_guard(async || {
+                admission
+                    .root
+                    .read_item_loop_move_receipt(admission.character, fence.character_id, command)
+                    .await
+            })
+            .await
+            .ok()?;
     if let Some(claim) = capture_claim {
         return capture_pickup::reconcile(admission, &claim)
             .await
             .then_some(replay);
     }
-    // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
+    if replay == LoopMoveReplay::Absent {
+        ground_add::release(admission, command);
+    }
+    // Publish settled physical consequences before acknowledging a replay.
     if replay == LoopMoveReplay::Moved
-        && !dreamer_ring::reconcile(admission, fence.character_id, command).await
+        && (!dreamer_ring::reconcile(admission, fence.character_id, command).await
+            || !ground_add::reconcile(admission, command, ground_delivery).await)
     {
         return None;
     }

@@ -103,7 +103,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             Err(()) => return Captured::Held,
         };
-        if self.has_pending_paid_quest_callback(session)
+        if self
+            .states
+            .quest_callbacks
+            .ground_arrivals
+            .lock()
+            .map_or(true, |arrivals| arrivals.contains_key(&session))
+            || self.has_pending_paid_quest_callback(session)
             || self.states.dawnport_departures.held(session)
             || self
                 .states

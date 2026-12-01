@@ -1,32 +1,21 @@
-//! One current shared World observation under the existing frozen movement turn.
+//! Prepare a shared World observation in the movement turn and read it under the durable fence.
 use super::*;
+use crate::durability::{DurabilityError, quest_world_callback::shared_count};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn admit_shared_switch_gate(
+    pub(super) fn prepare_shared_switch_gate(
         &self,
-        permit: &SpellLanePermit,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,
         session: GameSessionId,
         map: &BundleMap,
-        callback: &Callback,
+        gate: &oteryn_gameplay_quests::quest::shared_switches::Gate,
         key: u64,
         revision: u64,
         cause: QuestCause,
-        fence: Option<CurrentCharacterGameplayFence>,
         expected: MovementPositionSnapshot,
-    ) -> bool {
-        let Some(gate) = oteryn_gameplay_quests::quest::shared_switches::gate(&callback.key) else {
-            return true;
-        };
-        let (Some(fence), QuestCause::Step(_), Some(native)) = (
-            fence,
-            cause,
-            self.active_generation.and_then(|g| g.native_gameplay()),
-        ) else {
-            return false;
-        };
+    ) -> Option<QuestWorldContext> {
         let context = QuestWorldContext {
             map_revision: crate::map::overlay::map_revision(map.overlay.base()),
             content_revision: format!(
@@ -39,45 +28,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             movement_revision: expected.revision(),
             party: Vec::new(),
         };
-        let context = if let Ok(mut records) = self.states.quest_callbacks.records.lock() {
-            let pending = records.entry(session).or_insert(Pending {
-                actor,
-                session,
-                expected,
-                callback: callback.key.clone(),
-                key,
-                revision,
-                cause,
-                origin: None,
-                context: None,
-                paid_arrivals: Vec::new(),
-                flame: None,
-                ingress_settled: false,
-                participants: Vec::new(),
-                projection_target: None,
-                flame_effect_sent: false,
-                selected_tool: None,
-                fenced_scene: None,
-            });
-            pending.context.get_or_insert(context).clone()
-        } else {
-            return false;
-        };
-        let started = self.owner_now().get();
-        let result = self
-            .root
+        let mut records = self.states.quest_callbacks.records.lock().ok()?;
+        let pending = records.entry(session).or_insert(Pending {
+            actor,
+            session,
+            expected,
+            callback: gate.key.into(),
+            key,
+            revision,
+            cause,
+            origin: None,
+            context: None,
+            paid_arrivals: Vec::new(),
+            flame: None,
+            ingress_settled: false,
+            participants: Vec::new(),
+            projection_target: None,
+            flame_effect_sent: false,
+            selected_tool: None,
+            fenced_scene: None,
+        });
+        Some(pending.context.get_or_insert(context).clone())
+    }
+
+    pub(super) async fn read_shared_switch_gate(
+        &self,
+        permit: &SpellLanePermit,
+        gate: &oteryn_gameplay_quests::quest::shared_switches::Gate,
+        fence: CurrentCharacterGameplayFence,
+        native: &crate::content::native_gameplay::NativeGameplayState,
+        context: QuestWorldContext,
+    ) -> Result<Option<shared_count::Observation>, DurabilityError> {
+        self.root
             .read_shared_switch_count(
                 permit,
                 self.character,
                 self.holder,
                 fence,
                 native,
-                crate::durability::quest_world_callback::shared_count::Request {
-                    gate: callback.key.clone(),
+                shared_count::Request {
+                    gate: gate.key.into(),
                     context,
                 },
             )
-            .await;
+            .await
+    }
+
+    pub(super) fn admit_shared_switch_gate(
+        &self,
+        session: GameSessionId,
+        gate: &oteryn_gameplay_quests::quest::shared_switches::Gate,
+        started: u64,
+        result: Result<Option<shared_count::Observation>, DurabilityError>,
+    ) -> bool {
         let decision = match result {
             // The optional flag is a canonical one-way completion fact observed
             // for this actor in the same fenced statement snapshot as the count.

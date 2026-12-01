@@ -132,6 +132,11 @@ fn coal_basin_credits_and_teleports_the_other_player() -> TestResult {
 }
 
 #[test]
+fn coal_basin_keeps_the_committed_landing_when_the_recipient_disconnects() -> TestResult {
+    run("coal_basin_disconnect", false)
+}
+
+#[test]
 fn coal_basin_burns_with_no_recipient_and_leaves_other_items() -> TestResult {
     run("coal_basin_empty", false)
 }
@@ -154,36 +159,52 @@ fn basin_world(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> TestResult<crate::map::boot::BundleWorld> {
     let rule = basin_rule()?;
+    let bytes = region!("13-x129-y127");
+    let region = (13, rule.anchor.x / 256, rule.anchor.y / 256);
     native_scene(
         native,
-        vec![NativeCrop {
-            bytes: region!("13-x129-y127"),
-            region: (13, rule.anchor.x / 256, rule.anchor.y / 256),
-            bounds: (
-                BASIN_MOVER.x,
-                rule.destination.y,
-                rule.destination.x + 1,
-                rule.recipient.y + 1,
-            ),
-            start: (BASIN_MOVER.x, BASIN_MOVER.y),
-            expected: vec![
-                ExpectedTile {
-                    position: (rule.anchor.x, rule.anchor.y),
-                    ids: vec![415, u32::from(rule.appearance)],
-                    counted_entry: None,
-                },
-                ExpectedTile {
-                    position: (rule.recipient.x, rule.recipient.y),
-                    ids: vec![10145, 1959],
-                    counted_entry: None,
-                },
-                ExpectedTile {
+        vec![
+            NativeCrop {
+                bytes,
+                region,
+                bounds: (
+                    BASIN_MOVER.x,
+                    rule.destination.y,
+                    rule.destination.x,
+                    rule.recipient.y + 1,
+                ),
+                start: (BASIN_MOVER.x, BASIN_MOVER.y),
+                expected: vec![
+                    ExpectedTile {
+                        position: (rule.anchor.x, rule.anchor.y),
+                        ids: vec![415, u32::from(rule.appearance)],
+                        counted_entry: None,
+                    },
+                    ExpectedTile {
+                        position: (rule.recipient.x, rule.recipient.y),
+                        ids: vec![10145, 1959],
+                        counted_entry: None,
+                    },
+                ],
+            },
+            NativeCrop {
+                // Keep the landing but exclude the unrelated portal one tile to its south.
+                bytes,
+                region,
+                bounds: (
+                    rule.destination.x,
+                    rule.destination.y,
+                    rule.destination.x + 1,
+                    rule.destination.y + 1,
+                ),
+                start: (rule.destination.x, rule.destination.y),
+                expected: vec![ExpectedTile {
                     position: (rule.destination.x, rule.destination.y),
                     ids: vec![415],
                     counted_entry: None,
-                },
-            ],
-        }],
+                }],
+            },
+        ],
         &[],
     )
 }
@@ -194,6 +215,7 @@ async fn exercise_basin(
     admitted: &AdmittedSession,
     h: &Harness,
     other_player: bool,
+    disconnect: bool,
 ) -> TestResult {
     use crate::gameplay_transport::{
         connection::{FreshAdmissionAuthority, UseCommand},
@@ -203,12 +225,28 @@ async fn exercise_basin(
     use oteryn_protocol_oteryn::item_view::WorldTilePosition;
     let rule = basin_rule()?;
     let peer = if other_player {
-        let observer =
-            super::appearance_change_postgres_fixtures::observer_visibility_tests::initialize(
-                deps, owner,
-            )
-            .await?;
         let session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+        let observer = {
+            let mut runtime = owner.runtime.lock().await;
+            let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+            let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+            runtime
+                .initialize_pinned_test_position(actor, local(rule.recipient))
+                .map_err(debug)?;
+            runtime
+                .bind_attacker_lease(
+                    actor,
+                    session,
+                    crate::foundation::CharacterLease::new(
+                        crate::foundation::CharacterId::decode(&id(101)).map_err(debug)?,
+                        2,
+                    )
+                    .map_err(debug)?,
+                )
+                .map_err(debug)?;
+            actor
+        };
+        deps.initialize_player(owner, observer, session).await;
         let mut peer_admission = AdmittedSession {
             game_session_id: session,
             runtime_actor: Some(observer),
@@ -216,22 +254,6 @@ async fn exercise_basin(
         };
         owner.admit_progression_session(&mut peer_admission).await;
         assert_eq!(peer_admission.first_entry, FirstEntryOutcome::Positioned);
-        let map = owner.bundle_map().ok_or("basin map")?;
-        let doors = crate::map::floor::BundleDoors(map.facts.doors());
-        let mut runtime = owner.runtime.lock().await;
-        let at = runtime.read_actor_position(observer).map_err(debug)?;
-        let proof = crate::map::floor::prepare_quest_callback_teleport(
-            &runtime,
-            &owner.movement_cells,
-            observer,
-            session,
-            at,
-            local(rule.recipient),
-            false,
-            &doors,
-        )
-        .map_err(debug)?;
-        runtime.commit_source_step(proof).map_err(debug)?;
         Some(observer)
     } else {
         None
@@ -252,14 +274,69 @@ async fn exercise_basin(
             game_session_id: admitted.game_session_id,
             item_fence: admitted.item_fence,
         };
-        assert_eq!(
-            owner.move_loop_item(deps.actor, command, request).await,
-            LoopMoveResult::Committed
-        );
-        assert_eq!(
-            owner.move_loop_item(deps.actor, command, request).await,
-            LoopMoveResult::Committed
-        );
+        if command_id == 1 && other_player {
+            owner
+                .states
+                .quest_callbacks
+                .interrupt_after_commit
+                .store(true, std::sync::atomic::Ordering::Release);
+            assert_eq!(
+                owner.move_loop_item(deps.actor, command, request).await,
+                LoopMoveResult::Unknown
+            );
+            let observer = peer.ok_or("basin recipient")?;
+            {
+                let mut runtime = owner.runtime.lock().await;
+                assert_eq!(
+                    runtime
+                        .read_actor_position(observer)
+                        .map_err(debug)?
+                        .position(),
+                    local(rule.recipient)
+                );
+                if disconnect {
+                    runtime.remove_test_actor(observer).map_err(debug)?;
+                }
+            }
+            let recipient_session =
+                crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+            let fence = owner
+                .current_quest_fence(recipient_session)
+                .await
+                .map_err(|()| "basin recipient fence")?
+                .ok_or("basin recipient fence")?;
+            let saved = owner
+                .root
+                .read_character_last_position(owner.character, owner.holder, fence)
+                .await?
+                .ok_or("durable basin landing")?;
+            let to = local(rule.destination);
+            assert_eq!(
+                (
+                    saved.record.cell.x,
+                    saved.record.cell.y,
+                    saved.record.cell.floor
+                ),
+                (to.x, to.y, to.floor)
+            );
+            for _ in 0..2 {
+                assert_eq!(
+                    crate::gameplay_transport::loop_move::committed_loop_move(owner, command).await,
+                    Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved),
+                );
+            }
+            eprintln!("Basin PostgreSQL landing persisted before live publication");
+        } else {
+            assert_eq!(
+                owner.move_loop_item(deps.actor, command, request).await,
+                LoopMoveResult::Committed,
+                "basin move {command_id}"
+            );
+            assert_eq!(
+                crate::gameplay_transport::loop_move::committed_loop_move(owner, command).await,
+                Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved),
+            );
+        }
     }
     let stored: (i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_quest_ground_add_receipts),
@@ -301,10 +378,28 @@ async fn exercise_basin(
             .position(),
         local(BASIN_MOVER)
     );
-    if let Some(peer) = peer {
+    if let Some(peer) = peer
+        && !disconnect
+    {
         assert_eq!(
             runtime.read_actor_position(peer).map_err(debug)?.position(),
             local(rule.destination)
+        );
+        let landing = runtime.read_actor_position(peer).map_err(debug)?;
+        drop(runtime);
+        let command = UseCommand {
+            command_id: 1,
+            game_session_id: admitted.game_session_id,
+            item_fence: admitted.item_fence,
+        };
+        assert_eq!(
+            crate::gameplay_transport::loop_move::committed_loop_move(owner, command).await,
+            Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved),
+        );
+        let runtime = owner.runtime.lock().await;
+        assert_eq!(
+            runtime.read_actor_position(peer).map_err(debug)?,
+            landing
         );
     }
     Ok(())
@@ -317,7 +412,8 @@ fn run(name: &'static str, rewards: bool) -> TestResult {
     let started = std::time::Instant::now();
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
         let basin = name.starts_with("coal_basin");
-        let other_player = name == "coal_basin_other_player";
+        let disconnect = name == "coal_basin_disconnect";
+        let other_player = name == "coal_basin_other_player" || disconnect;
         let h =
             Harness::create_with_admission_seed(admin, "qcx_ancient_tombs", false, false).await?;
         prepare_current_session(&h).await?;
@@ -483,7 +579,7 @@ fn run(name: &'static str, rewards: bool) -> TestResult {
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
         if basin {
-            return exercise_basin(&owner, &deps, &admitted, &h, other_player).await;
+            return exercise_basin(&owner, &deps, &admitted, &h, other_player, disconnect).await;
         }
         if !rewards {
             seed_morguthis_progress(&mut owner, &admitted, &treasure).await?;
@@ -625,13 +721,21 @@ fn morguthis_world(
                 region!("13-x129-y127"),
                 13,
                 (33257, 32707, 33260, 32708),
-                [((33257, 32707), 415), ((33258, 32707), 415), ((33259, 32707), 415)],
+                [
+                    ((33257, 32707), 415),
+                    ((33258, 32707), 415),
+                    ((33259, 32707), 415),
+                ],
             ),
             crop(
                 region!("14-x129-y127"),
                 14,
                 (33163, 32694, 33164, 32697),
-                [((33163, 32694), 423), ((33163, 32695), 417), ((33163, 32696), 423)],
+                [
+                    ((33163, 32694), 423),
+                    ((33163, 32695), 417),
+                    ((33163, 32696), 423),
+                ],
             ),
         ],
         &[],
@@ -743,7 +847,9 @@ fn reward_world(
                 },
             ],
         })
-        .chain(std::iter::once(super::l6_floor_native_fixtures::altar_crop()))
+        .chain(std::iter::once(
+            super::l6_floor_native_fixtures::altar_crop(),
+        ))
         .collect();
     native_scene(native, crops, &[])
 }

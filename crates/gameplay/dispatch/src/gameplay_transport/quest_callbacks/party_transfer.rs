@@ -136,18 +136,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(Plan { proofs, members })
     }
 
-    pub(super) async fn party_context<P>(
+    pub(super) async fn party_fences<P>(
+        &self,
+        plan: &Plan<P>,
+    ) -> Option<Vec<CurrentCharacterGameplayFence>> {
+        let mut fences = Vec::with_capacity(plan.members.len());
+        for member in &plan.members {
+            fences.push(self.current_quest_fence(member.session).await.ok()??);
+        }
+        Some(fences)
+    }
+
+    pub(super) fn party_context<P>(
         &self,
         runtime: &ChannelRuntimeV1,
         plan: &Plan<P>,
+        fences: Vec<CurrentCharacterGameplayFence>,
     ) -> Option<Vec<QuestWorldPartyMember>> {
-        let mut result = Vec::new();
-        for member in &plan.members {
-            let fence = self.current_quest_fence(member.session).await.ok()??;
+        let mut result = Vec::with_capacity(plan.members.len());
+        for (member, fence) in plan.members.iter().zip(fences) {
             let lease = runtime
                 .bound_attacker_lease(member.actor, member.session)
                 .ok()?;
-            if lease.character_id().as_bytes() != fence.character_id.as_bytes()
+            if runtime.read_actor_position(member.actor) != Ok(member.expected)
+                || lease.character_id().as_bytes() != fence.character_id.as_bytes()
                 || lease.generation() != fence.character_lease_generation
             {
                 return None;
