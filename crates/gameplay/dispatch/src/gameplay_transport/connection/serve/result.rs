@@ -85,6 +85,20 @@ pub(super) fn encode(
                 RefusalDetail::of_step(outcome.disposition),
             ),
         ),
+        Dispatch::Use(outcome)
+            if command.command_type
+                == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE =>
+        {
+            let disposition = outcome.disposition;
+            (
+                if disposition == UseDisposition::Rejected {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::Accepted
+                },
+                encode_use_result(disposition).unwrap_or_default(),
+            )
+        }
         Dispatch::Use(outcome) => {
             let (disposition, gate_message_id) = negotiated_use_disposition(
                 UseCapabilities {

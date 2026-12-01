@@ -368,6 +368,12 @@ impl ItemHandleTable {
         (slot.views & (1 << View::Map as usize) != 0).then_some(slot.key)
     }
 
+    pub(super) fn resolve_for_rotate(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        let views = (1 << View::Map as usize) | (1 << View::Tree as usize);
+        (slot.views & views != 0).then_some(slot.key)
+    }
+
     /// The keys of `view` in key order.
     fn keys_of(&self, view: View) -> Vec<ItemKey> {
         let mut keys: Vec<ItemKey> = self.views[view as usize]
