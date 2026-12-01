@@ -1,7 +1,7 @@
 //! Reconcile a disconnected USE through its original ledger entry before opening a stream.
 use super::connection::{AdmittedSession, UseCommand};
 use super::item_ref_admission::NativeItemWeights;
-use super::session_ingress::{TerrainQuestController, UseReceipt};
+use super::session_ingress::{ItemMutationReceipt, TerrainQuestController, UseReceipt};
 use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
 use crate::durability::item_craft::{ItemCraftRequest, MapHarvestRequest};
@@ -66,6 +66,90 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    pub(super) fn mark_item_mutation(&self, command: CommandRef, receipt: ItemMutationReceipt) {
+        self.states.command_ingress.set_use_receipt(
+            command,
+            Some(UseReceipt::ItemMutation(std::sync::Arc::new(receipt))),
+        );
+    }
+
+    async fn recover_item_mutation(
+        &self,
+        reference: CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        receipt: &ItemMutationReceipt,
+    ) -> Option<()> {
+        let ingress = &self.states.command_ingress;
+        let (disposition, reply) = match receipt {
+            ItemMutationReceipt::ChannelRotation { intent, reply, .. } => (
+                self.root
+                    .read_channel_rotation_receipt(self.character, fence, reference, intent.clone())
+                    .await
+                    .ok()?
+                    .unwrap_or(UseDisposition::Rejected),
+                *reply,
+            ),
+            ItemMutationReceipt::HouseItemRotation {
+                house,
+                request,
+                reply,
+            } => (
+                self.root
+                    .replay_house_item_action(self.holder, fence, house, request)
+                    .await
+                    .ok()?
+                    .map_or(UseDisposition::NotPossible, |result| result.disposition),
+                *reply,
+            ),
+            ItemMutationReceipt::HouseBaseDecoration {
+                house,
+                bundle,
+                intent,
+                reply,
+            } => (
+                self.root
+                    .read_house_base_decoration_receipt(
+                        self.holder,
+                        fence,
+                        house,
+                        *bundle,
+                        reference,
+                        intent,
+                    )
+                    .await
+                    .ok()?
+                    .unwrap_or(UseDisposition::NotPossible),
+                *reply,
+            ),
+            ItemMutationReceipt::InboxWithdrawal(item) => {
+                use crate::durability::item_loop_move::DepotSearchRetrieval;
+                use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+                let recovered = self
+                    .root
+                    .read_mail_withdrawal_receipt(self.character, fence, reference, *item)
+                    .await
+                    .ok()?;
+                let outcome = match recovered {
+                    Some(DepotSearchRetrieval::Retrieved(0)) => ItemMoveOutcome::NoRoom,
+                    Some(DepotSearchRetrieval::Retrieved(_)) => ItemMoveOutcome::Moved,
+                    Some(DepotSearchRetrieval::NotFound) => ItemMoveOutcome::Stale,
+                    None => ItemMoveOutcome::Rejected,
+                };
+                return ingress.complete_inbox_withdrawal(reference, outcome);
+            }
+        };
+        ingress.complete_rotation(reference, disposition, reply)?;
+        if disposition == UseDisposition::Committed
+            && matches!(
+                receipt,
+                ItemMutationReceipt::ChannelRotation { map: true, .. }
+            )
+        {
+            self.refresh_terrain_tools().await;
+        }
+        Some(())
+    }
+
     pub(super) fn record_crystal_outcome(&self, command: UseCommand, disposition: UseDisposition) {
         self.mark_use_receipt(command, Some(UseReceipt::CrystalOutcome(disposition)));
     }
@@ -78,11 +162,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Some(());
         };
-        let actor = lost.runtime_actor?;
         let fence = lost.item_fence?;
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
+        if let UseReceipt::ItemMutation(mutation) = &receipt {
+            return self.recover_item_mutation(reference, fence, mutation).await;
+        }
+        let actor = lost.runtime_actor?;
         let intent =
             decode_use_intent_target(lost.continuity.selected_capabilities.as_slice(), &wire)
                 .ok()?;
@@ -126,6 +213,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
+            UseReceipt::ItemMutation(_) => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &encoded)
                     .await?

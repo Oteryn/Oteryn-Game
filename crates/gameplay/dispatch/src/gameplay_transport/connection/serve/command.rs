@@ -416,6 +416,22 @@ where
             autowalk::WalkOutcome::NoPath => no_path = true,
         }
     }
+    // These routes use a typed refusal internally to stop legacy fallback.
+    // An in-doubt mutation keeps its reservation for receipt recovery.
+    if matches!(
+        command.command_type,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            | oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+            | oteryn_protocol_oteryn::house_rotation::COMMAND
+    ) && let Some(ledger) = authority.session_commands()
+        && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
+        && ledger.awaiting_use_receipt(crate::foundation::CommandRef::new(
+            session.admitted.game_session_id,
+            id,
+        ))
+    {
+        return Err(ServeEnd::Disconnected);
+    }
     if before_use.is_some()
         && matches!(&dispatch, Dispatch::Use(outcome) if outcome.disposition == UseDisposition::Committed)
     {

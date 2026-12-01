@@ -42,6 +42,7 @@ pub mod hunting_stamina;
 pub mod hunting_xp;
 pub mod inspection;
 pub mod inventory_capacity;
+pub mod item_rotate;
 pub mod journal;
 pub mod mail_text_policy;
 #[allow(dead_code)]

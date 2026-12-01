@@ -99,6 +99,20 @@ pub(super) fn encode(
         Dispatch::Unregistered if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
             step_result(session, StepDisposition::Rejected, 0)
         }
+        Dispatch::Use(outcome)
+            if command.command_type
+                == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE =>
+        {
+            let disposition = outcome.disposition;
+            (
+                if disposition == UseDisposition::Rejected {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::Accepted
+                },
+                encode_use_result(disposition).unwrap_or_default(),
+            )
+        }
         Dispatch::Use(outcome) => {
             let (disposition, gate_message_id) = negotiated_use_disposition(
                 UseCapabilities {
