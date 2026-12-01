@@ -106,6 +106,7 @@ pub(super) async fn exercise(
                 interval_ms,
                 repeat,
             }),
+            defeat_gate: None,
         }],
     };
     for time in [at * 1000, due - 1] {
