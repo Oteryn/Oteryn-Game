@@ -1061,7 +1061,7 @@ fn action_slot_spell_art_waits_for_a_loaded_in_bounds_cell() -> TestResult {
         (1, spell.name.as_str(), spell.words.as_str()),
         (2, spell.name.as_str(), "wrong incantation"),
         (3, "Light Healing", "exura"),
-        (4, "Strong Haste", "utani gran hur"),
+        (4, "Berserk", "exori"),
     ] {
         assert!(link.assign_bar_action(
             slot,
