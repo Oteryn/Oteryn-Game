@@ -250,6 +250,9 @@ mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
 mod use_receipt_recovery;
+#[cfg(test)]
+#[path = "../../tests/support/value_command_guard.rs"]
+mod value_command_inventory;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;

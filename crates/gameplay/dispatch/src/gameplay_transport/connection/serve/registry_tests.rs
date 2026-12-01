@@ -1,9 +1,7 @@
 #![allow(clippy::expect_used)]
 
 use super::*;
-
-#[path = "../../../../tests/support/value_command_guard.rs"]
-mod value_command_inventory;
+use crate::gameplay_transport::value_command_inventory;
 
 #[test]
 fn value_command_guard() -> Result<(), Box<dyn std::error::Error>> {

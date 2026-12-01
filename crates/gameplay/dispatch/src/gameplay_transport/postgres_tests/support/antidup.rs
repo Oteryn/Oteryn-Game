@@ -5,9 +5,7 @@ use sqlx::PgPool;
 use std::future::Future;
 use std::time::{Duration, Instant};
 
-#[path = "../../../../tests/support/value_command_guard.rs"]
-mod guard;
-pub(super) use guard::value_command_guard;
+pub(super) use crate::gameplay_transport::value_command_inventory::value_command_guard;
 
 pub(super) fn run_case(
     name: &str,
