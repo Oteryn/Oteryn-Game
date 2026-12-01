@@ -366,6 +366,7 @@ pub(super) async fn prepare_inner(
         draw,
     )?;
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: item_spell_augments::leech(owned, spell, &before, now),

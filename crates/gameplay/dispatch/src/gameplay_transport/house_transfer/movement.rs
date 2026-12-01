@@ -398,9 +398,10 @@ impl Turn<'_, '_, '_, '_> {
             return Err(MovementError::Blocked);
         }
         let equipment =
-            crate::gameplay_transport::equipment_move::equipment_effects_owner::speed_term(
+            crate::gameplay_transport::equipment_move::equipment_effects_owner::speed_term_with_imbuements(
                 &read.equipment,
                 content,
+                &read.imbuements,
             )
             .ok_or(MovementError::NotQualified)?;
         let delta = self
