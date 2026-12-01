@@ -9,7 +9,7 @@
 //!    state delta, send ATTACK_TARGET, and observe a lower target-HP delta.
 //! 3. During those encounters require server-attributed incoming damage and an
 //!    equal ActorVitals HP delta while the character wears its ordinary armor;
-//!    record the armor/block gap unless the server identifies a mitigated hit.
+//!    require a committed full armor block for those exact actors.
 //! 4. Send ATTACK_TARGET naming the character itself; require the server's
 //!    TargetNotACreature refusal and unchanged combat target/vitals.
 //! 5. Kill a rat by native melee, require XP to increase, open its corpse, and
@@ -18,10 +18,11 @@
 //!    with a different game session, and re-check the earned XP and exact loot
 //!    inventory as durable state.
 use super::*;
-use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind, SessionEvent};
+use oteryn_dev_client::{DevClientSession, EntityDetail, EntityKind, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
-use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationSource};
+use oteryn_protocol_oteryn::presentation::PresentationEventKind;
+use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use std::collections::BTreeSet;
 
 const MELEE_KIT: [(u32, EquipmentSlot); 2] = [
@@ -35,19 +36,30 @@ const CASES: &[&str] = &[
     "corpse-loot", "relog-xp-loot", "monster-target-follow-disengage",
 ];
 
-struct Row { passed: BTreeSet<&'static str>, started: std::time::Instant }
+const ARMOR_GAP: &str =
+    "step=armor-defence observed=no-attributed-block need=full-armor-block-from-selected-creature";
+
+struct Row {
+    passed: BTreeSet<&'static str>,
+    armor_gap: Option<&'static str>,
+    started: std::time::Instant,
+}
 impl Row {
-    fn new() -> Self { Self { passed: BTreeSet::new(), started: std::time::Instant::now() } }
+    fn new() -> Self { Self { passed: BTreeSet::new(), armor_gap: None, started: std::time::Instant::now() } }
     fn pass(&mut self, case: &'static str, detail: impl std::fmt::Display) {
         if CASES.contains(&case) && self.passed.insert(case) {
             evidence(&format!("COMBAT_CHECK C01 {case} PASS {detail}"));
         }
     }
+    fn failure_reason<'a>(&self, case: &str, journey_error: Option<&'a str>) -> &'a str {
+        let specific = (case == "armor-defence").then_some(self.armor_gap).flatten();
+        specific.or(journey_error).unwrap_or("required-action-not-run")
+    }
     fn finish(self, result: TestResult) {
         let error = result.as_ref().err().map(ToString::to_string);
         for case in CASES {
             if !self.passed.contains(case) {
-                evidence(&format!("COMBAT_CHECK C01 {case} FAIL {}", error.as_deref().unwrap_or("required-action-not-run").replace([' ', '\n', '\r'], "-")));
+                evidence(&format!("COMBAT_CHECK C01 {case} FAIL {}", self.failure_reason(case, error.as_deref()).replace([' ', '\n', '\r'], "-")));
             }
         }
         let pass = self.passed.len();
@@ -92,11 +104,37 @@ async fn progress(client: &mut DevClientSession) -> TestResult<(u64, u32)> {
     Ok((u64::from_le_bytes(reply.payload[1..9].try_into()?), u32::from_le_bytes(reply.payload[9..13].try_into()?)))
 }
 
+/// The disposable node sends a private status for the committed bite. Match
+/// both generations as well as identities so spell impacts and other hits cannot qualify.
+struct ArmorObservation {
+    expected: String,
+    seen: bool,
+}
+
+impl ArmorObservation {
+    fn new(attacker: EntityRef, target: EntityRef) -> Self {
+        Self {
+            expected: format!(
+                "Armor block {:032x}/{} {:032x}/{}",
+                u128::from_be_bytes(attacker.identity), attacker.generation,
+                u128::from_be_bytes(target.identity), target.generation,
+            ),
+            seen: false,
+        }
+    }
+
+    fn observe(&mut self, event: &SessionEvent) {
+        self.seen |= matches!(event, SessionEvent::ServerMessage(delta)
+            if matches!(&delta.value, ServerMessage::StatusText(text) if text == &self.expected));
+    }
+}
+
 async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: FightModes) -> TestResult<(u32, bool)> {
     let creature = target(client)?;
     let EntityDetail::Actor { health_percent: before, .. } = client.world_entities()
         .and_then(|entities| entities.get(&creature)).ok_or("step=mode observed=target-vanished")?.detail
     else { return Err("step=mode observed=target-without-health".into()); };
+    client.take_events();
     let reply = client.session_mut().set_fight_modes(&modes).await?;
     if reply.disposition != AttackIntentDisposition::Ok || client.session_mut().combat_state().is_none_or(|state| state.modes != modes) {
         return Err(format!("step=mode observed={reply:?}/state={:?} need=accepted-exact-delta", client.session_mut().combat_state()).into());
@@ -110,10 +148,11 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
     let mut target_damage = false;
     let mut attributed = None;
-    let mut armor_block = false;
+    let mut armor_block = ArmorObservation::new(creature, own);
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
+            armor_block.observe(&event);
             if let SessionEvent::WorldSpatialEntities(delta) = &event {
                 target_damage |= delta.value.update.iter().any(|entry| entry.entity == creature
                     && matches!(entry.detail, EntityDetail::Actor { health_percent, .. } if health_percent < before));
@@ -122,10 +161,6 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
                 for shown in delta.value {
                     if let PresentationEventKind::ValueText { target, attacker: Some(attacker), primary, .. } = shown.kind
                         && target == own && attacker == creature && primary.value > 0 { attributed = Some(primary.value); }
-                    // Crystal's CONST_ME_BLOCKHIT marks a hit fully absorbed by armor.
-                    armor_block |= matches!(shown.kind, PresentationEventKind::MagicEffect {
-                        position, effect_id: 4, source: PresentationSource::Creatures,
-                    } if position == client.world_spatial().actor_position);
                 }
             }
         }
@@ -140,10 +175,13 @@ async fn mode_attack(client: &mut DevClientSession, world: &BundleWorld, modes: 
     if starting_hp.checked_sub(shown) != Some(ending_hp) {
         return Err(format!("step=armor observed=hp-{starting_hp}->{ending_hp}/shown-{shown} need=matching-observed-delta").into());
     }
-    chase_or_stand(client, world, creature, modes.chase).await?;
+    chase_or_stand(client, world, creature, modes.chase, &mut armor_block).await?;
     let cleared = client.session_mut().attack_target(None).await?;
     if cleared.disposition != AttackIntentDisposition::Ok { return Err(format!("step=disengage observed={cleared:?}").into()); }
-    Ok((shown, armor_block))
+    for event in client.take_events() {
+        armor_block.observe(&event);
+    }
+    Ok((shown, armor_block.seen))
 }
 
 /// Step two tiles away from the held target, then watch the player's own position with no
@@ -153,6 +191,7 @@ async fn chase_or_stand(
     world: &BundleWorld,
     creature: oteryn_dev_client::EntityRef,
     chase: ChaseMode,
+    armor_block: &mut ArmorObservation,
 ) -> TestResult {
     let at = |client: &DevClientSession| -> TestResult<TilePos> {
         let entry = client.world_entities().and_then(|entities| entities.get(&creature)).ok_or("step=chase observed=target-vanished")?;
@@ -168,7 +207,9 @@ async fn chase_or_stand(
     let mut moved = false;
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        for event in client.take_events() {
+            armor_block.observe(&event);
+        }
         let now = tile(client.world_spatial().actor_position)?;
         moved |= now != left;
         if chase == ChaseMode::Chase && moved && gap(now, at(client)?) <= 1 {
@@ -242,7 +283,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }
     }
     if armor_block {
-        row.pass("armor-defence", "creature-block-hit-effect-at-armored-player");
+        row.pass("armor-defence", "server-attributed-full-armor-block");
+    } else {
+        row.armor_gap = Some(ARMOR_GAP);
     }
     let me = own(&client)?;
     let before_vitals = *client.actor_vitals().ok_or("step=refusal observed=no-vitals")?;
@@ -290,8 +333,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("relog-xp-loot", "fresh-session-identical-xp-and-loot");
     let _ = fresh.session_mut().logout().await;
-    if !armor_block {
-        return Err("step=armor-defence observed=no-block-hit-effect need=server-attributed-armor-block".into());
+    if let Some(gap) = row.armor_gap {
+        return Err(gap.into());
     }
     Ok(())
 }
@@ -306,6 +349,36 @@ pub(super) fn admission_error(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn armor_evidence_requires_both_exact_actors() {
+        let attacker = EntityRef { identity: [1; 16], generation: 2 };
+        let target = EntityRef { identity: [3; 16], generation: 4 };
+        let mut observation = ArmorObservation::new(attacker, target);
+        let status = |text: &str| SessionEvent::ServerMessage(oteryn_dev_client::AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: ServerMessage::StatusText(text.to_owned()),
+        });
+        observation.observe(&status("Armor block 01010101010101010101010101010101/1 03030303030303030303030303030303/4"));
+        observation.observe(&status("Armor block 01010101010101010101010101010101/2 03030303030303030303030303030303/3"));
+        assert!(!observation.seen);
+        observation.observe(&status("Armor block 01010101010101010101010101010101/2 03030303030303030303030303030303/4"));
+        assert!(observation.seen);
+    }
+
+    #[test]
+    fn armor_failure_reason_survives_a_later_loot_failure() {
+        let mut row = Row::new();
+        row.armor_gap = Some(ARMOR_GAP);
+        let loot_error = Some("step=corpse-loot observed=four-empty-rolls");
+        assert_eq!(row.failure_reason("armor-defence", loot_error), ARMOR_GAP);
+        assert_eq!(
+            row.failure_reason("corpse-loot", loot_error),
+            "step=corpse-loot observed=four-empty-rolls"
+        );
+    }
+
     #[test]
     fn admission_gap_preserves_stage_and_error_source() -> TestResult {
         let source = "server closed the connection with E1200 (trace 01a2045f48737c4783bf7260050e72b6)";
