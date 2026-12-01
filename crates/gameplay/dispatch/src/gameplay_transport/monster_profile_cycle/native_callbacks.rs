@@ -5,25 +5,20 @@ mod casts;
 mod conditions;
 mod death_items;
 mod eruption;
-mod gaz;
 pub(in crate::gameplay_transport) mod ghulosh;
 mod malice_heal;
 mod omrafir;
 mod outburst_cast;
-mod outburst_entry;
-mod outburst_events;
-mod outburst_state;
 mod smelly;
-mod spawns;
-mod teleports;
-mod tenebris;
-mod thresholds;
 mod time_guardian;
-mod vortex;
 use crate::content::ProjectV2DefinitionRef as Ref;
 use crate::creature_auto_attack::ProfileAbilityProposal;
 use crate::foundation::{ExactActorRef, MovementLocalPosition};
 use crate::monster_summon::{CurrentSourceCreatureRole, current_source_creature_role};
+use oteryn_gameplay_dispatch_monsterprof::{
+    Memo, gaz, outburst_entry, outburst_events, outburst_state, presentation::visual_position,
+    spawns, teleports, tenebris, thresholds, vortex,
+};
 use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::{
     SevenKind, SevenSource,
 };
@@ -31,11 +26,6 @@ use oteryn_gameplay_entities::{ActorMemoTable, CREATURE_DEFENCE_MEMOS_PER_CHANNE
 use oteryn_simulation_determinism::{DecisionOccurrenceId, deterministic_decision_u64};
 use sha2::{Digest, Sha256};
 
-#[derive(Debug)]
-struct Memo {
-    proposal: ProfileAbilityProposal,
-    sequence: u64,
-}
 #[derive(Debug, Default)]
 pub(in crate::gameplay_transport) struct NativeCallbackState {
     spawns: spawns::NativeSpawns,
@@ -456,14 +446,6 @@ impl NativeCallbackState {
     }
 }
 
-fn visual_position(position: MovementLocalPosition) -> Option<crate::map::overlay::TilePos> {
-    Some(crate::map::overlay::TilePos {
-        x: u16::try_from(position.x).ok()?,
-        y: u16::try_from(position.y).ok()?,
-        floor: i8::try_from(position.floor).ok()?.checked_neg()?,
-    })
-}
-
 #[cfg(test)]
 mod retention_tests;
 
@@ -547,8 +529,22 @@ impl NativeCallbacks {
     ) -> Result<(), ()> {
         let mut owner = self.owner.try_lock().map_err(|_| ())?;
         owner.bind_current(runtime, room, native)?;
+        let NativeCallbackState {
+            outburst,
+            outburst_entry,
+            ..
+        } = &mut *owner;
         outburst_entry::initialize(
-            &mut owner, runtime, active, room, native, ai, prefix, handoff, now,
+            outburst,
+            outburst_entry,
+            runtime,
+            active,
+            room,
+            native,
+            ai,
+            prefix,
+            handoff,
+            now,
         )
     }
     pub(in crate::gameplay_transport) fn prepare_source_death_action(

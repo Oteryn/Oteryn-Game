@@ -1,10 +1,17 @@
 //! Pinned creaturescripts_outburst_charge.lua:1-36. Shared Lua DATA stays in
 //! OutburstState; source birth proofs and the physical carrier survive removal.
-use super::*;
+use crate::content::ProjectV2DefinitionRef as Ref;
+use crate::content::QualifiedNativeEntryRoom;
+use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::native_monster_callbacks::{
     NativeOutburstEvent, QualifiedNativeOutburstEvents,
 };
+use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::MovementLocalPosition;
 use crate::foundation::ThinkOccurrence;
+use crate::movement::monster_map::CurrentMonsterMap;
+use crate::outburst_state::OutburstState;
+use oteryn_gameplay_entities::CREATURE_DEFENCE_MEMOS_PER_CHANNEL_MAX;
 use oteryn_gameplay_entities::PreparedNativeCreatureEventBirth;
 #[derive(Debug)]
 struct Birth {
@@ -15,7 +22,7 @@ struct Birth {
     done: bool,
 }
 #[derive(Debug, Default)]
-pub(super) struct NativeOutburstEvents {
+pub struct NativeOutburstEvents {
     context: Option<crate::content::QualifiedCallbackSourceContext>,
     source: Option<QualifiedNativeOutburstEvents>,
     seen: Vec<ThinkOccurrence>,
@@ -23,10 +30,10 @@ pub(super) struct NativeOutburstEvents {
     phase: Option<u8>,
 }
 impl NativeOutburstEvents {
-    pub(super) fn has_work(&self) -> bool {
+    pub fn has_work(&self) -> bool {
         !self.births.is_empty()
     }
-    pub(super) fn next_due(&self) -> Option<u64> {
+    pub fn next_due(&self) -> Option<u64> {
         self.births
             .iter()
             .filter(|birth| !birth.done)
@@ -37,9 +44,13 @@ impl NativeOutburstEvents {
         clippy::too_many_arguments,
         reason = "real native think consumes current owner, source frame and physical birth clocks"
     )]
-    pub(super) async fn drive(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub async fn drive(
         &mut self,
-        globals: &mut outburst_state::OutburstState,
+        globals: &mut OutburstState,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,
         room: &QualifiedNativeEntryRoom,
@@ -67,9 +78,13 @@ impl NativeOutburstEvents {
         clippy::too_many_arguments,
         reason = "shared source globals, qualified content, physical map, AI owner and source cutoff use the real execution clock"
     )]
-    pub(super) async fn drive_due_through(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub async fn drive_due_through(
         &mut self,
-        globals: &mut outburst_state::OutburstState,
+        globals: &mut OutburstState,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,
         room: &QualifiedNativeEntryRoom,
@@ -99,7 +114,7 @@ impl NativeOutburstEvents {
     )]
     async fn drive_inner(
         &mut self,
-        globals: &mut outburst_state::OutburstState,
+        globals: &mut OutburstState,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,
         room: &QualifiedNativeEntryRoom,

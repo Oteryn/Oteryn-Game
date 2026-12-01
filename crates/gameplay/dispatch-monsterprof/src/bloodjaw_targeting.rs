@@ -1,14 +1,15 @@
 //! Current player-owned vocation/vitals -> donor Bloodjaw priority -> native AI owner.
-use super::*;
 use crate::ai_think::CreatureAiTable;
+use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::ExactActorRef;
 use oteryn_gameplay_content::content::spell_data::Vocation;
+use oteryn_gameplay_dispatch_core::monsterprof_seam::BloodjawPlayerRead;
 use oteryn_gameplay_encounters::bosses::rotten_blood::{
     RoomPosition,
     elder_bloodjaw_think::{BloodjawCandidate, ELDER_BLOODJAW_KEY, best_target},
 };
 
-pub(super) struct PlayerFacts {
+pub struct PlayerFacts {
     actor: ExactActorRef,
     vocation: Vocation,
     health: u32,
@@ -16,9 +17,9 @@ pub(super) struct PlayerFacts {
 }
 
 /// Missing owner facts withhold this callback; never rank an incomplete roster.
-pub(super) fn current_players(
+pub fn current_players(
     runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
+    states: &impl BloodjawPlayerRead<Vocation>,
 ) -> Option<Vec<PlayerFacts>> {
     let mut players = Vec::with_capacity(5);
     for (actor, _, session) in runtime.positioned_melee_census().ok()? {
@@ -28,8 +29,7 @@ pub(super) fn current_players(
         if states.is_dead(actor) {
             continue;
         }
-        let state = states.get(runtime, actor, session)?;
-        let (health, maximum) = state.source_party_vitals();
+        let (vocation, health, maximum) = states.current_vitals(runtime, actor, session)?;
         if health == 0 {
             continue;
         }
@@ -38,7 +38,7 @@ pub(super) fn current_players(
         }
         players.push(PlayerFacts {
             actor,
-            vocation: state.source_party_vocation(),
+            vocation,
             health,
             maximum,
         });
@@ -46,7 +46,11 @@ pub(super) fn current_players(
     Some(players)
 }
 
-pub(super) fn retarget(
+#[expect(
+    clippy::result_unit_err,
+    reason = "preserves the dispatch callback refusal contract"
+)]
+pub fn retarget(
     runtime: &mut ChannelRuntimeV1,
     table: &mut CreatureAiTable,
     actor: ExactActorRef,

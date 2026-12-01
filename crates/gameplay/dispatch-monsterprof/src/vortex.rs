@@ -1,10 +1,26 @@
 //! Canary/Crystal charge_vortex.lua:16-31 changes the CURRENT ground; the
 //! ten-second callback retains a position and survives its caster's retirement.
-use super::*;
+use crate::Memo;
+use crate::content::ProjectV2DefinitionRef as Ref;
+use crate::content::QualifiedNativeEntryRoom;
+use crate::content::native_gameplay::NativeGameplayState;
+use crate::creature_auto_attack::ProfileAbilityProposal;
+use crate::foundation::ChannelRuntimeV1;
+use crate::foundation::MovementLocalPosition;
 use crate::foundation::owner_timer::{
     CatchUpPolicy, FamilyPolicy, OwnerClock, OwnerTimerLane, SemanticTimeMicros, TimerFamily,
 };
 use crate::map::boot::BundleCollisionIndexExt;
+use crate::movement::monster_map::CurrentMonsterMap;
+use crate::presentation::wire_position;
+use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::SevenKind;
+use oteryn_gameplay_encounters::bosses::seven_encounters::source_encounter_seven::SevenSource;
+use oteryn_gameplay_entities::ActorMemoTable;
+use oteryn_gameplay_entities::CREATURE_DEFENCE_MEMOS_PER_CHANNEL_MAX;
+use oteryn_simulation_determinism::DecisionOccurrenceId;
+use oteryn_simulation_determinism::GameplayDecisionRoot;
+use oteryn_simulation_determinism::deterministic_decision_u64;
+use sha2::{Digest, Sha256};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Family;
 impl TimerFamily for Family {
@@ -19,7 +35,7 @@ impl OwnerClock for Now {
     }
 }
 #[derive(Debug, Default)]
-pub(super) struct NativeVortex {
+pub struct NativeVortex {
     context: Option<crate::content::QualifiedCallbackSourceContext>,
     timers: Option<OwnerTimerLane<Family, u64>>,
     pending: Vec<(u64, MovementLocalPosition)>,
@@ -35,7 +51,7 @@ fn ground(
     else {
         return None;
     };
-    let pos = crate::gameplay_transport::soul_war_scene::wire_position(at)?;
+    let pos = wire_position(at)?;
     let tile =
         crate::map::view::compose_tile(&index.map().overlay, &index.map().facts, pos).ok()??;
     let first = tile.entries.first()?;
@@ -61,14 +77,18 @@ fn transform(room: &QualifiedNativeEntryRoom, key: u64, id: u16) -> bool {
     index.map().facts.transform_movement_item(key, id)
 }
 impl NativeVortex {
-    pub(super) fn next_due(&self) -> Option<u64> {
+    pub fn next_due(&self) -> Option<u64> {
         self.timers.as_ref()?.earliest_due().map(|at| at.get())
     }
     #[allow(
         clippy::too_many_arguments,
         reason = "source callback shares the current qualified native/map owner"
     )]
-    pub(super) async fn drive(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub async fn drive(
         &mut self,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,
@@ -85,7 +105,11 @@ impl NativeVortex {
         clippy::too_many_arguments,
         reason = "qualified source, current runtime, map, proposals and original cutoff require independent authority checks"
     )]
-    pub(super) async fn drive_due_through(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub async fn drive_due_through(
         &mut self,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,

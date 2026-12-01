@@ -10,7 +10,7 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
-pub(super) fn execute(
+pub fn execute(
     runtime: &mut ChannelRuntimeV1,
     ledger: &mut CreatureSelfHealLedger,
     content: &mut Option<[u8; 32]>,
@@ -31,7 +31,7 @@ pub(super) fn execute(
     }
 }
 
-pub(in crate::gameplay_transport) fn apply(
+pub fn apply(
     runtime: &mut ChannelRuntimeV1,
     ledger: &mut CreatureSelfHealLedger,
     native: &NativeGameplayState,

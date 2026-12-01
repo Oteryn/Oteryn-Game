@@ -1,19 +1,29 @@
 //! Source-selected monster creations; the existing source owner retains the
 //! callback clock/count/replay and the canonical carrier owns every admission.
-use super::*;
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom as RoomKind;
+use crate::content::{
+    ProjectV2DefinitionRef as Ref, QualifiedNativeEntryRoom, native_gameplay::NativeGameplayState,
+};
 use crate::content::{QualifiedCallbackSourceContext, QualifiedPublishedWorldContext};
+use crate::creature_auto_attack::ProfileAbilityProposal;
+use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::foundation::{
     RuntimeWorkStamp,
     owner_timer::{OwnerClock, SemanticTimeMicros},
 };
+use crate::movement::monster_map::CurrentMonsterMap;
 use crate::movement::source_placement::{SourcePlacementCell, SourcePlacementPlan};
+use crate::presentation::visual_position;
 use oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_spawn::{
     CallbackSpawnOwner, Kind, SourceCallbackSpawn, SourceSpawnFacts, SourceSpawnPlacement,
 };
+use oteryn_gameplay_monster_ai::monster_summon::{
+    CurrentSourceCreatureRole, current_source_creature_role,
+};
+use sha2::{Digest, Sha256};
 
 #[derive(Default)]
-pub(super) struct NativeSpawns {
+pub struct NativeSpawns {
     owner: Option<CallbackSpawnOwner>,
     contexts: Vec<(RoomKind, Option<QualifiedCallbackSourceContext>)>,
     world: Option<QualifiedPublishedWorldContext>,
@@ -421,7 +431,7 @@ impl SourceSpawnFacts for Reader<'_, '_, '_> {
     }
 }
 impl NativeSpawns {
-    pub(super) fn next_due(&self) -> Option<u64> {
+    pub fn next_due(&self) -> Option<u64> {
         self.owner
             .as_ref()
             .and_then(CallbackSpawnOwner::next_due_time)
@@ -430,7 +440,11 @@ impl NativeSpawns {
         clippy::too_many_arguments,
         reason = "one existing native source owner pass"
     )]
-    pub(super) async fn drive(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub async fn drive(
         &mut self,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,
@@ -447,7 +461,11 @@ impl NativeSpawns {
         clippy::too_many_arguments,
         reason = "qualified source, current runtime, map, proposals and original cutoff require independent authority checks"
     )]
-    pub(super) async fn drive_due_through(
+    #[expect(
+        clippy::result_unit_err,
+        reason = "preserves the dispatch callback refusal contract"
+    )]
+    pub async fn drive_due_through(
         &mut self,
         active: &crate::content::ActiveGeneration,
         runtime: &mut ChannelRuntimeV1,
@@ -738,51 +756,7 @@ impl NativeSpawns {
         Ok(())
     }
 }
-pub(super) fn emit_speech(
-    room: &QualifiedNativeEntryRoom,
-    lines: Vec<
-        oteryn_gameplay_encounters::bosses::source_callbacks::callback_speech::CallbackSpeech,
-    >,
-) {
-    use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
-    use crate::map::boot::BundleCollisionIndexExt;
-    use oteryn_protocol_oteryn::chat::{ChatLine, ChatSpeechMode};
-    let NativeMovementCollisionIndex::Bundle(map) = room.movement_cells().index() else {
-        return;
-    };
-    for speech in lines {
-        let ChatLine::Local {
-            speaker_name,
-            text,
-            mode,
-            ..
-        } = speech.line()
-        else {
-            continue;
-        };
-        let Some(position) = super::visual_position(speech.position()) else {
-            continue;
-        };
-        let Some(name) =
-            oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(speaker_name).ok()
-        else {
-            continue;
-        };
-        map.map()
-            .facts
-            .emit_movement_speech(crate::map::facts::MovementSpeech {
-                speaker: speech.actor(),
-                position,
-                talk_type: if *mode == ChatSpeechMode::Yell {
-                    37
-                } else {
-                    36
-                },
-                text: text.clone(),
-                captured_name: Some(name),
-            });
-    }
-}
+pub use crate::presentation::emit_speech;
 
 fn emit_effects(
     runtime: &ChannelRuntimeV1,
@@ -812,7 +786,7 @@ fn emit_effects(
         let Some(position) = runtime
             .read_actor_position(receipt.actor)
             .ok()
-            .and_then(|position| super::visual_position(position.position()))
+            .and_then(|position| visual_position(position.position()))
         else {
             continue;
         };
