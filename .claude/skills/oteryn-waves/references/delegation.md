@@ -104,6 +104,21 @@ Repository subagents use the model and effort
 set in their own `.claude/agents/*.md` definition: `oteryn-hard-worker` for a
 risk class, `oteryn-impl-worker` for the rest.
 
+Model tiers for every other Claude subagent, workflow agent or child session
+(owner 2026-12-01): set the model explicitly, choosing the cheapest tier that
+fits.
+- `haiku`: mechanical work (lookups, listings, renames, log and check-run
+  reads, regenerating files).
+- `sonnet`: the default for delegated work, including security and integrity
+  audits.
+- `opus`: only risk-class design or contracts, a root cause `sonnet` did not
+  settle, a logic conflict, a final P0/P1 verdict, or a deep audit whose
+  reasoning is the work.
+Escalate a tier only after a concrete miss, not in advance. Security and
+integrity audits run as read-only Claude subagents, never in Codex Cloud (its
+cyber-policy filter refuses them); never rephrase a prompt to pass that
+filter. Codex review model and effort stay as set above.
+
 Submit a Codex Cloud task with `scripts/codex-cloud.mjs` (2026-11-12: the old
 `codex cloud exec --env "Oteryn/Oteryn-Game"` route answers "environment not
 found"). It needs an existing `codex login` and the environment variable
