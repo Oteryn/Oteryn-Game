@@ -89,6 +89,19 @@ enum TradeWindowSelection {
     Mordecai(&'static mordecai_shop::Category),
 }
 
+fn shop_opening_reply(npc: &str, line: &str, player_name: &str) -> Option<String> {
+    const CATEGORIES: &str = "<GetFormattedShopCategoryNames()>";
+    let expanded = if line.contains(CATEGORIES) {
+        Some(line.replace(CATEGORIES, &mordecai_shop::formatted_category_names(npc)?))
+    } else {
+        None
+    };
+    let line = expanded.as_deref().unwrap_or(line);
+    // Source records can retain Lua expressions with no native dialogue binding.
+    (!line.contains("<Get"))
+        .then(|| oteryn_gameplay_npc::quest_greetings::render_player_name(line, player_name))
+}
+
 /// What the server holds of one session's NPC state.
 #[derive(Default)]
 struct SessionNpc {
@@ -474,22 +487,33 @@ impl NpcConversations {
             };
             let window =
                 self.open_window(chat, runtime, session, intent.npc_actor, items, selection)?;
+            // A donor category callback sends its own reply and opens the window directly.
             if window.open.is_some()
+                && matches!(selection, TradeWindowSelection::Ordinary)
                 && let Some(entry) = entry
                 && !entry.send_trade().is_empty()
                 && let Some(name) = chat.speaker_name(session)
             {
-                let conversation = outcome.conversation.get_or_insert_with(|| NpcConversation {
-                    open: Some((intent.npc_actor, NpcConversationState::Open)),
-                    lines: Vec::new(),
-                });
-                let remaining = oteryn_protocol_oteryn::npc_service::MAX_REPLY_LINES
-                    .saturating_sub(conversation.lines.len());
-                conversation
-                    .lines
-                    .extend(entry.send_trade().iter().take(remaining).map(|line| {
-                        oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name)
-                    }));
+                let used_lines = outcome
+                    .conversation
+                    .as_ref()
+                    .map_or(0, |reply| reply.lines.len());
+                let remaining =
+                    oteryn_protocol_oteryn::npc_service::MAX_REPLY_LINES.saturating_sub(used_lines);
+                let mut lines = entry
+                    .send_trade()
+                    .iter()
+                    .filter_map(|line| shop_opening_reply(&npc.key, line, &name))
+                    .take(remaining);
+                if let Some(first) = lines.next() {
+                    let conversation =
+                        outcome.conversation.get_or_insert_with(|| NpcConversation {
+                            open: Some((intent.npc_actor, NpcConversationState::Open)),
+                            lines: Vec::new(),
+                        });
+                    conversation.lines.push(first);
+                    conversation.lines.extend(lines);
+                }
             }
             Some(window)
         })

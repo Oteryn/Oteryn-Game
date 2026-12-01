@@ -573,10 +573,52 @@ fn frodo_and_mordecai_trade_offers_reach_talk_in() {
         };
         let greeting = say("hi", BASE).conversation.expect("greeting");
         assert_eq!(greeting.open, Some((npc, NpcConversationState::Open)));
-        let window = say("trade", BASE + 1_000_000).window.expect("trade window");
+        let trade = say("trade", BASE + 1_000_000);
+        let window = trade.window.expect("trade window");
         assert_eq!(window.open, Some((npc, book.catalogue_revision())));
         assert_eq!(shown_items(&window, &index), expected, "{key}");
+        if key == "oteryn:npc.mordecai" {
+            assert_eq!(
+                trade.conversation.expect("full shop reply").lines,
+                [
+                    "Choose wisely! Or maybe you want to look only at {runes}, {wands}, {exercise weapons} and {others}."
+                ]
+            );
+        }
     }
+}
+
+#[test]
+fn trade_opens_with_unbound_category_reply_omitted() {
+    let key = "oteryn:npc.alexander";
+    let (runtime, actor, session, npc) = fixture_for(2, key);
+    let book = source_npc_book();
+    let entry = book.get(key).expect("Alexander");
+    assert!(entry.send_trade().iter().any(|line| line.contains("<Get")));
+    let chat = chat_with(session, Arc::clone(&book));
+    let conversations = NpcConversations::default();
+    let index = shop_index(&[3180]);
+    let say = |text, now| {
+        conversations.talk_in(
+            &chat,
+            &runtime,
+            actor,
+            session,
+            &intent(npc, text),
+            at(now),
+            Some(&index),
+        )
+    };
+    assert!(say("hi", BASE).conversation.is_some());
+    let trade = say("trade", BASE + 1_000_000);
+    let window = trade.window.expect("trade window");
+    assert_eq!(window.open, Some((npc, book.catalogue_revision())));
+    assert_eq!(shown_items(&window, &index), [3180]);
+    assert!(
+        trade
+            .conversation
+            .is_none_or(|reply| reply.lines.is_empty())
+    );
 }
 
 #[test]
