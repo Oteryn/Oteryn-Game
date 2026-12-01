@@ -236,7 +236,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn settle_unpublished_join(
         &self,
-        pending: &super::UnpublishedJoin,
+        pending: &mut super::UnpublishedJoin,
         ended: AdmittedSession,
     ) -> Result<AdmittedSession, ()> {
         self.reconcile_unpublished_join(pending, ended).await
@@ -438,6 +438,40 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.chat_open(session).await
     }
 
+    async fn prepare_snapshot_chat(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        chat: bool,
+        npc: bool,
+    ) -> Result<oteryn_protocol_oteryn::chat::ChatRoomSet, AdmissionRefusal> {
+        self.open_snapshot_chat(actor, admitted, chat, npc).await
+    }
+
+    async fn snapshot_player_trade(
+        &self,
+        admitted: AdmittedSession,
+    ) -> Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)> {
+        let _transport = self
+            .await_current_join_transport(admitted.runtime_actor?, admitted)
+            .await?;
+        self.trade_snapshot(admitted)
+    }
+
+    async fn snapshot_player_trade_delivered(&self, admitted: AdmittedSession, revision: u64) {
+        let Some(actor) = admitted.runtime_actor else {
+            return;
+        };
+        let states = self.states.spell_states.lock().await;
+        if states.current_cooldown_transport(
+            actor,
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ) {
+            self.trade_delivered(admitted.game_session_id, revision);
+        }
+    }
+
     async fn console_levels(
         &self,
         admitted: AdmittedSession,
@@ -496,6 +530,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         rooms: oteryn_protocol_oteryn::chat::ChatRoomSet,
     ) -> oteryn_protocol_oteryn::chat::ChatRoomSet {
+        let Some(actor) = admitted.runtime_actor else {
+            return oteryn_protocol_oteryn::chat::ChatRoomSet::default();
+        };
+        if self
+            .await_current_join_transport(actor, admitted)
+            .await
+            .is_none()
+        {
+            return oteryn_protocol_oteryn::chat::ChatRoomSet::default();
+        }
         ComposedFreshAdmission::public_chat_admit(self, admitted, rooms).await
     }
 
@@ -509,7 +553,16 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn chat_private_admit_bound(&self, admitted: AdmittedSession, selected: bool) {
-        self.private_channel_admit(admitted, selected).await;
+        let Some(actor) = admitted.runtime_actor else {
+            return;
+        };
+        let current = self
+            .await_current_join_transport(actor, admitted)
+            .await
+            .is_some();
+        if current {
+            self.private_channel_admit(admitted, selected).await;
+        }
     }
 
     async fn chat_channel_list_bound(
@@ -572,6 +625,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .continuity
             .selected_capabilities
             .contains(oteryn_protocol_oteryn::chat::party_room::CAPABILITY_CHAT_PARTY_ROOM_V1)
+            && let Some(actor) = admitted.runtime_actor
+            && let Some(_transport) = self.await_current_join_transport(actor, admitted).await
         {
             self.states.chat.party.bind(admitted);
         }
@@ -1895,6 +1950,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_join(actor, admitted, house).await
     }
 
+    async fn join_snapshot_fence(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> Option<crate::gameplay_transport::spell_cooldowns::JoinSnapshotFence> {
+        let mut states = self.await_current_join_transport(actor, admitted).await?;
+        Some(states.join_snapshot_fence(
+            actor,
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ))
+    }
+
     fn cooldown_clock_us(&self) -> u64 {
         self.owner_now().get()
     }
@@ -2077,6 +2145,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await;
         self.tick_actor_vitals(actor, game_session_id, continuity)
             .await
+    }
+
+    async fn retry_house_login_awards(&self, admitted: AdmittedSession) {
+        ComposedFreshAdmission::retry_house_login_awards(self, admitted).await;
     }
 
     async fn tick_house_vitals(
@@ -2410,7 +2482,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         entry: item_view::ItemKey,
     ) -> Result<
         crate::durability::item_transfer::ItemTransferOutcome,
-        crate::combat_pickup::GroundPickupError,
+        crate::gameplay_transport::item_move::CorpsePickupError,
     > {
         let result =
             item_ref_admission::take_corpse_entry(self, actor, command, corpse, entry).await;

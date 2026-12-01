@@ -84,9 +84,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return (StepOutcome::rejected(), None);
         }
         use crate::movement::{CardinalStep, MovementError};
-        // Preflight SQL shares the field owner's bounded durability holder.
-        // Take the lane before those reads so a concurrent field turn cannot
-        // exhaust the holder or invalidate their player-state predecessor.
+        let (position, generation) = {
+            let (runtime, states) = self.runtime_with_spell_states().await;
+            (
+                runtime.read_actor_position(actor).ok(),
+                states.cooldown_transport_generation(actor, session),
+            )
+        };
+        if !source_map_initialized
+            || super::loop_move::reconcile_cask_collision(self)
+                .await
+                .is_none()
+        {
+            #[cfg(test)]
+            eprintln!("M25 movement preflight rejected at {}", line!());
+            operator_event("event=step_rejected_source_map");
+            return (StepOutcome::rejected(), None);
+        }
+        if !self
+            .refresh_pvp_locks_for_transport(actor, session, Some(generation))
+            .await
+        {
+            #[cfg(test)]
+            eprintln!("M25 movement preflight rejected at {}", line!());
+            operator_event("event=step_rejected_pvp_locks");
+            return (StepOutcome::rejected(), None);
+        }
+        self.refresh_cyclopedia_speed(actor, session).await;
+        let equipment = self.read_movement_equipment(actor, session).await;
         let mut permit = loop {
             let Some(permit) = self.spell_lane_permit().await else {
                 #[cfg(test)]
@@ -103,24 +128,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return (StepOutcome::rejected(), None);
             }
         };
-        if !source_map_initialized
-            || super::loop_move::reconcile_cask_collision(self)
-                .await
-                .is_none()
-        {
-            #[cfg(test)]
-            eprintln!("M25 movement preflight rejected at {}", line!());
-            operator_event("event=step_rejected_source_map");
-            return (StepOutcome::rejected(), None);
-        }
-        if !self.refresh_pvp_locks(actor, session).await {
-            #[cfg(test)]
-            eprintln!("M25 movement preflight rejected at {}", line!());
-            operator_event("event=step_rejected_pvp_locks");
-            return (StepOutcome::rejected(), None);
-        }
-        self.refresh_cyclopedia_speed(actor, session).await;
-        let equipment = self.read_movement_equipment(actor, session).await;
         let optional_pvp = self.special_movement_policy(&permit, actor, session).await;
         // Checkout may wait for background durability work. Never wait under
         // the Channel runtime or spell-state guards; SQL work itself runs once.
@@ -172,6 +179,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .any(|player| player.actor == target))
                 || runtime.borrow_movement_position().read(target) != Ok(expected)
         }) || states.is_dead(actor)
+            || !states.current_cooldown_transport(actor, session, generation)
+            || position.is_none()
+            || runtime.read_actor_position(actor).ok() != position
             || expected.is_some_and(|expected| {
                 runtime.borrow_movement_position().read(actor) != Ok(expected)
             })

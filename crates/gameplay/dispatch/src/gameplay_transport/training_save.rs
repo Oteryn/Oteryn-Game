@@ -253,9 +253,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             retained
         };
-        // The Channel lock preserves this exact actor/training predecessor through
-        // one bounded semantic pass; all current DB fences are independently read.
-        // A retained checkpoint replays at the exact revision it was prepared for.
+        drop(states);
+        drop(runtime);
+        // The retained checkpoint and its durable fences identify the exact predecessor.
         let outcome = slot
             .commit_build(
                 self.root,
@@ -267,11 +267,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(retained.fence.expected_character_revision),
             )
             .await;
-        // The write is never part of the retry. Its readback may yield only
-        // after the runtime/state guards are gone; each read-only attempt
-        // revalidates the retained occurrence under newly acquired guards.
-        drop(states);
-        drop(runtime);
+        // Only the readback retries. Installation revalidates the exact occurrence.
         drop(slot);
         if matches!(outcome, Err(CharacterProgressionError::RespawnPending)) {
             return TrainingSave::FencedOut;

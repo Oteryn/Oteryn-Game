@@ -117,11 +117,14 @@ where
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
-    if forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none() {
+    if forge_world_open
+        && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
+            || ForgeWorldOpenRequest::decode(command.payload).is_none())
+    {
         // Ingress already handled retained and pending IDs. This refusal consumes the
         // first new ID on resume, so the Bank lookup must not move to its successor.
         session.reconcile_original_bank = false;
-        return reject_malformed_forge(stream, authority, session, command).await;
+        return refuse_forge_before_input(stream, authority, session, command).await;
     }
     let selected_hotkey = command.command_type
         == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
@@ -170,15 +173,9 @@ where
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
     .await?;
-    let forge_unavailable = forge_world_open
-        && !forge_world_open_selected(&session.admitted.continuity.selected_capabilities);
-    let mut input_permit = if forge_unavailable {
-        None
-    } else {
-        authority
-            .enter_input(session.admitted.game_session_id)
-            .await
-    };
+    let mut input_permit = authority
+        .enter_input(session.admitted.game_session_id)
+        .await;
     let guard_deferred =
         input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
@@ -535,7 +532,7 @@ where
     Ok(())
 }
 
-async fn reject_malformed_forge(
+async fn refuse_forge_before_input(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     authority: &impl FreshAdmissionAuthority,
     session: &mut ServeState,

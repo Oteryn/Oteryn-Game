@@ -1164,6 +1164,9 @@ impl ChannelActorCarrier {
         cell: LocalPosition,
         mut admits_occupant: impl FnMut(&Slot) -> bool,
     ) -> bool {
+        if self.house_exit_reserves(cell, None) {
+            return true;
+        }
         self.slots
             .iter()
             .filter(|slot| match slot {
