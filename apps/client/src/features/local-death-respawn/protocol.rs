@@ -75,10 +75,6 @@ impl DeathState {
         )
     }
 
-    pub(in crate::play) fn has_current_report(&self) -> bool {
-        self.current_protection().is_some() && self.report.is_some()
-    }
-
     pub(in crate::play) fn awaiting_acknowledgement(&self) -> bool {
         self.deaths > self.acknowledged
     }
@@ -264,10 +260,9 @@ impl Outbox {
         if accepted(result)
             && let Some(reply) = oteryn_client_ui::death_protection::decode(&result.payload)
         {
-            death.accept_protection(reply.0, None);
-            if death.report_selected && !death.dead && death.current_protection().is_some() {
-                death.refresh = true;
-            }
+            // A background protection refresh can return the same immutable receipt.
+            let report = death.report.filter(|_| reply.0 == death.protection);
+            death.accept_protection(reply.0, report);
         }
     }
     /// Discard pending world actions on death, even if respawn arrived before the next poll.
@@ -308,29 +303,32 @@ pub(in crate::play) fn receive_command(
             oteryn_client_ui::combat_occurrences::request_death_occurrence(),
         ));
     }
-    if mailbox.death.selected
-        && mailbox.death.refresh
-        && !mailbox.death.dead
-        && !mailbox.death.pending
-    {
-        mailbox.death.refresh = false;
-        mailbox.death.pending = true;
-        mailbox.death.query_death = mailbox.death.deaths;
-        // Seed the retained receipt before requesting report details on admission.
-        if mailbox.death.report_selected
-            && (mailbox.death.deaths > 0 || mailbox.death.protection.is_some())
-        {
+    let death = &mut mailbox.death;
+    if death.selected && !death.dead && !death.pending {
+        // Query after authoritative respawn, once for each observed death, even if
+        // the player already acknowledged it. The server returns its latest receipt.
+        if death.report_selected && death.query_death != death.deaths {
+            death.refresh = false;
+            death.pending = true;
+            death.query_death = death.deaths;
             return Ok(PlayCommand::Feature(
                 oteryn_client_ui::death_and_blessings::request_death_report(),
             ));
         }
-        return Ok(PlayCommand::Feature(
-            oteryn_client_runtime::raw_feature::FeatureCommand {
-                capability: 382,
-                kind: 664,
-                payload: Vec::new(),
-            },
-        ));
+        // Keep the admission baseline and legacy refreshes. While a report-capable
+        // death screen is open, only its own report may supply details.
+        if death.refresh && !(death.report_selected && death.awaiting_acknowledgement()) {
+            death.refresh = false;
+            death.pending = true;
+            death.query_death = death.deaths;
+            return Ok(PlayCommand::Feature(
+                oteryn_client_runtime::raw_feature::FeatureCommand {
+                    capability: 382,
+                    kind: 664,
+                    payload: Vec::new(),
+                },
+            ));
+        }
     }
     loop {
         let command = match commands.try_recv() {

@@ -14,24 +14,11 @@ impl PlayView {
             let progress = if self.death.respawned() {
                 tr!("You have returned to your temple. Press Enter to acknowledge and continue.")
             } else {
-                tr!("Waiting for the server to return you to your temple.")
+                tr!("You are dead. Waiting for automatic respawn at your temple.")
             };
-            let protection = self.death.current_protection().map_or_else(
-                || tr!("Protection details are unavailable for this death.").into(),
-                |receipt| self.death.receipt_notice(receipt),
-            );
-            Some(if self.death.has_current_report() {
-                lfmt!(
-                    "You are dead.\n{}\n{}\nExact skill and item losses are unavailable.",
-                    progress,
-                    protection
-                )
-            } else {
-                lfmt!(
-                    "You are dead.\n{}\n{}\nExact experience, skill and item losses are unavailable.",
-                    progress,
-                    protection
-                )
+            Some(match self.death.current_protection() {
+                Some(receipt) => format!("{progress}\n{}", self.death.receipt_notice(receipt)),
+                None => progress.into(),
             })
         } else {
             self.death
