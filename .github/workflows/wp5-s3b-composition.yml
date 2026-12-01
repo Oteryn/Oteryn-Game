@@ -60,12 +60,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Oteryn/Oteryn-Platform
-          ref: 90681496a9bfcb11bb735a629a16267b20abc528
+          ref: 823b967f1abe68b351a555f058a425da8198b7fc
           path: _platform
           persist-credentials: false
 
       - name: Verify exact Platform revision
-        run: test "$(git -C _platform rev-parse HEAD)" = 90681496a9bfcb11bb735a629a16267b20abc528
+        run: test "$(git -C _platform rev-parse HEAD)" = 823b967f1abe68b351a555f058a425da8198b7fc
 
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt

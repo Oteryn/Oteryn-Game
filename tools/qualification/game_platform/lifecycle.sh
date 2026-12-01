@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced only by node_boot's fixed-path lifecycle hook. No Platform boot copy.
 set +x
-readonly GAME_PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
+readonly GAME_PLATFORM_SHA=823b967f1abe68b351a555f058a425da8198b7fc
 GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
 game_platform_retain_test_logs() {
@@ -182,8 +182,9 @@ game_platform_native_check() {
   printf 'GAME_PLATFORM_EVIDENCE flow=native_entry step=%s result=PASS cause=none root=none\n' "$1"
 }
 game_platform_native_platform_sql() {
+  local database="$1"; shift
   timeout --kill-after=1s 5s docker exec -i "$GP_PG_CONTAINER" \
-    psql -X -v ON_ERROR_STOP=1 -qAt -U game_platform_admin -d "$1"
+    psql -X -v ON_ERROR_STOP=1 -qAt -U game_platform_admin -d "$database" "$@"
 }
 game_platform_native_entry() {
   local database character projected deadline code=0 observed
@@ -192,6 +193,10 @@ game_platform_native_entry() {
   local flow=game_platform_native_entry
   database="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")" \
     || game_platform_native_fail readiness platform_database_missing platform
+  observed="$(game_platform_native_platform_sql "$database" -v world="$WORLD_ID" -v channel="$CHANNEL_ID" \
+    < "$GAME_SOURCE/tools/qualification/game_platform/directory_seed.sql")" \
+    || game_platform_native_fail directory_seed channel_directory_seed_failed platform
+  game_platform_native_check directory_seed "$observed" 1 seeded_channel_missing platform
   python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
     "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "${INTENT_NAMES[2]}" \
     || game_platform_native_fail bootstrap intent_issue_failed platform

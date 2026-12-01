@@ -85,7 +85,7 @@ use std::{env, fs, io};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-const PLATFORM_SOURCE: &str = "90681496a9bfcb11bb735a629a16267b20abc528";
+const PLATFORM_SOURCE: &str = "823b967f1abe68b351a555f058a425da8198b7fc";
 /// Game-owned interpretation configured by the operator procedure; the Platform
 /// intents issued by `run.sh` request exactly these revisions.
 const INTERPRETATION: [&str; 4] = [

@@ -7,7 +7,7 @@ PLATFORM_SOURCE=/absolute/path/to/Oteryn-Platform bash tools/qualification/game_
 ```
 
 The clean Platform checkout must be exactly
-`90681496a9bfcb11bb735a629a16267b20abc528`. No main merge, PHP fallback,
+`823b967f1abe68b351a555f058a425da8198b7fc`. No main merge, PHP fallback,
 mock handler or tool installation is performed. Required tools remain Docker,
 Compose, OpenSSL, Python 3, Node 22+, psql, Cargo, timeout, setsid and sudo.
 The upstream harness requires its prepared Node pg dependency.
@@ -22,18 +22,18 @@ OAuth client, route/channel and trust seeds. Native TLS defaults to port 18100
 The private exec launcher supplies the explicit remembered-device flag,
 APP_ENV=testing, enabled OAuth allowlist and projection authority. Before serve,
 after real migrations, it invokes the real `seed signing-custody` CLI. Platform
-seed.rs:629-687 provisions an encrypted Active signing key/trust publication and
+`seed.rs` provisions an encrypted Active signing key/trust publication and
 a per-run 32-byte owner-only wrapping key. Files are in WORK/portal/secrets/admission-custody;
 the launcher verifies wrapping-key size 32 and mode 0600, exports
 PORTAL_NATIVE_ADMISSION_KEY_CUSTODY_FILE and
 PORTAL_NATIVE_ADMISSION_KEY_WRAPPING_KEY_FILE, and enables admission grants.
-Only serve loads the issuer (main.rs:109); worker/gateway do not read custody.
+Only serve loads the issuer (`game_login.rs:230`); worker/gateway do not read custody.
 Private seed output stays in WORK/custody-result.json and is never printed or
 copied into diagnostics. Existing WORK cleanup removes both files and output.
 
 Locator decision A: both GAME_AUTH_NATIVE_RECOVERY_LOCATOR_IDENTITIES and
 PORTAL_NATIVE_RECOVERY_LOCATOR_IDENTITIES remain unset. At this pin,
-gameauth/src/runtime.rs:725-748 enables the locator only with protocol-3 AND
+`gameauth/src/runtime.rs:769` enables the locator only with protocol-3 AND
 recovery flags, and reads each mapping only when present. Neither flag is enabled
 by this lane or upstream test.env. Missing mappings do not refuse boot;
 locator.rs:337-341 mounts a disabled protected route. None of browser identity,
@@ -116,16 +116,17 @@ an empty diff. On drift, the evidence attributes the assertion to
 `relogin/inventory-currency-drift` and prints the before and after entries.
 Later journeys can compare the same snapshots against an exact expected delta.
 
-The native stages emit `GAME_PLATFORM_EVIDENCE flow=native_entry step=…` with
-`result=PASS|FAIL cause=… root=…`. The existing pin lacks the public
-`GET /v1/client/directory` handler required before the native picker and ticket
-request. With this pin the native journey is expected to fail at entry after the
-browser callback if it reaches that boundary. The Platform route must serve
-`client-directory-v1` from real World and Channel membership before the lane
-can qualify UI-LOGIN. The lower-level admission proof still runs first.
+Before native entry, the lane adds display metadata to the exact World and
+Channel row produced by Platform's channel seed. The seed checks that it
+updated one row. Platform's migration owns the metadata constraints and
+directory epoch. The upstream `test.env` enables the directory with
+`PORTAL_GAME_TICKETS_ENABLED=true` and `OTERYN_ENV=testing`. Native entry sends
+its `game:ticket` bearer so the directory includes the owner's Characters.
+The native stages emit `GAME_PLATFORM_EVIDENCE flow=native_entry step=…`
+with `result=PASS|FAIL cause=… root=…`.
 
 Accept JSON/English remains explicit. Native routes are still mounted inside
-web/src/lib.rs:495-500 security_headers; surface.rs:244-268 renders 400 envelopes
+`web/src/lib.rs` security_headers; surface.rs:244-268 renders 400 envelopes
 and ratelimit.rs:356-389 renders API 503 envelopes. Thus DeviceRefusal retains the
 exact site-envelope parser (400 Invalid request; 503 Temporarily unavailable).
 These envelopes never grant device BLOCKED. PHP P already returns JsonResponse.
