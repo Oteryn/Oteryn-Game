@@ -305,9 +305,11 @@ pub(super) async fn wait_for_spawn(
             .filter(|entity| entity.kind == EntityKind::Creature)
             .filter_map(|entity| tile(entity.position).ok())
             .filter(|at| points.iter().any(|(point, _)| point == at))
-            .find_map(|point| route(world, at, |tile| approach(tile) && next_to(tile, point)));
+            .find_map(|point| {
+                hunt_approach_route(world, at, race, |tile| approach(tile) && next_to(tile, point))
+            });
         let alternate = visible.or_else(|| {
-            route(world, at, |tile| {
+            hunt_approach_route(world, at, race, |tile| {
                 approach(tile)
                     && points
                         .iter()
@@ -315,7 +317,7 @@ pub(super) async fn wait_for_spawn(
             })
         });
         if let Some(alternate) = alternate.filter(|path| !path.is_empty()) {
-            walk(client, world, &alternate).await?;
+            walk_town_actions(client, world, &alternate).await?;
             continue;
         }
         if retreat_at.is_some_and(|at| tokio::time::Instant::now() >= at) {
@@ -334,10 +336,10 @@ pub(super) async fn wait_for_spawn(
                     client.take_events();
                 }
                 let from = tile(client.world_spatial().actor_position)?;
-                let path = route(world, from, |at| approach(at) && next_to(at, point)).ok_or_else(
+                let path = hunt_approach_route(world, from, race, |at| approach(at) && next_to(at, point)).ok_or_else(
                     || format!("step=spawn-respawn race={race} return route missing"),
                 )?;
-                walk(client, world, &path).await?;
+                walk_town_actions(client, world, &path).await?;
             }
         }
         client.service_liveness(Duration::from_millis(100)).await?;

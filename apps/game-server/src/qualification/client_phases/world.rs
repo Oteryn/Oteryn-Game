@@ -3662,17 +3662,12 @@ fn npc_talk_route(
     // Prefer a tile that stays in range through the full wander radius.
     // The caller still observes the live NPC in range before talking.
     (TALK_RANGE_TILES.saturating_sub(wander_radius)..=TALK_RANGE_TILES).find_map(|range| {
-        town_action_route(
-            world,
-            from,
-            |at| {
-                placements.iter().any(|p| {
-                    p.floor == at.floor
-                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= range
-                })
-            },
-            false,
-        )
+        rat_followup_route(world, from, |at| {
+            placements.iter().any(|p| {
+                p.floor == at.floor
+                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= range
+            })
+        })
     })
 }
 
@@ -3685,7 +3680,16 @@ fn hunt_approach_route(
     if creature == "oteryn:creature.rat" {
         town_action_route(world, from, goal, true)
     } else {
-        route(world, from, goal).map(|path| path.into_iter().map(TownAction::Step).collect())
+        route(world, from, &goal)
+            .map(|path| path.into_iter().map(TownAction::Step).collect())
+            .or_else(|| {
+                // A previous rat hunt may have left the player beneath town.
+                if from.floor == TOWN.floor - 1 {
+                    rat_followup_route(world, from, goal)
+                } else {
+                    None
+                }
+            })
     }
 }
 
@@ -3901,7 +3905,11 @@ fn qualification_walker_town_bundle() -> TestResult {
     Ok(())
 }
 
-fn check_walker_town_bundle() -> TestResult {
+fn compiled_town_bundle() -> TestResult<(
+    BundleWorld,
+    oteryn_world_bundle::bundle::Visited,
+    BTreeMap<TilePos, u8>,
+)> {
     use oteryn_world_bundle_compiler::{bundle::BuildClass, compile, source};
 
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -3946,6 +3954,77 @@ fn check_walker_town_bundle() -> TestResult {
         ChannelId::decode(&v7(1, 3))?,
     )?
     .bundle;
+    Ok((world, manifest, ovens))
+}
+
+#[test]
+fn qualification_c17b_full_sewer_routes() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| check_c17b_full_sewer_routes().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "C17b.full sewer route check panicked")??;
+    Ok(())
+}
+
+fn check_c17b_full_sewer_routes() -> TestResult {
+    use crate::map::floor::Ground;
+
+    let (world, manifest, _) = compiled_town_bundle()?;
+    let rats = full_row_p05::spawn_points(&manifest.spawns, "oteryn:creature.rat");
+    let land = |start, actions: &[TownAction]| {
+        actions.iter().try_fold(start, |at, action| {
+            let next = match *action {
+                TownAction::Step(direction) => destination(&world, at, direction)?,
+                TownAction::OpenDoor { key, .. } => crate::map::view::placement_of(key)?.0,
+                TownAction::ChangeFloor { landing, .. } => landing,
+            };
+            let ground = world.qualification_step_ground(next);
+            (ground == Ground::Walkable
+                || matches!(*action, TownAction::OpenDoor { .. })
+                    && world.qualification_door_to_open(next).is_some())
+            .then_some(next)
+        })
+    };
+    let hunt = hunt_approach_route(&world, TOWN, "oteryn:creature.rat", |at| {
+        at.floor == TOWN.floor - 1
+            && rats
+                .iter()
+                .any(|&(rat, _)| full_row_w01b::distance(at, rat) == 1)
+            && world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|cell| !cell.protection_zone())
+    })
+    .ok_or("C17b.full has no route to a sewer rat")?;
+    let caster = land(TOWN, &hunt).ok_or("C17b.full caster route crosses a wall")?;
+    let (step, meet) = full_row_c17b::observer_route(&world, TOWN, caster, |_| true)
+        .ok_or("C17b.full observer cannot reach the caster in the sewer")?;
+    let caster = match step {
+        Some(step) => destination(&world, caster, step).ok_or("caster cannot clear the grate")?,
+        None => caster,
+    };
+    assert!(meet.iter().any(|action| matches!(
+        action,
+        TownAction::ChangeFloor { landing, .. } if landing.floor == caster.floor
+    )));
+    let observer = land(TOWN, &meet).ok_or("C17b.full observer route crosses a wall")?;
+    assert_eq!(full_row_w01b::distance(observer, caster), 1);
+
+    for (role, start) in [("caster", caster), ("observer", observer)] {
+        let home = full_row_c17b::cleanup_route(&world, start)
+            .ok_or_else(|| format!("C17b.full {role} cannot return from the sewer"))?;
+        assert!(home.iter().any(|action| matches!(
+            action,
+            TownAction::ChangeFloor { landing, .. } if landing.floor == TOWN.floor
+        )));
+        assert_eq!(land(start, &home), Some(TOWN), "C17b.full {role} cleanup");
+    }
+    Ok(())
+}
+
+fn check_walker_town_bundle() -> TestResult {
+    let (world, manifest, ovens) = compiled_town_bundle()?;
     let rats = full_row_p05::spawn_points(&manifest.spawns, "oteryn:creature.rat");
     let hunt = hunt_approach_route(&world, TOWN, "oteryn:creature.rat", |at| {
         world
