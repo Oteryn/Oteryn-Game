@@ -140,23 +140,25 @@ impl WheelPanel {
     }
     pub fn load_named_build(&mut self, code: &str) -> Result<(), &'static str> {
         let (points, mut slots) = named_parts(code)?;
-        if let Some(saved) = &mut slots {
-            if self.atelier_v2 && self.vessel_slot_count() == 8 && saved.len() == 12 {
-                let board = self
-                    .vessel_board
-                    .as_ref()
-                    .ok_or("Refresh the Gem Vessels first")?;
-                let mut migrated = vec![None; 8];
-                for (old, id) in saved.iter().enumerate() {
-                    let Some(id) = id else { continue };
-                    if let Some(slot) = board.slots.iter().enumerate().position(|(idx, vessel)| {
-                        usize::from(vessel.quality) == old % 3 && migrated[idx].is_none()
-                    }) {
-                        migrated[slot] = Some(*id);
-                    }
+        if let Some(saved) = &mut slots
+            && self.atelier_v2
+            && self.vessel_slot_count() == 8
+            && saved.len() == 12
+        {
+            let board = self
+                .vessel_board
+                .as_ref()
+                .ok_or("Refresh the Gem Vessels first")?;
+            let mut migrated = vec![None; 8];
+            for (old, id) in saved.iter().enumerate() {
+                let Some(id) = id else { continue };
+                if let Some(slot) = board.slots.iter().enumerate().position(|(idx, vessel)| {
+                    usize::from(vessel.quality) == old % 3 && migrated[idx].is_none()
+                }) {
+                    migrated[slot] = Some(*id);
                 }
-                *saved = migrated;
             }
+            *saved = migrated;
         }
         if let Some(slots) = &slots {
             if slots.len() != usize::from(self.vessel_slot_count()) {

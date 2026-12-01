@@ -94,6 +94,7 @@ returns its recorded result.
 
 The gem rows carry no domain field. Slot qualities follow one fixed table in
 `crates/gameplay/progression/src/atelier/vessels.rs` (lesser, regular, greater, lesser, greater, regular, greater, greater).
+Each fully allocated Gem Vessel node unlocks the next slot, regardless of its domain.
 Capability 483 preserves its twelve-row envelope. Its final four rows are locked and empty; updated clients show the first eight. Quotes are present on a query only, as in v1.
 
 Summed gem resistance against one element is capped at 30% (test server reply "Resistances
@@ -107,7 +108,7 @@ socketed gem keeps its socket and takes the first free slot of its quality, in l
 order. Wheel receipts keep their four-cell history and record new changes in
 `gem_vessels_before` and `gem_vessels_after`.
 
-Migration 3442 maps the historical twelve-slot board to the first free slot of each gem quality
+Migration 3536 maps the historical twelve-slot board to the first free slot of each gem quality
 in old slot order. Excess gems remain in the Atelier inventory. Their IDs, modifiers and grades
 are preserved. Historical receipts keep their original four- or twelve-slot vectors; the first
 new receipt compares against the migrated view of the previous vector. Named twelve-slot

@@ -609,7 +609,7 @@ async fn migration_reapplication(h: &Harness) -> TestResult {
     // Gem Vessel slots replace the domain vessel guard that reapplying 0314 restored.
     sqlx::raw_sql(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../apps/game-server/migrations/3442_winter_gem_vessels.sql"
+        "/../../../apps/game-server/migrations/3536_winter_gem_vessels.sql"
     )))
     .execute(&mut *tx)
     .await?;
