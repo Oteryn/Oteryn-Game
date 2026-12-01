@@ -541,9 +541,13 @@ fn jaul_credits_seventeenth_damager_beyond_reward_cap() -> Result<(), &'static s
         CharacterId, CharacterLease, CommandId, CommandRef, MovementLocalPosition, NodeId,
         OwnerDamageCommand,
     };
+    use oteryn_gameplay_content::content::creature_policy::{
+        CompiledCreaturePolicies, CompiledCreaturePolicy, CreatureFlags,
+    };
     use oteryn_gameplay_entities::carrier::{ActorState, LocalPosition};
 
     const CREATURE: &str = "oteryn:creature.jaul";
+    const HEALTH: i64 = 18;
     const TRANSITION: &str = "oteryn:quest-transition/liquid-black/jaul-death";
     let world = WorldId::decode(&id(90)).expect("world");
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -561,12 +565,48 @@ fn jaul_credits_seventeenth_damager_beyond_reward_cap() -> Result<(), &'static s
     runtime
         .use_classic_creature_deaths()
         .expect("classic deaths");
+    let policies = CompiledCreaturePolicies::from_active_artifact(
+        runtime.content_pin().server_artifact_digest(),
+        vec![CompiledCreaturePolicy {
+            definition_key: CREATURE.into(),
+            definition_revision: "fixture:1".into(),
+            display_name: "Jaul".into(),
+            maximum_health: HEALTH,
+            forge_difficulty: None,
+            base_speed: 100,
+            outfit_look_type: 1,
+            object_look_type: None,
+            summonable: false,
+            convinceable: false,
+            mana_cost: None,
+            is_familiar: false,
+            condition_immunities: vec![],
+            defense: Some(0),
+            armor: Some(0),
+            mitigation: None,
+            resistances: vec![],
+            damage_immunities: vec![],
+            healing_from_damage: vec![],
+            preferred_distance: Some(1),
+            reward_boss: Some(false),
+            blocked_by_nearby_players: false,
+            flags: CreatureFlags {
+                attackable: true,
+                illusionable: false,
+                health_hidden: false,
+            },
+        }],
+    )
+    .expect("fixture policy");
+    runtime
+        .install_companion_policies(policies)
+        .expect("pinned policies");
     let target = ExactActorRef(
         runtime
             .admit_encounter_fixture_actor(
                 ActorState(0),
                 CREATURE,
-                18,
+                HEALTH,
                 Some(LocalPosition {
                     x: 100,
                     y: 100,
@@ -575,6 +615,9 @@ fn jaul_credits_seventeenth_damager_beyond_reward_cap() -> Result<(), &'static s
             )
             .expect("Jaul"),
     );
+    runtime
+        .install_creature_policy(target, CREATURE)
+        .expect("Jaul policy");
     let queue = KillSettlementQueue::default();
     let mut attackers = Vec::new();
     for seed in 1..=17 {
