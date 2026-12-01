@@ -6,9 +6,9 @@ The 261 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 49 selected journeys, 36
+Server evidence covers 51 selected journeys, 36
 slices and 2 quests assigned to other lanes.
-The remaining 265 definitions have no mapped journey.
+The remaining 263 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -227,7 +227,7 @@ the indexed Quest definitions.
 | `oteryn:quest.mad_mage_room_quest` | Mad Mage Room Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.makeshift_warrior_outfits_quest` | Makeshift Warrior Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.marlin_trophy_quest` | Marlin Trophy Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
-| `oteryn:quest.medusa_shield_quest` | Medusa Shield Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.medusa_shield_quest` | Medusa Shield Quest | Journey | [`medusa_shield_journey::medusa_shield_from_drefia_guardians_through_the_full_cache`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/medusa_shield_journey.rs) | Two Vampire deaths, Demon Skeleton death, expertise door and complete shield cache. Transfers between guardian floors use fixture relocation. |
 | `oteryn:quest.minotaur_hell_quest` | Minotaur Hell Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.minotaur_leather_quest` | Minotaur Leather Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
 | `oteryn:quest.mintwallin_cyclops_quest` | Mintwallin Cyclops Quest | Unmapped |  | No catalogued journey from reward access to the chosen claim. |
@@ -363,7 +363,7 @@ the indexed Quest definitions.
 | `oteryn:quest.twenty_miles_beneath_the_sea_quest` | Twenty Miles Beneath the Sea Quest | Journey | [`qc_twenty_miles::qc_twenty_miles_live_chain`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/qc_twenty_miles.rs) | Native main chain through completed durable state. |
 | `oteryn:quest.unnatural_selection_quest` | Unnatural Selection Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.vampire_hunter_quest` | Vampire Hunter Quest | Slice | [`source_quest_parity::vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/source_quest_parity.rs) | Storkus gate and ranks. Separate death test checks one boss token. |
-| `oteryn:quest.vampire_shield_quest` | Vampire Shield Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
+| `oteryn:quest.vampire_shield_quest` | Vampire Shield Quest | Journey | [`vampire_shield_journey::vampire_shield_from_hero_cave_through_all_three_rewards`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/vampire_shield_journey.rs) | Two Hero deaths, an expertise door and all three source rewards. Transfers between guardian floors use fixture relocation. |
 | `oteryn:quest.warmaster_outfits_quest` | Warmaster Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.waterfall_quest` | Waterfall Quest | Journey | [`waterfall_journey::waterfall_from_cliff_through_pirate_chest_and_exit`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/waterfall_journey.rs) | Cliff jump, splash, cave entry, pirate chest contents and exit. Transfer to the lower water uses fixture relocation. |
 | `oteryn:quest.wayfarer_outfits_quest` | Wayfarer Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
