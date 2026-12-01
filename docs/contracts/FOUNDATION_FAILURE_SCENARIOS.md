@@ -41,5 +41,9 @@ Each foundation contract must mark every applicable scenario as `PASS`, `NOT_APP
 | `FS-ANALYTICS-PRIVACY-POLICY` | Event/dataset lacks an accepted purpose, privacy class, retention or access policy | Production collection/projection fails closed for that class with no unclassified player-linked data. |
 | `FS-DETECTOR-FALSE-POSITIVE` | Analytics detector raises an incorrect security anomaly | No automatic sanction or mutation occurs; evidence, detector version, human review and disposition remain auditable. |
 | `FS-INVESTIGATION-MUTATION-ATTEMPT` | Investigation or AI component attempts a runtime/database mutation | Least-privilege credentials make the mutation impossible and the attempt is audited. |
+| `FS-VALUE-RELOG-RESTORE` | A durable conversion completes before fresh admission or reconnect | The input stays consumed and the committed credit appears exactly once after authoritative reload. |
+| `FS-VALUE-OPENING-REPLAY` | Backfill resumes after interruption or races a writer | Each opening is counted once and a previously consumed grant remains consumed. |
+| `FS-VALUE-COMMAND-DISABLED` | An operator disables a value command while executions and settlement recovery are in flight | Fresh effects stop at the committed disable boundary and admitted settlement remains recoverable. |
+| `FS-VALUE-REVERSAL-CONFLICT` | An intervening value mutation conflicts with an approved reversal | Conflicting compensation aborts in full. Committed compensation remains idempotent. |
 
 New scenarios receive stable IDs and are added here rather than being named differently by each package.
