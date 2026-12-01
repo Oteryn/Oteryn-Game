@@ -63,6 +63,13 @@ fn quick_loot_postgres_excludes_suspended_featherweight() -> TestResult {
     })
 }
 
+#[test]
+fn quick_loot_postgres_excludes_featherweight_after_waiting_for_capacity() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-featherweight-cutoff", || {
+        scenario_with_loot(LootScenario::FeatherweightCutoff)
+    })
+}
+
 #[derive(Clone, Copy)]
 enum LootScenario {
     Ordinary,
@@ -70,13 +77,15 @@ enum LootScenario {
     Nested,
     NestedDecay,
     Featherweight,
+    FeatherweightCutoff,
 }
 
 fn scenario_with_loot(scenario: LootScenario) -> TestResult {
     let pouch = matches!(scenario, LootScenario::Pouch);
     let nested = matches!(scenario, LootScenario::Nested | LootScenario::NestedDecay);
     let decay = matches!(scenario, LootScenario::NestedDecay);
-    let featherweight = matches!(scenario, LootScenario::Featherweight);
+    let cutoff = matches!(scenario, LootScenario::FeatherweightCutoff);
+    let featherweight = cutoff || matches!(scenario, LootScenario::Featherweight);
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "quick_loot", true, false).await?;
         prepare_current_session(&harness).await?;
@@ -391,8 +400,15 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             "pinned move content"
         );
         if featherweight {
-            quick_loot_suspended_featherweight(&mut owner, admitted, &harness.pool, corpse_id, &items)
-                .await?;
+            quick_loot_suspended_featherweight(
+                &mut owner,
+                admitted,
+                &harness.pool,
+                corpse_id,
+                &items,
+                cutoff,
+            )
+            .await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1055,6 +1071,7 @@ async fn quick_loot_suspended_featherweight(
     pool: &sqlx::PgPool,
     corpse: [u8; 16],
     items: &[[u8; 16]],
+    cutoff: bool,
 ) -> TestResult {
     let native = owner
         .active_generation
@@ -1131,6 +1148,12 @@ async fn quick_loot_suspended_featherweight(
         .await
         .map_err(debug)?
         .ok_or("current fence")?;
+    if cutoff {
+        owner.states.test_owner_time.store(
+            owner.owner_now().get() + 1,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
     {
         let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
         assert!(
@@ -1138,6 +1161,70 @@ async fn quick_loot_suspended_featherweight(
                 .checkpoint_imbuement_equipment(actor, session, fence)
                 .await
         );
+    }
+    if cutoff {
+        use crate::durability::item_loop_move::QuickLootInput;
+        use oteryn_gameplay_items::imbuement::IMBUEMENT_CHECKPOINT_INTERVAL_MS;
+        use std::sync::atomic::Ordering::Relaxed;
+        use std::time::Duration;
+
+        let time = &owner.states.test_owner_time;
+        time.fetch_add(IMBUEMENT_CHECKPOINT_INTERVAL_MS * 1_000 - 1, Relaxed);
+        let mut lock = pool.begin().await?;
+        sqlx::query("LOCK TABLE game_item_imbuements IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *lock)
+            .await?;
+        let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *lock)
+            .await?;
+        let release_at_cutoff = async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                      WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(blocker)
+                .fetch_one(pool)
+                .await?;
+                if waiting {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            time.fetch_add(1, Relaxed);
+            lock.rollback().await
+        };
+        let loot = owner.execute_quick_loot(
+            admitted,
+            UseCommand {
+                game_session_id: session,
+                command_id: admitted.continuity.next_command_id,
+                item_fence: admitted.item_fence,
+            },
+            QuickLootInput::Legacy(QuickLootRequest {
+                corpse: Some(corpse),
+                ..request(QuickLootAction::Click)
+            }),
+        );
+        let (loot, released) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(loot, release_at_cutoff)
+        })
+        .await?;
+        released?;
+        let (status, result) = loot.ok_or("Quick Loot returned no result")?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(
+            decode_quick_loot_result(&result).map_err(debug)?.items,
+            items
+                .iter()
+                .map(|&item| QuickLootItemResult {
+                    item,
+                    accepted: false
+                })
+                .collect::<Vec<_>>(),
+            "the durable positive remainder cannot let the overweight entries through",
+        );
+        return Ok(());
     }
     sqlx::raw_sql("CREATE FUNCTION quick_loot_checkpoint_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'checkpoint failure'; END $$;
         CREATE CONSTRAINT TRIGGER quick_loot_checkpoint_failure AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION quick_loot_checkpoint_failure();")

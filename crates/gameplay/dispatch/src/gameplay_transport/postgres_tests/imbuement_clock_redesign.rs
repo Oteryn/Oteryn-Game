@@ -12,6 +12,11 @@ fn committed_imbuement_expiry_removes_protection_when_refresh_times_out_dispatch
     run(Case::ExpiryRefreshTimeout)
 }
 
+#[test]
+fn unequip_worn_read_timeout_commits_debit_and_allows_release() -> TestResult {
+    run(Case::UnequipReadTimeout)
+}
+
 fn run(case: Case) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());

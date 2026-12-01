@@ -277,7 +277,7 @@ impl ItemWeightLookup for NativeItemWeights<'_> {
 pub(super) struct NativeInboxItemWeights<'a> {
     native: &'a NativeGameplayState,
     premium: Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
-    suspended_imbuements: Vec<String>,
+    imbuements: super::imbuement_clock::ImbuementCapacity,
 }
 
 impl<'a> NativeInboxItemWeights<'a> {
@@ -288,10 +288,7 @@ impl<'a> NativeInboxItemWeights<'a> {
         Self {
             native,
             premium: owner.premium_coordinator,
-            suspended_imbuements: owner
-                .states
-                .timed_items
-                .suspended_imbuements(owner.owner_now().get()),
+            imbuements: owner.imbuement_capacity(None),
         }
     }
 }
@@ -311,7 +308,7 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     }
 
     fn imbuement_suspended(&self, occurrence: &str) -> bool {
-        self.suspended_imbuements.iter().any(|id| id == occurrence)
+        self.imbuements.is_suspended(occurrence)
     }
 
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {

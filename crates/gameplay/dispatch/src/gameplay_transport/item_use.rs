@@ -715,7 +715,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     },
                     request,
                     native,
-                    &super::item_ref_admission::NativeItemWeights(native),
+                    &super::item_ref_admission::NativeItemWeights(native)
+                        .with_suspended_imbuements(self, None),
                     false,
                 )
                 .await

@@ -26,7 +26,7 @@ use std::{
 
 #[derive(Default)]
 pub(super) struct TimedRuntime {
-    imbuements: std::sync::Mutex<HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
+    imbuements: super::imbuement_clock::ImbuementClocks,
     imbuement_revision: std::sync::atomic::AtomicU64,
     pub(super) magic_converters: tokio::sync::Mutex<HashMap<GameSessionId, MagicConverterClock>>,
     pub(super) sessions: tokio::sync::Mutex<HashMap<GameSessionId, SessionClock>>,
@@ -136,24 +136,13 @@ impl TimedRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    pub(super) fn try_imbuement_clocks(
-        &self,
-    ) -> Option<
-        std::sync::MutexGuard<'_, HashMap<GameSessionId, super::imbuement_clock::ImbuementClock>>,
-    > {
-        self.imbuements.try_lock().ok()
+    pub(super) fn imbuement_clock_handle(&self) -> super::imbuement_clock::ImbuementClocks {
+        self.imbuements.clone()
     }
 
     #[cfg(test)]
     pub(super) fn imbuement_clocks_available(&self) -> bool {
         self.imbuements.try_lock().is_ok()
-    }
-
-    pub(super) fn suspended_imbuements(&self, now: u64) -> Vec<String> {
-        self.imbuement_clocks()
-            .values()
-            .flat_map(|clock| clock.suspended_occurrences(now))
-            .collect()
     }
 
     pub(super) fn next_imbuement_revision(&self) -> u64 {

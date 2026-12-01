@@ -145,6 +145,7 @@ pub(in super::super) enum Case {
     WornRead,
     BlockedCheckpoint,
     ExpiryRefreshTimeout,
+    UnequipReadTimeout,
     DeathProtection,
 }
 
@@ -409,6 +410,61 @@ pub(super) async fn exercise(
             assert!(!settled, "post-delete refresh failed");
             assert_eq!(budget(h, 71).await?, None, "expiry committed");
             assert_eq!(protection(owner, admitted, actor, Kind::Earth).await?, None);
+            return Ok(());
+        }
+        Case::UnequipReadTimeout => {
+            use crate::gameplay_transport::equipment_move::BEFORE_EQUIPMENT_CUSTODY;
+            use crate::gameplay_transport::imbuement_clock::FAIL_NEXT_WORN_IMBUEMENT_READ;
+            use std::cell::Cell;
+            use std::sync::{Arc, atomic::Ordering::Relaxed};
+            use tokio::sync::Notify;
+
+            let time = &owner.states.test_owner_time;
+            time.store(owner.owner_now().get() + 1, Relaxed);
+            enter_combat(owner, admitted, actor).await;
+            let ready = Arc::new(Notify::new());
+            let resume = Arc::new(Notify::new());
+            let advance = async {
+                ready.notified().await;
+                // The forced pre-move checkpoint has finished. This debt
+                // must be part of the custody commit itself.
+                time.fetch_add(200_000, Relaxed);
+                FAIL_NEXT_WORN_IMBUEMENT_READ.with(|fail| fail.set(true));
+                resume.notify_one();
+            };
+            FAIL_NEXT_WORN_IMBUEMENT_READ
+                .scope(
+                    Cell::new(false),
+                    BEFORE_EQUIPMENT_CUSTODY.scope((ready.clone(), resume.clone()), async {
+                        tokio::time::timeout(Duration::from_secs(10), async {
+                            let (result, ()) =
+                                tokio::join!(equip(owner, admitted, actor, 101, false), advance);
+                            result
+                        })
+                        .await?
+                    }),
+                )
+                .await?;
+            assert_eq!(
+                budget(h, 71).await?,
+                Some(800),
+                "custody committed the last combat debit"
+            );
+            assert_eq!(protection(owner, admitted, actor, Kind::Earth).await?, None);
+            assert!(
+                owner
+                    .states
+                    .timed_items
+                    .imbuement_clocks()
+                    .get(&admitted.game_session_id)
+                    .is_some_and(|clock| clock.pending.is_none())
+            );
+            equip(owner, admitted, actor, 102, true).await?;
+            assert!(
+                owner
+                    .stop_timed_actor(actor, admitted.game_session_id)
+                    .await
+            );
             return Ok(());
         }
         Case::Replay => {}

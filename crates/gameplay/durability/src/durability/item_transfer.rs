@@ -129,7 +129,8 @@ pub trait ItemWeightLookup: Send + Sync {
     fn wheel_premium_current(&self, _account: [u8; 16]) -> bool {
         false
     }
-    /// Whether the runtime still has an unresolved checkpoint for this application.
+    /// Whether the runtime currently excludes this exact Featherweight occurrence.
+    /// Evaluate the live gate after the fenced SQL read of its durable budget.
     fn imbuement_suspended(&self, _occurrence: &str) -> bool {
         false
     }

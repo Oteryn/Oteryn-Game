@@ -1453,17 +1453,13 @@ async fn move_loop_item_attempt(
             let Some(_permit) = admission.spell_lane.try_acquire_unparked() else {
                 return Err(DurabilityError::RootUnavailable);
             };
-            let (Ok(runtime), Ok(states), Some(imbuements)) = (
+            let (Ok(runtime), Ok(states)) = (
                 admission.runtime.try_lock(),
                 admission.states.spell_states.try_lock(),
-                admission.states.timed_items.try_imbuement_clocks(),
             ) else {
                 return Err(DurabilityError::RootUnavailable);
             };
-            let clock = imbuements.get(&fence.game_session_id);
-            if admission.source_boss_publishing(fence.game_session_id)
-                || !weights.matches_suspended_imbuements(clock, admission.owner_now().get())
-            {
+            if admission.source_boss_publishing(fence.game_session_id) {
                 return Err(DurabilityError::RootUnavailable);
             }
             Ok(item_move_current(

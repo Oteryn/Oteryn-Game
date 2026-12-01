@@ -2,11 +2,14 @@
 //! checkpoints and release; no client command or capability advances these clocks.
 use super::ComposedFreshAdmission;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
-use crate::durability::imbuement::{EquippedImbuement, ImbuementCheckpoint, ImbuementElapsed};
+use crate::durability::imbuement::{
+    EquippedImbuement, ImbuementCheckpoint, ImbuementCheckpointOutcome, ImbuementElapsed,
+};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use sha2::{Digest, Sha256};
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use oteryn_gameplay_items::imbuement::{IMBUEMENT_CHECKPOINT_INTERVAL_MS, consumes_elapsed};
@@ -115,6 +118,44 @@ impl WornOccurrence {
         let remaining = u64::from(self.row.remaining_ms) * 1_000;
         remaining.min(CHECKPOINT_US).saturating_sub(self.used_us)
     }
+    fn debit(&self) -> Option<ImbuementElapsed> {
+        let before_ms = self.row.remaining_ms;
+        let elapsed_ms = u32::try_from(self.used_us / 1_000).ok()?;
+        (elapsed_ms != 0 || before_ms == 0).then(|| ImbuementElapsed {
+            item: uuid(&self.row.item),
+            occurrence: self.id.clone(),
+            before_ms,
+            after_ms: before_ms.saturating_sub(elapsed_ms),
+        })
+    }
+}
+
+pub(super) type ImbuementClocks = Arc<Mutex<HashMap<GameSessionId, ImbuementClock>>>;
+
+/// Capacity checks run after SQL has locked the recipient and read the durable
+/// Featherweight occurrence. Resolve its current gate at that point.
+pub(super) struct ImbuementCapacity {
+    clocks: ImbuementClocks,
+    session: Option<GameSessionId>,
+    now: Box<dyn Fn() -> u64 + Send + Sync>,
+}
+
+impl ImbuementCapacity {
+    pub(super) fn is_suspended(&self, occurrence: &str) -> bool {
+        let clocks = self
+            .clocks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = (self.now)();
+        if let Some(session) = self.session {
+            return clocks
+                .get(&session)
+                .is_some_and(|clock| clock.is_suspended(now, occurrence));
+        }
+        clocks
+            .values()
+            .any(|clock| clock.is_suspended(now, occurrence))
+    }
 }
 
 pub(super) struct ImbuementClock {
@@ -123,6 +164,7 @@ pub(super) struct ImbuementClock {
     fight_us: u64,
     worn: Vec<WornOccurrence>,
     worn_known: bool,
+    current_worn_read: bool,
     pub(super) refresh_equipment: bool,
     pub(super) pending: Option<ImbuementCheckpoint>,
     write_failed: bool,
@@ -150,6 +192,7 @@ impl ImbuementClock {
             fight_us: 0,
             worn: Vec::new(),
             worn_known: false,
+            current_worn_read: false,
             refresh_equipment: false,
             pending: None,
             write_failed: false,
@@ -169,19 +212,20 @@ impl ImbuementClock {
             .map(|change| change.occurrence.as_str())
     }
 
-    pub(super) fn suspended_occurrences(&self, now: u64) -> Vec<String> {
+    fn is_suspended(&self, now: u64, occurrence: &str) -> bool {
+        if self
+            .suspended_request_occurrences()
+            .any(|id| id == occurrence)
+        {
+            return true;
+        }
+        let Some(worn) = self.worn.iter().find(|entry| entry.id == occurrence) else {
+            return false;
+        };
         let state = self.live.state();
-        let fight = state.fight.through(now);
-        self.suspended_request_occurrences()
-            .map(str::to_owned)
-            .chain(
-                state
-                    .availability
-                    .iter()
-                    .filter(|entry| entry.until.is_some() && !entry.active(now, fight))
-                    .map(|entry| uuid(&entry.occurrence)),
-            )
-            .collect()
+        state.availability.iter().any(|entry| {
+            entry.occurrence == worn.row.occurrence && !entry.active(now, state.fight.through(now))
+        })
     }
 
     pub(super) fn retain_available_imbuements(&self, now: u64, worn: &mut Vec<EquippedImbuement>) {
@@ -268,6 +312,7 @@ impl ImbuementClock {
 
     pub(super) fn observe(&mut self, now: u64, observed: Option<Vec<EquippedImbuement>>) {
         self.settle(now);
+        self.current_worn_read = observed.is_some();
         let Some(observed) = observed else {
             return;
         };
@@ -354,6 +399,34 @@ impl ImbuementClock {
         self.publish_availability();
     }
 
+    fn discard_stale_receipt(&mut self, now: u64, worn: Vec<EquippedImbuement>) {
+        // The fenced write proved the receipt absent and its inputs stale.
+        // Keep unpaid use for surviving occurrences, including ones in the batch.
+        self.settle(now);
+        self.pending = None;
+        self.write_failed = false;
+        self.observe(now, Some(worn));
+    }
+
+    fn move_debits(&mut self, now: u64, removed: &[[u8; 16]]) -> Vec<ImbuementElapsed> {
+        self.settle(now);
+        self.worn
+            .iter()
+            .filter(|entry| removed.contains(&entry.row.item))
+            .filter_map(WornOccurrence::debit)
+            .collect()
+    }
+
+    fn retire_moved_worn(&mut self, removed: &[[u8; 16]]) {
+        self.worn.retain(|entry| {
+            let retained = !removed.contains(&entry.row.item);
+            self.refresh_equipment |= !retained && entry.row.category != 8;
+            retained
+        });
+        self.current_worn_read = false;
+        self.publish_availability();
+    }
+
     fn stage_checkpoint(
         &mut self,
         session: GameSessionId,
@@ -366,19 +439,15 @@ impl ImbuementClock {
             self.fail_write(now);
             return Ok(self.pending.clone());
         }
+        // A retained projection can accrue debt, but only a successful worn
+        // read can stage a new durable request.
+        if !self.current_worn_read {
+            return Ok(None);
+        }
         let changes = self
             .worn
             .iter()
-            .filter_map(|entry| {
-                let before_ms = entry.row.remaining_ms;
-                let elapsed_ms = u32::try_from(entry.used_us / 1_000).ok()?;
-                (elapsed_ms != 0 || before_ms == 0).then(|| ImbuementElapsed {
-                    item: uuid(&entry.row.item),
-                    occurrence: entry.id.clone(),
-                    before_ms,
-                    after_ms: before_ms.saturating_sub(elapsed_ms),
-                })
-            })
+            .filter_map(WornOccurrence::debit)
             .collect::<Vec<_>>();
         if changes.is_empty() {
             return Ok(None);
@@ -642,7 +711,119 @@ fn worn_read_timeout_keeps_last_known_imbuements() {
     assert_eq!(clock.fallback_worn(), Some(Vec::new()));
 }
 
+#[cfg(test)]
+#[test]
+fn worn_read_outage_replays_only_the_existing_imbuement_receipt() -> Result<(), &'static str> {
+    let (mut clock, worn) = pending_featherweight_and_snake_skin();
+    let session = session_for_clock_test()?;
+    clock.live.transition(0, FightSource::Pve, CHECKPOINT_US);
+    clock.observe(200_000, None);
+    let initial = clock.pending.clone().ok_or("original receipt")?;
+    let retry = clock
+        .stage_checkpoint(session, 1, 1, 200_000)
+        .map_err(|()| "retry")?
+        .ok_or("retry without a worn read")?;
+    assert_eq!(retry.transaction_id, initial.transaction_id);
+    clock.confirm(200_000, &retry);
+    assert!(
+        clock
+            .stage_checkpoint(session, 1, 1, 200_000)
+            .map_err(|()| "checkpoint")?
+            .is_none(),
+        "a stale worn snapshot cannot authorize fresh debt during an outage"
+    );
+
+    clock.observe(200_000, Some(vec![worn[1].clone()]));
+    let next = clock
+        .stage_checkpoint(session, 1, 1, 200_000)
+        .map_err(|()| "checkpoint")?
+        .ok_or("fresh custody authorizes the preserved combat debt")?;
+    assert_eq!(next.changes.len(), 1);
+    assert_eq!(next.changes[0].after_ms, 119_800);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn capacity_entry_excludes_featherweight_that_expired_while_waiting() -> Result<(), &'static str> {
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    let (mut clock, worn) = pending_featherweight_and_snake_skin();
+    clock.pending = None;
+    clock.write_failed = false;
+    clock.observe(0, Some(worn));
+    let time = Arc::new(AtomicU64::new(CHECKPOINT_US - 1));
+    let session = session_for_clock_test()?;
+    let clocks = Arc::new(Mutex::new(HashMap::from([(session, clock)])));
+    let for_pickup = ImbuementCapacity {
+        clocks: clocks.clone(),
+        session: Some(session),
+        now: Box::new({
+            let time = time.clone();
+            move || time.load(Relaxed)
+        }),
+    };
+    let for_any_recipient = ImbuementCapacity {
+        clocks,
+        session: None,
+        now: Box::new({
+            let time = time.clone();
+            move || time.load(Relaxed)
+        }),
+    };
+    let occurrence = uuid(&[2; 16]);
+    assert!(!for_pickup.is_suspended(&occurrence));
+    assert!(!for_any_recipient.is_suspended(&occurrence));
+    time.store(CHECKPOINT_US, Relaxed);
+    assert!(
+        for_pickup.is_suspended(&occurrence),
+        "the fenced capacity read must see the cutoff reached while waiting"
+    );
+    assert!(for_any_recipient.is_suspended(&occurrence));
+    assert!(!for_any_recipient.is_suspended(&uuid(&[6; 16])));
+    Ok(())
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn imbuement_capacity(&self, session: Option<GameSessionId>) -> ImbuementCapacity {
+        let origin = self.clock_origin;
+        #[cfg(test)]
+        let test_time = self.states.test_owner_time.clone();
+        ImbuementCapacity {
+            clocks: self.states.timed_items.imbuement_clock_handle(),
+            session,
+            now: Box::new(move || {
+                super::monk_save::owner_time(
+                    origin,
+                    #[cfg(test)]
+                    &test_time,
+                )
+                .get()
+            }),
+        }
+    }
+
+    pub(super) fn equipment_move_imbuement_debits(
+        &self,
+        session: GameSessionId,
+        removed: &[[u8; 16]],
+    ) -> Vec<ImbuementElapsed> {
+        let mut clocks = self.states.timed_items.imbuement_clocks();
+        clocks.get_mut(&session).map_or_else(Vec::new, |clock| {
+            clock.move_debits(self.owner_now().get(), removed)
+        })
+    }
+
+    pub(super) fn commit_moved_imbuements(&self, session: GameSessionId, removed: &[[u8; 16]]) {
+        if removed.is_empty() {
+            return;
+        }
+        let timed = &self.states.timed_items;
+        if let Some(clock) = timed.imbuement_clocks().get_mut(&session) {
+            clock.retire_moved_worn(removed);
+            clock.revision = timed.next_imbuement_revision();
+        }
+    }
+
     /// Prove the staged read still belongs to the same actor, scope, lease and transport.
     pub(super) async fn imbuement_fence_scope(
         &self,
@@ -725,18 +906,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (house, revision)
             };
             let house_origin = house.then(|| *self.channel_id.as_bytes());
-            let observed = match house_origin {
-                Some(origin) => {
-                    self.root
-                        .read_house_worn_imbuements(self.character, self.holder, fence, origin)
-                        .await
-                }
-                None => {
-                    self.root
-                        .read_worn_imbuements(self.character, self.holder, fence)
-                        .await
+            let read_worn = async {
+                match house_origin {
+                    Some(origin) => {
+                        self.root
+                            .read_house_worn_imbuements(self.character, self.holder, fence, origin)
+                            .await
+                    }
+                    None => {
+                        self.root
+                            .read_worn_imbuements(self.character, self.holder, fence)
+                            .await
+                    }
                 }
             };
+            #[cfg(test)]
+            let observed = if FAIL_NEXT_WORN_IMBUEMENT_READ
+                .try_with(|fail| fail.replace(false))
+                .unwrap_or(false)
+            {
+                Err(crate::durability::DurabilityError::Unavailable)
+            } else {
+                read_worn.await
+            };
+            #[cfg(not(test))]
+            let observed = read_worn.await;
             let read_failed = observed.is_err();
             let stage = |clock: &mut ImbuementClock| {
                 clock
@@ -799,11 +993,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 else {
                     continue 'sample;
                 };
-                if write.is_err() {
-                    clock.fail_write(self.owner_now().get());
-                    return Err(clock.fallback_worn());
+                let now = self.owner_now().get();
+                match write {
+                    Ok(ImbuementCheckpointOutcome::Committed) => clock.confirm(now, &request),
+                    Ok(ImbuementCheckpointOutcome::StaleWorn(worn)) => {
+                        clock.discard_stale_receipt(now, worn);
+                    }
+                    Err(_) => {
+                        clock.fail_write(now);
+                        return Err(clock.fallback_worn());
+                    }
                 }
-                clock.confirm(self.owner_now().get(), &request);
                 revision = timed.next_imbuement_revision();
                 clock.revision = revision;
                 attempts += 1;
@@ -844,6 +1044,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static FAIL_NEXT_WORN_IMBUEMENT_READ: std::cell::Cell<bool>;
 }
 
 #[cfg(test)]

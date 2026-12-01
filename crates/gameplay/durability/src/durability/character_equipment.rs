@@ -222,6 +222,8 @@ pub struct EquipmentReceipt {
     pub replayed: bool,
     /// Destination slot and qualified definition, present only on a fresh equip.
     pub newly_equipped: Option<(u8, TypedDefinitionRef)>,
+    /// Exact departures from worn custody in the fresh transaction.
+    pub removed_from_equipment: Vec<[u8; 16]>,
 }
 /// Private current proof, issued only after recovery, node/session/lease/scope and independently
 /// issued active Content have been checked against actual durable owners in this transaction.
@@ -587,6 +589,10 @@ pub async fn read_field_equipment_in_transaction(
     read_equipment_in_transaction(tx, &authority).await
 }
 
+/// Supplies last elapsed debits for the exact items leaving worn custody.
+pub type EquipmentImbuementDebits<'a> =
+    dyn Fn(&[[u8; 16]]) -> Vec<super::imbuement::ImbuementElapsed> + Sync + 'a;
+
 /// Atomic custody move/explicit combat mode: compares the complete current owner snapshot before
 /// allocating trusted IDs, changing any item or writing the receipt. Caller owns final SQL commit.
 pub async fn apply_equipment_in_transaction(
@@ -596,7 +602,8 @@ pub async fn apply_equipment_in_transaction(
     content: &impl EquipmentMoveContent,
     intent: &EquipmentIntent,
 ) -> Result<EquipmentReceipt> {
-    apply_resolved_equipment_in_transaction(tx, authority, expected, content, intent, intent).await
+    apply_resolved_equipment_in_transaction(tx, authority, expected, content, intent, intent, None)
+        .await
 }
 
 async fn apply_resolved_equipment_in_transaction(
@@ -606,6 +613,7 @@ async fn apply_resolved_equipment_in_transaction(
     content: &impl EquipmentMoveContent,
     intent: &EquipmentIntent,
     binding_intent: &EquipmentIntent,
+    imbuement_debits: Option<&EquipmentImbuementDebits<'_>>,
 ) -> Result<EquipmentReceipt> {
     same_transaction(tx, authority).await?;
     let command = authority
@@ -663,6 +671,7 @@ async fn apply_resolved_equipment_in_transaction(
             revision_after: number(row.try_get("revision_after")?)?,
             replayed: true,
             newly_equipped: None,
+            removed_from_equipment: Vec::new(),
         });
     }
     let actual = read_equipment_in_transaction(tx, authority).await?;
@@ -993,6 +1002,20 @@ async fn apply_resolved_equipment_in_transaction(
     let ids=sqlx::query("SELECT game_character_uuid_v7()::text AS transaction_id,game_character_uuid_v7()::text AS event_id").fetch_one(&mut **tx).await?;
     let transaction_id = uuid(ids.try_get("transaction_id")?)?;
     let event_id = uuid(ids.try_get("event_id")?)?;
+    let removed_from_equipment = item.filter(|_| from.is_some()).into_iter()
+        .chain(swap.iter().map(|(old, _)| old.item_instance_id))
+        .chain(hand_displacement.iter().map(|(old, _)| old.item_instance_id))
+        .collect::<Vec<_>>();
+    if let Some(debits) = imbuement_debits && !removed_from_equipment.is_empty() {
+        let changes = debits(&removed_from_equipment);
+        if !changes.is_empty() {
+            // The checkpoint trigger validates the exact still-worn occurrence.
+            // The same commit moves custody and persists that final debit.
+            super::imbuement::write_checkpoint_in_transaction(
+                tx, &authority.fence, transaction_id, &changes,
+            ).await?;
+        }
+    }
     // Legacy commands keep their original binding. The optional nested source
     // parent is NULL on those receipts; a swap also binds its second member.
     let statement = if swap.is_some() {
@@ -1086,6 +1109,7 @@ async fn apply_resolved_equipment_in_transaction(
         revision_after: next,
         replayed: false,
         newly_equipped,
+        removed_from_equipment,
     })
 }
 
@@ -1749,6 +1773,7 @@ async fn committed_move(
         revision_after: number(row.try_get("revision_after")?)?,
         replayed: true,
         newly_equipped: None,
+        removed_from_equipment: Vec::new(),
     })))
 }
 
@@ -1776,11 +1801,11 @@ impl DurabilityRoot {
             fence,
             (command, None),
             content,
-            EquipmentIntent::Move {
+            (EquipmentIntent::Move {
                 item: request.item,
                 from_slot: request.from_slot,
                 to_slot: request.to_slot,
-            },
+            }, None),
         )
         .await
     }
@@ -1807,11 +1832,11 @@ impl DurabilityRoot {
             fence,
             (command, Some(origin_channel)),
             content,
-            EquipmentIntent::Move {
+            (EquipmentIntent::Move {
                 item: request.item,
                 from_slot: request.from_slot,
                 to_slot: request.to_slot,
-            },
+            }, None),
         ).await
     }
 
@@ -1852,20 +1877,17 @@ impl DurabilityRoot {
         std::result::Result<EquipmentReceipt, EquipmentMoveRefusal>,
         DurabilityError,
     > {
-        if upgrade_tier.is_some_and(|tier| tier > crate::domain::forge::ItemTier::MAX) {
-            return Ok(Err(EquipmentMoveRefusal::Rejected));
-        }
         self.commit_equipment_intent(
             recovery,
             node,
             fence,
             (command, None),
             content,
-            EquipmentIntent::Hotkey {
+            (EquipmentIntent::Hotkey {
                 definition: selection.0,
                 slot: selection.1,
                 upgrade_tier,
-            },
+            }, None),
         )
         .await
     }
@@ -1889,38 +1911,44 @@ impl DurabilityRoot {
             fence,
             (command, None),
             content,
-            EquipmentIntent::HotkeyMove {
+            (EquipmentIntent::HotkeyMove {
                 item: request.item,
                 from_slot: request.from_slot,
                 to_slot: request.to_slot,
-            },
+            }, None),
         )
         .await
     }
 
-    async fn commit_equipment_intent<C: EquipmentMoveContent>(
+    /// The composed equipment owner supplies its clock after the writer has fenced custody.
+    pub async fn commit_equipment_intent<C: EquipmentMoveContent>(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: &CurrentCharacterItemFence,
         (command, house_origin): (CommandRef, Option<[u8; 16]>),
         content: &C,
-        intent: EquipmentIntent,
+        (intent, imbuement_debits): (EquipmentIntent, Option<&EquipmentImbuementDebits<'_>>),
     ) -> std::result::Result<
         std::result::Result<EquipmentReceipt, EquipmentMoveRefusal>,
         DurabilityError,
     > {
+        if matches!(&intent, EquipmentIntent::Hotkey { upgrade_tier: Some(tier), .. }
+            if *tier > crate::domain::forge::ItemTier::MAX)
+        {
+            return Ok(Err(EquipmentMoveRefusal::Rejected));
+        }
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let fence = *fence;
         let digest = content.source_digest();
-        let mut context = content;
+        let mut context = (content, imbuement_debits);
         self.try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, content| {
+            .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
-                    let content: &C = content;
+                    let (content, imbuement_debits) = *context;
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     let attempt: Result<
                         std::result::Result<EquipmentReceipt, EquipmentMoveRefusal>,
@@ -1997,7 +2025,7 @@ impl DurabilityRoot {
                             return Ok(Err(refusal));
                         }
                         apply_resolved_equipment_in_transaction(
-                            &mut tx, &authority, &snapshot, content, &resolved, &intent,
+                            &mut tx, &authority, &snapshot, content, &resolved, &intent, imbuement_debits,
                         )
                         .await
                         .map(Ok)

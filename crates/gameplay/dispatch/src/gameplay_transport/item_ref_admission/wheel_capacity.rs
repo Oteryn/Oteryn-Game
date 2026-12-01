@@ -6,13 +6,13 @@ use crate::durability::item_transfer::{ItemDefinitionFacts, ItemWeightLookup, It
 use crate::durability::player_trade::PlayerTradeContent;
 use crate::foundation::GameSessionId;
 use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::imbuement_clock::ImbuementClock;
+use crate::gameplay_transport::imbuement_clock::ImbuementCapacity;
 use crate::gameplay_transport::spell_premium_coordinator::SpellPremiumCoordinator;
 
 pub(in crate::gameplay_transport) struct WheelItemWeights<'a> {
     content: NativeItemWeights<'a>,
     premium: Option<&'a SpellPremiumCoordinator>,
-    suspended_imbuements: Vec<String>,
+    imbuements: Option<ImbuementCapacity>,
 }
 
 impl<'a> NativeItemWeights<'a> {
@@ -23,29 +23,8 @@ impl<'a> NativeItemWeights<'a> {
         WheelItemWeights {
             content: self,
             premium,
-            suspended_imbuements: Vec::new(),
+            imbuements: None,
         }
-    }
-}
-
-impl WheelItemWeights<'_> {
-    pub(in crate::gameplay_transport) fn with_imbuement_clock(
-        mut self,
-        clock: Option<&ImbuementClock>,
-        now: u64,
-    ) -> Self {
-        self.suspended_imbuements =
-            clock.map_or_else(Vec::new, |clock| clock.suspended_occurrences(now));
-        self
-    }
-
-    pub(in crate::gameplay_transport) fn matches_suspended_imbuements(
-        &self,
-        clock: Option<&ImbuementClock>,
-        now: u64,
-    ) -> bool {
-        self.suspended_imbuements
-            == clock.map_or_else(Vec::new, |clock| clock.suspended_occurrences(now))
     }
 }
 
@@ -56,13 +35,12 @@ impl<'a> NativeItemWeights<'a> {
         owner: &ComposedFreshAdmission<'a, '_, '_>,
         session: GameSessionId,
     ) -> WheelItemWeights<'a> {
-        let clocks = owner.states.timed_items.imbuement_clocks();
-        self.with_wheel(owner.premium_coordinator)
-            .with_imbuement_clock(clocks.get(&session), owner.owner_now().get())
+        let mut weights = self.with_wheel(owner.premium_coordinator);
+        weights.imbuements = Some(owner.imbuement_capacity(Some(session)));
+        weights
     }
 
-    /// Collect the pending occurrences for all recipients. A trade uses the
-    /// same lookup for both participants.
+    /// A trade uses the same live lookup for both participants.
     pub(in crate::gameplay_transport) fn for_admission<'w>(
         self,
         owner: &'w ComposedFreshAdmission<'_, '_, '_>,
@@ -80,10 +58,7 @@ impl<'a> NativeItemWeights<'a> {
         premium: Option<&'a SpellPremiumCoordinator>,
     ) -> WheelItemWeights<'a> {
         let mut weights = self.with_wheel(premium);
-        weights.suspended_imbuements = owner
-            .states
-            .timed_items
-            .suspended_imbuements(owner.owner_now().get());
+        weights.imbuements = Some(owner.imbuement_capacity(None));
         weights
     }
 }
@@ -96,7 +71,9 @@ impl ItemWeightLookup for WheelItemWeights<'_> {
         self.content.weight_of(definition)
     }
     fn imbuement_suspended(&self, occurrence: &str) -> bool {
-        self.suspended_imbuements.iter().any(|id| id == occurrence)
+        self.imbuements
+            .as_ref()
+            .is_some_and(|clock| clock.is_suspended(occurrence))
     }
 
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {
