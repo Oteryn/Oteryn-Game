@@ -644,7 +644,7 @@ impl NpcTalkBook {
                         reference.key.as_str(),
                         "oteryn:npc.dalbrect" | "oteryn:npc.rapanaio_boat"
                     )
-                    || route.quest_gate.is_none()
+                    || (route.quest_gate.is_none() && route.route.required_quest_tracks.is_empty())
             })
             .collect::<Vec<_>>();
             let travel_declines = travel_routes
@@ -2989,6 +2989,25 @@ mod s10_tests {
                 "quest-only route escaped admission: {key}"
             );
         }
+        let key = "oteryn:npc.dalbrect";
+        let native_book = super::NpcTalkBook::from_model_with_native_quests(&model, &[key]);
+        let passage = native_book
+            .get(key)
+            .and_then(|entry| {
+                entry
+                    .travel_routes
+                    .iter()
+                    .find(|route| route.keyword == "passage")
+            })
+            .ok_or("native Dalbrect passage")?;
+        let [requirement] = passage.route.required_quest_tracks.as_slice() else {
+            return Err("Dalbrect passage must carry one quest requirement".into());
+        };
+        assert_eq!(
+            requirement.track,
+            "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/passage"
+        );
+        assert_eq!((requirement.minimum, requirement.maximum), (2, None));
         Ok(())
     }
 

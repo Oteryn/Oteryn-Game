@@ -629,10 +629,15 @@ mod tests {
         assert!(dalbrect.native_addition && !dalbrect.held && !dalbrect.premium);
         assert_eq!((&*dalbrect.keyword, dalbrect.price), ("passage", 10));
         assert_eq!((dalbrect.x, dalbrect.y, dalbrect.floor), (32190, 31957, 6));
+        assert!(dalbrect.quest_gate.is_none());
+        let [passage] = dalbrect.quest_tracks.as_slice() else {
+            return Err("Dalbrect must require the passage track".into());
+        };
         assert_eq!(
-            dalbrect.quest_gate.as_deref(),
-            Some("oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/quest_log")
+            passage.track,
+            "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/passage"
         );
+        assert_eq!((passage.minimum, passage.maximum), (2, None));
         let eclipse = corrections
             .iter()
             .find(|row| row.key == "oteryn:service.travel.uzon/eclipse")
