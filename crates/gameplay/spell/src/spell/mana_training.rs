@@ -123,17 +123,17 @@ impl LiveManaTraining {
     }
     pub fn prepare_paid_cast(
         &self,
-        training_mana: u64,
+        paid_mana: u32,
         now: u64,
         formula: &CompiledTrainingFormula,
         occurrence: BuildOccurrence,
     ) -> Result<TrainingStage, TrainingError> {
-        self.prepare_delta(training_mana, now, formula, occurrence, false, false)
+        self.prepare_delta(paid_mana, now, formula, occurrence, false, false)
     }
     /// `with_skills`: a checkpoint also banks the pending skill tries; a cast banks mana only.
     fn prepare_delta(
         &self,
-        training_mana: u64,
+        paid_mana: u32,
         now: u64,
         formula: &CompiledTrainingFormula,
         occurrence: BuildOccurrence,
@@ -146,7 +146,7 @@ impl LiveManaTraining {
         let mut live = self.clone();
         live.pending_mana = live
             .pending_mana
-            .saturating_add(training_mana)
+            .saturating_add(mana_training_gain(paid_mana))
             .min(MAX_BUILD_PROGRESS);
         live.last_cast_micros = Some(now);
         let skills_pending = live.pending_skills.iter().any(|tries| *tries > 0);
@@ -848,9 +848,8 @@ impl super::cast::PlayerSpellState {
             return Err(TrainingError::InvalidBuild);
         }
         let current = self.training.as_ref().ok_or(TrainingError::InvalidBuild)?;
-        let training_mana = mana_training_gain(source_training_mana);
         let (live_after, durable) =
-            match current.prepare_paid_cast(training_mana, now, formula, occurrence)? {
+            match current.prepare_paid_cast(source_training_mana, now, formula, occurrence)? {
                 TrainingStage::Live(live) => (Some(live), None),
                 TrainingStage::Durable(prepared) => (None, Some(prepared)),
             };
